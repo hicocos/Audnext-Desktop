@@ -1,0 +1,265 @@
+import AppKit
+
+/// One playback owner for the shelf, full player and floating player. Changing
+/// views never issues a new play request or creates another progress branch.
+@MainActor
+final class PlaybackController {
+    let shelf: Shelf
+    var display: (AudStatus) -> Void = { _ in }
+    var failure: (Error) -> Void = { _ in }
+    var showMini: () -> Void = {}
+    var showFull: () -> Void = {}
+    private var task: Task<Void, Never>?
+    private var activity: NSObjectProtocol?
+    private(set) var album: Album?
+    private(set) var status = AudStatus()
+    private(set) var speed: UInt32 = 100
+    private(set) var artwork: NSImage?
+    var active: Bool { (1...3).contains(status.state) }
+
+    init(_ shelf: Shelf) { self.shelf = shelf }
+
+    func reset() {
+        task?.cancel()
+        task = nil
+        album = nil
+        artwork = nil
+        status = AudStatus()
+        speed = 100
+        setActivity(false)
+    }
+
+    private func setActivity(_ playing: Bool) {
+        if playing && activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                              reason: "Audnext 音频播放")
+        } else if !playing, let token = activity {
+            ProcessInfo.processInfo.endActivity(token)
+            activity = nil
+        }
+    }
+
+    func command(_ action: Int32, at: Int64 = 0, start: Album? = nil, probe: Bool = false) {
+        if let start {
+            album = start
+            artwork = start.artwork.flatMap { NSImage(data: $0) }
+            status = AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
+            display(status)
+        } else if !active { return }
+        task?.cancel()
+        task = Task { [weak self, shelf] in
+            do {
+                try Task.checkCancellation()
+                if action == -1 { try await shelf.play(at, probe: probe) }
+                else { try await shelf.control(action, at) }
+                while !Task.isCancelled {
+                    let value = try await shelf.playback()
+                    try Task.checkCancellation()
+                    guard let self else { return }
+                    status = value
+                    setActivity(value.state == 1 || value.state == 2)
+                    display(value)
+                    if !active { break }
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                setActivity(false)
+                status = AudStatus()
+                failure(error)
+            }
+        }
+    }
+
+    func setSpeed(_ value: UInt32) async throws {
+        try await shelf.setSpeed(value)
+        speed = value
+    }
+
+    func setInitialSpeed(_ value: UInt32) {
+        speed = value
+    }
+
+    func toggle() { command(status.state == 3 ? 2 : 1) }
+    func seek(_ value: Int64) {
+        command(3, at: min(max(0, value), max(0, status.duration - 1)))
+    }
+}
+
+@MainActor
+final class TransportView: NSView {
+    private let player: PlaybackController
+    private let compact: Bool
+    private let cover = NSImageView()
+    private let name = NSButton(title: "", target: nil, action: nil)
+    private let chapter = NSTextField(labelWithString: "")
+    private let clock = NSTextField(labelWithString: "")
+    private let position = NSSlider()
+    private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
+    private lazy var play = button("pause.fill", "暂停", #selector(toggle))
+    private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
+
+    init(_ player: PlaybackController, compact: Bool) {
+        self.player = player
+        self.compact = compact
+        super.init(frame: .zero)
+        cover.imageScaling = .scaleProportionallyUpOrDown
+        cover.wantsLayer = true
+        cover.layer?.cornerRadius = 7
+        cover.layer?.masksToBounds = true
+        name.isBordered = false
+        name.font = .systemFont(ofSize: compact ? 17 : 15, weight: .semibold)
+        name.alignment = .left
+        name.target = self
+        name.action = #selector(expand)
+        name.cell?.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        chapter.font = .systemFont(ofSize: 12)
+        chapter.lineBreakMode = .byTruncatingTail
+        chapter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        chapter.textColor = .secondaryLabelColor
+        clock.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        clock.textColor = .secondaryLabelColor
+        position.minValue = 0
+        position.isContinuous = false
+        position.controlSize = .small
+        position.target = self
+        position.action = #selector(seek)
+        position.setAccessibilityLabel("收听位置")
+        for value in stride(from: 50, through: 300, by: 25) {
+            speed.addItem(withTitle: String(format: "%g×", Double(value) / 100))
+            speed.lastItem?.tag = value
+        }
+        speed.selectItem(withTag: 100)
+        speed.target = self
+        speed.action = #selector(changeSpeed)
+        speed.setAccessibilityLabel("播放倍速")
+        let earlier = button("gobackward.15", "快退 15 秒", #selector(rewind))
+        let later = button("goforward.15", "快进 15 秒", #selector(advance))
+        let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
+        let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
+        let mini = button("pip.enter", "迷你播放器", #selector(openMini))
+        play.bezelColor = .controlAccentColor
+        play.keyEquivalent = compact ? " " : ""
+        play.widthAnchor.constraint(equalToConstant: 54).isActive = true
+        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed] :
+                                   [earlier, play, later, stop, speed, mini, full])
+        controls.spacing = compact ? 12 : 6
+        controls.setHuggingPriority(.required, for: .horizontal)
+        let tools = NSStackView(views: [pin, full])
+        tools.spacing = 5
+        let views: [NSView] = [cover, name, chapter, clock, position, controls] + (compact ? [tools] : [])
+        for v in views {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        let end = compact ? tools.leadingAnchor : controls.leadingAnchor
+        NSLayoutConstraint.activate([
+            cover.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            cover.topAnchor.constraint(equalTo: topAnchor, constant: 13),
+            cover.heightAnchor.constraint(equalToConstant: compact ? 70 : 64),
+            cover.widthAnchor.constraint(equalToConstant: compact ? 56 : 51),
+            name.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 14),
+            name.trailingAnchor.constraint(equalTo: end, constant: -12),
+            name.topAnchor.constraint(equalTo: cover.topAnchor, constant: 1),
+            chapter.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            chapter.trailingAnchor.constraint(equalTo: name.trailingAnchor),
+            chapter.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 2),
+            clock.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            clock.topAnchor.constraint(equalTo: chapter.bottomAnchor, constant: 4)
+        ])
+        if compact {
+            NSLayoutConstraint.activate([
+                tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+                tools.topAnchor.constraint(equalTo: cover.topAnchor),
+                position.leadingAnchor.constraint(equalTo: cover.leadingAnchor),
+                position.trailingAnchor.constraint(equalTo: tools.trailingAnchor),
+                position.topAnchor.constraint(equalTo: cover.bottomAnchor, constant: 10),
+                controls.centerXAnchor.constraint(equalTo: centerXAnchor),
+                controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+            ])
+        } else {
+            NSLayoutConstraint.activate([
+                controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+                controls.centerYAnchor.constraint(equalTo: centerYAnchor),
+                position.leadingAnchor.constraint(equalTo: clock.trailingAnchor, constant: 12),
+                position.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -16),
+                position.centerYAnchor.constraint(equalTo: clock.centerYAnchor)
+            ])
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        dirtyRect.fill()
+        if !compact {
+            NSColor.separatorColor.setFill()
+            NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+        }
+    }
+
+    private func button(_ symbol: String, _ title: String, _ action: Selector) -> NSButton {
+        let b = NSButton(title: title, target: self, action: action)
+        if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            b.image = icon
+            b.imagePosition = .imageOnly
+        }
+        b.toolTip = title
+        b.setAccessibilityLabel(title)
+        b.controlSize = compact ? .large : .regular
+        return b
+    }
+
+    func render() {
+        guard let album = player.album else { return }
+        let s = player.status
+        let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "正在播放")
+        let track = album.chapters.last(where: { $0.offset <= s.position })?.name ?? ""
+        name.title = album.title
+        name.toolTip = "打开《\(album.title)》"
+        cover.image = player.artwork ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+        chapter.stringValue = track.isEmpty ? label : "\(label)  ·  \(track)"
+        clock.stringValue = "\(timestamp(s.position)) / \(timestamp(s.duration))"
+        position.maxValue = Double(max(1, s.duration))
+        position.doubleValue = Double(s.position)
+        let action = s.state == 3 ? "继续播放" : "暂停"
+        play.image = NSImage(systemSymbolName: s.state == 3 ? "play.fill" : "pause.fill", accessibilityDescription: action)
+        play.toolTip = action
+        play.setAccessibilityLabel(action)
+        speed.selectItem(withTag: Int(player.speed))
+    }
+
+    @objc func toggle() { player.toggle() }
+    @objc private func rewind() { player.seek(player.status.position - 15_000) }
+    @objc private func advance() { player.seek(player.status.position + 15_000) }
+    @objc private func stopPlaying() { player.command(0) }
+    @objc private func seek() { player.seek(Int64(position.doubleValue)) }
+    @objc private func openMini() { player.showMini() }
+    @objc private func expand() { player.showFull() }
+    @objc func togglePin() {
+        guard let window else { return }
+        let on = window.level != .floating
+        window.level = on ? .floating : .normal
+        let label = on ? "取消置顶" : "窗口置顶"
+        pin.image = NSImage(systemSymbolName: on ? "pin.fill" : "pin", accessibilityDescription: label)
+        pin.toolTip = label
+        pin.setAccessibilityLabel(label)
+    }
+    @objc private func changeSpeed() {
+        guard let value = speed.selectedItem?.tag else { return }
+        Task {
+            do { try await player.setSpeed(UInt32(value)) }
+            catch { render(); NSSound.beep() }
+        }
+    }
+
+    func clear() {
+        name.title = ""
+        name.toolTip = nil
+        cover.image = nil
+        chapter.stringValue = ""
+        clock.stringValue = ""
+    }
+}

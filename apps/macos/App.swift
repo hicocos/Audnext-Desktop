@@ -29,10 +29,31 @@ enum Audnext {
 }
 
 @MainActor
-final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
+final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate,
                          NSTableViewDataSource, NSTableViewDelegate {
     var launchTime: DispatchTime?
     private let shelf = Shelf()
+    private let body = NSView()
+    private lazy var player = PlaybackController(shelf)
+    private lazy var dock = TransportView(player, compact: false)
+    private lazy var small = TransportView(player, compact: true)
+    private var bottom: NSLayoutConstraint!
+    private var backgroundTest = false
+    private var lastFrames: UInt64 = 0
+    private lazy var mini: NSWindow = {
+        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 446, height: 166),
+                             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        value.title = "Audnext · 迷你播放器"
+        value.isReleasedWhenClosed = false
+        value.level = .floating
+        value.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        value.contentView = small
+        value.isMovableByWindowBackground = true
+        value.delegate = self
+        value.center()
+        value.setFrameAutosaveName("AudnextMini")
+        return value
+    }()
     private let verifyUI = CommandLine.arguments.contains("--ui-smoke")
     private var request: Task<Void, Never>?
     private var books: [Book] = []
@@ -101,11 +122,35 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         }
         installMenu()
         window.title = "Audnext"
+        window.delegate = self
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 540)
         window.center()
-        let content = LibraryBackground(frame: window.contentLayoutRect)
-        window.contentView = content
+        let root = LibraryBackground(frame: window.contentLayoutRect)
+        window.contentView = root
+        let content = body
+        for view in [content, dock] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        bottom = body.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        NSLayoutConstraint.activate([
+            body.topAnchor.constraint(equalTo: root.topAnchor),
+            body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: root.trailingAnchor), bottom,
+            dock.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            dock.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            dock.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            dock.heightAnchor.constraint(equalToConstant: 90)
+        ])
+        dock.isHidden = true
+        player.display = { [weak self] value in
+            self?.panel?.report(value)
+            self?.updateTransport()
+        }
+        player.failure = { [weak self] error in self?.playbackFailed(error) }
+        player.showMini = { [weak self] in self?.openMini() }
+        player.showFull = { [weak self] in self?.expandPlayer() }
         loginView.login = true
         for view in [loginView, browser] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -142,6 +187,64 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === window && player.active && !disconnecting {
+            openMini()
+            return false
+        }
+        if sender !== window {
+            NSApp.terminate(nil)
+            return false
+        }
+        return true
+    }
+
+    private func openMini() {
+        guard player.active else { return }
+        small.render()
+        mini.makeKeyAndOrderFront(nil)
+        window.orderOut(nil)
+    }
+
+    private func showMain() {
+        window.makeKeyAndOrderFront(nil)
+        mini.orderOut(nil)
+    }
+
+    private func expandPlayer() {
+        if mini.isVisible || mini.isMiniaturized { showMain() }
+        guard player.active, panel?.follows != true, !transitioning || panel != nil else { return }
+        panel?.cancelTasks()
+        panel?.removeFromSuperview()
+        panel = nil
+        loadAlbum(nil)
+    }
+
+    private func updateTransport() {
+        let show = player.active && panel?.follows != true
+        if show { dock.render() }
+        dock.isHidden = !show
+        bottom.constant = show ? -90 : 0
+        if mini.isVisible || mini.isMiniaturized {
+            if player.active { small.render() }
+            else { showMain() }
+        }
+    }
+
+    private func playbackFailed(_ error: Error) {
+        if verifySite || verifyOffline { exit(EXIT_FAILURE) }
+        updateTransport()
+        if (error as? ShelfError)?.signedOut == true {
+            request?.cancel()
+            showLogin((error as? ShelfError)?.message ?? "请重新登录")
+        } else if panel?.follows == true {
+            panel?.failed(error)
+        } else {
+            status.stringValue = (error as? ShelfError)?.message ?? "播放失败"
+            status.toolTip = status.stringValue
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if disconnected { return .terminateNow }
         if disconnecting { return .terminateCancel }
@@ -150,11 +253,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         syncButton.reset()
         cancelImages()
         panel?.cancelTasks()
+        player.reset()
         guard panel != nil || transitioning || (!browser.isHidden && !demo) else { return .terminateNow }
         // Keep the main queue running while the actor stops playback and closes
         // the session. A nested AppKit termination loop can block that same queue.
         disconnecting = true
         window.orderOut(nil)
+        mini.orderOut(nil)
         Task {
             await shelf.disconnect()
             disconnected = true
@@ -349,9 +454,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     private func showLogin(_ message: String = "") {
+        player.reset()
+        dock.clear()
+        small.clear()
+        updateTransport()
         transfers?.cancel()
         syncButton.reset()
         cancelImages()
+        panel?.cancelTasks()
         panel?.removeFromSuperview()
         panel = nil
         busyLogin(false)
@@ -537,7 +647,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     @objc private func openAlbum() {
         let row = table.selectedRow
         guard !demo, !transitioning, panel == nil, books.indices.contains(row) else { return }
-        let id = books[row].id
+        loadAlbum(books[row].id)
+    }
+
+    private func loadAlbum(_ id: String?) {
+        request?.cancel()
         transitioning = true
         transfers?.cancel()
         syncButton.reset()
@@ -550,9 +664,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             do {
                 let album = try await shelf.album(id)
                 try Task.checkCancellation()
-                guard let root = window.contentView else { return }
+                let root = body
                 let view = AlbumPanel(shelf: shelf, album: album, offline: offline,
-                                      verify: verifySite || verifyOffline) { [weak self] error in
+                                      controller: player, verify: (verifySite || verifyOffline) && !backgroundTest) { [weak self] error in
                     self?.returnToShelf(error)
                 }
                 panel = view
@@ -561,6 +675,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 view.autoresizingMask = [.width, .height]
                 root.addSubview(view)
                 window.makeFirstResponder(view)
+                updateTransport()
+                if backgroundTest && id == nil {
+                    guard view.follows, player.status.state == 2, !mini.isVisible else { exit(EXIT_FAILURE) }
+                    print("AppKit background, floating controls and return to full player passed")
+                    if verifySite { returnToShelf(nil) } else { NSApp.terminate(nil) }
+                    return
+                }
                 if verifyDownload { view.checkDownload() }
                 if verifySite || verifyOffline { view.checkPlayer() }
             } catch {
@@ -574,11 +695,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         panel?.removeFromSuperview()
         panel = nil
         browser.isHidden = false
+        updateTransport()
         transitioning = false
         for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
             control.isEnabled = true
         }
         if let error { handleError(error) }
+        else if (verifySite || verifyOffline) && !backgroundTest {
+            backgroundTest = true
+            lastFrames = player.status.audible
+            load(pageIndex)
+        }
         else if verifySite { logout() }
         else if verifyOffline { NSApp.terminate(nil) }
         else {
@@ -678,6 +805,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                     launchTime = nil
                 }
                 if verifyUI { checkDemo(query) }
+                if backgroundTest { checkBackground(); return }
                 if rememberTest || restoreTest {
                     guard books.count == 1 && books[0].favorite == true && password.stringValue.isEmpty else { exit(EXIT_FAILURE) }
                     if rememberTest { NSApp.terminate(nil) } else { logout() }
@@ -788,6 +916,36 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             }
         }
         return cell
+    }
+
+    private func checkBackground() {
+        guard !dock.isHidden, !browser.isHidden, !books.isEmpty else { exit(EXIT_FAILURE) }
+        Task {
+            func until(_ condition: () -> Bool) async {
+                for _ in 0..<150 {
+                    if condition() { return }
+                    try? await Task.sleep(nanoseconds: 25_000_000)
+                }
+                exit(EXIT_FAILURE)
+            }
+            await until { player.status.audible > lastFrames }
+            await withCheckedContinuation { done in snapshot(window, "background") { done.resume() } }
+            dock.toggle()
+            await until { player.status.state == 3 }
+            window.performClose(nil)
+            await until { mini.isVisible && !window.isVisible }
+            guard mini.level == .floating else { exit(EXIT_FAILURE) }
+            small.togglePin()
+            guard mini.level == .normal else { exit(EXIT_FAILURE) }
+            small.togglePin()
+            player.seek(3200)
+            await until { player.status.state == 3 && player.status.position == 3200 }
+            lastFrames = player.status.audible
+            small.toggle()
+            await until { player.status.state == 2 && player.status.audible > lastFrames }
+            await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
+            expandPlayer()
+        }
     }
 
     private func checkDemo(_ query: String) {

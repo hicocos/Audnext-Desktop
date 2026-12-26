@@ -17,7 +17,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var capturedTransfer = false
     private var changingDownload = false
     private let leave: (Error?) -> Void
-    private var playback: Task<Void, Never>?
+    private let controller: PlaybackController
+    private(set) var follows: Bool
+    private lazy var mini = NSButton(title: "迷你播放器", target: self, action: #selector(showMini))
     private var current: Int64 = 0
     private var state: Int32 = 0
     private var testStep = 0
@@ -43,7 +45,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var pick = NSButton(title: "播放选中章节", target: self, action: #selector(chapter))
     private lazy var stop = NSButton(title: "停止", target: self, action: #selector(stopPlaying))
 
-    init(shelf: Shelf, album: Album, offline: Bool, verify: Bool, leave: @escaping (Error?) -> Void) {
+    init(shelf: Shelf, album: Album, offline: Bool, controller: PlaybackController, verify: Bool, leave: @escaping (Error?) -> Void) {
+        self.controller = controller
+        self.follows = album.current && controller.active
         self.shelf = shelf
         self.album = album
         self.offline = offline
@@ -121,6 +125,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         play.keyEquivalent = " "
         back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
         back.imagePosition = .imageLeading
+        mini.image = NSImage(systemSymbolName: "pip.enter", accessibilityDescription: nil)
+        mini.imagePosition = .imageLeading
+        mini.toolTip = "切换至浮动播放器，收听不会中断"
         for (button, symbol) in [(rewind, "gobackward.15"), (advance, "goforward.15"), (stop, "stop.fill")] {
             button.setAccessibilityLabel(button.title)
             button.toolTip = button.title
@@ -141,6 +148,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if !offline { syncButton.monitor() }
         Task { [weak self, shelf] in
             guard let self, let info = try? await shelf.progress(global: false) else { return }
+            controller.setInitialSpeed(info.speed)
             speed.selectItem(withTag: Int(info.speed))
             speed.isEnabled = true
             if verify {
@@ -160,12 +168,14 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let actions = NSStackView(views: [save, remove])
         actions.setHuggingPriority(.required, for: .horizontal)
         save.imagePosition = .imageLeading
-        let views: [NSView] = [back, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
+        let views: [NSView] = [back, mini, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
                                heading, scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
             syncButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
+            mini.centerYAnchor.constraint(equalTo: back.centerYAnchor),
+            mini.leadingAnchor.constraint(equalTo: back.trailingAnchor, constant: 12),
             back.topAnchor.constraint(equalTo: topAnchor, constant: 14),
             back.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
             artwork.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
@@ -212,7 +222,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         ])
         renderDownload(download)
         if download.busy { changeDownload(0) }
-        update(0, 0)
+        if follows { update(controller.status.state, controller.status.position) }
+        else { update(0, 0) }
     }
 
     private var canPlay: Bool {
@@ -335,7 +346,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         play.image = NSImage(systemSymbolName: active && state != 3 ? "pause.fill" : "play.fill",
                              accessibilityDescription: nil)
         play.imagePosition = .imageLeading
-        back.title = active ? "停止并返回书架" : "返回书架"
+        mini.isHidden = !active
+        back.toolTip = active ? "返回书架并保持播放" : "返回书架"
         let row = album.chapters.lastIndex(where: { $0.offset <= current }) ?? -1
         if row != selected, row >= 0 {
             selected = row
@@ -358,7 +370,16 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.toolTip = status.stringValue
     }
 
-    private func failed(_ error: Error) {
+    @objc private func showMini() { controller.showMini() }
+
+    func report(_ value: AudStatus) {
+        guard follows, !closing else { return }
+        update(value.state, value.position)
+        speed.selectItem(withTag: Int(controller.speed))
+        if verify { checkPlayback(value) }
+    }
+
+    func failed(_ error: Error) {
         if verify { exit(EXIT_FAILURE) }
         if (error as? ShelfError)?.signedOut == true { leave(error); return }
         update(0, current)
@@ -368,30 +389,15 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     private func command(_ action: Int32, at: Int64 = 0) {
         guard !closing, canPlay else { return }
-        playback?.cancel()
-        playback = Task {
-            do {
-                if action == -1 { try await shelf.play(at, probe: verify) }
-                else { try await shelf.control(action, at) }
-                while !Task.isCancelled {
-                    let value = try await shelf.playback()
-                    try Task.checkCancellation()
-                    update(value.state, value.position)
-                    if verify { checkPlayback(value) }
-                    if value.state == 0 || value.state == 4 { break }
-                    try await Task.sleep(nanoseconds: 200_000_000)
-                }
-            } catch {
-                if !Task.isCancelled { failed(error) }
-            }
-        }
+        if action == -1 { follows = true }
+        controller.command(action, at: at, start: action == -1 ? album : nil, probe: verify)
     }
 
     @objc private func changeSpeed() {
         guard let value = speed.selectedItem?.tag else { return }
         Task {
             do {
-                try await shelf.setSpeed(UInt32(value))
+                try await controller.setSpeed(UInt32(value))
                 if verify {
                     let result = try await shelf.progress(global: false)
                     guard result.speed == 150 else { exit(EXIT_FAILURE) }
@@ -431,18 +437,13 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func cancelTasks() {
         syncButton.reset()
         transfer?.cancel()
-        playback?.cancel()
     }
 
     @objc private func closePanel() {
         guard !closing else { return }
         closing = true
         cancelTasks()
-        status.stringValue = "正在关闭播放会话…"
-        Task {
-            do { try await shelf.control(0); leave(nil) }
-            catch { leave(error) }
-        }
+        leave(nil)
     }
 
     func checkPlayer() {
