@@ -48,6 +48,7 @@ pub struct Person {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Album {
+    pub favorite: Option<bool>,
     pub item_id: Uuid,
     pub title: String,
     pub authors: Vec<Person>,

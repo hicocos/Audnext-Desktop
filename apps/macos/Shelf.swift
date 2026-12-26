@@ -199,12 +199,21 @@ extension Shelf {
         return copyImage(image)
     }
 
-    func album(_ id: String?) throws -> Album {
+    func nextAlbum(_ advance: Bool) throws -> Album? {
+        if advance {
+            let result = aud_reader_advance(reader)
+            if result < 0 { throw failure() }
+            if result == 0 { return nil }
+        }
+        return try album(nil, snapshot: true)
+    }
+    func album(_ id: String?, snapshot: Bool = false) throws -> Album {
         try Task.checkCancellation()
         let token = UUID()
-        selection = token
+        if !snapshot { selection = token }
         let value: OpaquePointer?
-        if let id { value = aud_reader_album(reader, id) } else { value = aud_reader_reopen(reader) }
+        if snapshot { value = aud_reader_playing(reader) }
+        else if let id { value = aud_reader_album(reader, id) } else { value = aud_reader_reopen(reader) }
         guard let a = value else { throw failure() }
         defer { aud_album_free(a) }
         let chapters = (0..<aud_album_count(a)).map { index in

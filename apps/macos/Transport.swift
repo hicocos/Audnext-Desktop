@@ -9,6 +9,8 @@ final class PlaybackController {
     var failure: (Error) -> Void = { _ in }
     var showMini: () -> Void = {}
     var showFull: () -> Void = {}
+    var tools: (String) -> Void = { _ in }
+    var changed: (Bool) -> Void = { _ in }
     private var task: Task<Void, Never>?
     private let mediaKeys = MediaKeys()
     private var activity: NSObjectProtocol?
@@ -49,21 +51,34 @@ final class PlaybackController {
             artwork = start.artwork.flatMap { NSImage(data: $0) }
             status = AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
             display(status)
-        } else if !active { return }
+        } else if !active && action != -3 { return }
         task?.cancel()
         task = Task { [weak self, shelf] in
             do {
                 try Task.checkCancellation()
-                if action == -2 { try await shelf.chapter(at, probe: probe) }
+                var newAlbum: Album?
+                if action == -3 { newAlbum = try await shelf.nextAlbum(false) }
+                else if action == -2 { try await shelf.chapter(at, probe: probe) }
                 else if action == -1 { try await shelf.play(at, probe: probe) }
                 else { try await shelf.control(action, at) }
                 while !Task.isCancelled {
-                    let value = try await shelf.playback()
+                    var value = try await shelf.playback()
+                    if value.state == 4, let next = try await shelf.nextAlbum(true) {
+                        try Task.checkCancellation()
+                        newAlbum = next
+                        value = try await shelf.playback()
+                    }
                     let timer = await shelf.sleepInfo()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
                     sleep = timer
+                    if let current = newAlbum {
+                        album = current
+                        artwork = current.artwork.flatMap { NSImage(data: $0) }
+                        newAlbum = nil
+                        changed(action == -3 && current.current)
+                    }
                     setActivity(value.state == 1 || value.state == 2)
                     mediaKeys.update(self)
                     display(value)

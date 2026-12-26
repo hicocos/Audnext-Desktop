@@ -1,0 +1,251 @@
+//! Personal library features, all relative to the authenticated reader origin.
+use super::{
+    INVALID_RESPONSE, Result, Session,
+    media::{Point, Track},
+    read,
+};
+use reqwest::{Method, StatusCode};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next_cursor: Option<String>,
+}
+#[derive(Deserialize)]
+pub struct Mark {
+    pub item_id: Uuid,
+    pub bookmark_id: Uuid,
+    pub position: Point,
+    pub revision: i64,
+    pub note: String,
+    pub updated_at: String,
+}
+#[derive(Deserialize)]
+pub struct History {
+    pub position: Point,
+    pub interval_start: Point,
+    pub listened_ms: i64,
+    pub committed_at: String,
+}
+#[derive(Deserialize)]
+pub struct Brief {
+    pub item_id: Uuid,
+    pub title: String,
+    pub media_version_id: Option<Uuid>,
+}
+#[derive(Deserialize)]
+pub struct Favorite {
+    pub item: Brief,
+    pub track: Track,
+    pub playable: bool,
+    pub media_version_id: Uuid,
+    pub added_at: String,
+}
+#[derive(Deserialize)]
+pub struct Group {
+    pub item: Brief,
+    pub track_count: u32,
+}
+#[derive(Deserialize)]
+pub struct Favorites {
+    pub media_version_id: Option<Uuid>,
+    pub track_ids: Vec<Uuid>,
+}
+#[derive(Deserialize)]
+pub struct Completion {
+    pub item_id: Uuid,
+    pub revision: i64,
+    pub completed: bool,
+}
+#[derive(Deserialize)]
+pub struct Listening {
+    pub start_date: String,
+    pub totals: Value,
+    pub series: Vec<Value>,
+    pub top: Vec<Value>,
+}
+
+impl Session {
+    async fn reader_page<T: DeserializeOwned>(
+        &mut self,
+        path: &str,
+        cursor: &str,
+        item: Option<Uuid>,
+    ) -> Result<Page<T>> {
+        if cursor.len() > 2048 || cursor.contains('\0') {
+            return Err(INVALID_RESPONSE);
+        }
+        let mut params = vec![("limit", "50")];
+        if !cursor.is_empty() {
+            params.push(("cursor", cursor));
+        }
+        let id = item.map(|id| id.to_string());
+        if let Some(id) = &id {
+            params.push(("item_id", id));
+        }
+        let page: Page<T> = self.get(path, &params).await?;
+        if page.items.len() > 50
+            || page.next_cursor.as_ref().is_some_and(|v| {
+                v.is_empty() || v.len() > 2048 || v == cursor || page.items.is_empty()
+            })
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(page)
+    }
+    pub async fn favorites(&mut self, album: Option<Uuid>, cursor: &str) -> Result<Page<Favorite>> {
+        let page: Page<Favorite> = self
+            .reader_page("me/track-favorites", cursor, album)
+            .await?;
+        if page.items.iter().any(|f| {
+            f.item.item_id.is_nil()
+                || f.track.track_id.is_nil()
+                || album.is_some_and(|id| id != f.item.item_id)
+                || f.track.offset_ms < 0
+                || f.track.duration_ms <= 0
+        }) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(page)
+    }
+    pub async fn favorite_albums(&mut self, cursor: &str) -> Result<Page<Group>> {
+        self.reader_page("me/track-favorites/albums", cursor, None)
+            .await
+    }
+    pub async fn favorite_tracks(&mut self, id: Uuid) -> Result<Favorites> {
+        self.get(&format!("me/track-favorites/{id}"), &[]).await
+    }
+    pub async fn favorite_track(&mut self, id: Uuid, track: Uuid, save: bool) -> Result<()> {
+        self.change(
+            if save { Method::PUT } else { Method::DELETE },
+            &format!("me/track-favorites/{id}/{track}"),
+            StatusCode::NO_CONTENT,
+        )
+        .await?;
+        Ok(())
+    }
+    pub async fn history(&mut self, id: Uuid, cursor: &str) -> Result<Page<History>> {
+        self.reader_page(&format!("items/{id}/history"), cursor, None)
+            .await
+    }
+    pub async fn bookmarks(&mut self, id: Uuid, cursor: &str) -> Result<Page<Mark>> {
+        let list: Page<Mark> = self
+            .reader_page(&format!("items/{id}/bookmarks"), cursor, None)
+            .await?;
+        if list.items.iter().any(|m| {
+            m.item_id != id || m.revision < 0 || m.bookmark_id.is_nil() || m.position.book_ms < 0
+        }) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(list)
+    }
+    pub(super) async fn write_json<T: DeserializeOwned>(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> Result<T> {
+        let status = if method == Method::POST {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        };
+        let key = Uuid::new_v4().to_string();
+        read(
+            self.authorized(method, path, status, |r| {
+                r.header("Idempotency-Key", &key).json(&body)
+            })
+            .await?,
+        )
+        .await
+    }
+    pub async fn add_mark(&mut self, id: Uuid, point: Point, note: &str) -> Result<()> {
+        validate_note(note)?;
+        let m: Mark = self
+            .write_json(
+                Method::POST,
+                &format!("items/{id}/bookmarks"),
+                json!({"position":point,"note":note}),
+            )
+            .await?;
+        if m.item_id != id || m.position != point || m.bookmark_id.is_nil() {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(())
+    }
+    pub async fn edit_mark(
+        &mut self,
+        id: Uuid,
+        mark: Uuid,
+        revision: i64,
+        note: Option<&str>,
+    ) -> Result<()> {
+        let path = format!("items/{id}/bookmarks/{mark}");
+        if let Some(note) = note {
+            validate_note(note)?;
+            let m: Mark = self
+                .write_json(
+                    Method::PATCH,
+                    &path,
+                    json!({"expected_revision":revision,"note":note}),
+                )
+                .await?;
+            if m.item_id != id || m.bookmark_id != mark {
+                return Err(INVALID_RESPONSE);
+            }
+        } else {
+            let key = Uuid::new_v4().to_string();
+            self.authorized(
+                Method::DELETE,
+                &format!("{path}?expected_revision={revision}"),
+                StatusCode::NO_CONTENT,
+                |r| r.header("Idempotency-Key", &key),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+    pub async fn listening(&mut self, days: u32, zone: &str) -> Result<Listening> {
+        if ![1, 7, 30].contains(&days) || zone.len() > 96 {
+            return Err(INVALID_RESPONSE);
+        }
+        self.get(
+            "me/listening",
+            &[("days", &days.to_string()), ("time_zone", zone)],
+        )
+        .await
+    }
+    pub async fn completion(
+        &mut self,
+        id: Uuid,
+        change: Option<(i64, bool)>,
+    ) -> Result<Completion> {
+        let path = format!("items/{id}/completion");
+        let result: Completion = if let Some((revision, completed)) = change {
+            self.write_json(
+                Method::PUT,
+                &path,
+                json!({"expected_revision":revision,"completed":completed}),
+            )
+            .await?
+        } else {
+            self.get(&path, &[]).await?
+        };
+        if result.item_id != id
+            || result.revision < 0
+            || change.is_some_and(|(_, done)| done != result.completed)
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(result)
+    }
+}
+fn validate_note(note: &str) -> Result<()> {
+    if note.chars().count() > 2048 || note.contains('\0') {
+        return Err("书签备注最多 2048 个字符");
+    }
+    Ok(())
+}

@@ -20,7 +20,7 @@ pub(crate) struct Timer {
     end: Option<i64>,
     finish: bool,
     fade: u32,
-    fired: bool,
+    pub(super) fired: bool,
 }
 #[derive(Clone, Copy, Debug)]
 struct Region {
@@ -224,6 +224,12 @@ impl Flow {
         self.schedule.plan(at);
     }
     pub(super) fn manual(&mut self, at: i64) {
+        if self
+            .selection
+            .is_some_and(|(start, end)| at < start || at >= end)
+        {
+            self.selection = None;
+        }
         self.schedule.resume_intro = false;
         if self.schedule.timer.end.is_some_and(|end| at >= end) || self.schedule.timer.fired {
             self.schedule.timer = Timer::default();
@@ -278,16 +284,22 @@ impl Flow {
         if let Some(end) = self.schedule.timer.end
             && self.schedule.sleep_cut().is_some_and(|cut| at >= cut)
         {
-            self.jump(end);
+            self.jump(self.selection.map_or(end, |(_, limit)| end.min(limit)));
             self.schedule.resume_intro = true;
             self.finish_timer();
+            return true;
+        }
+        if let Some((_, limit)) = self.selection
+            && at >= limit
+        {
+            self.jump(limit);
             return true;
         }
         if let Some((trigger, target)) = self.schedule.next
             && at >= trigger
         {
             let dest = self.schedule.intro(target);
-            self.jump(dest);
+            self.jump(self.selection.map_or(dest, |(_, limit)| dest.min(limit)));
             return true;
         }
         false
@@ -311,6 +323,7 @@ impl Flow {
     }
     pub(super) fn timed_boundary(&self, end: i64) -> bool {
         self.schedule.timer.end.is_some_and(|v| v <= end)
+            || self.selection.is_some_and(|(_, limit)| limit <= end)
     }
 }
 
@@ -335,7 +348,7 @@ impl Player {
     }
     pub fn clock(&self) -> Timer {
         let f = self.control.flow.lock().unwrap();
-        if !f.ended && f.schedule.timer.deadline.is_some() {
+        if f.schedule.timer.deadline.is_some() && !f.schedule.timer.fired {
             f.schedule.timer
         } else {
             Timer::default()

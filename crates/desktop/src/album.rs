@@ -184,6 +184,7 @@ mod tests {
     fn book() -> Album {
         let version = Uuid::from_u128(1);
         Album {
+            favorite: None,
             item_id: Uuid::from_u128(2),
             title: "示例".into(),
             authors: vec![],

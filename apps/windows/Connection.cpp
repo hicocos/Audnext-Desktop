@@ -3,6 +3,7 @@
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -162,6 +163,20 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
+    } else if (p.navigate == "copy") {
+        try {
+            Windows::ApplicationModel::DataTransfer::DataPackage clipboard;
+            clipboard.SetText(winrt::to_hstring(p.note));
+            Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(clipboard);
+            LibraryNote().Text(L"链接已复制");
+        } catch (hresult_error const&) { LibraryNote().Text(L"无法写入剪贴板"); }
+    } else if (p.navigate == "playing") {
+        closeLibrary();
+        Request reopen;
+        reopen.action = Action::Reopen;
+        reopen.command = 1;
+        busy_ = true;
+        enqueue(std::move(reopen));
     } else renderLibrary(p);
 }
 

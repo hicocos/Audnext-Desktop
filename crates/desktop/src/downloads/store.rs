@@ -495,6 +495,7 @@ mod tests {
 
     fn sample_album() -> Album {
         Album {
+            favorite: None,
             item_id: Uuid::new_v4(),
             media_version_id: Some(Uuid::new_v4()),
             title: "临时测试专辑".into(),

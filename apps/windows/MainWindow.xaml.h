@@ -62,6 +62,7 @@ private:
         bool more{};
         bool signedOut{};
         bool current{};
+        bool advanced{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -141,6 +142,7 @@ private:
     void resetAlbum();
     void addRows();
     void loadCover(uint32_t row, uint64_t serial);
+    static void copyAlbum(Result& result, AudReader* reader, AudAlbum* album);
     static Result media(AudReader* reader, Request const& job);
     std::vector<Microsoft::UI::Xaml::Controls::Image> covers_;
     std::vector<Microsoft::UI::Xaml::Controls::TextBlock> subtitles_;

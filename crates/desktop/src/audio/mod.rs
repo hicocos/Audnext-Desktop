@@ -49,6 +49,7 @@ struct Frame {
 #[derive(Default)]
 struct Flow {
     schedule: assist::Schedule,
+    selection: Option<(i64, i64)>,
     queue: VecDeque<Frame>,
     source: VecDeque<Frame>,
     marks: VecDeque<Mark>,
@@ -132,6 +133,7 @@ pub(crate) struct Settings {
     pub speed: u32,
     pub rule: audnext_site::skip::Rule,
     pub timer: assist::Timer,
+    pub selection: Option<(i64, i64)>,
 }
 
 impl Player {
@@ -155,6 +157,7 @@ impl Player {
             flow.buffering = true;
             flow.position = at.max(0);
             flow.percent = settings.speed;
+            flow.selection = settings.selection;
             flow.schedule = assist::Schedule::new(&edition.layout, settings.rule, settings.timer);
             flow.marks.reserve(64);
         }
@@ -182,7 +185,7 @@ impl Player {
                     }
                 } else if !flow.stop {
                     flow.ended = true;
-                    flow.position = duration;
+                    flow.position = flow.selection.map_or(duration, |(_, end)| end);
                 }
                 result
             })
@@ -192,6 +195,13 @@ impl Player {
             task: Some(task),
             duration,
         })
+    }
+    pub fn may_advance(&self) -> bool {
+        let f = self.control.flow.lock().unwrap();
+        f.ended && !f.schedule.timer.fired
+    }
+    pub fn selected(&self) -> Option<(i64, i64)> {
+        self.control.flow.lock().unwrap().selection
     }
     pub fn set_speed(&self, percent: u32) {
         self.control.flow.lock().unwrap().percent = percent;
@@ -583,12 +593,24 @@ impl Engine {
         Ok(())
     }
 
+    fn reached_limit(&self, at: i64) -> bool {
+        at >= self.edition.layout.duration_ms
+            || self
+                .c
+                .state
+                .flow
+                .lock()
+                .unwrap()
+                .selection
+                .is_some_and(|(_, end)| at >= end)
+    }
+
     fn local_loop(&mut self, mut at: i64) -> Result<()> {
         loop {
             let result = self.local_track(at);
             let seek = self.take_seek()?;
             if let Some(dest) = seek {
-                if dest >= self.edition.layout.duration_ms {
+                if self.reached_limit(dest) {
                     return Ok(());
                 }
                 at = dest;
@@ -629,13 +651,13 @@ impl Engine {
             let result = self.window(&mut receipt);
             let seek = self.take_seek()?;
             let next = if let Some(at) = seek {
-                if at >= self.edition.layout.duration_ms {
+                if self.reached_limit(at) {
                     return Ok(());
                 }
                 at
             } else {
                 match result {
-                    Ok(end) if end >= self.edition.layout.duration_ms => return Ok(()),
+                    Ok(end) if self.reached_limit(end) => return Ok(()),
                     Ok(end) => end,
                     Err(e) => return Err(e),
                 }

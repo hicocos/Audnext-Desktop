@@ -90,6 +90,19 @@ void MainWindow::addRows() {
     if (!rows_.empty()) BookList().ScrollIntoView(items.GetAt(0));
 }
 
+void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
+    result.album.title = aud_album_text(album, 0);
+    result.album.credits = aud_album_text(album, 1);
+    result.album.summary = aud_album_text(album, 2);
+    result.album.restriction = aud_album_text(album, 3);
+    result.album.duration = aud_album_duration(album);
+    for (uint32_t i = 0; i < aud_album_count(album); ++i) {
+        result.album.chapters.push_back({aud_album_chapter(album, i), aud_album_offset(album, i)});
+    }
+    result.album.artwork = copyImage(aud_album_cover(album));
+    result.current = aud_reader_is_current(reader) != 0;
+}
+
 MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
     Result result;
     auto fail = [&]() {
@@ -107,16 +120,8 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{
             job.action == Action::Reopen ? aud_reader_reopen(reader) : aud_reader_album(reader, job.item.c_str()), aud_album_free};
         if (!a) { fail(); return result; }
-        result.album.title = aud_album_text(a.get(), 0);
-        result.album.credits = aud_album_text(a.get(), 1);
-        result.album.summary = aud_album_text(a.get(), 2);
-        result.album.restriction = aud_album_text(a.get(), 3);
-        result.album.duration = aud_album_duration(a.get());
-        for (uint32_t i = 0; i < aud_album_count(a.get()); ++i) {
-            result.album.chapters.push_back({aud_album_chapter(a.get(), i), aud_album_offset(a.get(), i)});
-        }
-        result.album.artwork = copyImage(aud_album_cover(a.get()));
-        result.current = aud_reader_is_current(reader) != 0;
+        copyAlbum(result, reader, a.get());
+        if (job.command == 1) result.audio = aud_reader_status(reader);
         return result;
     }
     if (job.action == Action::Chapter && !aud_reader_chapter(reader, job.at, job.probe)) {
@@ -128,6 +133,18 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
     } else {
         result.audio = aud_reader_status(reader);
         if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
+        else if (result.audio.state == 4) {
+            int changed = aud_reader_advance(reader);
+            if (changed < 0) fail();
+            else if (changed > 0) {
+                std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{aud_reader_playing(reader), aud_album_free};
+                if (!a) { fail(); return result; }
+                copyAlbum(result, reader, a.get());
+                result.advanced = true;
+                result.rule = aud_reader_skip(reader);
+                result.audio = aud_reader_status(reader);
+            }
+        }
     }
     return result;
 }
@@ -347,6 +364,7 @@ void MainWindow::leaveAlbum() {
 void MainWindow::displayAlbum(Result const& result) {
     album_ = result.album;
     showRule(result.rule);
+    Bookmarks().Visibility(!offline_ && result.rule.state >= 0 ? Visibility::Visible : Visibility::Collapsed);
     follows_ = result.current && activePlayer();
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);

@@ -53,6 +53,11 @@ impl Command {
         self.arg = a;
         self
     }
+    pub fn prompt(mut self, label: &str, value: &str) -> Self {
+        self.prompt = label.into();
+        self.value = value.into();
+        self
+    }
     pub fn confirm(mut self, c: &str) -> Self {
         self.confirm = c.into();
         self
@@ -172,6 +177,7 @@ impl Reader {
         }
         let p = match action {
             op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,
+            "order.start" => self.start_order(key, arg)?,
             "accounts" => self.accounts(None)?,
             "accounts.remove" => self.accounts(Some(key))?,
             "network" => {
@@ -188,7 +194,7 @@ impl Reader {
                     })
                 })?
             }
-            _ => return Err("此操作暂不可用"),
+            _ => self.library_panel(action, key, value, arg)?,
         };
         serde_json::to_string(&p).map_err(|_| "无法显示内容")
     }

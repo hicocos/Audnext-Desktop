@@ -35,6 +35,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let shelf = Shelf()
     private let body = NSView()
     private lazy var libraryTools = LibraryPanel(shelf)
+    private lazy var readingTools = NSButton(title: "我的收听", target: self, action: #selector(openLibrary))
     private lazy var bell = NSButton(title: "消息", target: self, action: #selector(openInbox))
     private var announcementFirst = false
     private var notifications: Task<Void, Never>?
@@ -162,6 +163,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         player.display = { [weak self] value in
             self?.panel?.report(value)
             self?.updateTransport()
+        }
+        player.tools = { [weak self] action in
+            guard let self else { return }
+            self.libraryTools.show(self.window, action: action)
+        }
+        player.changed = { [weak self] fromTools in
+            guard let self, fromTools || self.panel?.follows == true else { return }
+            self.panel?.cancelTasks()
+            self.panel?.removeFromSuperview()
+            self.panel = nil
+            self.loadAlbum(nil)
         }
         player.failure = { [weak self] error in self?.playbackFailed(error) }
         player.showMini = { [weak self] in self?.openMini() }
@@ -428,11 +440,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
+        libraryTools.navigate = { [weak self] data in
+            guard let self else { return }
+            if data.navigate == "playing" { self.player.command(-3) }
+        }
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
         libraryTools.dismissed = { [weak self] in self?.monitorBadge() }
         bell.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "消息中心")
         bell.imagePosition = .imageLeading
-        let headerTools = NSStackView(views: [syncButton, bell, accountButton])
+        let headerTools = NSStackView(views: [syncButton, readingTools, bell, accountButton])
         let views: [NSView] = [heading, identity, sections, search, filterButton, headerTools, exitButton, scroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -605,6 +621,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
         self.demo = demo
         self.offline = offline
+        readingTools.isHidden = demo
         bell.isHidden = demo || offline
         bell.title = "消息"
         announcementFirst = false
@@ -1167,6 +1184,9 @@ extension ShelfWindow {
 }
 
 extension ShelfWindow {
+    @objc private func openLibrary() {
+        libraryTools.show(window, action: "tools")
+    }
     @objc private func openInbox() {
         libraryTools.show(window, action: announcementFirst ? "inbox.announcement" : "inbox")
     }

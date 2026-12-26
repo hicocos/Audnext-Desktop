@@ -206,7 +206,7 @@ void MainWindow::enqueue(Request job) {
     {
         std::lock_guard lock{mutex_};
         if (job.action == Action::Control || job.action == Action::Speed ||
-            job.action == Action::Sync || job.action == Action::SleepTimer) {
+            job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel) {
             job.serial = serial_;
             transportPending_.push_back(std::move(job));
         } else {
@@ -314,6 +314,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     searchPending_ = false;
     demo_ = demo;
     offline_ = offline;
+    ReadingTools().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     InboxButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     InboxBadge().Text(L"消息");
     NoticeDot().Visibility(Visibility::Collapsed);
@@ -634,6 +635,12 @@ void MainWindow::display(Request const& job, Result const& result) {
             Status().Text(winrt::to_hstring(result.error));
             return;
         }
+        if (job.action == Action::Reopen && job.command == 1) {
+            audio_ = result.audio;
+            playing_ = result.album;
+            NowCover().Source(nullptr);
+            if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
+        }
         displayAlbum(result);
         return;
     }
@@ -648,9 +655,13 @@ void MainWindow::display(Request const& job, Result const& result) {
             } else Status().Text(winrt::to_hstring(result.error));
             return;
         }
-        if (job.action == Action::Play || job.action == Action::Chapter) {
-            playing_ = album_;
-            follows_ = true;
+        if (job.action == Action::Play || job.action == Action::Chapter || result.advanced) {
+            if (result.advanced && result.current && follows_) {
+                audio_ = result.audio;
+                displayAlbum(result);
+            }
+            playing_ = result.advanced ? result.album : album_;
+            if (!result.advanced) follows_ = true;
             NowCover().Source(nullptr);
             NowFallback().Visibility(playing_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
             if (!playing_.artwork.empty()) showImage(NowCover(), playing_.artwork);

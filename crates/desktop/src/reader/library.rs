@@ -1,0 +1,589 @@
+use super::{
+    inbox::when,
+    panels::{Command as Cmd, Entry, Panel},
+    sequence::{Order, Target},
+    *,
+};
+use audnext_site::{
+    library::Favorite,
+    media::{Layout, Point, Track},
+    sync,
+};
+use serde_json::Value;
+pub(super) const STALE: &str = "专辑或音轨已变化，请刷新后重试";
+pub(super) fn id(value: &str) -> Result<Uuid> {
+    value
+        .parse()
+        .ok()
+        .filter(|v: &Uuid| !v.is_nil())
+        .ok_or(INVALID_PAGE)
+}
+pub(super) fn clock(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+fn duration(ms: i64) -> String {
+    let s = ms / 1000;
+    if s < 60 {
+        format!("{s} 秒")
+    } else if s < 3600 {
+        format!("{} 分 {} 秒", s / 60, s % 60)
+    } else {
+        format!("{} 小时 {} 分", s / 3600, s / 60 % 60)
+    }
+}
+fn point(layout: &Layout, at: i64) -> Result<Point> {
+    let p = album::timeline(layout)?.position(at);
+    Ok(Point {
+        media_version_id: layout.media_version_id,
+        track_id: Uuid::from_u128(p.track_id),
+        book_ms: p.book_ms,
+        track_ms: p.track_ms,
+    })
+}
+fn track_label(t: &Track) -> String {
+    t.label
+        .clone()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| format!("音频 · {}", clock(t.offset_ms)))
+}
+fn from_favorite(f: &Favorite) -> Option<Target> {
+    (f.playable && f.item.media_version_id == Some(f.media_version_id)).then(|| Target {
+        item: f.item.item_id,
+        version: Some(f.media_version_id),
+        track: Some(f.track.clone()),
+    })
+}
+impl Reader {
+    pub(super) fn album_context(&self) -> Result<(Uuid, Uuid)> {
+        let e = self.edition.as_ref().ok_or(STALE)?;
+        Ok((e.item, e.layout.media_version_id))
+    }
+    pub(super) fn current_at(&mut self) -> Result<i64> {
+        if !self.current_selected() {
+            return Err("请先播放当前专辑");
+        }
+        let status = self.status()?;
+        if !(1..=3).contains(&status.state) {
+            return Err("请先播放当前专辑");
+        }
+        Ok(status.position)
+    }
+    pub(super) fn verify_album(&self, key: &str) -> Result<Uuid> {
+        let (item, version) = self.album_context()?;
+        if key != format!("{item}/{version}") {
+            return Err(STALE);
+        }
+        Ok(item)
+    }
+    pub(super) fn library_panel(
+        &mut self,
+        op: &str,
+        key: &str,
+        value: &str,
+        arg: i64,
+    ) -> Result<Panel> {
+        self.discard_expired();
+        if !self.active() {
+            return Err(SIGN_IN);
+        }
+        match op {
+            "tools" => self.reader_tools(),
+            "album.tools" | "album.save" | "album.done" | "track.save" => {
+                self.album_tools(op, key, arg)
+            }
+            "marks" | "marks.add" | "marks.edit" | "marks.delete" => {
+                self.marks(op, key, value, arg)
+            }
+            "history" => self.history(key),
+            "listen" => self.footprint(arg),
+            "exact" => {
+                self.verify_album(key)?;
+                let end = self.edition.as_ref().ok_or(STALE)?.layout.duration_ms;
+                if !(0..end).contains(&arg) {
+                    return Err(STALE);
+                }
+                if self.current_selected() && self.status().is_ok_and(|s| matches!(s.state, 1..=3))
+                {
+                    self.control(3, arg)?;
+                } else {
+                    self.start(arg, false)?;
+                }
+                Ok(Panel {
+                    navigate: "playing".into(),
+                    ..Panel::default()
+                })
+            }
+            "tracks" | "tracks.albums" | "tracks.album" | "tracks.remove" => {
+                self.tracks(op, key, value)
+            }
+            "share" => {
+                let item = self.verify_album(key)?;
+                let origin = self.online(async |s| Ok(s.identity().0.to_string()))?;
+                let mut url = format!("{origin}/app/#/reader/book/{item}");
+                if arg >= 0 {
+                    let version = self.album_context()?.1;
+                    url.push_str(&format!("?at_ms={arg}&version={version}"));
+                }
+                Ok(Panel {
+                    navigate: "copy".into(),
+                    note: url,
+                    ..Panel::default()
+                })
+            }
+            _ => Err("该功能暂不可用"),
+        }
+    }
+    fn reader_tools(&mut self) -> Result<Panel> {
+        let mut p = Panel {
+            title: "我的收听".into(),
+            ..Panel::default()
+        };
+        if !self.offline {
+            let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
+            if supported {
+                p.rows.push(Entry {
+                    title: "收藏音频".into(),
+                    info: "只播放加入收藏的单集，可按专辑查看。".into(),
+                    actions: vec![
+                        Cmd::new("全部音频", "tracks"),
+                        Cmd::new("按专辑", "tracks.albums"),
+                    ],
+                    ..Entry::default()
+                });
+            }
+            p.rows.push(Entry {
+                title: "收听足迹".into(),
+                info: "查看已同步的收听时长、书目和每日记录。".into(),
+                actions: vec![
+                    Cmd::new("今天", "listen").arg(1),
+                    Cmd::new("近 7 天", "listen").arg(7),
+                    Cmd::new("近 30 天", "listen").arg(30),
+                ],
+                ..Entry::default()
+            });
+            p.rows.push(Entry {
+                title: "消息中心".into(),
+                actions: vec![
+                    Cmd::new("站内消息", "inbox"),
+                    Cmd::new("站点公告", "inbox.announcement"),
+                ],
+                ..Entry::default()
+            });
+        }
+        Ok(p)
+    }
+
+    fn tracks(&mut self, op: &str, key: &str, cursor: &str) -> Result<Panel> {
+        let mut p = Panel {
+            title: "收藏音频".into(),
+            actions: vec![
+                Cmd::new("全部音频", "tracks"),
+                Cmd::new("按专辑", "tracks.albums"),
+            ],
+            ..Panel::default()
+        };
+        if op == "tracks.albums" {
+            let groups = self.online(async |s| s.favorite_albums(key).await)?;
+            for g in groups.items {
+                p.rows.push(Entry {
+                    title: g.item.title,
+                    info: format!("收藏了 {} 条音频", g.track_count),
+                    actions: vec![Cmd::new("查看单集", "tracks.album").key(g.item.item_id)],
+                    ..Entry::default()
+                })
+            }
+            if let Some(next) = groups.next_cursor {
+                p.actions.push(Cmd::new("下一页", op).key(next));
+            }
+        } else {
+            let mut filter = None;
+            if op == "tracks.remove" {
+                let (i, t) = key.split_once('/').ok_or(INVALID_PAGE)?;
+                self.online(async |s| s.favorite_track(id(i)?, id(t)?, false).await)?;
+                p.note = "已取消音频收藏".into();
+            } else if op == "tracks.album" {
+                filter = Some(id(key)?);
+            }
+            let page = self.online(async |s| s.favorites(filter, cursor).await)?;
+            let order = Order {
+                targets: page.items.iter().filter_map(from_favorite).collect(),
+                cursor: page.next_cursor.clone().map(|next| (filter, next)),
+            };
+            let valid = !order.targets.is_empty();
+            let ticket = self.sequence.prepare(order);
+            if valid {
+                p.actions
+                    .push(Cmd::new("全部连播", "order.start").key(ticket));
+            }
+            if let Some(next) = page.next_cursor {
+                let mut c = Cmd::new(
+                    "下一页",
+                    if filter.is_some() {
+                        "tracks.album"
+                    } else {
+                        "tracks"
+                    },
+                );
+                c.value = next;
+                if let Some(i) = filter {
+                    c.key = i.to_string()
+                }
+                p.actions.push(c);
+            }
+            let mut at = 0;
+            for f in page.items {
+                let mut actions = vec![];
+                let available = from_favorite(&f).is_some();
+                if available {
+                    actions.push(Cmd::new("从这里连播", "order.start").key(ticket).arg(at));
+                    at += 1;
+                }
+                actions.push(
+                    Cmd::new("取消收藏", "tracks.remove")
+                        .key(format!("{}/{}", f.item.item_id, f.track.track_id))
+                        .confirm("从音频收藏中移除这一集？整本专辑的收藏不受影响。"),
+                );
+                p.rows.push(Entry {
+                    title: track_label(&f.track),
+                    info: format!(
+                        "{}  ·  {}  ·  {}",
+                        f.item.title,
+                        duration(f.track.duration_ms),
+                        if available {
+                            when(&f.added_at)
+                        } else {
+                            "已失效".into()
+                        }
+                    ),
+                    actions,
+                    ..Entry::default()
+                });
+            }
+        }
+        if p.rows.is_empty() && p.note.is_empty() {
+            p.note = "还没有收藏的单集。可在播放时收藏当前音频。".into();
+        }
+        Ok(p)
+    }
+
+    fn album_tools(&mut self, op: &str, key: &str, arg: i64) -> Result<Panel> {
+        let (item, version) = self.album_context()?;
+        let token = format!("{item}/{version}");
+        let saved_at = self.current_at().ok();
+        let mut p = Panel {
+            title: "专辑与收听".into(),
+            ..Panel::default()
+        };
+        if self.offline {
+            p.note = "当前为离线模式，联网后可使用同步书签和音频收藏。".into();
+            return Ok(p);
+        }
+        let active_track = saved_at.and_then(|at| {
+            self.edition
+                .as_ref()?
+                .layout
+                .tracks
+                .iter()
+                .find(|t| at >= t.offset_ms && at < t.offset_ms + t.duration_ms)
+                .cloned()
+        });
+        match op {
+            "album.save" => {
+                self.verify_album(key)?;
+                self.online(async |s| s.set_favorite(item, arg == 1).await)?;
+                self.browse.clear_pages();
+                p.note = if arg == 1 {
+                    "专辑已加入收藏"
+                } else {
+                    "已取消专辑收藏"
+                }
+                .into();
+            }
+            "album.done" => {
+                let (album, done) = key.split_once(':').ok_or(STALE)?;
+                self.verify_album(album)?;
+                self.online(async |s| s.completion(item, Some((arg, done == "1"))).await)
+                    .map_err(revision)?;
+                self.browse.clear_pages();
+                p.note = "完听状态已更新".into();
+            }
+            "track.save" => {
+                let (album, t) = key.split_once(':').ok_or(STALE)?;
+                self.verify_album(album)?;
+                let track = id(t)?;
+                if active_track.as_ref().is_none_or(|t| t.track_id != track) {
+                    return Err(STALE);
+                }
+                self.online(async |s| s.favorite_track(item, track, arg == 1).await)?;
+                p.note = if arg == 1 {
+                    "已收藏当前音频"
+                } else {
+                    "已取消音频收藏"
+                }
+                .into();
+            }
+            _ => {}
+        }
+        let (favorite, done, tracks) = self.online(async |s| {
+            let album = s.album(item).await?;
+            if album.media_version_id != Some(version) || !album.permissions.play {
+                return Err(STALE);
+            }
+            let done = s.completion(item, None).await.ok();
+            let tracks = if active_track.is_some() && s.rules().track_favorites {
+                s.favorite_tracks(item).await.ok()
+            } else {
+                None
+            };
+            Ok((album.favorite, done, tracks))
+        })?;
+        if let Some(t) = active_track {
+            let mut row = Entry {
+                title: track_label(&t),
+                info: format!("正在收听  ·  {}", clock(saved_at.unwrap_or_default())),
+                ..Entry::default()
+            };
+            if let Some(tracks) = tracks.filter(|v| v.media_version_id == Some(version)) {
+                let saved = tracks.track_ids.contains(&t.track_id);
+                row.actions.push(
+                    Cmd::new(
+                        if saved {
+                            "♥ 已收藏音频"
+                        } else {
+                            "♡ 收藏音频"
+                        },
+                        "track.save",
+                    )
+                    .key(format!("{token}:{}", t.track_id))
+                    .arg(i64::from(!saved)),
+                );
+            }
+            let at = saved_at.unwrap_or_default();
+            row.actions.push(
+                Cmd::new("添加书签", "marks.add")
+                    .key(&token)
+                    .arg(at)
+                    .prompt("记录当前位置，可填写备注", ""),
+            );
+            row.actions
+                .push(Cmd::new("复制进度链接", "share").key(&token).arg(at));
+            p.rows.push(row);
+        }
+        let mut actions = vec![
+            Cmd::new("书签", "marks"),
+            Cmd::new("收听明细", "history"),
+            Cmd::new("复制书籍链接", "share").key(&token).arg(-1),
+        ];
+        if let Some(saved) = favorite {
+            actions.push(
+                Cmd::new(
+                    if saved {
+                        "取消专辑收藏"
+                    } else {
+                        "收藏整本专辑"
+                    },
+                    "album.save",
+                )
+                .key(&token)
+                .arg(i64::from(!saved)),
+            );
+        }
+        if let Some(done) = done {
+            actions.push(
+                Cmd::new(
+                    if done.completed {
+                        "取消已听完"
+                    } else {
+                        "标记已听完"
+                    },
+                    "album.done",
+                )
+                .key(format!("{token}:{}", i32::from(!done.completed)))
+                .arg(done.revision),
+            );
+        }
+        p.rows.push(Entry {
+            title: self.selected.as_ref().ok_or(STALE)?.album.title.clone(),
+            actions,
+            ..Entry::default()
+        });
+        Ok(p)
+    }
+
+    fn marks(&mut self, op: &str, key: &str, value: &str, arg: i64) -> Result<Panel> {
+        let (item, version) = self.album_context()?;
+        let token = format!("{item}/{version}");
+        let mut p = Panel {
+            title: "本书书签".into(),
+            actions: vec![Cmd::new("刷新", "marks")],
+            ..Panel::default()
+        };
+        if op == "marks.add" {
+            self.verify_album(key)?;
+            let layout = &self.edition.as_ref().ok_or(STALE)?.layout;
+            if !(0..layout.duration_ms).contains(&arg) {
+                return Err(STALE);
+            }
+            let point = point(layout, arg)?;
+            self.online(async |s| s.add_mark(item, point, value.trim()).await)?;
+            p.note = format!("书签已保存至 {}", clock(arg));
+        } else if op == "marks.edit" || op == "marks.delete" {
+            let (album, mark) = key.split_once(':').ok_or(STALE)?;
+            self.verify_album(album)?;
+            self.online(async |s| {
+                s.edit_mark(
+                    item,
+                    id(mark)?,
+                    arg,
+                    (op == "marks.edit").then_some(value.trim()),
+                )
+                .await
+            })
+            .map_err(revision)?;
+            p.note = "书签已更新".into();
+        }
+        if let Ok(at) = self.current_at() {
+            p.actions.push(
+                Cmd::new("添加书签", "marks.add")
+                    .key(&token)
+                    .arg(at)
+                    .prompt(&format!("在 {} 处添加备注，可留空", clock(at)), ""),
+            );
+        }
+        let cursor = if op == "marks" { key } else { "" };
+        let marks = self.online(async |s| s.bookmarks(item, cursor).await)?;
+        if let Some(next) = marks.next_cursor {
+            p.actions.push(Cmd::new("下一页", "marks").key(next));
+        }
+        for m in marks.items {
+            let target = format!("{token}:{}", m.bookmark_id);
+            let at = m.position.book_ms;
+            let mut actions = vec![];
+            let available = self.edition.as_ref().is_some_and(|e| {
+                at < e.layout.duration_ms && point(&e.layout, at).is_ok_and(|v| v == m.position)
+            });
+            if available {
+                actions.push(Cmd::new("定位到这里", "exact").key(&token).arg(at));
+            }
+            actions.push(
+                Cmd::new("编辑备注", "marks.edit")
+                    .key(&target)
+                    .arg(m.revision)
+                    .prompt("最多 2048 个字符", &m.note),
+            );
+            actions.push(
+                Cmd::new("删除", "marks.delete")
+                    .key(target)
+                    .arg(m.revision)
+                    .confirm("从当前账号永久删除这条书签？"),
+            );
+            p.rows.push(Entry {
+                title: clock(at),
+                info: when(&m.updated_at)
+                    + if available {
+                        ""
+                    } else {
+                        " · 媒体版本已变更"
+                    },
+                detail: m.note,
+                actions,
+                ..Entry::default()
+            })
+        }
+        if p.rows.is_empty() && p.note.is_empty() {
+            p.note = "本书暂无书签".into()
+        }
+        Ok(p)
+    }
+
+    fn history(&mut self, cursor: &str) -> Result<Panel> {
+        let (item, version) = self.album_context()?;
+        let list = self.online(async |s| s.history(item, cursor).await)?;
+        let mut p = Panel {
+            title: "本书收听明细".into(),
+            note: "同步到站点的实际听时，不含跳过的部分。".into(),
+            actions: vec![Cmd::new("最新记录", "history")],
+            ..Panel::default()
+        };
+        if let Some(next) = list.next_cursor {
+            p.actions.push(Cmd::new("更早记录", "history").key(next));
+        }
+        for r in list.items {
+            let pos = r.interval_start;
+            let mut actions = vec![];
+            if pos.media_version_id == version && pos.book_ms >= 0 {
+                actions.push(
+                    Cmd::new("回听", "exact")
+                        .key(format!("{item}/{version}"))
+                        .arg(pos.book_ms),
+                );
+            }
+            p.rows.push(Entry {
+                title: format!("{} → {}", clock(pos.book_ms), clock(r.position.book_ms)),
+                info: format!(
+                    "{}  ·  收听 {}",
+                    when(&r.committed_at),
+                    duration(r.listened_ms)
+                ),
+                actions,
+                ..Entry::default()
+            })
+        }
+        if p.rows.is_empty() {
+            p.note = "还没有已同步的收听记录".into()
+        }
+        Ok(p)
+    }
+
+    fn footprint(&mut self, arg: i64) -> Result<Panel> {
+        let days = if matches!(arg, 1 | 7 | 30) {
+            arg as u32
+        } else {
+            7
+        };
+        let r = self.online(async |s| s.listening(days, "Asia/Shanghai").await)?;
+        let n = |v: &Value, field: &str| v[field].as_i64().unwrap_or_default();
+        let mut p = Panel {
+            title: "收听足迹".into(),
+            note: format!("{} 起的 {} 天  ·  北京时间", r.start_date, days),
+            actions: vec![
+                Cmd::new("今天", "listen").arg(1),
+                Cmd::new("近 7 天", "listen").arg(7),
+                Cmd::new("近 30 天", "listen").arg(30),
+            ],
+            ..Panel::default()
+        };
+        p.rows.push(Entry {
+            title: format!("累计收听 {}", duration(n(&r.totals, "listened_ms"))),
+            info: format!("共 {} 本", n(&r.totals, "books")),
+            ..Entry::default()
+        });
+        for (i, book) in r.top.iter().take(8).enumerate() {
+            p.rows.push(Entry {
+                title: format!("{}   {}", i + 1, book["title"].as_str().unwrap_or("未命名")),
+                info: duration(n(book, "listened_ms")),
+                ..Entry::default()
+            });
+        }
+        for day in r.series.iter().rev() {
+            p.rows.push(Entry {
+                title: day["label"].as_str().unwrap_or("").into(),
+                info: format!(
+                    "{}  ·  {} 本",
+                    duration(n(day, "listened_ms")),
+                    n(day, "books")
+                ),
+                ..Entry::default()
+            });
+        }
+        Ok(p)
+    }
+}
+pub(super) fn revision(e: &'static str) -> &'static str {
+    if e == sync::CHANGED {
+        "其他设备已修改此内容，请刷新后再编辑"
+    } else {
+        e
+    }
+}

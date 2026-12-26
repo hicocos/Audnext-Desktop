@@ -615,3 +615,16 @@ unsafe extern "C" fn aud_network_changed(addresses: *const c_char) {
 extern "C" fn aud_network_generation() -> u64 {
     audnext_site::lan::generation()
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_advance(client: Option<&mut Client>) -> i32 {
+    client
+        .and_then(|c| c.call(Reader::advance))
+        .map_or(-1, i32::from)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_playing(client: Option<&mut Client>) -> *mut Album {
+    client
+        .and_then(|c| c.call(|r| r.playing_album()))
+        .map_or(null_mut(), export_album)
+}

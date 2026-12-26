@@ -85,6 +85,10 @@ typedef struct AudImage AudImage;
 AudAlbum *aud_reader_album(AudReader *reader, const char *item_id);
 // Browsing and search leave the current player running. Reopen the current
 // playback snapshot in the detail view without starting another session.
+// After a natural end, open the next valid entry of an explicit collection.
+// Returns -1 on failure, 0 when finished, 1 when a new item has started.
+int32_t aud_reader_advance(AudReader *reader);
+AudAlbum *aud_reader_playing(AudReader *reader); // copy without changing the browsing selection
 AudAlbum *aud_reader_reopen(AudReader *reader);
 int32_t aud_reader_is_current(const AudReader *reader);
 const char *aud_album_text(const AudAlbum *album, uint32_t field); // 0 title, 1 credits, 2 summary, 3 play restriction

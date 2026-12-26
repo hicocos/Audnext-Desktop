@@ -3,6 +3,7 @@ mod books;
 pub mod download;
 pub mod inbox;
 pub mod lan;
+pub mod library;
 pub mod media;
 mod session;
 pub mod skip;

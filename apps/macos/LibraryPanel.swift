@@ -110,7 +110,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 try Task.checkCancellation()
                 guard let self else { return }
                 running = false
-                if !data.navigate.isEmpty {
+                if data.navigate == "copy" {
+                    NSPasteboard.general.clearContents()
+                    note.stringValue = NSPasteboard.general.setString(data.note, forType: .string) ? "链接已复制" : "无法写入剪贴板"
+                } else if !data.navigate.isEmpty {
                     dismiss()
                     navigate(data)
                 } else { render(data) }

@@ -20,6 +20,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let controller: PlaybackController
     private(set) var follows: Bool
     private lazy var mini = NSButton(title: "迷你播放器", target: self, action: #selector(showMini))
+    private lazy var more = NSButton(title: "更多", target: self, action: #selector(moreTools))
+    private lazy var marks = NSButton(title: "书签", target: self, action: #selector(bookmarks))
     private lazy var timer = SleepButton(controller, iconOnly: false)
     private lazy var skip = SkipButton(shelf, album: album, offline: offline)
     private var current: Int64 = 0
@@ -170,7 +172,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let actions = NSStackView(views: [save, remove])
         actions.setHuggingPriority(.required, for: .horizontal)
         save.imagePosition = .imageLeading
-        let tools = NSStackView(views: [back, mini, timer, skip])
+        more.toolTip = "收藏音频、分享与本书收听明细"
+        marks.isHidden = offline || album.rule.state < 0
+        let tools = NSStackView(views: [back, mini, timer, skip, marks, more])
         let views: [NSView] = [tools, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
                                heading, scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
@@ -374,6 +378,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.toolTip = status.stringValue
     }
 
+    @objc private func moreTools() { controller.tools("album.tools") }
+    @objc private func bookmarks() { controller.tools("marks") }
     @objc private func showMini() { controller.showMini() }
 
     func report(_ value: AudStatus) {

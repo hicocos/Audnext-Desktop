@@ -1,7 +1,9 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 mod browse;
 mod inbox;
+mod library;
 mod panels;
+mod sequence;
 use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},
@@ -175,6 +177,7 @@ pub(crate) struct Reader {
     player: Option<Player>,
     pages: Pages,
     browse: browse::Browse,
+    sequence: sequence::Sequence,
 }
 
 impl Reader {
@@ -196,6 +199,7 @@ impl Reader {
             player: None,
             pages: Pages::default(),
             browse: browse::Browse::default(),
+            sequence: Default::default(),
         })
     }
 
@@ -510,6 +514,9 @@ impl Reader {
             });
             return Ok((detail, cover));
         }
+        self.online_album(id)
+    }
+    fn online_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
         let result = self.rt.block_on(async {
             let mut s = session.lock().await;
@@ -629,6 +636,14 @@ impl Reader {
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
+        self.start_selection(at, probe, None)
+    }
+    fn start_selection(
+        &mut self,
+        at: i64,
+        probe: bool,
+        selection: Option<(i64, i64)>,
+    ) -> Result<()> {
         self.discard_expired();
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let rule = self.skip_info()?.rule();
@@ -666,7 +681,12 @@ impl Reader {
             at,
             probe,
             log,
-            crate::audio::Settings { speed, rule, timer },
+            crate::audio::Settings {
+                speed,
+                rule,
+                timer,
+                selection,
+            },
         )?);
         self.browse.clear_pages();
         self.playing = Some(selected);
@@ -755,6 +775,15 @@ impl Reader {
         if action == 0 {
             return self.stop();
         }
+        if action == 3
+            && self
+                .player
+                .as_ref()
+                .and_then(Player::selected)
+                .is_some_and(|(start, end)| at < start || at >= end)
+        {
+            self.sequence.clear();
+        }
         self.player
             .as_ref()
             .ok_or("当前没有播放任务")?
@@ -780,6 +809,7 @@ impl Reader {
     fn stop(&mut self) -> Result<()> {
         self.browse.clear_pages();
         self.playing = None;
+        self.sequence.clear();
         if let Some(player) = self.player.take() {
             let result = player.stop();
             if let Some(service) = &self.sync {
@@ -803,6 +833,7 @@ impl Reader {
             self.edition = None;
             self.session = None;
             self.browse = Default::default();
+            self.sequence = Default::default();
             self.pages = Pages::default();
         }
     }
@@ -817,6 +848,7 @@ impl Reader {
         }
         self.offline = false;
         self.browse = Default::default();
+        self.sequence = Default::default();
         self.selected = None;
         self.sync.take();
         self.pages = Pages::default();

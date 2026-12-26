@@ -6,6 +6,9 @@ using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
 void MainWindow::setupLibrary() {
+    ReadingTools().Click([this](auto&&,auto&&) { requestPanel("tools"); });
+    Bookmarks().Click([this](auto&&,auto&&) { requestPanel("marks"); });
+    MoreTools().Click([this](auto&&,auto&&) { requestPanel("album.tools"); });
     InboxButton().Click([this](auto&&, auto&&) {
         requestPanel(announcementFirst_ ? "inbox.announcement" : "inbox");
     });
@@ -23,8 +26,8 @@ void MainWindow::closeLibrary() {
     LibraryTitle().Text(L"");
     LibraryNote().Text(L"");
     LibraryWait().IsActive(false);
-    Workspace().IsEnabled(true);
-    TransportBar().IsEnabled(true);
+    Workspace().IsHitTestVisible(true);
+    TransportBar().IsHitTestVisible(true);
     badgeDelay_ = 0;
 }
 void MainWindow::updateBadge(PanelData const& data) {
@@ -34,8 +37,8 @@ void MainWindow::updateBadge(PanelData const& data) {
     InboxBadge().Tag(box_value(true));
 }
 void MainWindow::renderLibrary(PanelData const& data) {
-    Workspace().IsEnabled(false);
-    TransportBar().IsEnabled(false);
+    Workspace().IsHitTestVisible(false);
+    TransportBar().IsHitTestVisible(false);
     LibraryOverlay().Visibility(Visibility::Visible);
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
@@ -66,7 +69,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
         Border card;
         card.CornerRadius({10,10,10,10});
         card.Padding({16,13,16,13});
-        card.Background(Application::Current().Resources().Lookup(box_value(hstring(L"CardBackgroundFillColorDefaultBrush"))).as<Media::Brush>());
+        card.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{18,110,130,170}));
         StackPanel content;
         content.Spacing(8);
         auto text = [&](std::string const& value, double size, double opacity) {
