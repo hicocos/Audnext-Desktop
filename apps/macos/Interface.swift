@@ -1,0 +1,178 @@
+import AppKit
+
+/// Shared tokens for the AppKit surfaces. Resolve colors in the appearance
+/// of the specific window (a dark player can sit beside a light library).
+@MainActor
+enum Palette {
+    static func color(_ rgb: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    private static func pair(_ day: Int, _ night: Int) -> NSColor {
+        let light = color(day), dark = color(night)
+        return NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    static let paper = pair(0xFFFFFF, 0x151C22)
+    static let rail = pair(0xF4F7F8, 0x10171D)
+    static let chip = pair(0xF0F4F6, 0x23303A)
+    static let ink = pair(0x142B38, 0xEFF5F7)
+    static let secondary = pair(0x536A76, 0xB0C0C7)
+    static let rule = pair(0xE4EBED, 0x2B3942)
+    static let line = pair(0xCFDCDF, 0x3E505B)
+    static let accent = pair(0x08786B, 0x5FD9BC)
+    static let soft = pair(0xD9F3EC, 0x15453F)
+    static let hover = pair(0xE7EFF1, 0x2C3D47)
+    static let primary = color(0x08786B)
+    static let primaryHover = color(0x065F56)
+    static let nightInk = color(0x103C48)
+    static let mint = color(0x97EBD7)
+}
+
+@MainActor
+enum Artwork {
+    private static var symbols: [String: NSImage] = [:]
+    static func icon(_ key: String, _ size: CGFloat = 17) -> NSImage? {
+        let id = key + "-" + String(describing: size)
+        if let stored = symbols[id] { return stored }
+        guard let path = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "Controls"),
+              let icon = NSImage(contentsOf: path) else { return nil }
+        icon.size = NSSize(width: size, height: size)
+        icon.isTemplate = true
+        symbols[id] = icon
+        return icon
+    }
+    static func image(_ name: String, ext: String = "jpg") -> NSImage? {
+        Bundle.main.url(forResource: name, withExtension: ext).flatMap { NSImage(contentsOf: $0) }
+    }
+    static func draw(_ icon: NSImage, rect: NSRect, color: NSColor, opacity: CGFloat = 1) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        context.setAlpha(opacity)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        context.setBlendMode(.sourceIn)
+        context.setFillColor(color.cgColor)
+        context.fill(rect)
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+}
+
+/// A real NSButton keeps keyboard activation, VoiceOver, tooltips and the
+/// native target/action path. Only its presentation is customized.
+@MainActor
+class DeskButton: NSButton {
+    enum Kind { case plain, soft, primary, light, glass, link, rail, round, main, inverse }
+    var kind: Kind = .plain { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var selected = false { didSet { needsDisplay = true } }
+    var glyph: String? { didSet { if glyph != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
+    var iconSize: CGFloat = 17 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var controlHeight: CGFloat = 34 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var inset: CGFloat = 13 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var gap: CGFloat = 7 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var radius: CGFloat = 9 { didSet { needsDisplay = true } }
+    var leading = false
+    var hovering = false { didSet { needsDisplay = true } }
+    private var tracking: NSTrackingArea?
+    init(title: String, target: AnyObject?, action: Selector?, kind: Kind = .plain, glyph: String? = nil,
+         height: CGFloat = 34, size: CGFloat = 13) {
+        super.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        self.kind = kind
+        self.glyph = glyph
+        controlHeight = height
+        setButtonType(.momentaryChange)
+        isBordered = false
+        font = .systemFont(ofSize: size, weight: .medium)
+        cell?.lineBreakMode = .byTruncatingTail
+        focusRingType = .exterior
+        if kind == .rail { leading = true; gap = 13; inset = 15; iconSize = 18 }
+        if kind == .link { inset = 5 }
+        if kind == .main || kind == .round || title.isEmpty { inset = 0 }
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+    override var intrinsicContentSize: NSSize {
+        let label = imagePosition == .imageOnly ? "" : title
+        let width = ceil((label as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 13)]).width)
+        let symbol = glyph != nil || (image != nil && imagePosition != .noImage)
+        return NSSize(width: label.isEmpty ? controlHeight : width + 2 * inset + (symbol ? iconSize + gap : 0) + 2,
+                      height: controlHeight)
+    }
+    private var outline: NSBezierPath {
+        let r = kind == .round || kind == .main ? bounds.height / 2 : min(bounds.height / 2, radius)
+        return NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
+    }
+    override func drawFocusRingMask() { outline.fill() }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func draw(_ dirtyRect: NSRect) {
+        let pressed = isEnabled && isHighlighted
+        let hot = isEnabled && (hovering || pressed)
+        var bg: NSColor = hot ? Palette.hover : .clear
+        var ink = Palette.ink
+        switch kind {
+        case .main, .primary:
+            bg = hot ? Palette.primaryHover : Palette.primary
+            ink = .white
+        case .light: bg = hot ? Palette.mint : .white; ink = Palette.nightInk
+        case .glass: bg = .white.withAlphaComponent(hot ? 0.25 : 0.13); ink = .white
+        case .inverse: bg = .white.withAlphaComponent(hot ? 0.22 : 0); ink = .white
+        case .soft: bg = hot ? Palette.hover : Palette.chip
+        case .link: ink = Palette.accent
+        case .rail: ink = selected ? Palette.accent : Palette.ink
+        case .plain, .round: ink = hot ? Palette.accent : Palette.secondary
+        }
+        if selected { bg = Palette.soft; ink = Palette.accent }
+        let alpha: CGFloat = isEnabled ? 1 : 0.42
+        bg.withAlphaComponent(bg.alphaComponent * alpha).setFill()
+        outline.fill()
+        if pressed { NSColor.black.withAlphaComponent(0.1).setFill(); outline.fill() }
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast && kind != .link {
+            ink.withAlphaComponent(0.7).setStroke()
+            outline.stroke()
+        }
+        let label = imagePosition == .imageOnly ? "" : title
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font ?? NSFont.systemFont(ofSize: 13), .paragraphStyle: paragraph,
+            .foregroundColor: ink.withAlphaComponent(alpha)
+        ]
+        let size = (label as NSString).size(withAttributes: attributes)
+        let symbol = glyph.flatMap { Artwork.icon($0, iconSize) } ?? (imagePosition == .noImage ? nil : image)
+        let occupied = symbol == nil ? 0 : iconSize + (label.isEmpty ? 0 : gap)
+        let padding = label.isEmpty ? 0 : inset
+        let left = leading ? padding : max(padding, floor((bounds.width - occupied - ceil(size.width)) / 2))
+        let baseline = bounds.midY + (pressed ? 1 : 0)
+        if let symbol {
+            Artwork.draw(symbol, rect: NSRect(x: left, y: floor(baseline - iconSize / 2),
+                         width: iconSize, height: iconSize), color: ink, opacity: alpha)
+        }
+        let start = left + occupied
+        if !label.isEmpty {
+            (label as NSString).draw(in: NSRect(x: start, y: floor(baseline - size.height / 2),
+                                    width: max(0, bounds.width - padding - start), height: ceil(size.height)),
+                                    withAttributes: attributes)
+        }
+    }
+}

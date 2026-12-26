@@ -91,18 +91,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let password = NSSecureTextField()
     private let lanMonitor = LANMonitor()
     private let saveAccount = NSButton(checkboxWithTitle: "记住账号", target: nil, action: nil)
-    private lazy var recentButton = NSButton(title: "最近使用", target: self, action: #selector(accounts))
+    private lazy var recentButton = DeskButton(title: "最近使用", target: self, action: #selector(accounts), kind: .link, glyph: "history", height: 24, size: 12)
     private lazy var profileButton = NSButton(title: "账号中心", target: self, action: #selector(myProfile))
     private lazy var accountButton = NSButton(title: "账号", target: self, action: #selector(accounts))
     private var lanConsent: (String, UInt64)?
     private let remember = NSButton(checkboxWithTitle: "下次自动登录", target: nil, action: nil)
-    private lazy var forget = NSButton(title: "清除自动登录", target: self, action: #selector(forgetLogin))
+    private lazy var forget = DeskButton(title: "清除自动登录", target: self, action: #selector(forgetLogin), kind: .link, glyph: nil, height: 26, size: 12)
     private let notice = NSTextField(wrappingLabelWithString: "")
-    private lazy var signIn = NSButton(title: "登录站点", target: self, action: #selector(login))
-    private lazy var local = NSButton(title: "离线书架", target: self, action: #selector(openOffline))
-    private lazy var accountAccess = NSButton(title: "注册·续期·找回", target: self, action: #selector(recoverAccount))
-    private lazy var startHelp = NSButton(title: "使用帮助", target: self, action: #selector(openGuide))
-    private lazy var sample = NSButton(title: "浏览示例书架", target: self, action: #selector(openDemo))
+    private lazy var signIn = DeskButton(title: "登录站点", target: self, action: #selector(login), kind: .primary, glyph: nil, height: 43, size: 15)
+    private lazy var local = DeskButton(title: "离线书架", target: self, action: #selector(openOffline), kind: .soft, glyph: "download", height: 36, size: 13)
+    private lazy var accountAccess = DeskButton(title: "注册·续期·找回", target: self, action: #selector(recoverAccount), kind: .link, glyph: nil, height: 27, size: 13)
+    private lazy var startHelp = DeskButton(title: "使用帮助", target: self, action: #selector(openGuide), kind: .plain, glyph: nil, height: 27, size: 13)
+    private lazy var sample = DeskButton(title: "浏览示例书架", target: self, action: #selector(openDemo), kind: .soft, glyph: "library", height: 36, size: 13)
     private let heading = NSTextField(labelWithString: "")
     private let identity = NSTextField(labelWithString: "")
     private let empty = NSTextField(wrappingLabelWithString: "")
@@ -226,7 +226,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         player.playerThemeChanged = { [weak self] in self?.updatePlayerTheme() }
         player.showMini = { [weak self] in self?.openMini() }
         player.showFull = { [weak self] in self?.expandPlayer() }
-        loginView.login = true
         for view in [loginView, browser] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
@@ -407,95 +406,105 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func layoutLogin() {
-        let logo = NSImageView()
-        if let url = Bundle.main.url(forResource: "Brand", withExtension: "png") {
-            logo.image = NSImage(contentsOf: url)
-        }
-        logo.imageScaling = .scaleProportionallyUpOrDown
-        logo.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        logo.heightAnchor.constraint(equalToConstant: 64).isActive = true
-        let title = NSTextField(labelWithString: "Audnext")
-        title.font = .systemFont(ofSize: 30, weight: .bold)
-        let caption = NSTextField(labelWithString: "登录同步收听进度，或打开本机下载。")
-        caption.textColor = .secondaryLabelColor
-        let brand = NSStackView(views: [title, caption])
-        brand.orientation = .vertical
-        brand.spacing = 4
-        brand.alignment = .leading
-        let header = NSStackView(views: [logo, brand])
-        header.spacing = 16
+        let coast = CoastView()
         let form = NSStackView()
+        let pane = NSView()
+        for view: NSView in [coast, pane, form] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            loginView.addSubview(view)
+        }
+        let logo = NSImageView()
+        logo.image = Artwork.image("Brand", ext: "png")
+        logo.imageScaling = .scaleProportionallyUpOrDown
+        let brand = NSTextField(labelWithString: "Audnext")
+        brand.font = .systemFont(ofSize: 24, weight: .bold)
+        brand.textColor = .white
+        let badge = NSStackView(views: [logo, brand])
+        badge.spacing = 9
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        coast.addSubview(badge)
         form.orientation = .vertical
         form.alignment = .leading
-        form.spacing = 8
-        form.addArrangedSubview(header)
-        form.setCustomSpacing(24, after: header)
-        for (field, label, hint) in [(site, "站点地址", "https://books.example.org"),
-                                     (user, "账号", "输入用户名"), (password, "密码", "输入密码")] {
-            field.placeholderString = hint
-            field.controlSize = .large
-            field.bezelStyle = .roundedBezel
-            field.font = .systemFont(ofSize: 15)
-            field.setAccessibilityLabel(label)
-            let labelView = NSTextField(labelWithString: label)
-            labelView.font = .systemFont(ofSize: 13, weight: .medium)
-            form.addArrangedSubview(labelView)
-            form.addArrangedSubview(field)
-            field.widthAnchor.constraint(equalToConstant: 360).isActive = true
-            form.setCustomSpacing(14, after: field)
+        form.spacing = 6
+        let formWidth = form.widthAnchor.constraint(equalToConstant: 370)
+        formWidth.priority = .defaultHigh
+        func append(_ view: NSView, _ gap: CGFloat = 6) {
+            form.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: form.widthAnchor).isActive = true
+            form.setCustomSpacing(gap, after: view)
+        }
+        func label(_ text: String) -> NSTextField {
+            let view = NSTextField(labelWithString: text)
+            view.textColor = Palette.ink
+            view.font = .systemFont(ofSize: 13, weight: .medium)
+            return view
+        }
+        let title = label("登录站点")
+        title.font = .systemFont(ofSize: 29, weight: .bold)
+        let caption = label("连接你的有声书站点，在不同设备间接着听。")
+        caption.textColor = Palette.secondary
+        append(title)
+        append(caption, 20)
+        recentButton.iconSize = 14
+        append(NSStackView(views: [label("站点地址"), NSView(), recentButton]), 3)
+        append(EntryField(site, name: "站点地址", hint: "https://books.example.org"), 12)
+        append(label("账号"))
+        append(EntryField(user, name: "账号", hint: "输入用户名"), 12)
+        append(label("密码"))
+        append(EntryField(password, name: "密码", hint: "输入密码"), 10)
+        for field in [site, user, password] {
+            field.target = self
+            field.action = #selector(loginReturn(_:))
         }
         remember.toolTip = "仅在个人电脑上启用。续期凭据由 macOS 钥匙串保护。"
+        saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
         forget.isHidden = true
-        forget.isBordered = false
-        forget.contentTintColor = .controlAccentColor
-        let choice = NSStackView(views: [remember, saveAccount, NSView(), recentButton])
-        choice.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        form.addArrangedSubview(choice)
-        form.setCustomSpacing(13, after: choice)
+        let choice = NSStackView(views: [saveAccount, remember, NSView(), forget])
+        choice.spacing = 12
+        append(choice, 14)
+        signIn.title = "登录"
         signIn.keyEquivalent = "\r"
-        signIn.controlSize = .large
-        local.controlSize = .large
-        local.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
-        local.imagePosition = .imageLeading
+        append(signIn, 10)
         local.toolTip = "打开上次登录账号已下载的专辑，无需连接站点"
-        let actions = NSStackView(views: [signIn, local])
-        actions.distribution = .fillEqually
-        actions.spacing = 10
-        actions.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        form.addArrangedSubview(actions)
-        notice.textColor = .secondaryLabelColor
+        let options = NSStackView(views: [local, sample])
+        options.distribution = .fillEqually
+        options.spacing = 10
+        append(options, 10)
+        startHelp.inset = 4
+        accountAccess.title = "注册 · 续期 · 找回密码"
+        accountAccess.toolTip = "填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"
+        append(NSStackView(views: [accountAccess, NSView(), startHelp]), 8)
+        notice.textColor = Palette.secondary
         notice.alignment = .center
         notice.font = .systemFont(ofSize: 12)
-        form.addArrangedSubview(notice)
-        notice.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        sample.isBordered = false
-        sample.contentTintColor = .controlAccentColor
-        startHelp.isBordered = false
-        startHelp.contentTintColor = .controlAccentColor
-        accountAccess.isBordered = false
-        accountAccess.contentTintColor = .controlAccentColor
-        accountAccess.toolTip = "填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"
-        let more = NSStackView(views: [sample, accountAccess, startHelp, forget])
-        form.addArrangedSubview(more)
-        saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
-        let card = NSBox()
-        card.boxType = .custom
-        card.cornerRadius = 20
-        card.borderColor = .separatorColor
-        card.borderWidth = 1
-        card.fillColor = .controlBackgroundColor
-        card.translatesAutoresizingMaskIntoConstraints = false
-        loginView.addSubview(card)
-        form.translatesAutoresizingMaskIntoConstraints = false
-        loginView.addSubview(form)
+        notice.preferredMaxLayoutWidth = 354
+        append(notice, 0)
+        let fitting = coast.widthAnchor.constraint(equalTo: loginView.widthAnchor, multiplier: 0.46)
+        fitting.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(equalTo: form.leadingAnchor, constant: -32),
-            card.trailingAnchor.constraint(equalTo: form.trailingAnchor, constant: 32),
-            card.topAnchor.constraint(equalTo: form.topAnchor, constant: -26),
-            card.bottomAnchor.constraint(equalTo: form.bottomAnchor, constant: 20),
-            form.centerXAnchor.constraint(equalTo: loginView.centerXAnchor),
-            form.centerYAnchor.constraint(equalTo: loginView.centerYAnchor)
+            logo.widthAnchor.constraint(equalToConstant: 44), logo.heightAnchor.constraint(equalToConstant: 44),
+            badge.leadingAnchor.constraint(equalTo: coast.leadingAnchor, constant: 28),
+            badge.topAnchor.constraint(equalTo: coast.topAnchor, constant: 26),
+            coast.leadingAnchor.constraint(equalTo: loginView.leadingAnchor),
+            coast.topAnchor.constraint(equalTo: loginView.topAnchor),
+            coast.bottomAnchor.constraint(equalTo: loginView.bottomAnchor),
+            fitting, formWidth,
+            pane.leadingAnchor.constraint(equalTo: coast.trailingAnchor),
+            pane.trailingAnchor.constraint(equalTo: loginView.trailingAnchor),
+            pane.topAnchor.constraint(equalTo: loginView.topAnchor),
+            pane.bottomAnchor.constraint(equalTo: loginView.bottomAnchor),
+            pane.widthAnchor.constraint(greaterThanOrEqualToConstant: 414),
+            form.centerYAnchor.constraint(equalTo: pane.centerYAnchor),
+            form.centerXAnchor.constraint(equalTo: pane.centerXAnchor),
+            form.leadingAnchor.constraint(greaterThanOrEqualTo: pane.leadingAnchor, constant: 22)
         ])
+    }
+
+    @objc private func loginReturn(_ sender: NSTextField) {
+        guard !transitioning else { return }
+        if sender === site { window.makeFirstResponder(user) }
+        else if sender === user { window.makeFirstResponder(password) }
+        else { login() }
     }
 
     private func layoutBrowser() {
@@ -1004,7 +1013,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let username = user.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = password.stringValue
         guard !address.isEmpty, !username.isEmpty, !secret.isEmpty else {
-            showLogin("请填写站点地址、账号和密码")
+            notice.stringValue = address.isEmpty ? "请填写站点地址" : username.isEmpty ? "请填写账号" : "请填写密码"
+            notice.textColor = .systemRed
+            window.makeFirstResponder(address.isEmpty ? site : username.isEmpty ? user : password)
             return
         }
         var network: UInt64 = 0

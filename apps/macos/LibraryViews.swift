@@ -3,6 +3,7 @@ import AppKit
 // Reflect the acknowledged byte count immediately, including a resumed
 // transfer. Expose the same percentage to VoiceOver.
 final class DownloadMeter: NSView {
+    var luminous = false
     var fraction: CGFloat = 0 {
         didSet {
             setAccessibilityValue("\(Int(fraction * 100))%")
@@ -13,10 +14,10 @@ final class DownloadMeter: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let radius = bounds.height / 2
         let track = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        NSColor.quaternaryLabelColor.setFill()
+        (luminous ? NSColor.white.withAlphaComponent(0.24) : Palette.rule).setFill()
         track.fill()
         track.addClip()
-        NSColor.controlAccentColor.setFill()
+        (luminous ? Palette.mint : Palette.accent).setFill()
         var fill = bounds
         fill.size.width *= min(1, max(0, fraction))
         fill.fill()
@@ -25,15 +26,24 @@ final class DownloadMeter: NSView {
 
 // Draw the same adaptive base in the window and in cached view snapshots.
 final class LibraryBackground: NSView {
-    var login = false { didSet { needsDisplay = true } }
-
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        Palette.paper.setFill()
         dirtyRect.fill()
-        if login {
-            NSGradient(colors: [NSColor.systemBlue.withAlphaComponent(0.11), .clear,
-                                NSColor.systemIndigo.withAlphaComponent(0.10)])?.draw(in: bounds, angle: -35)
-        }
+    }
+}
+
+final class PaintedView: NSView {
+    let surface: NSColor
+    let rounding: CGFloat
+    init(_ surface: NSColor, radius: CGFloat = 0) {
+        self.surface = surface
+        rounding = radius
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { return nil }
+    override func draw(_ dirtyRect: NSRect) {
+        surface.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: rounding, yRadius: rounding).fill()
     }
 }
 

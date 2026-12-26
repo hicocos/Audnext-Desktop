@@ -211,6 +211,18 @@ MainWindow::MainWindow() {
         job.action = Action::Forget;
         enqueue(std::move(job));
     });
+    SiteBox().KeyDown([this](auto&&, auto&& args) {
+        if (args.Key() == Windows::System::VirtualKey::Enter) {
+            args.Handled(true);
+            AccountBox().Focus(Microsoft::UI::Xaml::FocusState::Keyboard);
+        }
+    });
+    AccountBox().KeyDown([this](auto&&, auto&& args) {
+        if (args.Key() == Windows::System::VirtualKey::Enter) {
+            args.Handled(true);
+            PasswordInput().Focus(Microsoft::UI::Xaml::FocusState::Keyboard);
+        }
+    });
     PasswordInput().KeyDown([this](auto&&, auto&& args) {
         if (args.Key() == Windows::System::VirtualKey::Enter) {
             args.Handled(true);
@@ -296,6 +308,14 @@ void MainWindow::enqueue(Request job) {
 void MainWindow::login() {
     if (busy_) return;
     auto address = winrt::to_string(SiteBox().Text());
+    using Microsoft::UI::Xaml::FocusState;
+    if (address.empty() || AccountBox().Text().empty() || PasswordInput().Password().empty()) {
+        LoginStatus().Text(address.empty() ? L"请填写站点地址" : AccountBox().Text().empty() ? L"请填写账号" : L"请填写密码");
+        if (address.empty()) SiteBox().Focus(FocusState::Programmatic);
+        else if (AccountBox().Text().empty()) AccountBox().Focus(FocusState::Programmatic);
+        else PasswordInput().Focus(FocusState::Programmatic);
+        return;
+    }
     if (address.starts_with("http://")) {
         if (!lanGrant_ || address != lanSite_ || lanGrant_ != aud_network_generation()) {
             confirmLAN(false);
