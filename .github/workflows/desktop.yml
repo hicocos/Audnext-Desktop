@@ -32,7 +32,18 @@ jobs:
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
-      - run: python3 tests/session_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
+      - name: Verify automatic sign-in with an isolated macOS keychain
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/audnext-fixture.keychain-db"
+          old_keychain=$(security default-keychain -d user | sed -e 's|^[[:space:]]*||' -e 's|"||g')
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          trap 'security default-keychain -d user -s "$old_keychain"; security delete-keychain "$keychain"' EXIT
+          security unlock-keychain -p "$password" "$keychain"
+          security default-keychain -d user -s "$keychain"
+          python3 tests/session_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - uses: actions/upload-artifact@v4
         with:
           name: Preview-macOS

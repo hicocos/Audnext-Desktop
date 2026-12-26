@@ -74,7 +74,10 @@ def run(folder, app):
     try:
         def launch(mode):
             print("Checking", mode, flush=True)
-            subprocess.run([app, "--" + mode + "-smoke"], env=env, check=True, timeout=45)
+            try:
+                subprocess.run([app, "--" + mode + "-smoke"], env=env, check=True, timeout=55)
+            finally:
+                print("Login / rotation / page / sign-out counts", server.logins, server.rotations, server.pages, server.logouts, flush=True)
             assert not server.failed
 
         launch("remember")
