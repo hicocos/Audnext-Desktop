@@ -1,4 +1,5 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
+mod browse;
 mod inbox;
 mod panels;
 use crate::{
@@ -173,6 +174,7 @@ pub(crate) struct Reader {
     edition: Option<Edition>,
     player: Option<Player>,
     pages: Pages,
+    browse: browse::Browse,
 }
 
 impl Reader {
@@ -193,6 +195,7 @@ impl Reader {
             edition: None,
             player: None,
             pages: Pages::default(),
+            browse: browse::Browse::default(),
         })
     }
 
@@ -418,7 +421,13 @@ impl Reader {
         Ok(())
     }
 
-    pub fn page(&mut self, section: Section, query: &str, index: usize) -> Result<Books> {
+    pub fn page(
+        &mut self,
+        section: Section,
+        query: &str,
+        index: usize,
+        options: u32,
+    ) -> Result<Books> {
         self.discard_expired();
         self.edition = None;
         self.selected = None;
@@ -441,17 +450,7 @@ impl Reader {
         if self.offline {
             return Err("离线模式只能查看本机下载");
         }
-        let cursor = self.pages.cursor(section, query, index)?;
-        let session = self.session.as_mut().ok_or(SIGN_IN)?;
-        let result = self.rt.block_on(async {
-            session
-                .lock()
-                .await
-                .books(section, query, cursor, PAGE_SIZE)
-                .await
-        });
-        self.discard_expired();
-        let books = result?;
+        let books = self.fetch(section, query, index, options)?;
         self.pages.loaded(section, query, index, &books)?;
         Ok(books)
     }
@@ -465,6 +464,7 @@ impl Reader {
         let result = self
             .rt
             .block_on(async { session.lock().await.set_favorite(id, value).await });
+        self.browse.clear_pages();
         self.pages.visible.clear();
         self.discard_expired();
         result
@@ -615,11 +615,17 @@ impl Reader {
             .and_then(|(_, cover)| cover.as_ref())
             .ok_or("暂无封面")?;
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        let cover = cover.clone();
+        if let Some(bytes) = self.browse.art(&cover) {
+            return Ok(bytes);
+        }
         let data = self
             .rt
-            .block_on(async { session.lock().await.cover(cover, false).await });
+            .block_on(async { session.lock().await.cover(&cover, false).await });
         self.discard_expired();
-        album::png(data?, 120)
+        let image = album::png(data?, 120)?;
+        self.browse.cache(&cover, &image);
+        Ok(image)
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
@@ -662,6 +668,7 @@ impl Reader {
             log,
             crate::audio::Settings { speed, rule, timer },
         )?);
+        self.browse.clear_pages();
         self.playing = Some(selected);
         Ok(())
     }
@@ -771,6 +778,7 @@ impl Reader {
             .map_or(Ok(Status::default()), Player::status)
     }
     fn stop(&mut self) -> Result<()> {
+        self.browse.clear_pages();
         self.playing = None;
         if let Some(player) = self.player.take() {
             let result = player.stop();
@@ -794,6 +802,7 @@ impl Reader {
             self.sync.take();
             self.edition = None;
             self.session = None;
+            self.browse = Default::default();
             self.pages = Pages::default();
         }
     }
@@ -807,6 +816,7 @@ impl Reader {
             cleared = d.catalog.deactivate();
         }
         self.offline = false;
+        self.browse = Default::default();
         self.selected = None;
         self.sync.take();
         self.pages = Pages::default();

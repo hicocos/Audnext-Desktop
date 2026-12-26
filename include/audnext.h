@@ -47,6 +47,7 @@ const char *aud_reader_error(const AudReader *reader);
 #define AUD_LISTENING 1u
 #define AUD_CATALOG 2u
 #define AUD_DOWNLOADS 3u
+#define AUD_HOME 4u
 // Reopen the last non-signed-out profile without sending any network requests.
 int32_t aud_reader_offline(AudReader *reader);
 typedef struct AudDownload {
@@ -68,6 +69,9 @@ const char *aud_reader_download_text(const AudReader *reader); // copy before ne
 // version of the current online album for subsequent aud_reader_play calls.
 int32_t aud_reader_download(AudReader *reader, int32_t action);
 // Zero-based page index. Search in catalog or downloads. Page 0 resets cursor history.
+// 4 = home. Options: bits 0-1 all / not started / in progress / completed,
+// 4 title order, 8 bypass the short-lived first-page cache.
+AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 int32_t aud_page_has_next(const AudPage *page);
 // Online rows use a UUID and display metadata in aud_page_author. Demo rows use aud_page_id.

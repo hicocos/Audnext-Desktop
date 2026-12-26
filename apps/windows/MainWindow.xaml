@@ -122,6 +122,7 @@
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                     </ListView.ItemsPanel>
+                    <ListViewItem Padding="14,0" Content="首页" />
                     <ListViewItem Padding="14,0" Content="收藏" />
                     <ListViewItem Padding="14,0" Content="在听" />
                     <ListViewItem Padding="14,0" Content="书库" />
@@ -132,8 +133,32 @@
                         </StackPanel>
                     </ListViewItem>
                 </ListView>
+                <Grid Grid.Column="1" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Button x:Name="FilterButton" Content="筛选" VerticalAlignment="Center">
+                        <Button.Flyout>
+                            <Flyout x:Name="CatalogFilters">
+                                <StackPanel Width="248" Spacing="14">
+                                    <TextBlock Text="筛选与排序" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <ComboBox Header="收听进度" x:Name="FilterProgress" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="全部"/><ComboBoxItem Content="未开始"/>
+                                        <ComboBoxItem Content="在听"/><ComboBoxItem Content="已听完"/>
+                                    </ComboBox>
+                                    <ComboBox Header="排序" x:Name="FilterOrder" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="相关度优先"/><ComboBoxItem Content="书名排序"/>
+                                    </ComboBox>
+                                    <TextBlock Text="未输入搜索词时，按书名排列。" TextWrapping="Wrap" Opacity="0.75"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                                        <Button x:Name="ResetFilter" Content="重置"/>
+                                        <Button x:Name="ApplyFilter" Content="查看结果" Style="{StaticResource AccentButtonStyle}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                 <TextBox x:Name="SearchBox" Grid.Column="1" VerticalAlignment="Center" MaxLength="128" PlaceholderText="搜索全站书库"
                          AutomationProperties.Name="搜索书名、作者或演播者" />
+                </Grid>
             </Grid>
             <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">

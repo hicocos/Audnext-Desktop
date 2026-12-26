@@ -135,11 +135,11 @@ MainWindow::MainWindow() {
     DemoButton().Click([this](auto&&, auto&&) { openBrowser(true); });
     SignOut().Click([this](auto&&, auto&&) { logout(); });
     Sections().SelectionChanged([this](auto&&, auto&&) {
-        if (switching_ || busy_ || demo_ || offline_ || Sections().SelectedIndex() < 0 ||
+        if (switching_ || busy_ || demo_ || offline_ || currentSection() < 0 ||
             BrowserView().Visibility() != Visibility::Visible) return;
         switching_ = true;
         SearchBox().Text(L"");
-        SearchBox().PlaceholderText(Sections().SelectedIndex() == AUD_DOWNLOADS ? L"搜索本机下载" : L"搜索全站书库");
+        SearchBox().PlaceholderText(currentSection() == AUD_DOWNLOADS ? L"搜索本机下载" : L"搜索全站书库");
         switching_ = false;
         request(0);
     });
@@ -148,10 +148,10 @@ MainWindow::MainWindow() {
     SearchBox().TextChanging([this](auto&&, auto&&) {
         if (switching_ || BrowserView().Visibility() != Visibility::Visible) return;
         if (busy_) { searchPending_ = true; return; }
-        if (!demo_ && Sections().SelectedIndex() != AUD_CATALOG && Sections().SelectedIndex() != AUD_DOWNLOADS) {
+        if (!demo_ && currentSection() != AUD_CATALOG && currentSection() != AUD_DOWNLOADS) {
             if (SearchBox().Text().empty()) return;
             switching_ = true;
-            Sections().SelectedIndex(AUD_CATALOG);
+            selectSection(AUD_CATALOG);
             switching_ = false;
         }
         request(0, true);
@@ -160,7 +160,23 @@ MainWindow::MainWindow() {
     FavoriteButton().Click([this](auto&&, auto&&) { favorite(); });
     Previous().Click([this](auto&&, auto&&) { if (index_ > 0) request(index_ - 1); });
     Next().Click([this](auto&&, auto&&) { request(index_ + 1); });
-    ReloadButton().Click([this](auto&&, auto&&) { request(0); });
+    ReloadButton().Click([this](auto&&, auto&&) { request(0, false, true); });
+    CatalogFilters().Opening([this](auto&&,auto&&) {
+        FilterProgress().SelectedIndex(static_cast<int>(filters_ & 3));
+        FilterOrder().SelectedIndex(static_cast<int>((filters_ >> 2) & 1));
+    });
+    auto applyFilters = [this](uint32_t options) {
+        CatalogFilters().Hide();
+        filters_ = options;
+        switching_ = true;
+        selectSection(AUD_CATALOG);
+        switching_ = false;
+        request(0, false, true);
+    };
+    ApplyFilter().Click([applyFilters,this](auto&&,auto&&) {
+        applyFilters(static_cast<uint32_t>(FilterProgress().SelectedIndex() + 4 * FilterOrder().SelectedIndex()));
+    });
+    ResetFilter().Click([applyFilters](auto&&,auto&&) { applyFilters(0); });
     if (smoke_) {
         openBrowser(true);
     } else if (offlineSmoke_) {
@@ -318,7 +334,8 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     AccountBox().Text(L"");
     SignOut().Content(winrt::box_value(hstring(demo || offline ? L"返回登录" : L"退出登录")));
     Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
-    Sections().SelectedIndex(offline ? AUD_DOWNLOADS : AUD_SHELF);
+    filters_ = 0;
+    selectSection(offline ? AUD_DOWNLOADS : demo ? AUD_SHELF : AUD_HOME);
     DownloadTab().Text(L"本机下载");
     SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机下载" : L"搜索全站书库");
     SearchBox().Text(smoke_ ? L"森林" : L"");
@@ -340,12 +357,23 @@ void MainWindow::clearPage() {
     Status().Text(L"");
 }
 
-void MainWindow::request(uint32_t index, bool editing) {
+int MainWindow::currentSection() const {
+    int selected = Sections().SelectedIndex();
+    return selected < 0 ? -1 : (selected + 4) % 5;
+}
+void MainWindow::selectSection(int section) {
+    Sections().SelectedIndex((section + 1) % 5);
+}
+
+void MainWindow::request(uint32_t index, bool editing, bool fresh) {
     if (busy_) return;
     clearPage();
     Request job;
     job.demo = demo_;
-    job.section = static_cast<uint32_t>(Sections().SelectedIndex());
+    job.section = static_cast<uint32_t>(currentSection());
+    FilterButton().Visibility(demo_ || offline_ || job.section == AUD_DOWNLOADS ? Visibility::Collapsed : Visibility::Visible);
+    FilterButton().Content(box_value(hstring(filters_ ? L"筛选 ·" : L"筛选")));
+    job.options = (job.section == AUD_CATALOG ? filters_ : 0) | (fresh ? 8 : 0);
     job.index = index;
     job.query = winrt::to_string(SearchBox().Text());
     job.editing = editing;
@@ -372,7 +400,8 @@ void MainWindow::favorite() {
     job.action = Action::Favorite;
     job.item = rows_[i].id;
     job.save = !rows_[i].favorite;
-    job.section = static_cast<uint32_t>(Sections().SelectedIndex());
+    job.section = static_cast<uint32_t>(currentSection());
+    job.options = job.section == AUD_CATALOG ? filters_ : 0;
     job.index = job.section == AUD_SHELF ? 0 : index_;
     job.query = winrt::to_string(SearchBox().Text());
     busy_ = true;
@@ -441,7 +470,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     }
     std::unique_ptr<AudPage, decltype(&aud_page_free)> page{
         job.demo ? aud_search(shelf, job.query.c_str(), job.index * pageSize, pageSize + 1)
-                 : aud_reader_page(reader, job.section, job.query.c_str(), job.index),
+                 : aud_reader_browse(reader, job.section, job.query.c_str(), job.index, job.options),
         aud_page_free};
     if (!page) {
         if (job.demo) result.error = "无法读取示例书架";
@@ -676,7 +705,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     } else if (siteSmoke_) {
         checkOnline();
     } else if (downloadSmoke_ || offlineSmoke_) {
-        if (downloadSmoke_ && job.section == AUD_SHELF) Sections().SelectedIndex(AUD_CATALOG);
+        if (downloadSmoke_ && (job.section == AUD_SHELF || job.section == AUD_HOME)) selectSection(AUD_CATALOG);
         else {
             if (rows_.size() != 1 || rows_[0].id != "10000000-0000-4000-8000-000000000043" ||
                 (offlineSmoke_ && (job.section != AUD_DOWNLOADS || rows_[0].subtitle.find("已下载") == std::string::npos)))
@@ -735,11 +764,11 @@ void MainWindow::checkOnline() {
     switch (checkStep_++) {
     case 0:
         if (rows_[0].favorite != 1) ExitProcess(40);
-        Sections().SelectedIndex(AUD_LISTENING);
+        selectSection(AUD_LISTENING);
         break;
     case 1:
         if (rows_[0].subtitle != "已听 25%") ExitProcess(41);
-        Sections().SelectedIndex(AUD_CATALOG);
+        selectSection(AUD_CATALOG);
         break;
     case 2:
         if (rows_[0].favorite != 0) ExitProcess(42);

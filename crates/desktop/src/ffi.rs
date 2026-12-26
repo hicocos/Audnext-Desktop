@@ -250,6 +250,17 @@ unsafe extern "C" fn aud_reader_page(
     query: *const c_char,
     index: u32,
 ) -> *mut Page {
+    unsafe { aud_reader_browse(client, section, query, index, 8) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_browse(
+    client: Option<&mut Client>,
+    section: u32,
+    query: *const c_char,
+    index: u32,
+    options: u32,
+) -> *mut Page {
     let page = client.and_then(|c| {
         c.call(|r| {
             let section = match section {
@@ -257,9 +268,10 @@ unsafe extern "C" fn aud_reader_page(
                 1 => Section::Listening,
                 2 => Section::Catalog,
                 3 => Section::Downloads,
+                4 => Section::Home,
                 _ => return Err("未知的书架栏目"),
             };
-            let books = r.page(section, unsafe { input(query)? }, index as usize)?;
+            let books = r.page(section, unsafe { input(query)? }, index as usize, options)?;
             let rows = books
                 .items
                 .into_iter()

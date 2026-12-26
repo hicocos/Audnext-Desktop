@@ -9,8 +9,10 @@ pub enum Section {
     Listening,
     Catalog,
     Downloads,
+    Home,
 }
 
+#[derive(Clone)]
 pub struct Book {
     pub id: Uuid,
     pub title: String,
@@ -20,6 +22,7 @@ pub struct Book {
     pub cover: Option<Cover>,
 }
 
+#[derive(Clone)]
 pub struct Books {
     pub items: Vec<Book>,
     pub next: Option<String>,
@@ -177,6 +180,16 @@ impl Session {
         cursor: Option<&str>,
         limit: usize,
     ) -> Result<Books> {
+        self.filtered(section, search, cursor, limit, 0).await
+    }
+    pub async fn filtered(
+        &mut self,
+        section: Section,
+        search: &str,
+        cursor: Option<&str>,
+        limit: usize,
+        options: u32,
+    ) -> Result<Books> {
         let search = search.trim();
         if !(1..=100).contains(&limit)
             || search.chars().count() > 128
@@ -190,6 +203,7 @@ impl Session {
             query.push(("cursor", token));
         }
         match section {
+            Section::Home => Err("首页需要汇总续听与新书"),
             Section::Downloads => Err("本机下载需从本地存储读取"),
             Section::Shelf => {
                 query.extend([("cards", "true"), ("recent", "true")]);
@@ -205,10 +219,24 @@ impl Session {
             }
             Section::Catalog => {
                 query.extend([("cards", "true"), ("has_audio", "true")]);
-                if search.is_empty() {
-                    query.push(("sort", "title"));
-                } else {
-                    query.extend([("sort", "relevance"), ("q", search)]);
+                query.push((
+                    "sort",
+                    if search.is_empty() || options & 4 != 0 {
+                        "title"
+                    } else {
+                        "relevance"
+                    },
+                ));
+                if !search.is_empty() {
+                    query.push(("q", search));
+                }
+                if let Some(state) = match options & 3 {
+                    1 => Some("not_started"),
+                    2 => Some("in_progress"),
+                    3 => Some("completed"),
+                    _ => None,
+                } {
+                    query.push(("listening", state));
                 }
                 self.get::<Entries<Item>>("items", &query)
                     .await?
@@ -233,5 +261,70 @@ impl Session {
                 .await?;
         }
         Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+struct HomeItem {
+    item_id: Uuid,
+    title: String,
+    cover: Option<Cover>,
+    authors: Vec<media::Person>,
+}
+#[derive(Deserialize)]
+struct Home {
+    recently_added: Vec<HomeItem>,
+    continue_series: Vec<HomeItem>,
+}
+
+impl Session {
+    pub async fn home(&mut self, listening: &Books) -> Result<Books> {
+        let mut items: Vec<_> = listening
+            .items
+            .iter()
+            .take(5)
+            .cloned()
+            .map(|mut item| {
+                item.subtitle = format!("接着听  ·  {}", item.subtitle);
+                item
+            })
+            .collect();
+        let home: Home = self
+            .get("me/library-home", &[("recent_limit", "12")])
+            .await?;
+        for (label, list) in [
+            ("系列续听", home.continue_series),
+            ("最近上架", home.recently_added),
+        ] {
+            for entry in list {
+                if items.len() >= 50 {
+                    break;
+                }
+                if entry.item_id.is_nil()
+                    || items.iter().any(|b| b.id == entry.item_id)
+                    || entry.title.trim().is_empty()
+                {
+                    continue;
+                }
+                let authors = entry
+                    .authors
+                    .into_iter()
+                    .map(|v| v.name)
+                    .collect::<Vec<_>>()
+                    .join("、");
+                items.push(Book {
+                    id: entry.item_id,
+                    title: entry.title,
+                    subtitle: if authors.is_empty() {
+                        label.into()
+                    } else {
+                        format!("{label}  ·  {authors}")
+                    },
+                    favorite: None,
+                    cover: entry.cover,
+                });
+            }
+        }
+        Ok(Books { items, next: None })
     }
 }

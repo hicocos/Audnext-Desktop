@@ -140,7 +140,7 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
     job.proof = conflictToken_;
     if (action == Action::Progress) {
         if (BrowserView().Visibility() == Visibility::Visible &&
-            Sections().SelectedIndex() == AUD_DOWNLOADS && download_.pending > 0 && ReloadButton().IsEnabled()) {
+            currentSection() == AUD_DOWNLOADS && download_.pending > 0 && ReloadButton().IsEnabled()) {
             job.section = AUD_DOWNLOADS;
             job.query = winrt::to_string(SearchBox().Text());
             job.index = index_;
@@ -205,7 +205,7 @@ void MainWindow::displayDownload(Result const& result) {
     auto info = download_;
     DownloadTab().Text(info.pending ? L"本机下载 (" + std::to_wstring(info.pending) + L")" : std::wstring(L"本机下载"));
     if (AlbumView().Visibility() != Visibility::Visible) {
-        if (!demo_ && Sections().SelectedIndex() == AUD_DOWNLOADS && !result.downloadText.empty() &&
+        if (!demo_ && currentSection() == AUD_DOWNLOADS && !result.downloadText.empty() &&
             ReloadButton().IsEnabled()) {
             Status().Text(hstring(L"第 " + std::to_wstring(index_ + 1) + L" 页  ·  ") + winrt::to_hstring(result.downloadText));
         }

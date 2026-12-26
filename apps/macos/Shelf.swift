@@ -99,13 +99,13 @@ actor Shelf {
         guard aud_reader_favorite(reader, id, enabled ? 1 : 0) == 1 else { throw failure() }
     }
 
-    func page(_ query: String, index: UInt32 = 0, section: UInt32? = nil) throws -> BookPage {
+    func page(_ query: String, index: UInt32 = 0, section: UInt32? = nil, options: UInt32 = 0) throws -> BookPage {
         try Task.checkCancellation()
         guard !query.utf8.contains(0) else { throw ShelfError(message: "搜索文字包含无效字符") }
         let page: OpaquePointer
         if let section {
             selection = nil
-            guard let result = aud_reader_page(reader, section, query, index) else { throw failure() }
+            guard let result = aud_reader_browse(reader, section, query, index, options) else { throw failure() }
             page = result
         } else {
             if demo == nil { demo = aud_shelf_demo(Self.bookCount) }

@@ -13,6 +13,7 @@ private:
         uint64_t serial{};
         bool demo{};
         uint32_t section{};
+        uint32_t options{};
         uint32_t index{};
         std::string query;
         std::string site;
@@ -88,7 +89,10 @@ private:
     void logout();
     void showLogin(hstring const& message);
     void openBrowser(bool demo, bool offline = false);
-    void request(uint32_t index, bool editing = false);
+    void request(uint32_t index, bool editing = false, bool fresh = false);
+    int currentSection() const;
+    void selectSection(int section);
+    uint32_t filters_{};
     void clearPage();
     void selectionChanged();
     void favorite();
