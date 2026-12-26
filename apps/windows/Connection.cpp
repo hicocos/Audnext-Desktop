@@ -1,0 +1,191 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include <winrt/Windows.Networking.h>
+#include <winrt/Windows.Networking.Connectivity.h>
+#include <winrt/Windows.Data.Json.h>
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using Windows::Networking::Connectivity::NetworkInformation;
+namespace {
+void publishNetwork() {
+    aud_network_changed("");
+    try {
+        std::string addresses;
+        for (auto const& host : NetworkInformation::GetHostNames()) {
+            auto info = host.IPInformation();
+            if (!info) continue;
+            auto adapter = info.NetworkAdapter();
+            if (!adapter) continue;
+            const auto kind = adapter.IanaInterfaceType();
+            if (kind == 6 || kind == 71) addresses += winrt::to_string(host.CanonicalName()) + " ";
+        }
+        aud_network_changed(addresses.c_str());
+    } catch (hresult_error const&) { /* Leave cleartext connections disabled. */ }
+}
+
+ContentDialog prompt(UIElement const& root, hstring const& title) {
+    ContentDialog box;
+    box.XamlRoot(root.XamlRoot());
+    box.Title(box_value(title));
+    box.CloseButtonText(L"取消");
+    box.DefaultButton(ContentDialogButton::Close);
+    return box;
+}
+}
+
+void MainWindow::setupAccount() {
+    RecentLogin().Click([this](auto&&,auto&&) { requestPanel("accounts"); });
+    AccountButton().Click([this](auto&&,auto&&) { requestPanel("accounts"); });
+    LanButton().Click([this](auto&&,auto&&) {
+        if (lanGrant_ && lanGrant_ == aud_network_generation()) requestPanel("network", {}, {}, 0);
+        else confirmLAN(true);
+    });
+    try {
+        networkToken_ = NetworkInformation::NetworkStatusChanged([weak=get_weak(),ui=Root().DispatcherQueue()](auto&&) {
+            publishNetwork();
+            ui.TryEnqueue([weak] {
+                if (auto self = weak.get()) {
+                    self->lanGrant_ = 0;
+                    if (self->LanButton().Visibility() == Visibility::Visible)
+                        self->LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
+                }
+            });
+        });
+        publishNetwork();
+    } catch (hresult_error const&) { aud_network_changed(""); }
+}
+
+winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect) {
+    auto lifetime = get_strong();
+    auto generation = aud_network_generation();
+    auto site = SiteBox().Text();
+    try {
+        auto dialog = prompt(Root(), generation ? L"此局域网站点未加密" : L"请先连接可信的 Wi-Fi 或有线网络");
+        if (generation) {
+            dialog.Content(box_value(site + L"\n密码和登录凭据将以明文传输，局域网中的其他人可能看到它们。请优先使用 HTTPS。切换网络或退出应用后需重新确认。"));
+            dialog.PrimaryButtonText(L"确认并连接");
+        } else dialog.Content(box_value(hstring(L"HTTP 仅支持局域网私有 IP 和端口。")));
+        auto answer = co_await dialog.ShowAsync();
+        if (!generation || answer != ContentDialogResult::Primary || generation != aud_network_generation() ||
+            site != SiteBox().Text()) co_return;
+        lanSite_ = winrt::to_string(site);
+        lanGrant_ = generation;
+        if (reconnect) requestPanel("network", {}, {}, static_cast<int64_t>(generation));
+        else connect(generation);
+    } catch (hresult_error const&) { LoginStatus().Text(L"无法打开风险确认，请稍后重试"); }
+}
+
+void MainWindow::requestPanel(std::string operation, std::string key, std::string value, int64_t arg) {
+    if (busy_) return;
+    Request job;
+    job.action = Action::Panel;
+    job.operation = std::move(operation);
+    job.item = std::move(key);
+    job.query = std::move(value);
+    job.at = arg;
+    busy_ = true;
+    enqueue(std::move(job));
+}
+
+MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& job) {
+    Result result;
+    auto data = aud_reader_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at);
+    if (!data) {
+        result.error = aud_reader_error(reader);
+        result.signedOut = !aud_reader_active(reader) && !job.operation.starts_with("accounts");
+        return result;
+    }
+    try {
+        auto root = Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(data));
+        auto& p = result.panel;
+        p.title = winrt::to_string(root.GetNamedString(L"title"));
+        p.note = winrt::to_string(root.GetNamedString(L"note"));
+        p.next = winrt::to_string(root.GetNamedString(L"next"));
+        p.value = static_cast<int64_t>(root.GetNamedNumber(L"value"));
+        p.flags = static_cast<int>(root.GetNamedNumber(L"flags"));
+        for (auto const& entry : root.GetNamedArray(L"rows")) {
+            auto r = entry.GetObject();
+            p.rows.push_back({winrt::to_string(r.GetNamedString(L"key")),
+                winrt::to_string(r.GetNamedString(L"title")), winrt::to_string(r.GetNamedString(L"info")),
+                winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
+                static_cast<int>(r.GetNamedNumber(L"flags"))});
+        }
+    } catch (hresult_error const&) { result.error = "无法读取内容"; }
+    return result;
+}
+
+void MainWindow::displayPanel(Request const& job, Result const& result) {
+    auto const& p = result.panel;
+    auto message = LoginView().Visibility() == Visibility::Visible ? LoginStatus() :
+        AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();
+    if (!result.error.empty()) {
+        message.Text(winrt::to_hstring(result.error));
+        if (job.operation == "network") lanGrant_ = 0;
+        return;
+    }
+    if (job.operation == "accounts") chooseAccount(p);
+    else if (job.operation == "accounts.remove") {
+        if (p.flags == 1) showLogin(L"已移除当前账号记录并退出");
+        if (LoginView().Visibility() == Visibility::Visible) {
+            AccountBox().Text(L"");
+            SiteBox().Text(L"");
+            PasswordInput().Password(L"");
+            LoginStatus().Text(L"已清除账号记录");
+        } else Status().Text(L"已清除账号记录");
+    } else if (job.operation == "network") {
+        if (p.flags == 1) {
+            LanButton().Content(box_value(hstring(L"未加密 · 暂停")));
+            request(0);
+        } else {
+            lanGrant_ = 0;
+            LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
+            Status().Text(L"局域网连接已暂停，本机下载仍可收听");
+        }
+    }
+}
+
+winrt::fire_and_forget MainWindow::chooseAccount(PanelData data) {
+    auto lifetime = get_strong();
+    try {
+        auto dialog = prompt(Root(), L"最近使用");
+        if (data.rows.empty()) {
+            dialog.Content(box_value(hstring(L"登录时可勾选「记住账号」。密码不会保存。")));
+            co_await dialog.ShowAsync();
+            co_return;
+        }
+        bool login = LoginView().Visibility() == Visibility::Visible;
+        ComboBox choices;
+        choices.HorizontalAlignment(HorizontalAlignment::Stretch);
+        for (auto const& row : data.rows) {
+            auto text = (row.flags ? "当前 · " : "") + row.title + " · " + row.info;
+            if (row.info.starts_with("http://")) text += "（未加密）";
+            choices.Items().Append(box_value(winrt::to_hstring(text)));
+        }
+        choices.SelectedIndex(0);
+        dialog.Content(choices);
+        if (login) dialog.PrimaryButtonText(L"填入登录页");
+        dialog.SecondaryButtonText(L"移除记录");
+        auto answer = co_await dialog.ShowAsync();
+        int i = choices.SelectedIndex();
+        if (i < 0 || static_cast<size_t>(i) >= data.rows.size()) co_return;
+        auto row = data.rows[i];
+        if (answer == ContentDialogResult::Primary && login) {
+            SiteBox().Text(winrt::to_hstring(row.info));
+            AccountBox().Text(winrt::to_hstring(row.title));
+            PasswordInput().Password(L"");
+            RememberLogin().IsChecked(false);
+            SaveAccount().IsChecked(true);
+            PasswordInput().Focus(FocusState::Programmatic);
+        } else if (answer == ContentDialogResult::Secondary) {
+            auto confirm = prompt(Root(), L"移除此账号的本机记录？");
+            confirm.Content(box_value(winrt::to_hstring(row.title + " · " + row.info +
+                "\n移除当前账号会停止播放并退出。保留站点账号、设备、下载和待同步进度。")));
+            confirm.PrimaryButtonText(L"确认移除");
+            if (co_await confirm.ShowAsync() == ContentDialogResult::Primary)
+                requestPanel("accounts.remove", row.key);
+        }
+    } catch (hresult_error const&) { LoginStatus().Text(L"无法显示本机账号"); }
+}
+}

@@ -7,7 +7,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -20,6 +20,8 @@ private:
         std::string password;
         std::string item;
         bool save{};
+        bool recent{};
+        std::string operation;
         bool editing{};
         int32_t command{};
         int64_t at{};
@@ -39,7 +41,10 @@ private:
         int64_t duration{};
         std::vector<Chapter> chapters;
     };
+    struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; };
+    struct PanelData { std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; };
     struct Result {
+        PanelData panel;
         Album album;
         std::vector<uint8_t> png;
         AudStatus audio{};
@@ -61,6 +66,16 @@ private:
     static Result execute(AudReader* reader, AudShelf* shelf, Request& job);
     void enqueue(Request job);
     void login();
+    void connect(uint64_t grant);
+    void setupAccount();
+    void requestPanel(std::string operation, std::string key={}, std::string value={}, int64_t arg=0);
+    void displayPanel(Request const& job, Result const& result);
+    static Result executePanel(AudReader* reader, Request const& job);
+    winrt::fire_and_forget confirmLAN(bool reconnect);
+    winrt::fire_and_forget chooseAccount(PanelData data);
+    winrt::event_token networkToken_{};
+    uint64_t lanGrant_{};
+    std::string lanSite_;
     void openOffline();
     void logout();
     void showLogin(hstring const& message);

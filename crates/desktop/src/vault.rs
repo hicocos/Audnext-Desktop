@@ -18,7 +18,15 @@ pub(crate) struct Vault {
 
 impl Vault {
     pub fn open(create: bool) -> Result<Option<Box<Self>>> {
-        let dir = crate::reader::directory()?.with_file_name("login");
+        Self::open_slot("login", create)
+    }
+
+    pub fn history(create: bool) -> Result<Option<Box<Self>>> {
+        Self::open_slot("accounts", create)
+    }
+
+    fn open_slot(name: &str, create: bool) -> Result<Option<Box<Self>>> {
+        let dir = crate::reader::directory()?.with_file_name(name);
         let path = dir.join("active");
         if !create && !dir.try_exists().map_err(|_| STORAGE)? {
             return Ok(None);
@@ -45,6 +53,10 @@ impl Vault {
             return Ok(None);
         }
         Ok(Some(Box::new(Self { path, _lock: lock })))
+    }
+
+    pub fn present(&self) -> bool {
+        self.path.exists()
     }
 
     fn record(&self) -> Result<Vec<u8>> {
@@ -84,10 +96,14 @@ impl LoginStore for Vault {
         native::unseal(&self.record()?)
     }
     fn save(&self, bytes: &[u8]) -> Result<()> {
+        let previous = self.record().ok();
         let protected = native::seal(bytes)?;
         if let Err(e) = self.commit(&protected) {
             let _ = native::erase(&protected);
             return Err(e);
+        }
+        if let Some(old) = previous {
+            let _ = native::erase(&old);
         }
         Ok(())
     }

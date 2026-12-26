@@ -48,7 +48,7 @@ struct Tokens {
 /// Only the owner of this session can send or rotate credentials. The native
 /// callers keep it on one serialized background queue. No shared cookie jar.
 pub struct Session {
-    site: Site,
+    pub(super) site: Site,
     tokens: Tokens,
     live: bool,
     store: Option<Box<dyn LoginStore>>,
@@ -79,20 +79,21 @@ impl Site {
         if let Some(id) = device {
             body["device_id"] = id.to_string().into();
         }
-        let response = send(
-            self.http
-                .post(format!("{}/api/v1/auth/login", self.origin))
-                .header(ORIGIN, &self.origin)
-                .json(&body),
-        )
-        .await
-        .map_err(|e| {
-            if e == NEED_LOGIN {
-                "登录失败，请核对账号和密码"
-            } else {
-                e
-            }
-        })?;
+        let response = self
+            .send(
+                self.http
+                    .post(format!("{}/api/v1/auth/login", self.origin))
+                    .header(ORIGIN, &self.origin)
+                    .json(&body),
+            )
+            .await
+            .map_err(|e| {
+                if e == NEED_LOGIN {
+                    "登录失败，请核对账号和密码"
+                } else {
+                    e
+                }
+            })?;
         let tokens = self.tokens(response, None, device).await?;
         Ok(Session {
             site: self.clone(),
@@ -108,9 +109,16 @@ impl Site {
         user: Option<Uuid>,
         device: Option<Uuid>,
     ) -> Result<Tokens> {
-        let access = credential(response.headers(), ACCESS, "/api/v1")?;
+        let name = |s: &'static str| {
+            if self.lan.is_some() {
+                s.trim_start_matches("__Secure-")
+            } else {
+                s
+            }
+        };
+        let access = credential(response.headers(), name(ACCESS), "/api/v1")?;
         let parsed = async {
-            let refresh = credential(response.headers(), REFRESH, "/api/v1/auth/refresh")?;
+            let refresh = credential(response.headers(), name(REFRESH), "/api/v1/auth/refresh")?;
             let identity: Identity = read(response).await?;
             let expires = OffsetDateTime::parse(&identity.access_expires_at, &Rfc3339)
                 .map_err(|_| BAD_SESSION)?;
@@ -145,12 +153,13 @@ impl Site {
 
     async fn end(&self, access: &HeaderValue) -> Result<()> {
         let response = self
-            .http
-            .post(format!("{}/api/v1/auth/logout", self.origin))
-            .header(ORIGIN, &self.origin)
-            .header(COOKIE, access)
-            .timeout(Duration::from_secs(5))
-            .send()
+            .execute(
+                self.http
+                    .post(format!("{}/api/v1/auth/logout", self.origin))
+                    .header(ORIGIN, &self.origin)
+                    .header(COOKIE, access)
+                    .timeout(Duration::from_secs(5)),
+            )
             .await;
         if response.is_ok_and(|r| r.status() == StatusCode::NO_CONTENT) {
             Ok(())
@@ -184,7 +193,7 @@ impl Session {
 
     /// Called before handing the session to any download, audio or sync worker.
     pub fn remember(&mut self, store: Box<dyn LoginStore>) -> Result<()> {
-        if !self.live || self.store.is_some() {
+        if !self.live || self.store.is_some() || self.site.lan.is_some() {
             return Err(BAD_SESSION);
         }
         store.clear()?;
@@ -195,6 +204,18 @@ impl Session {
 
     pub fn remembered(&self) -> bool {
         self.live && self.store.is_some()
+    }
+
+    /// Compare the identity without consuming or exposing a one-time refresh token.
+    pub fn saved_for(
+        store: &dyn LoginStore,
+        origin: &str,
+        user: Uuid,
+        device: Uuid,
+    ) -> Result<bool> {
+        let data = store.load()?;
+        let saved: Saved<'_> = serde_json::from_slice(&data).map_err(|_| BAD_SESSION)?;
+        Ok(saved.origin == origin && saved.user == user && saved.device == device)
     }
 
     pub async fn restore(store: Box<dyn LoginStore>) -> Result<Self> {
@@ -297,6 +318,9 @@ impl Session {
         if !self.live {
             return Err(NEED_LOGIN);
         }
+        if self.network_state() < 0 {
+            return Err(lan::PAUSED);
+        }
         let mut rotated =
             self.tokens.expires <= OffsetDateTime::now_utc() + Duration::from_secs(45);
         if rotated {
@@ -314,7 +338,7 @@ impl Session {
             if method != Method::GET {
                 req = req.header(ORIGIN, &self.site.origin);
             }
-            let response = configure(req).send().await.map_err(|_| NETWORK)?;
+            let response = self.site.execute(configure(req)).await?;
             if response.status() == StatusCode::UNAUTHORIZED {
                 if rotated {
                     self.live = false;
@@ -381,14 +405,15 @@ impl Site {
         device: Uuid,
         until: i64,
     ) -> Result<Tokens> {
-        let reply = send(
-            self.http
-                .post(format!("{}/api/v1/auth/refresh", self.origin))
-                .header(ORIGIN, &self.origin)
-                .header(COOKIE, refresh),
-        )
-        .await
-        .map_err(|_| ROTATION_FAILED)?;
+        let reply = self
+            .send(
+                self.http
+                    .post(format!("{}/api/v1/auth/refresh", self.origin))
+                    .header(ORIGIN, &self.origin)
+                    .header(COOKIE, refresh),
+            )
+            .await
+            .map_err(|_| ROTATION_FAILED)?;
         let tokens = self.tokens(reply, Some(user), Some(device)).await?;
         if tokens.until > until {
             let _ = self.end(&tokens.access).await;

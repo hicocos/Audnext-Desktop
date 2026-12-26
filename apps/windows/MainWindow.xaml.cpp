@@ -4,6 +4,7 @@
 #include <winrt/Windows.Graphics.h>
 #include <filesystem>
 #include <fstream>
+#include <winrt/Windows.Networking.Connectivity.h>
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -69,7 +70,7 @@ MainWindow::MainWindow() {
             lock.unlock();
             if (stop.stop_requested()) break;
             if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
-            if (job.action <= Action::Offline && !reader) reader.reset(aud_reader_new());
+            if ((job.action <= Action::Offline || job.action == Action::Panel) && !reader) reader.reset(aud_reader_new());
             auto result = execute(reader.get(), shelf.get(), job);
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action > Action::Offline) {
@@ -103,6 +104,7 @@ MainWindow::MainWindow() {
 
     Closed([this](auto&&, auto&&) {
         releaseMediaKeys();
+        if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
         progressTimer_.Stop();
         timer_.Stop();
         scrub_.Stop();
@@ -112,6 +114,7 @@ MainWindow::MainWindow() {
     setupPlayback();
     setupTransport();
     setupListeningTools();
+    setupAccount();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {
@@ -200,9 +203,25 @@ void MainWindow::enqueue(Request job) {
 
 void MainWindow::login() {
     if (busy_) return;
+    auto address = winrt::to_string(SiteBox().Text());
+    if (address.starts_with("http://")) {
+        if (!lanGrant_ || address != lanSite_ || lanGrant_ != aud_network_generation()) {
+            confirmLAN(false);
+            return;
+        }
+        connect(lanGrant_);
+    } else connect(0);
+}
+void MainWindow::connect(uint64_t grant) {
+    if (busy_) return;
     Request job;
     job.action = Action::Login;
+    if (grant) RememberLogin().IsChecked(false);
     job.save = RememberLogin().IsChecked().Value();
+    job.recent = SaveAccount().IsChecked().Value();
+    job.proof = grant;
+    SaveAccount().IsEnabled(false);
+    RecentLogin().IsEnabled(false);
     job.site = winrt::to_string(SiteBox().Text());
     job.user = winrt::to_string(AccountBox().Text());
     job.password = winrt::to_string(PasswordInput().Password());
@@ -250,6 +269,8 @@ void MainWindow::showLogin(hstring const& message) {
     PasswordInput().Password(L"");
     LoginStatus().Text(message);
     RememberLogin().IsEnabled(!busy_);
+    RecentLogin().IsEnabled(!busy_);
+    SaveAccount().IsEnabled(!busy_);
     ForgetLogin().Visibility(Visibility::Collapsed);
     ForgetLogin().IsEnabled(!busy_);
     SiteBox().IsEnabled(!busy_);
@@ -275,6 +296,9 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     searchPending_ = false;
     demo_ = demo;
     offline_ = offline;
+    AccountButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
+    LanButton().Visibility(!demo && !offline && winrt::to_string(SiteBox().Text()).starts_with("http://") ? Visibility::Visible : Visibility::Collapsed);
+    LanButton().Content(winrt::box_value(hstring(L"未加密 · 暂停")));
     if (!demo) progressTimer_.Start();
     busy_ = false;
     LoginView().Visibility(Visibility::Collapsed);
@@ -359,8 +383,9 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader);
     };
+    if (job.action == Action::Panel) return executePanel(reader, job);
     if (job.action == Action::Login) {
-        auto ok = aud_reader_sign_in(reader, job.site.c_str(), job.user.c_str(), job.password.c_str(), job.save);
+        auto ok = aud_reader_connect(reader, job.site.c_str(), job.user.c_str(), job.password.c_str(), job.save, job.recent, job.proof);
         SecureZeroMemory(job.password.data(), job.password.size());
         job.password.clear();
         job.user.clear();
@@ -465,6 +490,11 @@ void MainWindow::display(Request const& job, Result const& result) {
                            job.action == Action::Speed || job.action == Action::Sync)) {
         searchPending_ = false;
         if (BrowserView().Visibility() == Visibility::Visible && !result.signedOut) request(0, true);
+    }
+    if (job.action == Action::Panel) {
+        if (result.signedOut) showLogin(winrt::to_hstring(result.error));
+        else displayPanel(job, result);
+        return;
     }
     if (job.action == Action::Restore || job.action == Action::Forget) {
         if (!result.error.empty()) {

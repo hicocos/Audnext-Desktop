@@ -63,6 +63,7 @@ async fn probe(fail_items: bool) -> Result<Report> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let site = Site {
+        lan: None,
         origin: origin.clone(),
         http: Client::builder()
             .no_proxy()

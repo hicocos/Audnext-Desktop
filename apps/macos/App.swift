@@ -82,6 +82,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let site = NSTextField()
     private let user = NSTextField()
     private let password = NSSecureTextField()
+    private let lanMonitor = LANMonitor()
+    private let saveAccount = NSButton(checkboxWithTitle: "记住账号", target: nil, action: nil)
+    private lazy var recentButton = NSButton(title: "最近使用", target: self, action: #selector(accounts))
+    private lazy var accountButton = NSButton(title: "账号", target: self, action: #selector(accounts))
+    private var lanConsent: (String, UInt64)?
     private let remember = NSButton(checkboxWithTitle: "下次自动登录", target: nil, action: nil)
     private lazy var forget = NSButton(title: "清除自动登录", target: self, action: #selector(forgetLogin))
     private let notice = NSTextField(wrappingLabelWithString: "")
@@ -330,7 +335,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         forget.isHidden = true
         forget.isBordered = false
         forget.contentTintColor = .controlAccentColor
-        let choice = NSStackView(views: [remember, NSView(), forget])
+        let choice = NSStackView(views: [remember, saveAccount, NSView(), recentButton])
         choice.widthAnchor.constraint(equalToConstant: 360).isActive = true
         form.addArrangedSubview(choice)
         form.setCustomSpacing(13, after: choice)
@@ -352,8 +357,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         notice.widthAnchor.constraint(equalToConstant: 360).isActive = true
         sample.isBordered = false
         sample.contentTintColor = .controlAccentColor
-        sample.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        form.addArrangedSubview(sample)
+        let more = NSStackView(views: [sample, forget])
+        form.addArrangedSubview(more)
+        saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
         let card = NSBox()
         card.boxType = .custom
         card.cornerRadius = 20
@@ -412,7 +418,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
-        let views: [NSView] = [heading, identity, sections, search, syncButton, exitButton, scroll, empty, status, buttons]
+        let headerTools = NSStackView(views: [syncButton, accountButton])
+        let views: [NSView] = [heading, identity, sections, search, headerTools, exitButton, scroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -422,9 +429,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             heading.leadingAnchor.constraint(equalTo: browser.leadingAnchor, constant: 24),
             identity.leadingAnchor.constraint(equalTo: heading.trailingAnchor, constant: 14),
             identity.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
-            identity.trailingAnchor.constraint(lessThanOrEqualTo: syncButton.leadingAnchor, constant: -12),
-            syncButton.trailingAnchor.constraint(equalTo: exitButton.leadingAnchor, constant: -10),
-            syncButton.centerYAnchor.constraint(equalTo: exitButton.centerYAnchor),
+            identity.trailingAnchor.constraint(lessThanOrEqualTo: headerTools.leadingAnchor, constant: -12),
+            headerTools.trailingAnchor.constraint(equalTo: exitButton.leadingAnchor, constant: -10),
+            headerTools.centerYAnchor.constraint(equalTo: exitButton.centerYAnchor),
             exitButton.trailingAnchor.constraint(equalTo: browser.trailingAnchor, constant: -24),
             exitButton.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
             sections.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
@@ -450,7 +457,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func busyLogin(_ value: Bool) {
         transitioning = value
-        for control: NSControl in [signIn, local, sample, site, user, password, remember, forget] { control.isEnabled = !value }
+        for control: NSControl in [signIn, local, sample, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
@@ -530,13 +537,21 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             showLogin("请填写站点地址、账号和密码")
             return
         }
+        var network: UInt64 = 0
+        if address.hasPrefix("http://") {
+            if let saved = lanConsent, saved.0 == address, saved.1 == aud_network_generation() { network = saved.1 }
+            else { network = confirmLAN(address) }
+            guard network > 0 else { return }
+            lanConsent = (address, network)
+            remember.state = .off
+        }
         password.stringValue = ""
         busyLogin(true)
         notice.textColor = .secondaryLabelColor
         notice.stringValue = "正在连接站点…"
         request = Task {
             do {
-                try await shelf.login(address, username, secret, remember: remember.state == .on)
+                try await shelf.login(address, username, secret, remember: remember.state == .on, recent: saveAccount.state == .on, network: network)
                 try Task.checkCancellation()
                 openBrowser(demo: false, label: "\(username)  ·  \(address)")
             } catch {
@@ -572,6 +587,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
         self.demo = demo
         self.offline = offline
+        accountButton.isHidden = demo || offline
+        accountButton.title = site.stringValue.hasPrefix("http://") ? "未加密 · 账号" : "账号"
         syncButton.isHidden = demo || offline
         if !demo && !offline { syncButton.monitor() }
         transitioning = false
@@ -1017,5 +1034,84 @@ func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
         try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
+
+extension ShelfWindow {
+    @objc private func accounts(_ sender: NSButton) {
+        guard !transitioning else { return }
+        Task {
+            do {
+                let data = try await shelf.panel("accounts")
+                guard sender.window != nil, !transitioning else { return }
+                let menu = NSMenu()
+                let logged = sender === accountButton
+                if logged && site.stringValue.hasPrefix("http://") {
+                    let connection = try await shelf.panel("network", arg: -1)
+                    let title = connection.flags == 1 ? "暂停局域网连接" : "重新确认局域网连接"
+                    let item = menu.addItem(withTitle: title, action: #selector(changeLAN(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.tag = connection.flags
+                    menu.addItem(.separator())
+                }
+                if data.rows.isEmpty {
+                    menu.addItem(withTitle: "登录时勾选「记住账号」", action: nil, keyEquivalent: "")
+                }
+                for row in data.rows {
+                    let label = (row.flags == 1 ? "当前 · " : "") + row.title + " · " + row.info + (row.info.hasPrefix("http://") ? "（未加密）" : "")
+                    let item = menu.addItem(withTitle: label, action: #selector(useAccount(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = row
+                    item.tag = logged ? 1 : 0
+                }
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+            } catch { accountNotice(error) }
+        }
+    }
+
+    private func accountNotice(_ error: Error) {
+        let message = (error as? ShelfError)?.message ?? "无法读取账号信息"
+        if loginView.isHidden { status.stringValue = message } else { notice.stringValue = message }
+    }
+
+    @objc private func changeLAN(_ sender: NSMenuItem) {
+        let address = site.stringValue
+        let n = sender.tag == 1 ? 0 : confirmLAN(address)
+        guard n > 0 || sender.tag == 1 else { return }
+        lanConsent = n > 0 ? (address, n) : nil
+        Task {
+            do {
+                _ = try await shelf.panel("network", arg: Int64(n))
+                if n > 0 { load(0) } else { status.stringValue = "已暂停局域网连接，本机下载仍可收听" }
+            } catch { accountNotice(error) }
+        }
+    }
+
+    @objc private func useAccount(_ sender: NSMenuItem) {
+        guard let row = sender.representedObject as? PanelEntry else { return }
+        let dialog = NSAlert()
+        dialog.messageText = row.title
+        dialog.informativeText = row.info + "\n移除仅清除本机账号记录和自动登录凭据，保留设备、下载与待同步进度。移除当前账号会停止播放并退出。"
+        dialog.addButton(withTitle: sender.tag == 0 ? "填入登录页" : "返回")
+        dialog.addButton(withTitle: "移除记录").hasDestructiveAction = true
+        if sender.tag == 0 { dialog.addButton(withTitle: "取消") }
+        let answer = dialog.runModal()
+        if sender.tag == 0 && answer == .alertFirstButtonReturn {
+            user.stringValue = row.title
+            site.stringValue = row.info
+            password.stringValue = ""
+            remember.state = .off
+            saveAccount.state = .on
+            window.makeFirstResponder(password)
+        } else if answer == .alertSecondButtonReturn {
+            Task {
+                do {
+                    let result = try await shelf.panel("accounts.remove", key: row.key)
+                    if result.flags == 1 { showLogin() }
+                    if loginView.isHidden { status.stringValue = "账号记录已移除" }
+                    else { user.stringValue = ""; site.stringValue = ""; password.stringValue = ""; notice.stringValue = "账号记录已移除" }
+                } catch { accountNotice(error) }
+            }
+        }
     }
 }

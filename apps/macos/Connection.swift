@@ -1,0 +1,69 @@
+import AppKit
+import Network
+import Darwin
+
+// Send only addresses belonging to active LAN interfaces to the transport.
+// A new path invalidates an earlier decision even when DHCP reuses an IP.
+final class LANMonitor {
+    private let monitor = NWPathMonitor()
+    init() {
+        monitor.pathUpdateHandler = { path in
+            aud_network_changed("")
+            guard path.status == .satisfied else { return }
+            let allowed = Set(path.availableInterfaces.filter {
+                ($0.type == .wifi || $0.type == .wiredEthernet) && path.usesInterfaceType($0.type)
+            }.map(\.name))
+            var head: UnsafeMutablePointer<ifaddrs>?
+            guard getifaddrs(&head) == 0, let head else { return }
+            defer { freeifaddrs(head) }
+            var list = [String]()
+            for node in sequence(first: head, next: { $0.pointee.ifa_next }) {
+                let item = node.pointee
+                guard allowed.contains(String(cString: item.ifa_name)), let addr = item.ifa_addr,
+                      [AF_INET, AF_INET6].contains(Int32(addr.pointee.sa_family)) else { continue }
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    list.append(String(cString: host))
+                }
+            }
+            aud_network_changed(list.joined(separator: " "))
+        }
+        monitor.start(queue: DispatchQueue(label: "com.audnext.network"))
+    }
+    deinit { monitor.cancel() }
+}
+
+struct PanelEntry: Decodable, Sendable {
+    let key, title, info, detail: String
+    let at: Int64
+    let flags: Int
+}
+struct PanelData: Decodable, Sendable {
+    let title, note, next: String
+    let value: Int64
+    let flags: Int
+    let rows: [PanelEntry]
+}
+
+@MainActor
+func confirmChoice(_ title: String, _ text: String, _ accept: String, destructive: Bool = false) -> Bool {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = text
+    alert.addButton(withTitle: "取消")
+    alert.addButton(withTitle: accept).hasDestructiveAction = destructive
+    return alert.runModal() == .alertSecondButtonReturn
+}
+
+@MainActor
+func confirmLAN(_ origin: String) -> UInt64 {
+    let n = aud_network_generation()
+    guard n > 0 else {
+        let alert = NSAlert()
+        alert.messageText = "请先连接可信的 Wi-Fi 或有线网络"
+        alert.informativeText = "仅支持局域网私有 IP 和端口。网络变化后需重新确认。"
+        alert.runModal()
+        return 0
+    }
+    return confirmChoice("此局域网站点未加密", "\(origin)\n密码和会话凭据将以明文传输，局域网中的其他人可能看到它们。仅在可信网络中继续。建议优先使用 HTTPS。切换网络或退出应用后需重新确认。", "确认并连接") ? n : 0
+}

@@ -1,0 +1,159 @@
+//! Small, owned snapshots for auxiliary native panels. Keys belong to the
+//! current account. Only fixed operations below can contact the service.
+use super::*;
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+#[derive(Default, Serialize)]
+pub(super) struct Panel {
+    pub title: String,
+    pub note: String,
+    pub next: String,
+    pub value: i64,
+    pub flags: i32,
+    pub rows: Vec<Entry>,
+}
+
+#[derive(Default, Serialize)]
+pub(super) struct Entry {
+    pub key: String,
+    pub title: String,
+    pub info: String,
+    pub detail: String,
+    pub at: i64,
+    pub flags: i32,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Account {
+    origin: String,
+    name: String,
+    user: Uuid,
+    device: Uuid,
+}
+fn read_history(v: &Vault) -> Result<Vec<Account>> {
+    let data = v.load()?;
+    serde_json::from_slice(&data).map_err(|_| STORAGE)
+}
+fn save_history(v: &Vault, accounts: &[Account]) -> Result<()> {
+    if accounts.is_empty() {
+        v.clear()
+    } else {
+        let data = Zeroizing::new(serde_json::to_vec(accounts).map_err(|_| STORAGE)?);
+        v.save(&data)
+    }
+}
+impl Account {
+    fn key(&self) -> String {
+        device_key(&self.origin, &self.name)
+    }
+    fn matches(&self, s: &Session) -> bool {
+        let (origin, user, device) = s.identity();
+        user == self.user && origin == self.origin && device == self.device
+    }
+    pub(super) fn remember(s: &Session, name: &str) -> Result<()> {
+        let (origin, user, device) = s.identity();
+        let origin = origin.to_owned();
+        let current = Self {
+            origin,
+            name: name.trim().to_owned(),
+            user,
+            device,
+        };
+        let vault = Vault::history(true)?.ok_or(STORAGE)?;
+        let mut accounts = if vault.present() {
+            read_history(&vault)?
+        } else {
+            vec![]
+        };
+        accounts.retain(|a| a.key() != current.key());
+        accounts.insert(0, current);
+        accounts.truncate(8);
+        save_history(&vault, &accounts)
+    }
+}
+
+impl Reader {
+    fn accounts(&mut self, remove: Option<&str>) -> Result<Panel> {
+        let mut p = Panel {
+            title: "最近使用".into(),
+            note: "仅在本机记录站点和账号，不保存密码。".into(),
+            ..Panel::default()
+        };
+        let Some(vault) = Vault::history(false)? else {
+            return Ok(p);
+        };
+        let mut list = read_history(&vault)?;
+        if let Some(key) = remove {
+            let index = list
+                .iter()
+                .position(|a| a.key() == key)
+                .ok_or(INVALID_PAGE)?;
+            let target = &list[index];
+            let current = self
+                .session
+                .as_ref()
+                .is_some_and(|s| self.rt.block_on(async { target.matches(&*s.lock().await) }));
+            if current {
+                let result = self.logout();
+                p.flags = 1;
+                if let Err(e) = result {
+                    p.note = e.into();
+                }
+            } else if !self.active()
+                && let Some(login) = Vault::open(false)?
+                && Session::saved_for(login.as_ref(), &target.origin, target.user, target.device)?
+            {
+                login.clear()?;
+            }
+            list.remove(index);
+            save_history(&vault, &list)?;
+        }
+        for a in list {
+            let current = self
+                .session
+                .as_ref()
+                .is_some_and(|s| self.rt.block_on(async { a.matches(&*s.lock().await) }));
+            let mut info = a.origin.clone();
+            if let Some(raw) = info.strip_prefix("http://")
+                && (raw.ends_with(']') || !raw.contains(':'))
+            {
+                info.push_str(":80");
+            }
+            p.rows.push(Entry {
+                key: a.key(),
+                title: a.name,
+                info,
+                flags: current.into(),
+                ..Entry::default()
+            });
+        }
+        Ok(p)
+    }
+
+    pub fn panel(&mut self, action: &str, key: &str, value: &str, arg: i64) -> Result<String> {
+        if key.len() > 8192 || value.len() > 32768 {
+            return Err("输入过长");
+        }
+        let p = match action {
+            "accounts" => self.accounts(None)?,
+            "accounts.remove" => self.accounts(Some(key))?,
+            "network" => {
+                let session = self.session.as_ref().ok_or(SIGN_IN)?;
+                self.rt.block_on(async {
+                    let mut s = session.lock().await;
+                    if arg >= 0 {
+                        s.permit_network(arg as u64).await?;
+                    }
+                    Result::Ok(Panel {
+                        title: s.identity().0.into(),
+                        flags: s.network_state(),
+                        ..Panel::default()
+                    })
+                })?
+            }
+            _ => return Err("此操作暂不可用"),
+        };
+        serde_json::to_string(&p).map_err(|_| "无法显示内容")
+    }
+}

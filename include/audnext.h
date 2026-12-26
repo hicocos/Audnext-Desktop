@@ -26,6 +26,15 @@ void aud_page_free(AudPage *page);
 // independently of the reader. Never put credentials into logs or command lines.
 typedef struct AudReader AudReader;
 AudReader *aud_reader_new(void);
+// Native adapters publish local Wi-Fi/Ethernet IPs on network changes. A
+// generation is valid for HTTP only after the user approves that site.
+void aud_network_changed(const char *addresses);
+uint64_t aud_network_generation(void);
+int32_t aud_reader_connect(AudReader *reader, const char *site, const char *user, const char *password,
+                           int32_t remember, int32_t recent, uint64_t approved_network);
+// Borrowed JSON. Copy before the next panel call or freeing the reader.
+const char *aud_reader_panel(AudReader *reader, const char *action, const char *key, const char *value, int64_t arg);
+
 int32_t aud_reader_login(AudReader *reader, const char *site, const char *user, const char *password);
 // remember=1 enables protected automatic login. No secret crosses the ABI on restore.
 int32_t aud_reader_sign_in(AudReader *reader, const char *site, const char *user, const char *password, int32_t remember);

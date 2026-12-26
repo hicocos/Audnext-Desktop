@@ -35,12 +35,22 @@ actor Shelf {
         ShelfError(message: String(cString: aud_reader_error(reader)), signedOut: aud_reader_active(reader) == 0)
     }
 
-    func login(_ site: String, _ user: String, _ password: String, remember: Bool) throws {
+    func login(_ site: String, _ user: String, _ password: String, remember: Bool, recent: Bool = false, network: UInt64 = 0) throws {
         guard ![site, user, password].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入包含无效字符", signedOut: true)
         }
         if reader == nil { reader = aud_reader_new() }
-        guard let reader, aud_reader_sign_in(reader, site, user, password, remember ? 1 : 0) == 1 else { throw failure() }
+        guard let reader, aud_reader_connect(reader, site, user, password, remember ? 1 : 0, recent ? 1 : 0, network) == 1 else { throw failure() }
+    }
+
+    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0) throws -> PanelData {
+        try Task.checkCancellation()
+        guard ![action, key, value].contains(where: { $0.utf8.contains(0) }) else {
+            throw ShelfError(message: "输入含有无效字符")
+        }
+        if reader == nil && action == "accounts" { reader = aud_reader_new() }
+        guard let data = aud_reader_panel(reader, action, key, value, arg) else { throw failure() }
+        return try JSONDecoder().decode(PanelData.self, from: Data(String(cString: data).utf8))
     }
 
     func restore() throws -> String {

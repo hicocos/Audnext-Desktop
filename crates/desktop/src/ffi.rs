@@ -131,6 +131,7 @@ extern "C" fn aud_page_has_next(page: Option<&Page>) -> i32 {
 struct Client {
     reader: Reader,
     origin: CString,
+    panel: CString,
     error: CString,
     progress: CString,
     download: CString,
@@ -160,6 +161,7 @@ extern "C" fn aud_reader_new() -> *mut Client {
         Box::into_raw(Box::new(Client {
             reader,
             origin: CString::default(),
+            panel: CString::default(),
             error: CString::default(),
             progress: CString::default(),
             download: CString::default(),
@@ -185,11 +187,31 @@ unsafe extern "C" fn aud_reader_sign_in(
     password: *const c_char,
     remember: i32,
 ) -> i32 {
+    unsafe { aud_reader_connect(client, site, user, password, remember, 0, 0) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_connect(
+    client: Option<&mut Client>,
+    site: *const c_char,
+    user: *const c_char,
+    password: *const c_char,
+    remember: i32,
+    recent: i32,
+    network: u64,
+) -> i32 {
     i32::from(
         client
             .and_then(|c| {
                 c.call(|r| unsafe {
-                    r.login(input(site)?, input(user)?, input(password)?, remember == 1)
+                    r.login(
+                        input(site)?,
+                        input(user)?,
+                        input(password)?,
+                        remember == 1,
+                        recent == 1,
+                        network,
+                    )
                 })
             })
             .is_some(),
@@ -553,4 +575,31 @@ extern "C" fn aud_reader_chapter(client: Option<&mut Client>, at: i64, probe: i3
             .and_then(|c| c.call(|r| r.chapter(at, probe == 1)))
             .is_some(),
     )
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_panel(
+    client: Option<&mut Client>,
+    action: *const c_char,
+    key: *const c_char,
+    value: *const c_char,
+    arg: i64,
+) -> *const c_char {
+    let Some(c) = client else { return null() };
+    let Some(data) =
+        c.call(|r| unsafe { r.panel(input(action)?, input(key)?, input(value)?, arg) })
+    else {
+        return null();
+    };
+    c.panel = text(&data);
+    c.panel.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_network_changed(addresses: *const c_char) {
+    audnext_site::lan::update(unsafe { input(addresses) }.unwrap_or_default())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_network_generation() -> u64 {
+    audnext_site::lan::generation()
 }

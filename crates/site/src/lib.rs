@@ -1,6 +1,7 @@
 //! HTTPS site sessions shared by both native clients and the diagnostic CLI.
 mod books;
 pub mod download;
+pub mod lan;
 pub mod media;
 mod session;
 pub mod skip;
@@ -64,6 +65,7 @@ pub struct Report {
 pub struct Site {
     origin: String,
     http: Client,
+    lan: Option<lan::Grant>,
     pub rules: Rules,
 }
 
@@ -106,7 +108,7 @@ fn credential(headers: &HeaderMap, name: &str, path: &str) -> Result<HeaderValue
         let token = cookie.value();
         if value.is_some()
             || cookie.domain().is_some()
-            || cookie.secure() != Some(true)
+            || cookie.secure().unwrap_or(false) != name.starts_with("__Secure-")
             || cookie.http_only() != Some(true)
             || cookie.path() != Some(path)
             || !live
@@ -134,7 +136,11 @@ async fn bytes(mut response: Response, limit: usize) -> Result<Vec<u8>> {
         return Err(INVALID_RESPONSE);
     }
     let mut data = Vec::new();
+    let guard = response.extensions().get::<lan::Grant>().cloned();
     while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {
+        if let Some(g) = &guard {
+            g.check()?;
+        }
         if data.len() + chunk.len() > limit {
             return Err("站点返回的数据过大");
         }
@@ -222,6 +228,7 @@ impl Site {
         Ok(Self {
             origin,
             http,
+            lan: None,
             rules,
         })
     }

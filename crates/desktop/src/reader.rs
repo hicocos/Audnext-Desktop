@@ -1,4 +1,5 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
+mod panels;
 use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},
@@ -208,13 +209,23 @@ impl Reader {
         username: &str,
         password: &str,
         remember: bool,
+        recent: bool,
+        network: u64,
     ) -> Result<()> {
         if self.active() {
             return Err("请先退出当前账号");
         }
         self.discard_expired();
         let vault = Vault::open(remember)?;
-        let site = self.rt.block_on(Site::connect(address.trim()))?;
+        let site = if address.trim().starts_with("http://") {
+            if remember {
+                return Err("未加密的站点不能使用自动登录");
+            }
+            self.rt
+                .block_on(Site::connect_local(address.trim(), network))?
+        } else {
+            self.rt.block_on(Site::connect(address.trim()))?
+        };
         let mut storage = DeviceFile::open(site.origin(), username)?;
         let saved = storage.id()?;
         let mut session = match self.rt.block_on(site.login(username, password, saved)) {
@@ -240,6 +251,10 @@ impl Reader {
                 let _ = self.rt.block_on(session.logout());
                 return Err(e);
             }
+        }
+        if recent && let Err(e) = panels::Account::remember(&session, username) {
+            let _ = self.rt.block_on(session.logout());
+            return Err(e);
         }
         self.attach(session)
     }

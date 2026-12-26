@@ -55,6 +55,10 @@
                 <PasswordBox x:Name="PasswordInput" Header="密码" PlaceholderText="输入密码" MaxLength="1024" />
                 <Grid>
                     <CheckBox x:Name="RememberLogin" Content="下次自动登录" ToolTipService.ToolTip="仅在个人电脑上启用，凭据由 Windows 当前用户保护"/>
+                    <CheckBox x:Name="SaveAccount" HorizontalAlignment="Center" Content="记住账号" ToolTipService.ToolTip="用 Windows 保护最近使用的站点和账号，不保存密码"/>
+                    <Button x:Name="RecentLogin" HorizontalAlignment="Right" Content="最近使用" Style="{StaticResource SubtleButtonStyle}"/>
+                </Grid>
+                <Grid>
                     <Button x:Name="ForgetLogin" HorizontalAlignment="Right" Content="清除自动登录" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"/>
                 </Grid>
                 <Grid ColumnSpacing="12">
@@ -94,7 +98,11 @@
                 <TextBlock x:Name="Heading" Text="我的书架" Style="{StaticResource TitleTextBlockStyle}"/>
                 <TextBlock x:Name="AccountLabel" Grid.Column="1" Opacity="0.75" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />
-                <Button x:Name="SignOut" Content="退出登录" Grid.Column="2" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" x:Name="HeaderTools">
+                    <Button x:Name="AccountButton" Content="账号"/>
+                    <Button x:Name="LanButton" Content="未加密 · 暂停" Visibility="Collapsed"/>
+                    <Button x:Name="SignOut" Content="退出登录"/>
+                </StackPanel>
             </Grid>
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>

@@ -11,6 +11,7 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSLocalNetworkUsageDescription</key><string>连接你手动选择的局域网有声书站点。</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
