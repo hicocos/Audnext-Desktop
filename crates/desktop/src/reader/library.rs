@@ -169,6 +169,8 @@ impl Reader {
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
+            "subtitles" | "subtitles.clear" => self.subtitle_settings(op),
+            "cue.tools" | "cue.repeat" => self.cue_actions(op, key, arg),
             op if op == "playback" || op.starts_with("playback.") || op.starts_with("bedtime.") => {
                 self.playback_preferences(op, key, arg)
             }
@@ -287,6 +289,7 @@ impl Reader {
         };
         self.queue_shortcut(&mut p);
         self.bedtime_shortcut(&mut p);
+        p.actions.push(Cmd::new("本机字幕", "subtitles"));
         p.rows.push(Entry {
             title: "系统播放器".into(),
             info: if self.media_public {

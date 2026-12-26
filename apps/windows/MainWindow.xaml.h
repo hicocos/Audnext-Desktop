@@ -7,7 +7,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat, Captions };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -23,6 +23,7 @@ private:
         bool save{};
         bool recent{};
         std::string operation;
+        std::wstring path;
         bool editing{};
         int32_t command{};
         int64_t at{}, end{};
@@ -47,7 +48,16 @@ private:
     struct PanelCommand {std::string label,action,key,confirm,prompt,value; int64_t arg{};};
     struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; std::vector<PanelCommand> actions; };
     struct PanelData { std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
+    struct Cue { std::string text; int64_t start{},end{}; uint32_t index{}; };
+    struct Transcript {
+        std::string token,name;
+        int64_t origin{},limit{},shift{};
+        uint32_t track{},tracks{};
+        bool preview{};
+        std::vector<Cue> lines;
+    };
     struct Result {
+        std::shared_ptr<Transcript> captions;
         PanelData panel;
         Album album;
         std::vector<uint8_t> png;
@@ -203,6 +213,28 @@ private:
     bool backgroundQuery_{};
     bool searchPending_{};
     static constexpr size_t chapterGroupSize = 100;
+    void setupCaptions();
+    static Result executeCaption(AudReader* reader, Request& job);
+    void openCaptions();
+    void closeCaptions();
+    void loadCaptions(int op,int64_t value=0,std::wstring path={});
+    void displayCaptions(Request const& job,Result const& result);
+    void captionControls();
+    void filterCaptions();
+    void showCaptionPage(size_t group);
+    void highlightCue(int64_t at,bool detectTrack=true);
+    void followCues();
+    void pickCaptions();
+    void seekCue();
+    Cue const* selectedCue();
+    std::shared_ptr<Transcript> captions_;
+    std::vector<size_t> matches_;
+    std::vector<Microsoft::UI::Xaml::Controls::TextBlock> cueLabels_;
+    int64_t currentCue_{-1};
+    size_t captionPage_{};
+    bool followingCues_{true}, arrangingCues_{}, loadingCues_{};
+    std::string removeCaptionToken_;
+    int captionTest_{};
     void setupChapters();
     void setupShortcuts();
     bool shortcut(Windows::System::VirtualKey key);

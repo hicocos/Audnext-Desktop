@@ -171,6 +171,9 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(clipboard);
             LibraryNote().Text(L"链接已复制");
         } catch (hresult_error const&) { LibraryNote().Text(L"无法写入剪贴板"); }
+    } else if (p.navigate == "close" || p.navigate == "captions.cleared") {
+        closeLibrary();
+        if (p.navigate == "captions.cleared") closeCaptions();
     } else if (p.navigate == "releases") {
         Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(L"https://github.com/hicocos/Audnext-Desktop/releases"));
     } else if (p.navigate == "library") {

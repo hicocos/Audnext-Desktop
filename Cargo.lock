@@ -48,6 +48,7 @@ version = "0.1.0"
 dependencies = [
  "audnext-site",
  "cpal",
+ "encoding_rs",
  "html-escape",
  "image",
  "ring",

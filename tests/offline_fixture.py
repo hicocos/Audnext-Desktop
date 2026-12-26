@@ -16,7 +16,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "volume", "repeat", "home", "inbox", "tools", "sound"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "volume", "repeat", "captions", "home", "inbox", "tools", "sound"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -184,8 +184,10 @@ def check_api(lib, folder, server, item, media):
         a = method("reader_album", ptr, ptr, text)(client, item)
         assert a and method("album_count", num, ptr)(a) == 2
         assert method("album_cover", ptr, ptr)(a)
+        context = method("album_text", text, ptr, num)(a, 4)
         method("album_free", None, ptr)(a)
         assert info(client).local == local
+        return context
 
     def finish(state=4):
         wait(lambda: info(client).state > 2)
@@ -199,8 +201,8 @@ def check_api(lib, folder, server, item, media):
         if server.assist:
             from assist_fixture import check
             login()
-            select(False)
-            check(method, client, server, wait, play, audio, control)
+            context = select(False)
+            check(method, client, server, wait, play, audio, control, context)
             wait(lambda: progress(client, 1).state == 0)
             events = server.synchronized
             assert server.starts == server.closes == 1 and any(e["action"] == "pause" for e in events)

@@ -1,0 +1,425 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include <commdlg.h>
+#include <filesystem>
+#include <fstream>
+#include <microsoft.ui.xaml.window.h>
+#pragma comment(lib,"Comdlg32.lib")
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+namespace {
+constexpr size_t pageLength=80;
+constexpr size_t maxFile=4*1024*1024;
+
+hstring cueTime(int64_t ms) {
+    wchar_t text[40]{};
+    auto seconds=ms/1000;
+    swprintf_s(text,L"%02lld:%02lld:%02lld",seconds/3600,seconds/60%60,seconds%60);
+    return hstring(text);
+}
+bool includes(std::wstring_view text, std::wstring_view query) {
+    return query.empty() || FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,
+        text.data(),static_cast<int>(text.size()),query.data(),static_cast<int>(query.size()),
+        nullptr,nullptr,nullptr,0)>=0;
+}
+}
+MainWindow::Result MainWindow::executeCaption(AudReader* reader,Request& job) {
+    Result result;
+    std::vector<uint8_t> bytes;
+    std::string name;
+    if (job.command==1) {
+        if (job.probe && job.path.empty()) {
+            name="示例字幕.srt";
+            std::string sample=
+                "1\n00:00:00,000 --> 00:00:03,200\n清晨，第一束光越过松林。\n\n"
+                "2\n00:00:03,200 --> 00:00:06,800\n听得见远处的海浪，也听得见风。\n\n"
+                "3\n00:00:07,000 --> 00:00:10,800\n沿着小路，我们又回到了岸边。\n\n"
+                "4\n00:00:11,000 --> 00:00:15,000\n潮水渐渐退去，沙滩上留下了一串脚印。\n";
+            bytes.assign(sample.begin(),sample.end());
+        } else {
+            try {
+                auto path=std::filesystem::path(std::move(job.path));
+                std::ifstream file(path,std::ios::binary|std::ios::ate);
+                if (!file) { result.error="无法打开所选文件"; return result; }
+                auto length=static_cast<int64_t>(file.tellg());
+                if (length<=0 || length>static_cast<int64_t>(maxFile)) {
+                    result.error="请选择不超过 4 MB 的有效字幕文件";
+                    return result;
+                }
+                bytes.resize(static_cast<size_t>(length));
+                file.seekg(0);
+                if (!file.read(reinterpret_cast<char*>(bytes.data()),length)) {
+                    result.error="读取字幕文件失败"; return result;
+                }
+                name=winrt::to_string(path.filename().wstring());
+            } catch (std::exception const&) {
+                result.error="无法读取所选文件"; return result;
+            } catch (winrt::hresult_error const&) {
+                result.error="无法读取文件名"; return result;
+            }
+        }
+    }
+    std::unique_ptr<AudCaptions,decltype(&aud_captions_free)> value{
+        aud_reader_captions(reader,job.item.c_str(),job.command,job.at,name.c_str(),bytes.data(),
+                            static_cast<uint32_t>(bytes.size())),aud_captions_free};
+    if (!value) {
+        result.error=aud_reader_error(reader);
+        result.signedOut=!aud_reader_active(reader);
+        return result;
+    }
+    result.captions=std::make_shared<Transcript>();
+    auto& doc=*result.captions;
+    auto meta=aud_captions_meta(value.get());
+    doc.token=meta.token;
+    doc.name=meta.filename;
+    doc.origin=meta.origin;
+    doc.limit=meta.limit;
+    doc.shift=meta.shift;
+    doc.track=meta.track;
+    doc.tracks=meta.tracks;
+    doc.preview=meta.preview!=0;
+    doc.lines.reserve(meta.count);
+    for (uint32_t i=0;i<meta.count;++i) {
+        auto line=aud_captions_cue(value.get(),i);
+        doc.lines.push_back({line.text,line.start,line.end,line.index});
+    }
+    return result;
+}
+
+void MainWindow::pickCaptions() {
+    if (!captions_ || busy_) return;
+    const auto token=captions_->token;
+    HWND owner{};
+    auto window=get_strong().as<::IWindowNative>();
+    if (FAILED(window->get_WindowHandle(&owner))) return;
+    std::vector<wchar_t> path(32768);
+    OPENFILENAMEW picker{};
+    picker.lStructSize=sizeof(picker);
+    picker.hwndOwner=owner;
+    picker.lpstrTitle=L"选择不超过 4 MB 的字幕文件";
+    picker.lpstrFilter=L"字幕文件 (*.srt, *.vtt, *.lrc)\0*.srt;*.vtt;*.lrc\0";
+    picker.lpstrFile=path.data();
+    picker.nMaxFile=static_cast<DWORD>(path.size());
+    picker.Flags=OFN_DONTADDTORECENT|OFN_NOCHANGEDIR|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_EXPLORER;
+    if (!GetOpenFileNameW(&picker)) return;
+    if (!captions_ || token!=captions_->token) {
+        CaptionNote().Text(L"播放内容已变化，请重新选择");
+        return;
+    }
+    loadCaptions(1,0,path.data());
+}
+
+void MainWindow::setupCaptions() {
+    ReadAlong().Click([this](auto&&,auto&&){openCaptions();});
+    CloseCaptions().Click([this](auto&&,auto&&){if (!loadingCues_) closeCaptions();});
+    ImportCaptions().Click([this](auto&&,auto&&){pickCaptions();});
+    UseCaptions().Click([this](auto&&,auto&&){loadCaptions(2);});
+    DiscardCaptions().Click([this](auto&&,auto&&){loadCaptions(3);});
+    CaptionMode().SelectionChanged([this](auto&&,auto&&) {
+        int mode=CaptionMode().SelectedIndex();
+        if (!arrangingCues_ && mode>=0 && CaptionPanel().Visibility()==Visibility::Visible) loadCaptions(0,mode);
+    });
+    RemoveCaptionsFlyout().Opening([this](auto&&,auto&&) {
+        removeCaptionToken_=captions_ ? captions_->token : "";
+    });
+    CancelCaptionRemoval().Click([this](auto&&,auto&&){RemoveCaptionsFlyout().Hide();});
+    ConfirmCaptionRemoval().Click([this](auto&&,auto&&){
+        RemoveCaptionsFlyout().Hide();
+        if (captions_ && captions_->token==removeCaptionToken_) loadCaptions(5);
+    });
+    CaptionSearch().TextChanging([this](auto&&,auto&&){
+        if (arrangingCues_) return;
+        followingCues_=CaptionSearch().Text().empty();
+        filterCaptions();
+    });
+    CaptionPage().SelectionChanged([this](auto&&,auto&&) {
+        int group=CaptionPage().SelectedIndex();
+        if (arrangingCues_ || group<0) return;
+        followingCues_=false;
+        showCaptionPage(static_cast<size_t>(group));
+    });
+    CaptionSize().SelectionChanged([this](auto&&,auto&&) {
+        if (captions_) showCaptionPage(captionPage_);
+    });
+    CaptionLines().SelectionChanged([this](auto&&,auto&&) {
+        if (arrangingCues_) return;
+        followingCues_=false;
+        captionControls();
+    });
+    CaptionLines().PointerWheelChanged([this](auto&&,auto&&) {
+        followingCues_=false;
+        captionControls();
+    });
+    CaptionLines().DoubleTapped([this](auto&&,auto&&){seekCue();});
+    JumpCue().Click([this](auto&&,auto&&){seekCue();});
+    FollowCues().Click([this](auto&&,auto&&){followCues();});
+    CueTools().Click([this](auto&&,auto&&){
+        if (auto cue=selectedCue()) requestPanel("cue.tools",captions_->token,{},cue->index);
+    });
+    AlignCue().Click([this](auto&&,auto&&){if (auto cue=selectedCue()) loadCaptions(6,cue->index);});
+    EarlierCues().Click([this](auto&&,auto&&){if (captions_) loadCaptions(4,captions_->shift-500);});
+    LaterCues().Click([this](auto&&,auto&&){if (captions_) loadCaptions(4,captions_->shift+500);});
+    ResetCues().Click([this](auto&&,auto&&){loadCaptions(4);});
+}
+
+void MainWindow::openCaptions() {
+    if (busy_ || !activePlayer() || !follows_ || album_.key.empty()) return;
+    CaptionPanel().Visibility(Visibility::Visible);
+    AlbumDirectory().Visibility(Visibility::Collapsed);
+    // Leave the header measured to preserve the player layout on return.
+    AlbumHeader().Opacity(0);
+    AlbumHeader().IsHitTestVisible(false);
+    PlayChapter().Visibility(Visibility::Collapsed);
+    ChapterActions().Visibility(Visibility::Collapsed);
+    loadCaptions(0,-1);
+}
+
+void MainWindow::closeCaptions() {
+    arrangingCues_=true;
+    CaptionPanel().Visibility(Visibility::Collapsed);
+    AlbumHeader().Opacity(1);
+    AlbumHeader().IsHitTestVisible(true);
+    AlbumDirectory().Visibility(Visibility::Visible);
+    PlayChapter().Visibility(Visibility::Visible);
+    ChapterActions().Visibility(Visibility::Visible);
+    captions_.reset();
+    cueLabels_.clear();
+    matches_.clear();
+    currentCue_=-1;
+    CaptionLines().ItemsSource(nullptr);
+    CaptionSearch().Text(L"");
+    CaptionNote().Text(L"");
+    CaptionEmpty().Text(L"");
+    arrangingCues_=false;
+    loadingCues_=false;
+}
+
+void MainWindow::loadCaptions(int op, int64_t value, std::wstring path) {
+    if (loadingCues_ || busy_ || !follows_ || !activePlayer() ||
+        CaptionPanel().Visibility()!=Visibility::Visible || (op && !captions_)) return;
+    Request job;
+    job.action=Action::Captions;
+    job.item=op ? captions_->token : album_.key;
+    job.command=op;
+    job.at=value;
+    job.path=std::move(path);
+    job.probe=offlineSmoke_;
+    if (op==0) {
+        captions_.reset();
+        arrangingCues_=true;
+        CaptionLines().ItemsSource(nullptr);
+        CaptionSearch().Text(L"");
+        arrangingCues_=false;
+        CaptionEmpty().Text(L"");
+        currentCue_=-1;
+        matches_.clear();
+        cueLabels_.clear();
+    }
+    CaptionNote().Text(L"正在读取本机字幕…");
+    loadingCues_=true;
+    captionControls();
+    busy_=true;
+    enqueue(std::move(job));
+}
+
+void MainWindow::displayCaptions(Request const& job, Result const& result) {
+    loadingCues_=false;
+    if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+    if (CaptionPanel().Visibility()!=Visibility::Visible) return;
+    if (!result.captions) {
+        if (offlineSmoke_) ExitProcess(107);
+        CaptionNote().Text(winrt::to_hstring(result.error));
+        captionControls();
+        return;
+    }
+    captions_=result.captions;
+    auto const& doc=*captions_;
+    arrangingCues_=true;
+    CaptionMode().SelectedIndex(doc.track ? 1 : 0);
+    auto mode=doc.track ? L"第 "+std::to_wstring(doc.track)+L" 轨" : std::wstring(L"整本书");
+    std::wstring summary=doc.preview ? L"预览，确认后替换副本  ·  " : L"";
+    summary+=mode+L"  ·  ";
+    if (doc.lines.empty()) summary+=L"仅在本机保存，不上传到站点";
+    else {
+        summary+=winrt::to_hstring(doc.name).c_str();
+        summary+=L"  ·  "+std::to_wstring(doc.lines.size())+L" 句  ·  校时 "+std::to_wstring(doc.shift)+L" ms";
+    }
+    CaptionNote().Text(summary);
+    if (job.command!=4) {
+        CaptionSearch().Text(L"");
+        followingCues_=true;
+    }
+    arrangingCues_=false;
+    filterCaptions();
+    if (offlineSmoke_ && captionTest_==1 && job.command==0) {
+        ++captionTest_;
+        loadCaptions(1);
+    } else if (offlineSmoke_ && captionTest_==2 && job.command==1) {
+        if (!doc.preview || matches_.size()!=4) ExitProcess(108);
+        ++captionTest_;
+        loadCaptions(2);
+    } else if (offlineSmoke_ && captionTest_==3 && job.command==2) {
+        if (doc.preview || matches_.size()!=4) ExitProcess(109);
+        ++captionTest_;
+        snapshot(L"captions");
+    }
+}
+
+MainWindow::Cue const* MainWindow::selectedCue() {
+    auto row=CaptionLines().SelectedIndex();
+    auto index=captionPage_*pageLength+static_cast<size_t>(row);
+    return row<0 || !captions_ || index>=matches_.size() ? nullptr : &captions_->lines[matches_[index]];
+}
+
+void MainWindow::captionControls() {
+    bool ready=captions_ && !loadingCues_;
+    bool any=ready && !captions_->lines.empty();
+    bool preview=captions_ && captions_->preview;
+    bool selected=any && selectedCue();
+    CloseCaptions().IsEnabled(!loadingCues_);
+    ImportCaptions().IsEnabled(ready && !preview);
+    CaptionMode().IsEnabled(ready && !preview && captions_->tracks>1);
+    CaptionSearch().IsEnabled(any);
+    RemoveCaptions().IsEnabled(any && !preview);
+    UseCaptions().Visibility(preview ? Visibility::Visible : Visibility::Collapsed);
+    DiscardCaptions().Visibility(UseCaptions().Visibility());
+    UseCaptions().IsEnabled(ready);
+    DiscardCaptions().IsEnabled(ready);
+    FollowCues().Content(box_value(hstring(followingCues_ ? L"正在跟随" : L"跟随播放")));
+    FollowCues().IsEnabled(any);
+    JumpCue().IsEnabled(selected && !preview);
+    CueTools().IsEnabled(selected && !preview);
+    AlignCue().IsEnabled(selected);
+    EarlierCues().IsEnabled(any);
+    LaterCues().IsEnabled(any);
+    ResetCues().IsEnabled(any);
+}
+
+void MainWindow::followCues() {
+    followingCues_=true;
+    if (!CaptionSearch().Text().empty()) CaptionSearch().Text(L"");
+    else filterCaptions();
+}
+
+void MainWindow::seekCue() {
+    if (busy_ || !captions_ || captions_->preview) return;
+    auto cue=selectedCue();
+    if (!cue) return;
+    auto at=cue->start;
+    followCues();
+    audio(Action::Control,6,at);
+}
+
+void MainWindow::filterCaptions() {
+    if (!captions_) return;
+    arrangingCues_=true;
+    auto query=CaptionSearch().Text();
+    matches_.clear();
+    auto const& lines=captions_->lines;
+    for (size_t i=0;i<lines.size();++i) {
+        if (query.empty() || includes(winrt::to_hstring(lines[i].text),query)) matches_.push_back(i);
+    }
+    auto pages=CaptionPage().Items();
+    pages.Clear();
+    CaptionPage().Visibility(matches_.size()<=pageLength ? Visibility::Collapsed : Visibility::Visible);
+    if (matches_.size()>pageLength) {
+        for(size_t i=0; i<matches_.size(); i+=pageLength) {
+            auto end=(std::min)(i+pageLength,matches_.size());
+            pages.Append(box_value(hstring(std::to_wstring(i+1)+L" – "+std::to_wstring(end))));
+        }
+    }
+    CaptionEmpty().Text(lines.empty() ? L"边听边读\n\n选择本机 SRT、WebVTT 或 LRC 字幕，文件不超过 4 MB。\n可以为整本书或每条音轨分别导入。" :
+                        matches_.empty() ? L"没有匹配的字幕" : L"");
+    currentCue_=-1;
+    showCaptionPage(0);
+    highlightCue(audio_.position,false);
+}
+
+void MainWindow::showCaptionPage(size_t group) {
+    if (!captions_) return;
+    arrangingCues_=true;
+    captionPage_=group;
+    if (CaptionPage().Items().Size()>group) CaptionPage().SelectedIndex(static_cast<int>(group));
+    auto rows=winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    cueLabels_.clear();
+    constexpr double sizes[]={14,17,20,24};
+    auto font=sizes[(std::clamp)(CaptionSize().SelectedIndex(),0,3)];
+    size_t start=group*pageLength;
+    int selected=-1;
+    for (size_t i=start;i<(std::min)(start+pageLength,matches_.size());++i) {
+        auto index=matches_[i];
+        auto const& cue=captions_->lines[index];
+        bool playing=static_cast<int64_t>(index)==currentCue_;
+        Grid line;
+        ColumnDefinition nameColumn,timeColumn;
+        timeColumn.Width({1,GridUnitType::Auto});
+        line.ColumnDefinitions().Append(nameColumn);
+        line.ColumnDefinitions().Append(timeColumn);
+        TextBlock name,time;
+        name.Text(hstring(playing ? L"▶   " : L"")+winrt::to_hstring(cue.text));
+        name.TextWrapping(TextWrapping::Wrap);
+        name.MaxLines(3);
+        name.TextTrimming(TextTrimming::CharacterEllipsis);
+        name.FontSize(font);
+        name.Margin({4,10,14,10});
+        name.Opacity(playing ? 1.0 : 0.82);
+        cueLabels_.push_back(name);
+        time.Text(cueTime(cue.start));
+        time.VerticalAlignment(VerticalAlignment::Center);
+        time.Opacity(0.65);
+        time.FontSize(13);
+        Grid::SetColumn(time,1);
+        line.Children().Append(name);
+        line.Children().Append(time);
+        ListViewItem row;
+        row.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+        row.Content(line);
+        ToolTipService::SetToolTip(row,box_value(winrt::to_hstring(cue.text)));
+        rows.Append(row);
+        if (playing && followingCues_) selected=static_cast<int>(i-start);
+    }
+    CaptionLines().ItemsSource(rows);
+    CaptionLines().SelectedIndex(selected);
+    if (rows.Size()) CaptionLines().ScrollIntoView(rows.GetAt(selected<0 ? 0 : selected));
+    arrangingCues_=false;
+    captionControls();
+}
+
+void MainWindow::highlightCue(int64_t at,bool detectTrack) {
+    if (!captions_ || loadingCues_ || CaptionPanel().Visibility()!=Visibility::Visible) return;
+    if (captions_->track && detectTrack && (at<captions_->origin || at>=captions_->limit)) {
+        loadCaptions(0,1);
+        return;
+    }
+    auto const& lines=captions_->lines;
+    auto it=std::upper_bound(lines.begin(),lines.end(),at,[](int64_t pos,Cue const& c){return pos<c.start;});
+    int64_t active=it!=lines.begin() && at<(it-1)->end ? (it-lines.begin())-1 : -1;
+    if (active==currentCue_) return;
+    auto mark=[&](int64_t index,bool on) {
+        if (index<0) return;
+        auto row=std::lower_bound(matches_.begin(),matches_.end(),static_cast<size_t>(index));
+        if (row==matches_.end() || *row!=static_cast<size_t>(index)) return;
+        size_t n=static_cast<size_t>(row-matches_.begin());
+        if (n/pageLength!=captionPage_) {
+            if (on && followingCues_) showCaptionPage(n/pageLength);
+            return;
+        }
+        auto i=static_cast<uint32_t>(n%pageLength);
+        if (i>=cueLabels_.size()) return;
+        cueLabels_[i].Opacity(on ? 1.0 : 0.82);
+        cueLabels_[i].Text(hstring(on ? L"▶   " : L"")+winrt::to_hstring(lines[index].text));
+        if (on && followingCues_) {
+            arrangingCues_=true;
+            CaptionLines().SelectedIndex(i);
+            CaptionLines().ScrollIntoView(CaptionLines().Items().GetAt(i));
+            arrangingCues_=false;
+            captionControls();
+        }
+    };
+    mark(currentCue_,false);
+    currentCue_=active;
+    mark(active,true);
+}
+}

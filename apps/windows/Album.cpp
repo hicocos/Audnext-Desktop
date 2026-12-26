@@ -353,6 +353,7 @@ void MainWindow::openAlbum() {
 }
 
 void MainWindow::resetAlbum() {
+    closeCaptions();
     scrub_.Stop();
     AlbumView().Visibility(Visibility::Collapsed);
     Artwork().Source(nullptr);
@@ -382,6 +383,7 @@ void MainWindow::leaveAlbum() {
 }
 
 void MainWindow::displayAlbum(Result const& result) {
+    closeCaptions();
     album_ = result.album;
     showRule(result.rule);
     Bookmarks().Visibility(!offline_ && result.rule.state >= 0 ? Visibility::Visible : Visibility::Collapsed);
@@ -465,6 +467,8 @@ void MainWindow::renderStatus(AudStatus status) {
     SharedPoint().IsEnabled(allowed && album_.target>=0);
     JumpTime().IsEnabled(allowed && album_.duration > 0);
     LocateChapter().IsEnabled(active);
+    ReadAlong().IsEnabled(active);
+    if (!active && CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
     SeekBar().IsEnabled(allowed);
     auto start = download_.local ? L"本机播放" : download_.state == 4 ? L"在线播放" : L"播放";
     ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
@@ -493,6 +497,7 @@ void MainWindow::renderStatus(AudStatus status) {
     if (!allowed) label = download_.local ? L"请在下载完成且许可有效时播放" : winrt::to_hstring(album_.restriction).c_str();
     auto at = active && queue_.track && repeat_.upper>0 ?
         (std::min)(status.position,repeat_.upper-1) : status.position;
+    if (active) highlightCue(at);
     auto found = std::upper_bound(album_.chapters.begin(), album_.chapters.end(), at,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
     int32_t row = static_cast<int32_t>(found - album_.chapters.begin()) - 1;

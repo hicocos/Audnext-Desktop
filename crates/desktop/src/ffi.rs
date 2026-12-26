@@ -1,4 +1,5 @@
 //! C ABI for include/audnext.h. All pointer lifetimes are specified there.
+mod captions;
 use crate::{Shelf, reader::Reader};
 use audnext_site::{Result, Section};
 use std::ffi::{CStr, CString, c_char};
@@ -753,33 +754,11 @@ extern "C" fn aud_reader_set_repeat(
     )
 }
 
-fn milliseconds(raw: &str) -> Option<i64> {
-    let text = raw.trim();
-    let (time, fraction) = match text.split_once('.') {
-        Some((s, ms)) if (1..=3).contains(&ms.len()) && ms.bytes().all(|c| c.is_ascii_digit()) => {
-            (s, ms.parse::<i64>().ok()? * 10i64.pow(3 - ms.len() as u32))
-        }
-        Some(_) => return None,
-        None => (text, 0),
-    };
-    let mut seconds = 0i64;
-    for (index, part) in time.split(':').enumerate() {
-        if index > 2 || part.is_empty() || !part.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        let component = part.parse::<i64>().ok()?;
-        if index > 0 && component >= 60 {
-            return None;
-        }
-        seconds = seconds.checked_mul(60)?.checked_add(component)?;
-    }
-    seconds.checked_mul(1000)?.checked_add(fraction)
-}
 #[unsafe(no_mangle)]
 unsafe extern "C" fn aud_parse_timestamp(value: *const c_char) -> i64 {
     unsafe { input(value) }
         .ok()
-        .and_then(milliseconds)
+        .and_then(crate::album::milliseconds)
         .filter(|v| *v <= 9_007_199_254_740_991)
         .unwrap_or(-1)
 }

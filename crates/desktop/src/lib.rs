@@ -1,6 +1,7 @@
 //! Shared search model for the native desktop prototypes.
 mod album;
 mod audio;
+mod captions;
 mod downloads;
 mod ffi;
 pub mod playback;

@@ -47,6 +47,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var shared = NSButton(title: "", target: self, action: #selector(openSharedTime))
     private lazy var save = NSButton(title: "下载专辑", target: self, action: #selector(toggleDownload))
     private lazy var remove = NSButton(title: "移除下载", target: self, action: #selector(confirmRemoval))
+    private lazy var captions = CaptionView(controller, album: album)
+    private lazy var readButton = NSButton(title: "字幕", target: self, action: #selector(readAlong))
     private let slider = NSSlider()
     private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
     private lazy var syncButton = SyncButton(shelf, global: false)
@@ -113,6 +115,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         chapters.headerView = nil
         chapters.rowHeight = 38
         let heading = directory.heading
+        readButton.image = NSImage(systemSymbolName: "captions.bubble", accessibilityDescription: "字幕跟读")
+        readButton.imagePosition = .imageLeading
+        readButton.toolTip = "导入本机字幕并跟随播放"
+        directory.tools.addArrangedSubview(readButton)
+        captions.onExit = { [weak self] in self?.setCaptionMode(false) }
         directory.jump.target = self
         directory.jump.action = #selector(jumpTime)
         directory.locate.isEnabled = false
@@ -213,7 +220,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         tools.spacing = 6
         let choice = NSStackView(views: [pick,actionsButton])
         let views: [NSView] = [tools, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
-                               heading, directory.tools, scroll, slider, elapsed, controls, status, choice]
+                               heading, directory.tools, scroll, slider, elapsed, controls, status, choice, captions]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
@@ -252,6 +259,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             scroll.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: title.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -14),
+            captions.topAnchor.constraint(equalTo: artwork.topAnchor),
+            captions.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            captions.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            captions.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
             status.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             status.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -6),
             status.trailingAnchor.constraint(equalTo: title.trailingAnchor),
@@ -397,6 +408,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         play.isEnabled = allowed
         refreshSelection()
         directory.jump.isEnabled = allowed && album.duration > 0
+        readButton.isEnabled = active
+        if !active && !captions.isHidden { clearCaptions() }
         let start = download.local ? "本机播放" : (download.state == 4 ? "在线播放" : "播放")
         play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : start))
         play.image = NSImage(systemSymbolName: active && state != 3 ? "pause.fill" : "play.fill",
@@ -414,6 +427,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
         let anchor = active && controller.queue.track != 0 && controller.segment.upper > 0 ?
             min(current, controller.segment.upper-1) : current
+        if active && !captions.isHidden { captions.update(anchor,detectTrack:true) }
         let row = album.chapters.lastIndex(where: { $0.offset <= anchor }) ?? -1
         let sound = state == 2 ? row : -1
         if sound != playingRow {
@@ -457,7 +471,24 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.toolTip = status.stringValue
     }
 
+    private func setCaptionMode(_ visible: Bool) {
+        pick.isHidden = visible
+        actionsButton.isHidden = visible
+        directory.tools.isHidden = visible
+        chapters.enclosingScrollView?.isHidden = visible
+        directory.heading.isHidden = visible
+    }
+    @objc private func readAlong() {
+        guard follows, controller.active else { return }
+        setCaptionMode(true)
+        captions.start(current)
+    }
+    func clearCaptions() { captions.end(); setCaptionMode(false) }
     func shortcut(_ action: String) {
+        if !captions.isHidden {
+            if action == "find" { captions.find(); return }
+            if action == "locate" { clearCaptions() }
+        }
         switch action {
         case "find": window?.makeFirstResponder(directory.search); directory.search.selectText(nil)
         case "play" where play.isEnabled: toggle()
@@ -558,6 +589,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func cancelTasks() {
+        captions.end()
         skip.reset()
         timer.dismiss()
         level.dismiss()
@@ -605,6 +637,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 await skip.checkRule()
                 await timer.checkTimer()
                 if offline {
+                    readAlong()
+                    await captions.preview()
                     await level.preview()
                     await segment.preview()
                 }

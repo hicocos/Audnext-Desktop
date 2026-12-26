@@ -129,6 +129,7 @@ MainWindow::MainWindow() {
     setupTransport();
     setupListeningTools();
     setupMixer();
+    setupCaptions();
     setupShortcuts();
     setupAccount();
     setupLibrary();
@@ -208,7 +209,7 @@ void MainWindow::enqueue(Request job) {
         std::lock_guard lock{mutex_};
         if (job.action == Action::Control || job.action == Action::Speed ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
-            job.action == Action::Volume || job.action == Action::Repeat) {
+            job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions) {
             job.serial = serial_;
             if (job.action == Action::Volume && !transportPending_.empty() &&
                 transportPending_.back().action == Action::Volume) transportPending_.pop_back();
@@ -445,6 +446,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader);
     };
+    if (job.action == Action::Captions) return executeCaption(reader, job);
     if (job.action == Action::Volume || job.action == Action::Repeat) {
         if (job.action == Action::Volume && !aud_reader_set_volume(reader,job.index,job.save)) fail();
         if (job.action == Action::Repeat && !aud_reader_set_repeat(reader,job.at,job.end,job.index)) fail();
@@ -606,6 +608,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         searchPending_ = false;
         if (BrowserView().Visibility() == Visibility::Visible && !result.signedOut) request(0, true);
     }
+    if (job.action == Action::Captions) { displayCaptions(job, result); return; }
     if (job.action == Action::Repeat) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
         else if (!result.error.empty()) RepeatNote().Text(winrt::to_hstring(result.error));
@@ -901,6 +904,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"repeat") {
         RepeatOptions().Hide();
+        captionTest_ = 1;
+        openCaptions();
+    }
+    else if (name == L"captions") {
+        closeCaptions();
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
     }

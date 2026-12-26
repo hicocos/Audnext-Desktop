@@ -9,6 +9,7 @@ mod library;
 mod panels;
 mod preferences;
 pub(crate) mod sequence;
+mod subtitles;
 use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},
@@ -188,6 +189,7 @@ pub(crate) struct Reader {
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
     prefs: preferences::Preferences,
+    captions: Option<crate::captions::Document>,
     sound: crate::audio::sound::Sound,
     mixer: crate::audio::output::Volume,
     output: String,
@@ -219,6 +221,7 @@ impl Reader {
             discovery: Default::default(),
             timer_defaults: (false, 0),
             prefs: Default::default(),
+            captions: None,
             sound: Default::default(),
             mixer: Default::default(),
             output: String::new(),
@@ -475,6 +478,7 @@ impl Reader {
         self.edition = None;
         self.selected = None;
         self.pages.items.clear();
+        self.captions = None;
         let query = query.trim();
         self.pages.visible.clear();
         if index == 0 {
@@ -957,6 +961,10 @@ impl Reader {
             self.prefs.cancel_pending();
             return self.stop();
         }
+        if action == 6 {
+            self.control(3, at)?;
+            return self.control(2, 0);
+        }
         if action == 4 || action == 5 {
             if self.step_track(action == 5)? {
                 return Ok(());
@@ -1017,6 +1025,7 @@ impl Reader {
         self.record_bedtime();
         self.browse.clear_pages();
         self.playing = None;
+        self.captions = None;
         self.sequence.clear();
         if let Some(player) = self.player.take() {
             let result = player.stop();
@@ -1043,6 +1052,7 @@ impl Reader {
             self.browse = Default::default();
             self.sequence = Default::default();
             self.prefs = Default::default();
+            self.captions = None;
             self.picker = None;
             self.discovery = Default::default();
             self.pages = Pages::default();
@@ -1061,6 +1071,7 @@ impl Reader {
         self.browse = Default::default();
         self.sequence = Default::default();
         self.prefs = Default::default();
+        self.captions = None;
         self.picker = None;
         self.discovery = Default::default();
         self.selected = None;

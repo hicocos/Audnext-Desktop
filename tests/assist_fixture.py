@@ -48,7 +48,60 @@ class Repeat(c.Structure):
     _fields_ += [("count", c.c_uint32), ("current", c.c_uint32)]
 
 
-def check(method, reader, server, wait, play, audio, control):
+def captions(method, reader, control, album):
+    ptr, text, num, ms = c.c_void_p, c.c_char_p, c.c_int32, c.c_int64
+
+    class Meta(c.Structure):
+        _fields_ = [("token", text), ("name", text), ("origin", ms), ("limit", ms), ("shift", ms),
+                    ("track", num), ("tracks", num), ("count", num), ("preview", num)]
+
+    class Cue(c.Structure):
+        _fields_ = [("text", text), ("start", ms), ("end", ms), ("index", num)]
+
+    change = method("reader_captions", ptr, ptr, text, num, ms, text, text, num)
+    meta = method("captions_meta", Meta, ptr)
+    cue = method("captions_cue", Cue, ptr, num)
+    release = method("captions_free", None, ptr)
+    source = "[offset:100]\n[00:00.10][00:03.10]示例\n[00:06.10]第二句".encode("gb18030")
+
+    def act(key, op=0, arg=0, data=b"", fail=False):
+        result = change(reader, key, op, arg, b"sample.lrc", data, len(data))
+        if fail:
+            assert not result
+            return
+        assert result, method("reader_error", text, ptr)(reader)
+        try:
+            m = meta(result)
+            lines = []
+            for i in range(m.count):
+                row = cue(result, i)
+                lines.append((row.text.decode(), row.start, row.end))
+            return m.token, m.track, m.preview, lines
+        finally:
+            release(result)
+
+    token, track, _, rows = act(album, arg=1)
+    assert track == 1 and not rows
+    token, _, preview, rows = act(token, 1, data=source)
+    assert preview and rows[0] == ("示例", 0, 3000)
+    assert control(reader, 3, 9000)
+    act(token, 2, fail=True)  # old picker after a track transition
+    token, track, _, rows = act(album, arg=-1)
+    assert track == 2 and not rows
+    token, _, _, _ = act(token, 1, data=source)
+    token, _, _, _ = act(token, 2)
+    token, _, _, rows = act(token, 4, -500)
+    assert rows[0] == ("示例", 8000, 10500) and rows[-1][2] == 15500
+    act(token, 4, 9000, fail=True)
+    token, _, _, saved = act(album, arg=-1)
+    assert rows == saved
+    assert not act(token, 5)[-1]
+    assert not act(album, arg=0)[-1]
+    assert control(reader, 3, 1000)
+    print("Local caption preview, stale selection, GB18030, bounded calibration and deletion passed")
+
+
+def check(method, reader, server, wait, play, audio, control, album):
     ptr, num, ms = c.c_void_p, c.c_int32, c.c_int64
     save = method("reader_set_skip", num, ptr, ms, num, num)
     skip = method("reader_skip", Rule, ptr)
@@ -98,6 +151,7 @@ def check(method, reader, server, wait, play, audio, control):
     assert control(reader, 1, 0) and control(reader, 3, 150)
     assert audio(reader).position == 150 and audio(reader).state == 3
     assert chapter(reader, 0, 1) and audio(reader).position == 1000
+    captions(method, reader, control, album)
     assert arm(reader, 1, 5, 0, 5)
     assert arm(reader, 3, 30, 0, 0) and 33 <= timer(reader).seconds <= 35
     assert arm(reader, 0, 0, 0, 0) and timer(reader).mode == 0

@@ -480,6 +480,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 NSWorkspace.shared.open(url)
             }
             if data.navigate == "playing" { self.player.command(-3) }
+            if data.navigate == "captions.cleared" { self.panel?.clearCaptions() }
             if data.navigate == "library" {
                 self.scopes.title = data.title
                 if self.currentSection == 0 || self.currentSection == 3 {

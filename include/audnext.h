@@ -133,10 +133,33 @@ typedef struct AudHeart { uint64_t token; int32_t state; } AudHeart;
 AudHeart aud_reader_heart(const AudReader *reader);
 int32_t aud_reader_like(AudReader *reader, uint64_t token, int32_t save);
 int32_t aud_reader_media_public(const AudReader *reader);
-int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter
+int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter, 6 seek and play
 AudStatus aud_reader_status(AudReader *reader);
 // Chapter selections apply the intro rule. Explicit seek positions are exact.
 int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);
+// Caption snapshots and every nested string belong to the caller until free.
+// 0 opens current album key (arg -1 remembered / 0 whole book / 1 current track).
+// Other operations require the token of the most recent snapshot.
+// 1 preview bytes, 2 save, 3 discard preview, 4 set shift in ms, 5 remove,
+// 6 align original cue index with the current clock. No path is sent to Rust.
+typedef struct AudCaptions AudCaptions;
+typedef struct AudCaptionMeta {
+    const char *token, *filename;
+    int64_t origin, limit, shift;
+    uint32_t track, tracks, count;
+    int32_t preview;
+} AudCaptionMeta;
+typedef struct AudCue {
+    const char *text;
+    int64_t start, end;
+    uint32_t index;
+} AudCue;
+AudCaptions *aud_reader_captions(AudReader *reader, const char *key, int32_t op, int64_t arg,
+    const char *filename, const uint8_t *bytes, uint32_t length);
+AudCaptionMeta aud_captions_meta(const AudCaptions *captions);
+AudCue aud_captions_cue(const AudCaptions *captions, uint32_t row);
+void aud_captions_free(AudCaptions *captions);
+
 typedef struct AudVolume {
     uint32_t percent;
     int32_t muted;

@@ -279,6 +279,7 @@ impl Reader {
             actions: vec![
                 Cmd::new("音效与快节奏", "sound"),
                 Cmd::new("音频输出", "output"),
+                Cmd::new("本机字幕", "subtitles"),
             ],
             rows: vec![
                 Entry {

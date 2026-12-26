@@ -1,0 +1,198 @@
+use super::{
+    library::clock,
+    panels::{Command as Cmd, Entry, Panel},
+    *,
+};
+use crate::captions::{self, Document, Scope};
+const SWITCHED: &str = "正在播放的专辑或音轨已变化，请重新选择字幕";
+
+impl Reader {
+    fn caption_scope(&self, single: bool) -> Result<Scope> {
+        if !self.current_selected() {
+            return Err("请先播放当前专辑");
+        }
+        let edition = self.edition.as_ref().ok_or(SWITCHED)?;
+        let player = self.player.as_ref().ok_or(SWITCHED)?;
+        let status = player.status()?;
+        if !(1..=3).contains(&status.state) {
+            return Err(SWITCHED);
+        }
+        let layout = &edition.layout;
+        let mut scope = Scope {
+            item: edition.item,
+            version: layout.media_version_id,
+            track: None,
+            origin: 0,
+            limit: layout.duration_ms,
+            number: 0,
+            total: layout.tracks.len() as u32,
+        };
+        if single && layout.tracks.len() > 1 {
+            let at = player
+                .selected()
+                .map_or(status.position, |(_, end)| status.position.min(end - 1));
+            let index = layout
+                .tracks
+                .partition_point(|t| t.offset_ms <= at)
+                .checked_sub(1)
+                .ok_or(SWITCHED)?;
+            let track = &layout.tracks[index];
+            scope.origin = track.offset_ms;
+            scope.limit = track.offset_ms + track.duration_ms;
+            scope.number = (index + 1) as u32;
+            scope.track = Some(track.track_id);
+        }
+        Ok(scope)
+    }
+
+    // The callback finishing an old system file picker cannot affect another
+    // account, book, track or preview. Validate the token and the live clock.
+    fn active_document(&self, token: &str) -> Result<&Document> {
+        let doc = self
+            .captions
+            .as_ref()
+            .filter(|d| d.token.to_string() == token)
+            .ok_or(SWITCHED)?;
+        if self.caption_scope(doc.scope.track.is_some())? != doc.scope {
+            return Err(SWITCHED);
+        }
+        Ok(doc)
+    }
+
+    pub fn captions(
+        &mut self,
+        key: &str,
+        op: i32,
+        arg: i64,
+        filename: &str,
+        bytes: &[u8],
+    ) -> Result<&Document> {
+        self.discard_expired();
+        let db = self.sync.as_ref().ok_or(SIGN_IN)?.database();
+        if op == 0 {
+            self.verify_album(key)?;
+            let base = self.caption_scope(false)?;
+            let single = Scope::mode(&db.lock().unwrap(), base.item, base.version, arg)?;
+            let scope = self.caption_scope(single)?;
+            let doc = scope.load(&db.lock().unwrap())?;
+            if arg >= 0 {
+                scope.remember(&db.lock().unwrap())?;
+            }
+            self.captions = Some(doc);
+        } else {
+            let scope = self.active_document(key)?.scope;
+            match op {
+                1 => {
+                    let parsed = scope.preview(filename, bytes)?;
+                    self.active_document(key)?;
+                    self.captions = Some(parsed);
+                }
+                2 => {
+                    let doc = self.captions.as_mut().ok_or(SWITCHED)?;
+                    if !doc.preview {
+                        return Err(SWITCHED);
+                    }
+                    doc.save(&db.lock().unwrap())?;
+                    doc.token = Uuid::new_v4();
+                }
+                3 => self.captions = Some(scope.load(&db.lock().unwrap())?),
+                4 | 6 => {
+                    let mut next = arg;
+                    if op == 6 {
+                        let index = usize::try_from(arg).map_err(|_| SWITCHED)?;
+                        let doc = self.active_document(key)?;
+                        let cue = doc.cues.get(index).ok_or(SWITCHED)?;
+                        next = self.player.as_ref().ok_or(SWITCHED)?.status()?.position - cue.start;
+                    }
+                    let doc = self.captions.as_mut().ok_or(SWITCHED)?;
+                    let old = doc.shift;
+                    doc.set_shift(next)?;
+                    if !doc.preview
+                        && let Err(e) = doc.save(&db.lock().unwrap())
+                    {
+                        doc.shift = old;
+                        return Err(e);
+                    }
+                    doc.token = Uuid::new_v4();
+                }
+                5 => {
+                    if self.active_document(key)?.preview {
+                        return Err("请先确认或取消字幕预览");
+                    }
+                    scope.remove(&db.lock().unwrap())?;
+                    self.captions = Some(Document::new(scope));
+                }
+                _ => return Err("未知字幕操作"),
+            }
+        }
+        self.captions.as_ref().ok_or(SWITCHED)
+    }
+    pub(super) fn subtitle_settings(&mut self, op: &str) -> Result<Panel> {
+        let db = self.sync.as_ref().ok_or(SIGN_IN)?.database();
+        if op == "subtitles.clear" {
+            captions::clear(&mut db.lock().unwrap())?;
+            self.captions = None;
+        }
+        let (n, bytes) = captions::usage(&db.lock().unwrap())?;
+        let mut p = Panel {
+            title: "本机字幕".into(),
+            note: "在播放器目录旁点「字幕」导入。字幕和校时只保存在本机，不会发往站点。".into(),
+            rows: vec![Entry {
+                title: format!("{} 份字幕副本  ·  {:.2} MB", n, bytes as f64 / 1048576.),
+                info: "支持 SRT、VTT 和 LRC。整书从 0 开始计时，单轨从当前音轨开头计时。".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        if n > 0 {
+            p.actions.push(
+                Cmd::new("清除字幕副本", "subtitles.clear").confirm(
+                    "删除此账号在本机的全部字幕副本和校准记录？原文件、书签与音频会保留。",
+                ),
+            );
+        }
+        if op == "subtitles.clear" {
+            p.navigate = "captions.cleared".into();
+        }
+        Ok(p)
+    }
+    pub(super) fn cue_actions(&mut self, op: &str, key: &str, arg: i64) -> Result<Panel> {
+        let doc = self.active_document(key)?;
+        if doc.preview {
+            return Err("请先保存这份字幕");
+        }
+        let i = usize::try_from(arg).map_err(|_| SWITCHED)?;
+        let (at, end) = doc.visible(i).ok_or("该句超出当前音频范围")?;
+        if op == "cue.repeat" {
+            self.set_repeat(at, end, 3)?;
+            return Ok(Panel {
+                title: "已开始复听".into(),
+                navigate: "close".into(),
+                ..Default::default()
+            });
+        }
+        let mut p = Panel {
+            title: format!("第 {} 句  ·  {} – {}", i + 1, clock(at), clock(end)),
+            note: "添加书签只提交时间和你输入的备注。".into(),
+            ..Default::default()
+        };
+        let mut choices = vec![];
+        if end - at >= 2000 {
+            choices.push(Cmd::new("复听这句 3 遍", "cue.repeat").key(key).arg(arg));
+        }
+        if !self.offline {
+            choices.push(
+                Cmd::new("在句首加书签", "marks.add")
+                    .key(format!("{}/{}", doc.scope.item, doc.scope.version))
+                    .arg(at)
+                    .prompt("输入笔记，可留空。不会自动填写字幕内容。", ""),
+            );
+        }
+        p.rows.push(Entry {
+            title: doc.cues[i].text.clone(),
+            actions: choices,
+            ..Default::default()
+        });
+        Ok(p)
+    }
+}

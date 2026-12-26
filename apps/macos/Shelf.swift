@@ -243,6 +243,36 @@ extension Shelf {
         guard aud_reader_chapter(reader, at, probe ? 1 : 0) == 1 else { throw failure() }
     }
 
+    func captions(_ album: UUID, key: String, operation: Int32, arg: Int64, file: URL?, fixture: Data? = nil) throws -> Transcript {
+        try Task.checkCancellation()
+        guard selection == album else { throw ShelfError(message: "专辑已切换") }
+        var bytes = fixture ?? Data()
+        if let file {
+            // Read on this actor, not the UI thread. Do not retain a bookmark
+            // or load additional content based on anything inside the file.
+            guard file.isFileURL, let input = try? FileHandle(forReadingFrom: file) else {
+                throw ShelfError(message: "无法打开所选文件")
+            }
+            defer { try? input.close() }
+            bytes = try input.read(upToCount: 4 * 1024 * 1024 + 1) ?? Data()
+            try Task.checkCancellation()
+        }
+        let filename = file?.lastPathComponent ?? (fixture == nil ? "" : "示例字幕.srt")
+        let snapshot = bytes.withUnsafeBytes { raw in
+            aud_reader_captions(reader, key, operation, arg, filename, raw.bindMemory(to: UInt8.self).baseAddress, UInt32(raw.count))
+        }
+        guard let snapshot else { throw failure() }
+        defer { aud_captions_free(snapshot) }
+        let info = aud_captions_meta(snapshot)
+        let lines = (0..<info.count).map { i -> Transcript.Cue in
+            let value = aud_captions_cue(snapshot,i)
+            return Transcript.Cue(text: String(cString: value.text), index: Int64(value.index), start: value.start, end: value.end)
+        }
+        return Transcript(token: String(cString: info.token), filename: String(cString: info.filename),
+                          origin: info.origin, limit: info.limit, shift: info.shift, track: info.track, tracks: info.tracks,
+                          preview: info.preview == 1, lines: lines)
+    }
+
     func volume() -> AudVolume { aud_reader_volume(reader) }
     func changeVolume(_ percent: UInt32, muted: Bool) throws -> AudVolume {
         guard aud_reader_set_volume(reader, percent, muted ? 1 : 0) == 1 else { throw failure() }

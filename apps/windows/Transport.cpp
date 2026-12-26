@@ -44,7 +44,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     switch (key) {
     case Key::F:
         if (compact_) return false;
-        if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
+        if (CaptionPanel().Visibility() == Visibility::Visible) { CaptionSearch().Focus(FocusState::Keyboard); CaptionSearch().SelectAll(); }
+        else if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
         else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
         return true;
     case Key::B:
@@ -76,7 +77,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::M: setCompact(!compact_); break;
     case Key::L:
         if (!album || !follows_) return false;
-        showChapter(highlighted_,true);
+        if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
+        else showChapter(highlighted_,true);
         break;
     case Key::R:
         if (!album || !follows_) return false;

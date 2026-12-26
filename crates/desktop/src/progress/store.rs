@@ -126,6 +126,15 @@ impl Store {
                 day INTEGER NOT NULL,item TEXT NOT NULL,ms INTEGER NOT NULL,
                 PRIMARY KEY(day,item)
             ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS caption_modes(
+                item TEXT NOT NULL, version TEXT NOT NULL, single INTEGER NOT NULL,
+                PRIMARY KEY(item,version)
+            ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS caption_files(
+                item TEXT NOT NULL, version TEXT NOT NULL, slot TEXT NOT NULL,
+                name TEXT NOT NULL, shift INTEGER NOT NULL, cues BLOB NOT NULL,
+                PRIMARY KEY(item,version,slot)
+            ) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS desktop_preferences(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS skip_rules(
                 item TEXT PRIMARY KEY, revision INTEGER NOT NULL,

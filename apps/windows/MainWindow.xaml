@@ -405,7 +405,7 @@
                     </ScrollViewer>
                 </Grid>
             </Grid>
-            <Grid Grid.Row="2" RowSpacing="10">
+            <Grid x:Name="AlbumDirectory" Grid.Row="2" RowSpacing="10">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -456,6 +456,7 @@
                         <ComboBox x:Name="ChapterGroup" MinWidth="105" MaxWidth="142" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
                         <ToggleButton x:Name="ChapterReverse" Content="倒序" ToolTipService.ToolTip="切换目录顺序"/>
                         <Button x:Name="LocateChapter" Content="定位" ToolTipService.ToolTip="定位到正在播放的章节"/>
+                        <Button x:Name="ReadAlong" Content="字幕" ToolTipService.ToolTip="导入本机字幕并跟随播放"/>
                         <Button x:Name="JumpTime" Content="跳转" ToolTipService.ToolTip="跳到指定时间">
                             <Button.Flyout>
                                 <Flyout x:Name="JumpOptions">
@@ -473,6 +474,68 @@
                 <ListView x:Name="Chapters" Grid.Row="2" SelectionMode="Single"
                           Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8"
                           AutomationProperties.Name="章节目录"/>
+            </Grid>
+            <Grid x:Name="CaptionPanel" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" RowSpacing="8"
+                  Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="CloseCaptions" Content="返回目录"/>
+                        <TextBlock Text="字幕跟读" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center" Margin="4,0"/>
+                        <ComboBox x:Name="CaptionMode" SelectedIndex="0" Width="128" AutomationProperties.Name="字幕对应范围">
+                            <ComboBoxItem Content="整本书"/><ComboBoxItem Content="当前音轨"/>
+                        </ComboBox>
+                        <Button x:Name="ImportCaptions" Content="选择字幕…"/>
+                        <Button x:Name="RemoveCaptions" Content="移除">
+                            <Button.Flyout>
+                                <Flyout x:Name="RemoveCaptionsFlyout">
+                                    <StackPanel Width="252" Spacing="12">
+                                        <TextBlock Text="移除当前字幕副本？" FontWeight="SemiBold"/>
+                                        <TextBlock Text="原文件、音频和书签会保留。" TextWrapping="Wrap"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <Button x:Name="CancelCaptionRemoval" Content="取消"/>
+                                            <Button x:Name="ConfirmCaptionRemoval" Content="移除副本"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <TextBox x:Name="CaptionSearch" Grid.Column="1" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
+                    <ComboBox Grid.Column="2" x:Name="CaptionSize" SelectedIndex="1" Width="84" AutomationProperties.Name="字幕字号">
+                        <ComboBoxItem Content="小字"/><ComboBoxItem Content="标准"/>
+                        <ComboBoxItem Content="大字"/><ComboBoxItem Content="特大"/>
+                    </ComboBox>
+                </Grid>
+                <Grid Grid.Row="1" ColumnSpacing="10" MinHeight="28">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CaptionNote" Opacity="0.8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="8">
+                        <ComboBox x:Name="CaptionPage" MinWidth="108" Visibility="Collapsed" AutomationProperties.Name="字幕分组"/>
+                        <Button x:Name="UseCaptions" Content="使用这份字幕" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed"/>
+                        <Button x:Name="DiscardCaptions" Content="取消预览" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Grid>
+                <ListView x:Name="CaptionLines" Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                          CornerRadius="10" SelectionMode="Single" AutomationProperties.Name="字幕内容"/>
+                <TextBlock Grid.Row="2" x:Name="CaptionEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
+                           TextAlignment="Center" Opacity="0.74" FontSize="16" IsHitTestVisible="False"/>
+                <ScrollViewer Grid.Row="3" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="FollowCues" Content="跟随播放"/>
+                        <Button x:Name="JumpCue" Content="从这句听" Style="{StaticResource AccentButtonStyle}"/>
+                        <Button x:Name="CueTools" Content="句子操作"/>
+                        <Button x:Name="AlignCue" Content="对齐当前" ToolTipService.ToolTip="把选中句的开始时间对齐到当前播放位置，整份字幕一起平移"/>
+                        <Button x:Name="EarlierCues" Content="提前 0.5 秒"/>
+                        <Button x:Name="LaterCues" Content="推迟 0.5 秒"/>
+                        <Button x:Name="ResetCues" Content="归零"/>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
             <TextBlock Grid.Row="3" x:Name="PlayerStatus" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
                        AutomationProperties.LiveSetting="Polite"/>
