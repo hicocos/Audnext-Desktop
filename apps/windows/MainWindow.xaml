@@ -42,7 +42,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Image Source="ms-appx:///Audnext.png" Width="64" Height="64" Stretch="Uniform"/>
+                    <Image Source="ms-appx:///Brand.png" Width="64" Height="64" Stretch="Uniform"/>
                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                         <TextBlock Text="Audnext" Style="{StaticResource TitleTextBlockStyle}" />
                         <TextBlock Text="登录同步收听进度，或打开本机下载。" TextWrapping="Wrap" Opacity="0.75" />

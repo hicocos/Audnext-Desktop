@@ -325,7 +325,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func layoutLogin() {
         let logo = NSImageView()
-        if let url = Bundle.main.url(forResource: "Audnext", withExtension: "png") {
+        if let url = Bundle.main.url(forResource: "Brand", withExtension: "png") {
             logo.image = NSImage(contentsOf: url)
         }
         logo.imageScaling = .scaleProportionallyUpOrDown

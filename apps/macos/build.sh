@@ -6,7 +6,7 @@ cargo build --locked -p audnext-desktop --release
 app=build/macos/Audnext.app
 icons=build/macos/Audnext.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
-cp apps/assets/Audnext.png "$app/Contents/Resources/"
+cp apps/assets/Audnext.png apps/assets/Brand.png "$app/Contents/Resources/"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" apps/assets/Audnext.png --out "$icons/icon_${size}x${size}.png" >/dev/null
   sips -z "$((2*size))" "$((2*size))" apps/assets/Audnext.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null

@@ -97,7 +97,7 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="CopyRustCore" AfterTargets="Build">
-    <Copy SourceFiles="$(Repo)apps\assets\Audnext.png" DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="$(Repo)apps\assets\Audnext.png;$(Repo)apps\assets\Brand.png;$(Repo)apps\windows\Audnext.ico" DestinationFolder="$(OutDir)" />
     <Copy SourceFiles="$(Repo)target\release\audnext_desktop.dll" DestinationFolder="$(OutDir)" />
   </Target>
 </Project>

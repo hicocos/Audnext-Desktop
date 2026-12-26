@@ -17,6 +17,13 @@ MainWindow::MainWindow() {
     // Size to the work area, leaving space for the taskbar at high DPI.
     using namespace Microsoft::UI::Windowing;
     auto window = AppWindow();
+    // Use the same multi-size resource for the taskbar and both window modes.
+    wchar_t module[32768]{};
+    auto length = GetModuleFileNameW(nullptr, module, static_cast<DWORD>(std::size(module)));
+    if (length && length < std::size(module)) {
+        auto icon = std::filesystem::path(module).parent_path() / L"Audnext.ico";
+        try { window.SetIcon(icon.wstring()); } catch (winrt::hresult_error const&) {}
+    }
     auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
     auto dpi = GetDpiForSystem();
     auto width = (std::min)(area.Width, MulDiv(1024, dpi, 96));
