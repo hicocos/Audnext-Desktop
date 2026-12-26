@@ -772,7 +772,17 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LibraryTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Button x:Name="LibraryBack" Visibility="Collapsed" VerticalAlignment="Center"
+                                    Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="返回上一页">
+                                <Button.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="Left" Modifiers="Menu"/>
+                                </Button.KeyboardAccelerators>
+                                <FontIcon Glyph="&#xE72B;" FontSize="18"/>
+                            </Button>
+                            <TextBlock Grid.Column="1" x:Name="LibraryTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
                         <ProgressRing x:Name="LibraryWait" Grid.Column="1" Width="22" Height="22" IsActive="False"/>
                         <Button Grid.Column="2" x:Name="LibraryClose" Content="完成"/>
                     </Grid>

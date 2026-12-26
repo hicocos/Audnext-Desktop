@@ -786,6 +786,24 @@ extern "C" fn aud_reader_chapter(client: Option<&mut Client>, at: i64, probe: i3
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_visit_panel(
+    client: Option<&mut Client>,
+    action: *const c_char,
+    key: *const c_char,
+    value: *const c_char,
+    arg: i64,
+    offset: i64,
+) -> *const c_char {
+    let Some(c) = client else { return null() };
+    let Some(data) = c.call(|r| unsafe {
+        r.visit_panel(input(action)?, input(key)?, input(value)?, arg, offset)
+    }) else {
+        return null();
+    };
+    c.panel = text(&data);
+    c.panel.as_ptr()
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_panel(
     client: Option<&mut Client>,
     action: *const c_char,

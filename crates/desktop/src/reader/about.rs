@@ -12,6 +12,11 @@ fn help(offline: bool) -> Panel {
     } else {
         ("Ctrl+", "Ctrl+Alt+", "F1")
     };
+    let back = if cfg!(target_os = "macos") {
+        "⌘["
+    } else {
+        "Alt+←"
+    };
     let topic = |title: &str, detail: &str| Entry {
         title: title.into(),
         detail: detail.into(),
@@ -28,7 +33,7 @@ fn help(offline: bool) -> Panel {
             topic(
                 "查找与播放",
                 &format!(
-                    "{key}F  搜索书目、章节或字幕\n{key}P  播放或暂停    {key}J  跳到指定时间\n{key}L  定位当前章节    {key}B  打开本书书签"
+                    "{key}F  搜索书目、章节或字幕\n{key}P  播放或暂停    {key}J  跳到指定时间\n{key}L  定位当前章节    {key}B  打开本书书签\n{back}  返回上一层面板    Esc  关闭面板"
                 ),
             ),
             topic(
@@ -44,14 +49,14 @@ fn help(offline: bool) -> Panel {
                 ],
                 ..topic(
                     "继续收听",
-                    "在播放设置里调整快进快退间隔、恢复时回退的秒数和书单连播。睡前设置定时，第二天可从「我的收听」找回上次定时的起点。耳机断开后，选好输出设备再点继续。",
+                    "在播放设置里选择自动、原音直放或 HLS 转码，以及是否优先本机下载。点倍速可单独记住本书的速度。睡前设置定时，第二天可从「我的收听」找回上次定时的起点。耳机断开后，选好输出设备再点继续。",
                 )
             },
             Entry {
                 actions: vec![Cmd::new("存储管理", "storage")],
                 ..topic(
                     "离线前先做什么",
-                    "等整本书下载完，在「本机下载」核对许可。直接关闭应用，下次从登录页打开「离线书架」。主动退出账号或改密后，需要重新登录才能打开。",
+                    "在「下载管理」可设置仅非计费网络下载。等整本书下载完，在「本机下载」筛选可离线收听的专辑，核对许可。直接关闭应用，下次从登录页打开「离线书架」。主动退出账号或改密后，需要重新登录才能打开。",
                 )
             },
             Entry {

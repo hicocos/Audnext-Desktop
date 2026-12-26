@@ -446,7 +446,7 @@ impl Session {
             ("cards", "true"),
             ("has_audio", "true"),
             ("availability", "available"),
-            ("limit", "30"),
+            ("limit", "24"),
         ];
         let library = self.library.map(|id| id.to_string());
         if let Some(v) = library.as_deref() {
@@ -468,9 +468,7 @@ impl Session {
         if let Some(v) = cursor {
             q.push(("cursor", v));
         }
-        self.get::<Entries<Item>>("items", &q)
-            .await?
-            .books(cursor, 30)
+        self.numbered::<Item>("items", &q).await?.books(cursor, 24)
     }
     pub async fn people(&mut self, kind: &str, query: &str, cursor: &str) -> Result<People> {
         if !matches!(kind, "authors" | "narrators") || query.chars().count() > 128 {

@@ -23,6 +23,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 672, height: 480),
                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
     private let header = NSTextField(labelWithString: "")
+    private let back = NSButton()
+    private var rootRequest = true
     private let note = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
     private let list = NSStackView()
@@ -45,8 +47,19 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         note.maximumNumberOfLines = 2
         let close = NSButton(title: "完成", target: self, action: #selector(closeRequested))
         close.keyEquivalent = "\u{1b}"
+        back.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "返回上一页")
+        back.bezelStyle = .texturedRounded
+        back.imagePosition = .imageOnly
+        back.target = self
+        back.action = #selector(goBack)
+        back.keyEquivalent = "["
+        back.keyEquivalentModifierMask = .command
+        back.isHidden = true
+        let heading = NSStackView(views: [back,header])
+        heading.alignment = .centerY
+        heading.spacing = 8
         let content = sheet.contentView!
-        for view in [header, close, note, scroll] as [NSView] {
+        for view in [heading, close, note, scroll] as [NSView] {
             content.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -61,14 +74,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         list.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = list
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             close.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             close.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
-            header.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -14),
-            note.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -14),
+            note.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             note.trailingAnchor.constraint(equalTo: close.trailingAnchor),
-            note.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 7),
+            note.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 7),
             scroll.topAnchor.constraint(equalTo: note.bottomAnchor, constant: 6),
             scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -15),
             scroll.leadingAnchor.constraint(equalTo: note.leadingAnchor),
@@ -82,6 +95,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     func show(_ parent: NSWindow, action: String, key: String = "", arg: Int64 = 0) {
         guard sheet.sheetParent == nil, parent.attachedSheet == nil else { return }
         downloadsEdited = false
+        rootRequest = true
+        back.isHidden = true
         header.stringValue = "Audnext"
         clear()
         let h = min(570, max(340, parent.contentLayoutRect.height - 76))
@@ -94,11 +109,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "account", "points", "storage", "listen", "sound"] {
-            let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0)
+        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers"] {
+            let nested = ["account", "points", "sound"].contains(op)
+            let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0, scroll: nested ? 0 : -1)
             guard !value.rows.isEmpty else { exit(93) }
             render(value)
             await withCheckedContinuation { done in snapshot(sheet, op) { done.resume() } }
+            if op == "sound" {
+                guard !back.isHidden, value.previous == "播放设置" else { exit(94) }
+                let parent = try await shelf.panel("panel.back", scroll: 0)
+                guard parent.title == "播放设置" else { exit(95) }
+                render(parent)
+            }
         }
         dismiss()
     }
@@ -115,6 +137,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         clear()
         dismissed()
     }
+    @objc private func goBack() {
+        if !running && !back.isHidden {
+            request("panel.back", key: "", value: "", arg: 0)
+        }
+    }
+
     @objc private func closeRequested() {
         if !running || !changingPassword { dismiss() }
     }
@@ -122,6 +150,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
 
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
+        let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
         running = true
         changingPassword = action == "account.password"
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
@@ -129,12 +158,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         note.stringValue = changingPassword ? "正在修改密码，请稍候…" : "正在读取…"
         task = Task { [weak self, shelf] in
             do {
-                var data = try await shelf.panel(action, key: key, value: value, arg: arg, image: image)
+                var data = try await shelf.panel(action, key: key, value: value, arg: arg, image: image, scroll: position)
                 try Task.checkCancellation()
                 if data.navigate == "verify", let retry = data.actions.first, let host = self?.sheet {
                     let proof = try await Verification(step: 3, prompt: data.next).ask(host)
                     try Task.checkCancellation()
-                    data = try await shelf.panel(retry.action, key: retry.key, value: proof, arg: retry.arg)
+                    data = try await shelf.panel(retry.action, key: retry.key, value: proof, arg: retry.arg, scroll: position)
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
@@ -354,6 +383,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     }
 
     private func render(_ data: PanelData) {
+        rootRequest = false
+        let parent = data.previous ?? ""
+        back.isHidden = parent.isEmpty
+        back.toolTip = "返回" + parent + "  (⌘[)"
+        back.setAccessibilityLabel("返回" + parent)
         header.stringValue = data.title
         note.stringValue = data.note
         note.textColor = .secondaryLabelColor
@@ -407,6 +441,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             list.addArrangedSubview(box)
         }
         list.layoutSubtreeIfNeeded()
-        list.scrollToVisible(NSRect(x: 0, y: list.isFlipped ? 0 : max(0,list.bounds.height-1), width: 1, height: 1))
+        let clip = scroll.contentView
+        let position = min(CGFloat(data.offset ?? 0), max(0, list.bounds.height - clip.bounds.height))
+        clip.scroll(to: NSPoint(x: 0, y: position))
+        scroll.reflectScrolledClipView(clip)
     }
 }

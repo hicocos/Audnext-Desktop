@@ -62,7 +62,7 @@ actor Shelf {
         return try loginResult(aud_reader_begin_login(reader, site, user, password, remember ? 1 : 0, recent ? 1 : 0, network))
     }
 
-    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0, image: URL? = nil) throws -> PanelData {
+    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0, image: URL? = nil, scroll: Int64? = nil) throws -> PanelData {
         try Task.checkCancellation()
         guard ![action, key, value].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入含有无效字符")
@@ -80,7 +80,11 @@ actor Shelf {
                 aud_reader_avatar_preview(reader, key, buffer.bindMemory(to: UInt8.self).baseAddress, UInt32(buffer.count))
             }
         } else {
-            raw = aud_reader_panel(reader, action, key, value, arg)
+            if let scroll {
+                raw = aud_reader_visit_panel(reader, action, key, value, arg, scroll)
+            } else {
+                raw = aud_reader_panel(reader, action, key, value, arg)
+            }
         }
         guard let data = raw else { throw failure() }
         var panel = try JSONDecoder().decode(PanelData.self, from: Data(String(cString: data).utf8))

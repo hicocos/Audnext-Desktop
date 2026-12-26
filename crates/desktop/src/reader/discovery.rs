@@ -10,6 +10,7 @@ pub(super) struct Discover {
     strip: Vec<Book>,
     cursor: String,
     people: Option<(String, String, Vec<String>)>,
+    related: Option<(String, Vec<String>)>,
     any: bool,
     index: usize,
     pub(super) visible: Vec<Uuid>,
@@ -134,7 +135,38 @@ impl Reader {
             "discover.related" => {
                 let (kind, who) = key.split_once('/').unwrap_or((key, ""));
                 let who = if who.is_empty() { None } else { Some(id(who)?) };
-                let books = self.online(async |s| s.related(kind, who, value).await)?;
+                let mut index = usize::try_from(arg).map_err(|_| INVALID_PAGE)?;
+                let cursor = if index == 0 {
+                    String::new()
+                } else {
+                    self.discovery
+                        .related
+                        .as_ref()
+                        .filter(|(scope, _)| scope == key)
+                        .and_then(|(_, trail)| trail.get(index - 1))
+                        .cloned()
+                        .ok_or(INVALID_PAGE)?
+                };
+                let response = self.online(async |s| s.related(kind, who, &cursor).await);
+                let books = if index > 0
+                    && (matches!(response, Err(audnext_site::BAD_QUERY))
+                        || response.as_ref().is_ok_and(|p| p.items.is_empty()))
+                {
+                    index = 0;
+                    self.online(async |s| s.related(kind, who, "").await)?
+                } else {
+                    response?
+                };
+                if index == 0 {
+                    self.discovery.related = Some((key.into(), vec![]));
+                }
+                let (_, trail) = self.discovery.related.as_mut().ok_or(INVALID_PAGE)?;
+                trail.truncate(index);
+                p.note = books.numbers.map_or_else(
+                    || format!("第 {} 页", index + 1),
+                    |(n, total)| format!("第 {n} / {total} 页"),
+                );
+                p.value = index as i64;
                 p.title = match kind {
                     "series" => "同系列 · 按卷序",
                     "authors" => "作者作品",
@@ -144,10 +176,16 @@ impl Reader {
                 .into();
                 self.discovery.visible = books.items.iter().map(|b| b.id).collect();
                 p.rows = books.items.iter().map(|b| row(b, false)).collect();
-                if let Some(next) = books.next {
-                    let mut c = Cmd::new("下一页", op).key(key);
-                    c.value = next;
-                    p.actions.push(c);
+                if index > 0 {
+                    p.actions
+                        .push(Cmd::new("上一页", op).key(key).arg(index as i64 - 1));
+                }
+                if let Some(next) = books.next
+                    && !trail.contains(&next)
+                {
+                    trail.push(next);
+                    p.actions
+                        .push(Cmd::new("下一页", op).key(key).arg(index as i64 + 1));
                 }
                 if p.rows.is_empty() {
                     p.note = "没有更多可收听的内容".into()

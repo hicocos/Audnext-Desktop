@@ -246,7 +246,14 @@ class Fixture(BaseHTTPRequestHandler):
             state.shelves += 1
         else:
             assert path == "items" and query["has_audio"] == ["true"]
-            if "q" in query:
+            if "author_id" in query:
+                assert query["library_id"] == [OTHER] and query["author_id"] == [ITEM]
+                if "cursor" in query:
+                    assert query["cursor"] == [CURSOR]
+                    title, uid, saved = "第二本作品", OTHER, True
+                else:
+                    title, uid, saved, following = "第一本作品", ITEM, state.saved, CURSOR
+            elif "q" in query:
                 if query["sort"] == ["recent"]:
                     assert query["library_id"] == [OTHER] and query["listening"] == ["not_started"]
                     assert state.logins == 1
@@ -266,7 +273,7 @@ class Fixture(BaseHTTPRequestHandler):
                 "card": {"authors": ["林舟"], "narrators": ["闻溪"], "favorite": saved,
                          "has_audio": True, "completed": False, "progress_ms": None}}
         paging = {} if path != "items" else {
-            "total_pages": 2 if "q" in query else 1, "current_page": 2 if "cursor" in query else 1}
+            "total_pages": 2 if "q" in query or "author_id" in query else 1, "current_page": 2 if "cursor" in query else 1}
         self.reply(200, {"items": [{"item": book} if path == "me/shelf" else book],
                          "next_cursor": following, **paging})
 
@@ -328,6 +335,19 @@ def smoke_library(library, origin):
             recent = method("page_recent_sort", num, ptr)
             if attempt == 0:
                 assert json.loads(panel(reader, b"library.select", OTHER.encode(), b"", 0))["navigate"] == "library"
+                visit = method("reader_visit_panel", text, ptr, text, text, text, c.c_int64, c.c_int64)
+                name = json.loads(visit(reader, b"discover.search", b"authors", "林".encode(), 0, -1))
+                assert not name["previous"]
+                key = name["rows"][0]["actions"][0]["key"].encode()
+                works = json.loads(visit(reader, b"discover.related", key, b"", 0, 245))
+                assert works["previous"] == "作者" and works["note"] == "第 1 / 2 页"
+                assert works["actions"][-1]["arg"] == 1 and not works["actions"][-1]["value"]
+                second = json.loads(visit(reader, b"discover.related", key, b"", 1, 119))
+                assert second["actions"][-1]["label"] == "上一页" and second["rows"][0]["title"] == "第二本作品"
+                assert not visit(reader, b"discover.related", ("authors/" + OTHER).encode(), b"", 1, 0)
+                returned = json.loads(visit(reader, b"panel.back", b"", b"", 0, 0))
+                assert returned["offset"] == 245 and returned["rows"][0]["title"] == "林舟"
+                assert not visit(reader, b"panel.back", b"", b"", 0, 0)
                 token = method("page_token", c.c_uint64, ptr)
                 first = browse(reader, 2, "林".encode(), 0, 256)
                 assert first and method("page_people", num, ptr)(first) == 256 and title(first,0).decode() == "林舟"

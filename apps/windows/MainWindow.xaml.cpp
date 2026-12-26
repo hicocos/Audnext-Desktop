@@ -1058,8 +1058,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"account") requestPanel("points");
     else if (name == L"points") requestPanel("storage");
     else if (name == L"storage") requestPanel("listen",{},{},30);
-    else if (name == L"listen") requestPanel("sound");
-    else if (name == L"sound") { closeLibrary(); selectSection(AUD_CATALOG); }
+    else if (name == L"listen") requestPanel("playback");
+    else if (name == L"playback") requestPanel("sound");
+    else if (name == L"sound") {
+        if (LibraryBack().Visibility()!=Visibility::Visible) ExitProcess(94);
+        requestPanel("panel.back");
+    }
+    else if (name == L"transfers") { closeLibrary(); selectSection(AUD_CATALOG); }
     else if (name == L"shelf" || name == L"catalog") openAlbum();
     else if (name == L"skip") saveSkip();
     else if (name == L"timer") {

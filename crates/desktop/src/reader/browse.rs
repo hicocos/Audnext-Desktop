@@ -362,6 +362,7 @@ impl Reader {
             Ok(())
         })?;
         self.thumbnails.reset();
+        self.navigation = Default::default();
         self.pages = Pages::default();
         self.browse.clear_pages();
         self.browse.counts.clear();

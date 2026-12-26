@@ -172,6 +172,16 @@ impl Reader {
     }
 
     pub fn panel(&mut self, action: &str, key: &str, value: &str, arg: i64) -> Result<String> {
+        let p = self.panel_data(action, key, value, arg)?;
+        serde_json::to_string(&p).map_err(|_| "无法显示内容")
+    }
+    pub(super) fn panel_data(
+        &mut self,
+        action: &str,
+        key: &str,
+        value: &str,
+        arg: i64,
+    ) -> Result<Panel> {
         if key.len() > 8192 || value.len() > 32768 {
             return Err("输入过长");
         }
@@ -200,6 +210,6 @@ impl Reader {
             }
             _ => self.library_panel(action, key, value, arg)?,
         };
-        serde_json::to_string(&p).map_err(|_| "无法显示内容")
+        Ok(p)
     }
 }

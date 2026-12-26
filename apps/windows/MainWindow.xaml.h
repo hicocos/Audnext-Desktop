@@ -27,7 +27,7 @@ private:
         bool editing{};
         bool preserve{};
         int32_t command{};
-        int64_t at{}, end{};
+        int64_t at{}, end{}, panelOffset{-1};
         bool probe{};
         uint64_t proof{};
     };
@@ -49,7 +49,7 @@ private:
     };
     struct PanelCommand {std::string label,action,key,confirm,prompt,value; int64_t arg{};};
     struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; std::vector<PanelCommand> actions; };
-    struct PanelData { std::vector<uint8_t> picture; std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
+    struct PanelData { std::vector<uint8_t> picture; std::string title, note, next, previous; int flags{}; int64_t value{}, offset{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
     struct Cue { std::string text; int64_t start{},end{}; uint32_t index{}; };
     struct Transcript {
         std::string token,name;

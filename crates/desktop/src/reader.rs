@@ -14,6 +14,7 @@ mod inbox;
 mod journal;
 mod library;
 mod membership;
+mod navigation;
 mod panels;
 mod preferences;
 pub(crate) mod rates;
@@ -202,6 +203,7 @@ pub(crate) struct Reader {
     thumbnails: artwork::Thumbnails,
     sequence: sequence::Sequence,
     picker: Option<collections::Picker>,
+    navigation: navigation::Navigation,
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
     prefs: preferences::Preferences,
@@ -242,6 +244,7 @@ impl Reader {
             thumbnails: Default::default(),
             sequence: Default::default(),
             picker: None,
+            navigation: Default::default(),
             discovery: Default::default(),
             timer_defaults: (false, 0),
             prefs: Default::default(),
@@ -1205,6 +1208,7 @@ impl Reader {
             self.cancel_login();
             self.captions = None;
             self.picker = None;
+            self.navigation = Default::default();
             self.discovery = Default::default();
             self.pages = Pages::default();
         }
@@ -1232,6 +1236,7 @@ impl Reader {
         self.cancel_login();
         self.captions = None;
         self.picker = None;
+        self.navigation = Default::default();
         self.discovery = Default::default();
         self.selected = None;
         self.sync.take();

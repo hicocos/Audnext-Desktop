@@ -44,6 +44,11 @@ const char *aud_reader_login_prompt(const AudReader *reader);
 int32_t aud_reader_verify_login(AudReader *reader,int32_t step,const char *answer);
 void aud_reader_cancel_login(AudReader *reader);
 // Borrowed JSON. Copy before the next panel call or freeing the reader.
+// Modal variant returns the previous page title and scroll offset in addition
+// to the panel. Start with offset=-1. Use "panel.back" to reload a parent.
+// Background badge and preview reads should still use aud_reader_panel.
+const char *aud_reader_visit_panel(AudReader *reader, const char *action, const char *key,
+                                   const char *value, int64_t arg, int64_t offset);
 const char *aud_reader_panel(AudReader *reader, const char *action, const char *key, const char *value, int64_t arg);
 
 int32_t aud_reader_login(AudReader *reader, const char *site, const char *user, const char *password);

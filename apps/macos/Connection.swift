@@ -51,6 +51,8 @@ struct PanelEntry: Decodable, Sendable {
 struct PanelData: Decodable, Sendable {
     var picture: Data? = nil
     let actions: [PanelCommand]
+    let previous: String?
+    let offset: Int64?
     let navigate: String
     let title, note, next: String
     let value: Int64

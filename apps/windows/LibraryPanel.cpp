@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include "MainWindow.xaml.h"
 
 namespace winrt::Audnext::implementation {
@@ -14,6 +15,10 @@ void MainWindow::setupLibrary() {
     InboxButton().Click([this](auto&&, auto&&) {
         requestPanel(announcementFirst_ ? "inbox.announcement" : "inbox");
     });
+    LibraryBack().Click([this](auto&&,auto&&) {
+        if (!busy_ && LibraryOverlay().Visibility()==Visibility::Visible &&
+            LibraryBack().Visibility()==Visibility::Visible) requestPanel("panel.back");
+    });
     LibraryClose().Click([this](auto&&,auto&&) { if (!busy_) closeLibrary(); });
     LibraryOverlay().KeyDown([this](auto&&, auto&& args) {
         if (args.Key() == Windows::System::VirtualKey::Escape && !busy_) {
@@ -24,6 +29,7 @@ void MainWindow::setupLibrary() {
 }
 void MainWindow::closeLibrary() {
     LibraryOverlay().Visibility(Visibility::Collapsed);
+    LibraryBack().Visibility(Visibility::Collapsed);
     LibraryRows().Children().Clear();
     LibraryTitle().Text(L"");
     LibraryNote().Text(L"");
@@ -46,6 +52,12 @@ void MainWindow::renderLibrary(PanelData const& data) {
     Workspace().IsHitTestVisible(false);
     TransportBar().IsHitTestVisible(false);
     LibraryOverlay().Visibility(Visibility::Visible);
+    LibraryBack().Visibility(data.previous.empty() ? Visibility::Collapsed : Visibility::Visible);
+    if (!data.previous.empty()) {
+        auto target = hstring(L"返回") + winrt::to_hstring(data.previous);
+        ToolTipService::SetToolTip(LibraryBack(),box_value(target + L"  (Alt+←)"));
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(LibraryBack(),target);
+    }
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
     LibraryRows().Children().Clear();
@@ -169,7 +181,8 @@ void MainWindow::renderLibrary(PanelData const& data) {
         card.Child(content);
         LibraryRows().Children().Append(card);
     }
-    LibraryScroll().ScrollToVerticalOffset(0);
+    LibraryScroll().UpdateLayout();
+    LibraryScroll().ScrollToVerticalOffset(static_cast<double>(data.offset));
     LibraryClose().Focus(FocusState::Programmatic);
 }
 

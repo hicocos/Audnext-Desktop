@@ -101,6 +101,8 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     Request job;
     job.action = Action::Panel;
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
+        if (LibraryOverlay().Visibility() == Visibility::Visible)
+            job.panelOffset = static_cast<int64_t>(LibraryScroll().VerticalOffset());
         LibraryWait().IsActive(true);
         LibraryRows().IsHitTestVisible(false);
     }
@@ -129,7 +131,12 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
             }
             data=aud_reader_avatar_preview(reader,job.item.c_str(),bytes.data(),static_cast<uint32_t>(bytes.size()));
         } catch (std::exception const&) { result.error="无法打开图片"; return result; }
-    } else data = aud_reader_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at);
+    } else if (job.action != Action::Panel || job.operation == "network" || job.operation.starts_with("accounts") ||
+               job.operation == "layout" || job.operation == "home.preview" || job.operation == "badge") {
+        data = aud_reader_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at);
+    } else {
+        data = aud_reader_visit_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at, job.panelOffset);
+    }
     if (!data) {
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader) && !job.operation.starts_with("accounts");
@@ -149,6 +156,10 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
         };
         auto& p = result.panel;
         p.actions = buttons(root);
+        if (root.HasKey(L"previous")) {
+            p.previous = winrt::to_string(root.GetNamedString(L"previous"));
+            p.offset = static_cast<int64_t>(root.GetNamedNumber(L"offset"));
+        }
         p.navigate = winrt::to_string(root.GetNamedString(L"navigate"));
         p.title = winrt::to_string(root.GetNamedString(L"title"));
         p.note = winrt::to_string(root.GetNamedString(L"note"));
@@ -277,6 +288,11 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         renderLibrary(p);
         if (downloadSmoke_) {
             if (p.rows.empty()) ExitProcess(93);
+            if (job.operation == "panel.back") {
+                if (p.title != "播放设置") ExitProcess(95);
+                requestPanel("transfers");
+                return;
+            }
             snapshot(winrt::to_hstring(job.operation).c_str());
         }
     }
