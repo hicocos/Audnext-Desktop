@@ -187,7 +187,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
         running = true
-        changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified"].contains(action)
+        changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
         note.textColor = .secondaryLabelColor
         note.stringValue = changingPassword ? "正在提交，请稍候…" : "正在读取…"
@@ -294,12 +294,47 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             let wallet = c.action == "access.wallet"
             let binding = c.action == "account.telegram.bind" || c.action == "access.preview"
             let renewal = c.action == "points.preview" || c.action == "access.preview"
-            let changing = c.action == "account.password" || recovery
+            let registering = c.action == "access.register"
+            let preparing = c.action == "access.prepare" || c.action == "access.existing"
+            let needs = Int(c.key) ?? 0
+            let changing = c.action == "account.password" || recovery || registering
             let submit = feedback ? "提交至站点" : (renewal ? "预览期限" : (binding ? "确认绑定" : "确定"))
-            dialog.addButton(withTitle: recovery ? "确认重置密码" : (changing ? "保存新密码" : submit))
+            let prepareTitle = (needs & 2) != 0 && c.action == "access.prepare" ? "发送验证码" : "下一步"
+            if preparing { dialog.addButton(withTitle: prepareTitle) }
+            else if registering { dialog.addButton(withTitle: "创建账号") }
+            else { dialog.addButton(withTitle: recovery ? "确认重置密码" : (changing ? "保存新密码" : submit)) }
             dialog.addButton(withTitle: "取消")
-            if changing {
-                let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 108))
+            if preparing {
+                let email = NSTextField()
+                let invite = NSSecureTextField()
+                let telegram = NSSecureTextField()
+                var fields: [NSTextField] = []
+                if (needs & 2) != 0 {
+                    email.placeholderString = "邮箱地址"
+                    fields.append(email)
+                }
+                invite.placeholderString = (needs & 1) != 0 ? "邀请码" : "邀请码（可选）"
+                fields.append(invite)
+                if (needs & 4) != 0 {
+                    telegram.placeholderString = "12 位 Telegram 绑定码"
+                    fields.append(telegram)
+                }
+                let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: CGFloat(fields.count * 40 - 12)))
+                for (n, box) in fields.reversed().enumerated() {
+                    box.frame = NSRect(x: 0, y: CGFloat(n * 40), width: 340, height: 28)
+                    box.setAccessibilityLabel(box.placeholderString ?? "")
+                    area.addSubview(box)
+                }
+                dialog.accessoryView = area
+                dialog.window.initialFirstResponder = fields.first
+                defer { for box in fields { box.stringValue = "" } }
+                guard dialog.runModal() == .alertFirstButtonReturn else { return }
+                let info = ["email": email.stringValue, "invite": invite.stringValue, "telegram": telegram.stringValue]
+                guard let data = try? JSONSerialization.data(withJSONObject: info) else { return }
+                key = String(decoding: data, as: UTF8.self)
+            } else if changing {
+                let codeRequired = !registering || c.key == "email"
+                let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: codeRequired ? 108 : 68))
                 func field(_ label: String, _ y: CGFloat) -> NSSecureTextField {
                     let entry = NSSecureTextField(frame: NSRect(x: 0, y: y, width: 340, height: 28))
                     entry.placeholderString = label
@@ -307,11 +342,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                     area.addSubview(entry)
                     return entry
                 }
-                let current = field(recovery ? "43 位一次性恢复码" : "当前密码", 80)
+                let first = registering ? "6 位邮箱验证码" : (recovery ? "43 位一次性恢复码" : "当前密码")
+                let current = codeRequired ? field(first, 80) : NSSecureTextField()
                 let next = field("新密码", 40)
                 let confirmation = field("确认新密码", 0)
                 dialog.accessoryView = area
-                dialog.window.initialFirstResponder = current
+                dialog.window.initialFirstResponder = codeRequired ? current : next
                 defer { current.stringValue = ""; next.stringValue = ""; confirmation.stringValue = "" }
                 guard dialog.runModal() == .alertFirstButtonReturn else { return }
                 guard next.stringValue.utf8.elementsEqual(confirmation.stringValue.utf8) else {

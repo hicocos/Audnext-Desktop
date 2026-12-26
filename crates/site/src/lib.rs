@@ -11,6 +11,7 @@ pub mod library;
 pub mod media;
 pub mod membership;
 pub mod records;
+pub mod registration;
 pub mod releases;
 mod session;
 pub mod share;
@@ -88,6 +89,9 @@ pub struct Rules {
     pub web_download: Option<bool>,
     pub telegram_service: Option<String>,
     pub telegram_bot: Option<String>,
+    pub registration: Option<String>,
+    #[serde(default)]
+    pub registration_email_required: bool,
     pub geetest: Option<serde_json::Value>,
 }
 
@@ -235,6 +239,16 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         .and_then(|d| d.reason.as_deref());
     Err(match problem.as_ref().map(|p| p.code.as_str()) {
         Some("GEETEST_REQUIRED") if status == StatusCode::FORBIDDEN => verification::CAPTCHA,
+        Some("INVALID_REGISTRATION") => "用户名须为 6 至 128 个字符，密码须为 6 至 1024 个字符",
+        Some("REGISTRATION_CLOSED") => "站点已关闭注册",
+        Some("REGISTRATION_EMAIL_FAILED") => "注册邮件未能送达，请稍后重试或联系管理员",
+        Some("INVITE_REQUIRED") => "此站点需要邀请码",
+        Some("INVITE_INVALID") => "邀请码无效，请核对后重试",
+        Some("INVITE_USED") => "邀请码已使用。如已完成注册，请直接登录",
+        Some("INVITE_REVOKED") => "邀请码已失效，请联系管理员",
+        Some("INVITE_DESIGNATED") => "此邀请码仅限指定用户名",
+        Some("USERNAME_TAKEN") => "用户名已被使用，请使用已有账号登录或更换用户名",
+        Some("EMAIL_CODE_REQUIRED") => "请填写邮箱和验证码",
         Some("INVALID_AVATAR") => "头像图片未通过校验，请重新选择",
         Some("AVATAR_CHANGED") => "头像已变化，请刷新后重试",
         Some("BODY_TOO_LARGE") => "文件或输入内容过大",

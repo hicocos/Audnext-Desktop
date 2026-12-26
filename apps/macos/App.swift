@@ -99,7 +99,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let notice = NSTextField(wrappingLabelWithString: "")
     private lazy var signIn = NSButton(title: "登录站点", target: self, action: #selector(login))
     private lazy var local = NSButton(title: "离线书架", target: self, action: #selector(openOffline))
-    private lazy var accountAccess = NSButton(title: "续期与找回", target: self, action: #selector(recoverAccount))
+    private lazy var accountAccess = NSButton(title: "注册·续期·找回", target: self, action: #selector(recoverAccount))
     private lazy var startHelp = NSButton(title: "使用帮助", target: self, action: #selector(openGuide))
     private lazy var sample = NSButton(title: "浏览示例书架", target: self, action: #selector(openDemo))
     private let heading = NSTextField(labelWithString: "")
@@ -466,7 +466,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         startHelp.contentTintColor = .controlAccentColor
         accountAccess.isBordered = false
         accountAccess.contentTintColor = .controlAccentColor
-        accountAccess.toolTip = "填写站点和账号后，可用积分或续期码续期，也可用恢复码重置密码"
+        accountAccess.toolTip = "填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"
         let more = NSStackView(views: [sample, accountAccess, startHelp, forget])
         form.addArrangedSubview(more)
         saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
@@ -687,6 +687,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         homeButtons.isHidden = true
         homeButtons.orientation = .horizontal
         homeButtons.alignment = .centerY
+        homeButtons.distribution = .fill
         homeButtons.spacing = 8
         homeHeight = homeButtons.heightAnchor.constraint(equalToConstant: 0)
         featuredCard.play.target = self

@@ -80,8 +80,8 @@
                            Text="密码不会保存。自动登录凭据由 Windows 保护。" AutomationProperties.LiveSetting="Polite" />
                 <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
                     <Button x:Name="DemoButton" Content="浏览示例书架" Style="{StaticResource SubtleButtonStyle}" />
-                    <Button x:Name="AccountAccess" Content="续期与找回" Style="{StaticResource SubtleButtonStyle}"
-                            ToolTipService.ToolTip="填写站点和账号后，可用积分或续期码续期，也可用恢复码重置密码"/>
+                    <Button x:Name="AccountAccess" Content="注册·续期·找回" Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"/>
                     <Button x:Name="StartHelp" Content="使用帮助" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="无需登录即可查看帮助与更新日志（F1）"/>
                 </StackPanel>
             </StackPanel>

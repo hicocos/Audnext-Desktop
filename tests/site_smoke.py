@@ -84,10 +84,12 @@ class Fixture(BaseHTTPRequestHandler):
             assert self.command == "GET" and not cookies
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
                                     "recent_item_sort": not state.logins, "telegram_service": "fixture_bot",
+                                    "registration": "invite", "registration_email_required": True,
+                                    **({"telegram_bot": "fixture_bot"} if getattr(state, "mode", "") == "challenge" else {}),
                                     **({"geetest": {"language": "zho", "timeout_ms": 7500,
                                        "hide_success": False, "outside_close": True,
                                        "scenes": {s: {"mode": "slide", "captcha_id": "a"*32, "after": 1}
-                                                  for s in ("login", "recover")}}}
+                                                  for s in ("login", "recover", "registration_code", "join")}}}
                                        if getattr(state,"mode","") == "challenge" else {}),
                                     **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
                                         "site_messages": True, "track_favorites": True, "collection_tracks": True}
@@ -97,6 +99,26 @@ class Fixture(BaseHTTPRequestHandler):
             assert not cookies and self.command == "POST"
             assert json.loads(body) == {"scene": getattr(state, "scene", "login")}
             return self.reply(200, {"mode": "slide", "captcha_id": "a"*32, "risk_type": "synthetic</script>"})
+        if path in ("auth/registration-code", "auth/join"):
+            assert not cookies and self.command == "POST"
+            fields = json.loads(body)
+            verify = fields.pop("geetest", None)
+            assert fields.pop("telegram") == {"code": "ABCD-EF23-GH45"}
+            assert fields.pop("email") == "reader@example.invalid"
+            assert fields.pop("invite") == "XYZA-2345-6789"
+            mail = path.endswith("-code")
+            if mail:
+                assert not fields
+            else:
+                assert fields == {"username": "challenge", "password": "only-a-fixture", "email_code": "012345"}
+            if not verify:
+                state.scene = "registration_code" if mail else "join"
+                return self.reply(403, {"code": "GEETEST_REQUIRED"})
+            assert verify["pass_token"] == "fixture"
+            state.scene = "login"
+            if mail:
+                return self.reply(204)
+            return self.reply(201, {"user_id": USER})
         if path == "auth/recover":
             assert not cookies and self.command == "POST"
             fields = json.loads(body)
@@ -482,6 +504,29 @@ def smoke_library(library, origin):
         assert not panel(reader, b"access.verified", token, answer, ticket)
         assert panel(reader, b"access.cancel", b"", b"", ticket)
         print("Isolated recovery challenge, one-use prompt and account boundaries passed")
+        opened = json.loads(panel(reader, b"access.open", origin.encode(), b"challenge", 0))
+        ticket = opened["value"]
+        form = next(a for r in opened["rows"] for a in r["actions"] if a["action"] == "access.prepare")
+        assert form["key"] == "7"
+        draft = json.dumps(dict(email="reader@example.invalid", invite="XYZA-2345-6789", telegram="ABCD-EF23-GH45")).encode()
+        assert not panel(reader, b"access.prepare", b"{}", b"", ticket)
+        for op, key, value, title in [(b"access.prepare", draft, b"", "注册读者账号"),
+                                      (b"access.register", b"012345", b"only-a-fixture", "注册成功")]:
+            data = panel(reader, op, key, value, ticket)
+            assert data and all(s not in data for s in [b"only-a-fixture", b"reader@example", b"ABCD-EF23", b"XYZA-2345"])
+            proof = json.loads(data)
+            assert proof["navigate"] == "verify"
+            nonce = proof["actions"][0]["key"].encode()
+            finished = json.loads(panel(reader, b"access.verified", nonce, answer, ticket))
+            assert finished["title"] == title and not active(reader)
+            assert not panel(reader, b"access.verified", nonce, answer, ticket)
+            if op == b"access.prepare":
+                assert not panel(reader, op, key, value, ticket)
+                assert panel(reader, b"access.existing", key, value, ticket)
+                assert not panel(reader, b"access.register", b"12345", b"only-a-fixture", ticket)
+        assert not panel(reader, b"access.register", b"012345", b"only-a-fixture", ticket)
+        assert panel(reader, b"access.cancel", b"", b"", ticket)
+        print("Invitation, registration mail, Telegram fields and independent human verification passed")
         for mode, message in [("bad-login", "核对账号和密码"), ("full", "设备名额"), ("redirect", "重定向")]:
             assert not login(reader, origin.encode(), mode.encode(), b"fixture-password")
             assert not active(reader) and message in error(reader).decode()

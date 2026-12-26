@@ -1,5 +1,6 @@
 //! Self-service before sign-in. The panel binds a site and username once,
 //! never opens a device file, and never serializes credentials into a command.
+mod register;
 use super::{
     inbox::when,
     panels::{Command as Cmd, Entry, Panel},
@@ -13,7 +14,7 @@ use audnext_site::{
 use std::sync::Mutex as Lock;
 use zeroize::Zeroizing;
 
-const STALE: &str = "本次操作已结束，请重新打开「续期与找回」";
+const STALE: &str = "本次操作已结束，请重新打开「注册与账号服务」";
 const SECRET_EXPIRED: &str = "本次验证已过期，请重新查询或预览";
 const FLAGS: i32 = 41;
 
@@ -37,11 +38,15 @@ enum Step {
     Preview,
     Confirm(Uuid),
     Recover,
+    Mail,
+    Register,
 }
 pub(super) struct Access {
     site: Site,
     username: Zeroizing<String>,
     ticket: i64,
+    draft: Option<Arc<Lock<Option<audnext_site::registration::Draft>>>>,
+    sent: Option<std::time::Instant>,
     prices: Vec<Order>,
     preview: Option<(Uuid, Preview)>,
     challenge: Option<(Uuid, Step)>,
@@ -59,7 +64,7 @@ impl Access {
         }
     }
     fn home(&self) -> Panel {
-        let mut p = self.base("续期与找回");
+        let mut p = self.base("注册与账号服务");
         p.rows = vec![
             Entry {
                 title: "会员续期".into(),
@@ -80,23 +85,27 @@ impl Access {
                 ..Default::default()
             }
         ];
+        self.registration_shortcut(&mut p);
         p
     }
     fn back(&self) -> Cmd {
         Cmd::new("返回账号服务", "access.home").arg(self.ticket)
     }
-    fn retain(&mut self, rt: &Runtime, value: Secret) {
+    fn temporary<T: Send + 'static>(rt: &Runtime, value: T, seconds: u64) -> Arc<Lock<Option<T>>> {
         // Erase even if the panel stays idle. Weak ownership also drops the
         // contents immediately when the user closes the panel or signs in.
         let slot = Arc::new(Lock::new(Some(value)));
         let weak = Arc::downgrade(&slot);
         rt.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(180)).await;
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
             if let Some(slot) = weak.upgrade() {
                 slot.lock().unwrap().take();
             }
         });
-        self.secret = Some(slot);
+        slot
+    }
+    fn retain(&mut self, rt: &Runtime, value: Secret) {
+        self.secret = Some(Self::temporary(rt, value, 180));
     }
     fn take(&mut self) -> Result<Secret> {
         self.secret
@@ -105,6 +114,7 @@ impl Access {
             .ok_or(SECRET_EXPIRED)
     }
     fn reset(&mut self) {
+        self.draft = None;
         self.prices.clear();
         self.secret = None;
         self.preview = None;
@@ -212,6 +222,14 @@ impl Access {
                 self.reset();
                 return Ok(self.home());
             }
+            "access.prepare" | "access.existing" => {
+                return self.prepare_registration(rt, key, op == "access.prepare");
+            }
+            "access.register" => {
+                self.challenge = None;
+                self.secret = None;
+                (Step::Register, Secret::new(value, key))
+            }
             "access.wallet" | "access.preview" | "access.recover" => {
                 self.reset();
                 let step = match op {
@@ -256,6 +274,9 @@ impl Access {
             Step::Preview => Request::Preview(&secret.code),
             Step::Confirm(id) => Request::Confirm(id),
             Step::Recover => Request::Recover(&secret.code),
+            Step::Mail | Step::Register => {
+                return self.submit_registration(rt, step, secret, proof.as_ref());
+            }
         };
         let result = rt.block_on(self.site.account_service(
             &self.username,
@@ -307,28 +328,7 @@ impl Access {
             Ok(Reply::Recovered) => {
                 Ok(self.success("密码已重置", "请使用新密码登录，原登录会话已失效。".into()))
             }
-            Err(CAPTCHA) if proof.is_none() => {
-                let scene = if matches!(step, Step::Recover) {
-                    "recover"
-                } else {
-                    "login"
-                };
-                let data = rt.block_on(self.site.verification(scene))?;
-                let prompt = signin::widget(data)?;
-                let ticket = Uuid::new_v4();
-                self.challenge = Some((ticket, step));
-                self.retain(rt, secret);
-                Ok(Panel {
-                    navigate: "verify".into(),
-                    next: prompt.to_string_lossy().into_owned(),
-                    actions: vec![
-                        Cmd::new("完成验证", "access.verified")
-                            .key(ticket)
-                            .arg(self.ticket),
-                    ],
-                    ..Default::default()
-                })
-            }
+            Err(CAPTCHA) if proof.is_none() => self.verification(rt, step, secret),
             Err(e)
                 if matches!(step, Step::Renew(_) | Step::Confirm(_))
                     && !matches!(
@@ -387,6 +387,8 @@ impl Reader {
                 username: Zeroizing::new(username.into()),
                 ticket: ((Uuid::new_v4().as_u128() & ((1 << 52) - 1)) as i64).max(1),
                 secret: None,
+                draft: None,
+                sent: None,
                 prices: vec![],
                 preview: None,
                 challenge: None,

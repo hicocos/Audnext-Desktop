@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Windows.Data.Json.h>
 #include "MainWindow.xaml.h"
 
 namespace winrt::Audnext::implementation {
@@ -241,7 +242,11 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
             bool reset = command.action=="access.recover";
             bool wallet = command.action=="access.wallet";
             bool publicCode = command.action=="access.preview";
-            bool changing = command.action=="account.password" || reset;
+            const bool registering = command.action=="access.register";
+            const bool preparing = command.action=="access.prepare" || command.action=="access.existing";
+            const bool emailCode = registering && command.key=="email";
+            const int needs = preparing && command.key.size()==1 ? command.key.front()-'0' : 0;
+            bool changing = command.action=="account.password" || reset || registering;
             bool binding = command.action=="account.telegram.bind" || publicCode;
             bool renewal = command.action=="points.preview" || publicCode;
             bool verifying = command.action=="account.email.verify" || renewal || wallet;
@@ -252,18 +257,33 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                 instructions.Text(winrt::to_hstring(command.prompt));
                 instructions.TextWrapping(TextWrapping::Wrap);
                 form.Children().Append(instructions);
-                if (changing) {
-                    password.Header(box_value(hstring(reset ? L"43 位一次性恢复码" : L"当前密码")));
-                    password.MaxLength(reset ? 96 : 1024);
-                    code.MaxLength(1024);
-                    confirmation.MaxLength(1024);
+                if (preparing) {
+                    if (needs & 2) {
+                        input.Header(box_value(hstring(L"邮箱地址")));
+                        input.MaxLength(254);
+                        form.Children().Append(input);
+                    }
+                    code.Header(box_value(hstring(needs & 1 ? L"邀请码" : L"邀请码（可选）")));
+                    code.MaxLength(43);
+                    form.Children().Append(code);
+                    if (needs & 4) {
+                        password.Header(box_value(hstring(L"12 位 Telegram 绑定码")));
+                        password.MaxLength(32);
+                        form.Children().Append(password);
+                    }
+                    dialog.PrimaryButtonText((needs&2) && command.action=="access.prepare" ? L"发送验证码" : L"下一步");
+                } else if (changing) {
+                    password.Header(box_value(hstring(emailCode ? L"6 位邮箱验证码" : reset ? L"43 位一次性恢复码" : L"当前密码")));
+                    password.MaxLength(emailCode ? 6 : reset ? 96 : 2048);
+                    code.MaxLength(2048);
+                    confirmation.MaxLength(2048);
                     code.Header(box_value(hstring(L"新密码")));
                     confirmation.Header(box_value(hstring(L"确认新密码")));
-                    form.Children().Append(password);
+                    if (!registering || emailCode) form.Children().Append(password);
                     form.Children().Append(code);
                     form.Children().Append(confirmation);
-                    dialog.PrimaryButtonText(reset ? L"确认重置密码" : L"保存新密码");
-                    if (reset) dialog.DefaultButton(ContentDialogButton::Close);
+                    dialog.PrimaryButtonText(registering ? L"创建账号" : reset ? L"确认重置密码" : L"保存新密码");
+                    if (reset || registering) dialog.DefaultButton(ContentDialogButton::Close);
                 } else if (binding || verifying) {
                     if (binding) {
                         password.Header(box_value(hstring(L"当前站点密码")));
@@ -295,7 +315,19 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                 dialog.DefaultButton(ContentDialogButton::Close);
             }
             auto accepted = co_await dialog.ShowAsync()==ContentDialogResult::Primary;
-            if (changing) {
+            if (preparing) {
+                if (accepted) {
+                    using namespace Windows::Data::Json;
+                    JsonObject fields;
+                    fields.SetNamedValue(L"email",JsonValue::CreateStringValue(input.Text()));
+                    fields.SetNamedValue(L"invite",JsonValue::CreateStringValue(code.Password()));
+                    fields.SetNamedValue(L"telegram",JsonValue::CreateStringValue(password.Password()));
+                    command.key=winrt::to_string(fields.Stringify());
+                }
+                input.Text(L"");
+                password.Password(L"");
+                code.Password(L"");
+            } else if (changing) {
                 bool mismatch = accepted && code.Password()!=confirmation.Password();
                 if (accepted && !mismatch) {
                     command.key=winrt::to_string(password.Password());
