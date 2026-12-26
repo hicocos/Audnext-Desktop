@@ -27,6 +27,7 @@ fn tabs() -> Vec<Command> {
         Command::new("全部消息", "inbox"),
         Command::new("只看未读", "inbox").arg(1),
         Command::new("站点公告", "inbox.announcement"),
+        Command::new("意见反馈", "feedback"),
     ]
 }
 

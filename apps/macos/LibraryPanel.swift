@@ -90,7 +90,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "sound"] {
+        for op in ["inbox", "tools", "account", "sound"] {
             let value = try await shelf.panel(op)
             guard !value.rows.isEmpty else { exit(93) }
             render(value)
@@ -146,20 +146,55 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         let c = button.command
         if !c.confirm.isEmpty && !confirmChoice(c.label, c.confirm, c.label, destructive: true) { return }
         var input = c.value
+        var key = c.key
         if !c.prompt.isEmpty {
             let dialog = NSAlert()
             dialog.messageText = c.label
             dialog.informativeText = c.prompt
-            dialog.addButton(withTitle: "确定")
+            let feedback = c.action == "feedback.send"
+            let binding = c.action == "account.telegram.bind"
+            dialog.addButton(withTitle: feedback ? "提交至站点" : (binding ? "确认绑定" : "确定"))
             dialog.addButton(withTitle: "取消")
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
-            field.stringValue = c.value
-            dialog.accessoryView = field
-            dialog.window.initialFirstResponder = field
-            guard dialog.runModal() == .alertFirstButtonReturn else { return }
-            input = field.stringValue
+            if binding || c.action == "account.email.verify" {
+                let secret = NSSecureTextField(frame: NSRect(x: 0, y: 40, width: 340, height: 28))
+                let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
+                let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: binding ? 68 : 28))
+                if binding {
+                    secret.placeholderString = "当前站点密码"
+                    secret.setAccessibilityLabel("当前站点密码")
+                    area.addSubview(secret)
+                }
+                code.placeholderString = binding ? "12 位绑定码" : "6 位邮箱验证码"
+                code.setAccessibilityLabel(code.placeholderString!)
+                area.addSubview(code)
+                dialog.accessoryView = area
+                dialog.window.initialFirstResponder = binding ? secret : code
+                defer { secret.stringValue = ""; code.stringValue = "" }
+                guard dialog.runModal() == .alertFirstButtonReturn else { return }
+                if binding { key = code.stringValue }
+                input = binding ? secret.stringValue : code.stringValue
+            } else if feedback || c.action.hasPrefix("marks.") {
+                let scroll = NSTextView.scrollableTextView()
+                scroll.frame = NSRect(x:0,y:0,width:388,height:136)
+                guard let field = scroll.documentView as? NSTextView else { return }
+                field.isRichText = false
+                field.isAutomaticLinkDetectionEnabled = false
+                field.font = .systemFont(ofSize: 14)
+                field.string = c.value
+                dialog.accessoryView = scroll
+                dialog.window.initialFirstResponder = field
+                guard dialog.runModal() == .alertFirstButtonReturn else { return }
+                input = field.string
+            } else {
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
+                field.stringValue = c.value
+                dialog.accessoryView = field
+                dialog.window.initialFirstResponder = field
+                guard dialog.runModal() == .alertFirstButtonReturn else { return }
+                input = field.stringValue
+            }
         }
-        request(c.action, key: c.key, value: input, arg: c.arg)
+        request(c.action, key: key, value: input, arg: c.arg)
     }
 
     private func line(_ text: String, width: CGFloat, size: CGFloat, bold: Bool = false) -> NSTextField {

@@ -106,19 +106,57 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
             dialog.CloseButtonText(L"取消");
             dialog.PrimaryButtonText(L"确认");
             TextBox input;
+            PasswordBox password, code;
+            bool binding = command.action=="account.telegram.bind";
+            bool verifying = command.action=="account.email.verify";
             if (!command.prompt.empty()) {
-                input.Header(box_value(winrt::to_hstring(command.prompt)));
-                input.Text(winrt::to_hstring(command.value));
-                dialog.Content(input);
+                StackPanel form;
+                form.Spacing(12);
+                TextBlock instructions;
+                instructions.Text(winrt::to_hstring(command.prompt));
+                instructions.TextWrapping(TextWrapping::Wrap);
+                form.Children().Append(instructions);
+                if (binding || verifying) {
+                    if (binding) {
+                        password.Header(box_value(hstring(L"当前站点密码")));
+                        password.MaxLength(1024);
+                        form.Children().Append(password);
+                        dialog.PrimaryButtonText(L"确认绑定");
+                    }
+                    code.Header(box_value(hstring(binding ? L"12 位绑定码" : L"6 位邮箱验证码")));
+                    code.MaxLength(binding ? 32 : 6);
+                    form.Children().Append(code);
+                } else {
+                    if (command.action=="feedback.send" || command.action.starts_with("marks.")) {
+                        input.AcceptsReturn(true);
+                        input.TextWrapping(TextWrapping::Wrap);
+                        input.Height(140);
+                        if (command.action=="feedback.send") {
+                            input.MaxLength(command.key=="request:" ? 1200 : 2000);
+                            dialog.PrimaryButtonText(L"提交至站点");
+                        }
+                    }
+                    input.Text(winrt::to_hstring(command.value));
+                    form.Children().Append(input);
+                }
+                dialog.Content(form);
             } else {
                 dialog.Content(box_value(winrt::to_hstring(command.confirm)));
                 dialog.DefaultButton(ContentDialogButton::Close);
             }
-            if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
-            if (!command.prompt.empty()) command.value=winrt::to_string(input.Text());
+            auto accepted = co_await dialog.ShowAsync()==ContentDialogResult::Primary;
+            if (binding || verifying) {
+                if (accepted) {
+                    if (binding) command.key=winrt::to_string(code.Password());
+                    command.value=winrt::to_string(binding ? password.Password() : code.Password());
+                }
+                password.Password(L"");
+                code.Password(L"");
+            } else if (accepted && !command.prompt.empty()) command.value=winrt::to_string(input.Text());
+            if (!accepted) co_return;
         }
         if (LibraryOverlay().Visibility() == Visibility::Visible)
-            requestPanel(command.action, command.key, command.value, command.arg);
+            requestPanel(command.action, std::move(command.key), std::move(command.value), command.arg);
     } catch (hresult_error const&) { LibraryNote().Text(L"操作失败，请重试"); }
 }
 }

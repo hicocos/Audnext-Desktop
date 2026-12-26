@@ -38,6 +38,7 @@ ContentDialog prompt(UIElement const& root, hstring const& title) {
 
 void MainWindow::setupAccount() {
     RecentLogin().Click([this](auto&&,auto&&) { requestPanel("accounts"); });
+    ProfileButton().Click([this](auto&&,auto&&) { requestPanel("account"); });
     AccountButton().Click([this](auto&&,auto&&) { requestPanel("accounts"); });
     LanButton().Click([this](auto&&,auto&&) {
         if (lanGrant_ && lanGrant_ == aud_network_generation()) requestPanel("network", {}, {}, 0);

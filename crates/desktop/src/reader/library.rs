@@ -169,6 +169,12 @@ impl Reader {
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
+            "feedback" | "feedback.album" | "feedback.send" | "feedback.hide" => {
+                self.feedback_panel(op, key, value, arg)
+            }
+            v if v == "account" || v.starts_with("account.") => {
+                self.account_panel(v, key, value, arg)
+            }
             "subtitles" | "subtitles.clear" => self.subtitle_settings(op),
             "cue.tools" | "cue.repeat" => self.cue_actions(op, key, arg),
             op if op == "playback" || op.starts_with("playback.") || op.starts_with("bedtime.") => {
@@ -339,6 +345,7 @@ impl Reader {
             );
         }
         if !self.offline {
+            p.actions.insert(0, Cmd::new("账号中心", "account"));
             p.actions.push(Cmd::new("发现好书", "discover"));
             let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
             if supported {
@@ -490,6 +497,8 @@ impl Reader {
             p.note = "当前为离线模式，联网后可使用同步书签和音频收藏。".into();
             return Ok(p);
         }
+        p.actions
+            .push(Cmd::new("本书反馈", "feedback.album").key(&token));
         let active_track = saved_at.and_then(|at| {
             self.edition
                 .as_ref()?

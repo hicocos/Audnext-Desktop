@@ -330,6 +330,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     NoticeDot().Visibility(Visibility::Collapsed);
     badgeDelay_ = 0;
     announcementFirst_ = false;
+    ProfileButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     AccountButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     LanButton().Visibility(!demo && !offline && winrt::to_string(SiteBox().Text()).starts_with("http://") ? Visibility::Visible : Visibility::Collapsed);
     LanButton().Content(winrt::box_value(hstring(L"未加密 · 暂停")));
@@ -456,7 +457,18 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (!aud_reader_like(reader,job.proof,job.save)) fail();
         return result;
     }
-    if (job.action == Action::Panel) return executePanel(reader, job);
+    if (job.action == Action::Panel) {
+        if (job.item.find('\0')!=std::string::npos || job.query.find('\0')!=std::string::npos)
+            result.error="输入包含无效字符";
+        else result = executePanel(reader, job);
+        if (job.operation=="account.telegram.bind" || job.operation=="account.email.verify") {
+            SecureZeroMemory(job.item.data(),job.item.size());
+            SecureZeroMemory(job.query.data(),job.query.size());
+            job.item.clear();
+            job.query.clear();
+        }
+        return result;
+    }
     if (job.action == Action::Login) {
         if (job.command<0) {
             aud_reader_cancel_login(reader);
@@ -899,7 +911,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if (name == L"login") openOffline();
     else if (name == L"home") requestPanel("inbox");
     else if (name == L"inbox") requestPanel("tools");
-    else if (name == L"tools") requestPanel("sound");
+    else if (name == L"tools") requestPanel("account");
+    else if (name == L"account") requestPanel("sound");
     else if (name == L"sound") { closeLibrary(); selectSection(AUD_CATALOG); }
     else if (name == L"shelf") openAlbum();
     else if (name == L"skip") saveSkip();

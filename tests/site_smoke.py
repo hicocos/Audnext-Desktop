@@ -152,6 +152,10 @@ class Fixture(BaseHTTPRequestHandler):
             assert query == {"limit": ["100"]}
             return self.reply(200, {"items": [{"library_id": OTHER, "name": "声音书房", "availability": "online"}],
                                     "next_cursor": None})
+        if state.native_download and path == "me":
+            return self.reply(200, {"username": "示例读者", "administrator": False, "avatar_id": None,
+                                    "limits": {"device_limit": 4, "playback_limit": 2, "download_limit": 2,
+                                               "download_seconds": 300}})
         if state.native_download and path == "me/library-home":
             assert 1 <= int(query["recent_limit"][0]) <= 13
             return self.reply(200, {"counts": {"readable_items": 68, "completed_items": 8, "in_progress_items": 1},
@@ -198,7 +202,7 @@ class Fixture(BaseHTTPRequestHandler):
             assert query["preview"] == ["true"]
             state.listening += 1
             return self.reply(200, {"items": [{"item_id": OTHER, "title": "在听示例",
-                                               "position": {"book_ms": 250}, "preview": {"duration_ms": 1000,
+                                               "position": {"book_ms": 3712000}, "preview": {"duration_ms": 14848000,
                                                 "cover_url": media.COVER_INFO["url"] if state.native_download else None}}],
                                     "next_cursor": None})
         assert query["cards"] == ["true"]

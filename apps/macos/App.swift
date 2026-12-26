@@ -91,6 +91,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let lanMonitor = LANMonitor()
     private let saveAccount = NSButton(checkboxWithTitle: "记住账号", target: nil, action: nil)
     private lazy var recentButton = NSButton(title: "最近使用", target: self, action: #selector(accounts))
+    private lazy var profileButton = NSButton(title: "账号中心", target: self, action: #selector(myProfile))
     private lazy var accountButton = NSButton(title: "账号", target: self, action: #selector(accounts))
     private var lanConsent: (String, UInt64)?
     private let remember = NSButton(checkboxWithTitle: "下次自动登录", target: nil, action: nil)
@@ -519,18 +520,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sidebarItem(readingTools, symbol: "headphones.circle")
         sidebarItem(lists, symbol: "text.badge.plus")
         sidebarItem(favoriteTracks, symbol: "music.note.list")
+        sidebarItem(profileButton, symbol: "person.crop.circle")
         scopes.controlSize = .large
         scopes.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
         scopes.imagePosition = .imageTrailing
         scopes.cell?.lineBreakMode = .byTruncatingTail
-        let nav = NSStackView(views: [scopes,sections,separator,explore,readingTools,lists,favoriteTracks])
+        let nav = NSStackView(views: [scopes,sections,separator,explore,readingTools,lists,favoriteTracks,profileButton])
         nav.orientation = .vertical
         nav.spacing = 4
         nav.alignment = .leading
         nav.setCustomSpacing(16, after: scopes)
         nav.setCustomSpacing(13, after: sections)
         nav.setCustomSpacing(12, after: separator)
-        for v in [scopes,separator,explore,readingTools,lists,favoriteTracks] as [NSView] {
+        for v in [scopes,separator,explore,readingTools,lists,favoriteTracks,profileButton] as [NSView] {
             v.widthAnchor.constraint(equalToConstant: 150).isActive = true
         }
         let clip = NSScrollView()
@@ -622,6 +624,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         ])
     }
 
+    @objc private func myProfile() { libraryTools.show(window, action:"account") }
     @objc private func scopePicker() { libraryTools.show(window, action: "library") }
     @objc private func openLists() { libraryTools.show(window, action: "lists") }
     @objc private func openTracks() { libraryTools.show(window, action: "tracks") }
@@ -817,8 +820,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         bell.isHidden = demo || offline
         bell.title = "消息"
         announcementFirst = false
+        profileButton.isHidden = demo || offline
         accountButton.isHidden = demo || offline
-        accountButton.title = site.stringValue.hasPrefix("http://") ? "未加密 · 账号" : "账号"
+        accountButton.title = site.stringValue.hasPrefix("http://") ? "未加密 · 账号" : "最近账号"
         syncButton.isHidden = demo || offline
         if !demo && !offline { syncButton.monitor() }
         transitioning = false
@@ -1344,7 +1348,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "tools", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "tools", "account", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

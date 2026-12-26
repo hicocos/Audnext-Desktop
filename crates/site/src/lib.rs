@@ -1,4 +1,5 @@
 //! HTTPS site sessions shared by both native clients and the diagnostic CLI.
+pub mod account;
 mod books;
 pub mod collections;
 pub mod download;
@@ -44,6 +45,8 @@ pub struct Rules {
     pub track_favorites: bool,
     #[serde(default)]
     pub collection_tracks: bool,
+    #[serde(default)]
+    pub book_requests: bool,
     pub setup_required: bool,
     pub maintenance: bool,
     pub web_playback: bool,
@@ -208,6 +211,13 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("TELEGRAM_ALREADY_BOUND") => "账号已绑定，请刷新状态",
         Some("TELEGRAM_CONFLICT") => "这个 Telegram 账号已有其他绑定",
         Some("CURRENT_PASSWORD_INCORRECT") => "当前密码不正确",
+        Some("EMAIL_VERIFICATION_INVALID" | "EMAIL_CODE_INVALID") => "邮箱验证码无效或已过期",
+        Some("EMAIL_RESTRICTED") => "站点不接受这个邮箱地址",
+        Some("SMTP_DISABLED" | "EMAIL_VERIFICATION_DISABLED") => "站点暂未开启邮件验证",
+        Some("REQUEST_DUPLICATE") => "已提交过这本书的求书请求，请查看反馈记录",
+        Some("REQUEST_LIMIT") => "有 3 条求书请求尚未处理，请稍后再提交",
+        Some("REQUEST_INVALID") => "请核对求书内容与站点要求",
+        Some("TELEGRAM_CHANGED") => "Telegram 设置已更新，请刷新后再确认",
         Some("APP_PLAYBACK_REQUIRED" | "MEDIA_CHANNEL_RESTRICTED") => {
             "站点未开放此登录方式的播放权限"
         }

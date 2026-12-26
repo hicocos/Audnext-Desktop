@@ -156,13 +156,17 @@
                                 Style="{StaticResource SubtleButtonStyle}" Height="38" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xEB51;" FontSize="16"/><TextBlock Text="收藏音频"/></StackPanel>
                         </Button>
+                        <Button x:Name="ProfileButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Style="{StaticResource SubtleButtonStyle}" Height="38" AutomationProperties.Name="账号中心">
+                            <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE77B;" FontSize="16"/><TextBlock Text="账号中心"/></StackPanel>
+                        </Button>
                     </StackPanel>
                     </ScrollViewer>
                     <StackPanel Grid.Row="2" Spacing="7">
                         <Button x:Name="LanButton" Content="未加密 · 暂停" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
                         <TextBlock x:Name="AccountLabel" Opacity="0.72" FontSize="12" TextTrimming="CharacterEllipsis" Margin="6,0"/>
                         <StackPanel Orientation="Horizontal" Spacing="5">
-                            <Button x:Name="AccountButton" Content="账号" Style="{StaticResource SubtleButtonStyle}"/>
+                            <Button x:Name="AccountButton" Content="最近账号" Style="{StaticResource SubtleButtonStyle}"/>
                             <Button x:Name="SignOut" Content="退出登录" Style="{StaticResource SubtleButtonStyle}"/>
                         </StackPanel>
                     </StackPanel>

@@ -1,0 +1,245 @@
+//! Reader-only account routes. Paths are fixed or use validated UUIDs.
+//! Never forward arbitrary response text or credentials to the UI.
+use super::*;
+use reqwest::Method;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+#[derive(Deserialize)]
+pub struct Account {
+    pub username: String,
+    pub administrator: bool,
+    pub limits: Limits,
+    pub avatar_id: Option<Uuid>,
+}
+#[derive(Deserialize)]
+pub struct Limits {
+    pub device_limit: u32,
+    pub playback_limit: u32,
+    pub download_limit: u32,
+    #[serde(default)]
+    pub download_seconds: u64,
+}
+#[derive(Deserialize)]
+pub struct Device {
+    pub device_id: Uuid,
+    pub name: String,
+    pub created_at: String,
+    pub revoked_at: Option<String>,
+}
+#[derive(Deserialize)]
+pub struct Devices {
+    pub items: Vec<Device>,
+    pub next_cursor: Option<String>,
+}
+#[derive(Deserialize)]
+pub struct Event {
+    pub event_id: i64,
+    pub action: String,
+    pub occurred_at: String,
+}
+#[derive(Deserialize)]
+pub struct Email {
+    pub email: Option<String>,
+    pub pending_email: Option<String>,
+    pub enabled: bool,
+    pub delivery_available: bool,
+}
+#[derive(Deserialize)]
+pub struct Pair {
+    pub bound: bool,
+    pub running: bool,
+    pub username: Option<String>,
+}
+#[derive(Deserialize)]
+pub struct Telegram {
+    pub revision: i64,
+    pub username: Option<String>,
+    pub registered_at: String,
+    pub subscribed: bool,
+    pub schedule: Option<Schedule>,
+    #[serde(default)]
+    pub series: bool,
+    #[serde(default)]
+    pub announcements: bool,
+    #[serde(default)]
+    pub announcements_available: bool,
+    #[serde(default)]
+    pub leaderboard: bool,
+    #[serde(default)]
+    pub leaderboard_available: bool,
+    pub auto_renew_limit: Option<i64>,
+}
+#[derive(Deserialize)]
+pub struct Schedule {
+    pub lead_days: u32,
+    pub hour: u32,
+    pub end_hour: u32,
+    #[serde(default)]
+    pub days: Vec<u32>,
+}
+
+impl Session {
+    pub async fn account(&mut self) -> Result<Account> {
+        let value: Account = self.get("me", &[]).await?;
+        if value.username.trim().is_empty() || value.avatar_id.is_some_and(|v| v.is_nil()) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(value)
+    }
+    pub async fn devices(&mut self, revoked: bool, cursor: &str) -> Result<Devices> {
+        if cursor.len() > 2048 {
+            return Err(INVALID_RESPONSE);
+        }
+        let mut params = vec![
+            ("limit", "50"),
+            ("state", if revoked { "revoked" } else { "active" }),
+        ];
+        if !cursor.is_empty() {
+            params.push(("cursor", cursor));
+        }
+        let list: Devices = self.get("devices", &params).await?;
+        if list.items.len() > 50
+            || list
+                .items
+                .iter()
+                .any(|d| d.device_id.is_nil() || d.revoked_at.is_some() != revoked)
+            || list
+                .next_cursor
+                .as_ref()
+                .is_some_and(|v| v.is_empty() || v == cursor || v.len() > 2048)
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(list)
+    }
+    pub async fn revoke_device(&mut self, device: Uuid) -> Result<()> {
+        if device.is_nil() || device == self.device_id() {
+            return Err("请使用退出登录结束本机会话");
+        }
+        let reply: Device = read(
+            self.change(
+                Method::POST,
+                &format!("devices/{device}/revoke"),
+                StatusCode::OK,
+            )
+            .await?,
+        )
+        .await?;
+        if reply.device_id != device || reply.revoked_at.is_none() {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(())
+    }
+    pub async fn revoke_others(&mut self) -> Result<()> {
+        self.change(Method::POST, "me/logout-others", StatusCode::NO_CONTENT)
+            .await?;
+        Ok(())
+    }
+    pub async fn security_events(&mut self, before: i64) -> Result<Vec<Event>> {
+        let cursor = before.to_string();
+        let mut query = Vec::new();
+        if before > 0 {
+            query.push(("before", cursor.as_str()));
+        }
+        let page: Vec<Event> = self.get("me/security-events", &query).await?;
+        if page.len() > 50
+            || page
+                .iter()
+                .any(|e| e.event_id < 1 || (before > 0 && e.event_id >= before))
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(page)
+    }
+
+    pub async fn email(&mut self) -> Result<Email> {
+        self.get("me/email", &[]).await
+    }
+    pub async fn update_email(&mut self, email: Option<&str>, enabled: bool) -> Result<Email> {
+        if let Some(s) = email
+            && (s.len() > 254 || !s.contains('@') || s.chars().any(char::is_whitespace))
+        {
+            return Err("请输入有效的邮箱地址");
+        }
+        let payload = json!({"email":email,"enabled":enabled});
+        read(
+            self.authorized(Method::PUT, "me/email", StatusCode::OK, |r| {
+                r.json(&payload)
+            })
+            .await?,
+        )
+        .await
+    }
+    pub async fn verify_email(&mut self, code: Option<&str>) -> Result<()> {
+        if let Some(code) = code {
+            if code.len() != 6 || !code.bytes().all(|v| v.is_ascii_digit()) {
+                return Err("请输入邮件中的 6 位数字验证码");
+            }
+            self.authorized(
+                Method::POST,
+                "me/email/verify",
+                StatusCode::NO_CONTENT,
+                |r| r.json(&json!({"code":code})),
+            )
+            .await?;
+        } else {
+            self.change(Method::POST, "me/email/resend", StatusCode::NO_CONTENT)
+                .await?;
+        }
+        Ok(())
+    }
+    pub async fn telegram_pair(&mut self) -> Result<Pair> {
+        self.get("me/telegram/pair", &[]).await
+    }
+    pub async fn bind_telegram(&mut self, code: &str, password: &str) -> Result<()> {
+        verification::check_code(code)?;
+        if password.is_empty() || password.chars().count() > 1024 {
+            return Err("请填写站点密码");
+        }
+        #[derive(Serialize)]
+        struct Bind<'a> {
+            action: &'static str,
+            code: &'a str,
+            password: &'a str,
+        }
+        let payload = Bind {
+            action: "bind",
+            code,
+            password,
+        };
+        let reply: Value = read(
+            self.authorized(Method::POST, "me/telegram/pair", StatusCode::OK, |r| {
+                r.json(&payload)
+            })
+            .await?,
+        )
+        .await?;
+        if reply["bound"] != true {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(())
+    }
+    pub async fn telegram_profile(&mut self) -> Result<Telegram> {
+        self.get("me/telegram", &[]).await
+    }
+    pub async fn telegram_setting(&mut self, rev: i64, choice: &str) -> Result<Telegram> {
+        let mut body = match choice {
+            "off" => json!({"subscribed":false}),
+            "once" => json!({"subscribed":true}),
+            "series" => json!({"subscribed":true,"series":true}),
+            "announce" | "quiet" => json!({"announcements":choice=="announce"}),
+            "join" | "leave" => json!({"leaderboard":choice=="join"}),
+            "stop" => json!({"auto_renew":false}),
+            _ => return Err("未知的订阅选项"),
+        };
+        body["revision"] = rev.into();
+        read(
+            self.authorized(Method::PUT, "me/telegram", StatusCode::OK, |r| {
+                r.json(&body)
+            })
+            .await?,
+        )
+        .await
+    }
+}

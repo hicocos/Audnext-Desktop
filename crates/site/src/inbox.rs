@@ -23,11 +23,15 @@ struct Message {
     created_at: String,
 }
 #[derive(Deserialize)]
-struct Feedback {
-    feedback_id: Uuid,
-    message: String,
-    reply: Option<String>,
-    updated_at: String,
+pub struct Feedback {
+    pub feedback_id: Uuid,
+    pub item_id: Option<Uuid>,
+    pub message: String,
+    pub reply: Option<String>,
+    pub updated_at: String,
+    pub status: String,
+    pub category: Option<String>,
+    pub revision: Option<i64>,
 }
 #[derive(Deserialize)]
 struct Summary {
@@ -92,6 +96,80 @@ impl Session {
             return Err(INVALID_RESPONSE);
         }
         Ok(rows)
+    }
+    pub async fn feedbacks(&mut self, after: Option<Uuid>) -> Result<Vec<Feedback>> {
+        let mut args = vec![("recent", "true")];
+        let cursor = after.map(|v| v.to_string());
+        if let Some(k) = &cursor {
+            args.push(("after", k.as_str()));
+        }
+        let rows: Vec<Feedback> = self.get("me/feedback", &args).await?;
+        if rows.len() > 50
+            || rows.iter().any(|v| {
+                v.feedback_id.is_nil()
+                    || Some(v.feedback_id) == after
+                    || v.revision.is_some_and(|r| r < 0)
+                    || v.item_id.is_some_and(|i| i.is_nil())
+            })
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(rows)
+    }
+    pub async fn send_feedback(
+        &mut self,
+        category: &str,
+        message: &str,
+        album: Option<(Uuid, Uuid)>,
+    ) -> Result<Feedback> {
+        let text = message.trim();
+        if text.is_empty() || text.chars().count() > 2000 {
+            return Err("反馈内容须为 1 至 2000 个字符");
+        }
+        match category {
+            "general" | "metadata" | "playback" | "dispute" => (),
+            "request" if self.rules().book_requests && album.is_none() => {
+                if text.chars().count() > 1200
+                    || text.lines().next().unwrap_or_default().chars().count() > 200
+                {
+                    return Err("求书首行书名最多 200 个字，全文最多 1200 个字");
+                }
+            }
+            _ => return Err("站点不支持此反馈类型"),
+        }
+        let mut body = serde_json::json!({"category":category,"message":text,"source":"personal"});
+        if let Some((item, version)) = album {
+            body["item_id"] = item.to_string().into();
+            body["media_version_id"] = version.to_string().into();
+            body["source"] = "detail".into();
+        }
+        let data: Feedback = read(
+            self.authorized(Method::POST, "me/feedback", StatusCode::CREATED, |r| {
+                r.json(&body)
+            })
+            .await?,
+        )
+        .await?;
+        if data.feedback_id.is_nil()
+            || data.message != text
+            || album.is_some_and(|(id, _)| data.item_id != Some(id))
+        {
+            return Err("站点回执不完整，请先刷新反馈记录");
+        }
+        Ok(data)
+    }
+    pub async fn hide_feedback(&mut self, id: Uuid, revision: i64) -> Result<()> {
+        if revision < 0 {
+            return Err(INVALID_RESPONSE);
+        }
+        self.authorized(
+            Method::DELETE,
+            &format!("me/feedback/{id}"),
+            StatusCode::NO_CONTENT,
+            |r| r.query(&[("revision", revision)]),
+        )
+        .await?;
+        Ok(())
     }
     pub async fn notice(&mut self, id: Uuid, feedback: Option<Uuid>) -> Result<Content> {
         if let Some(f) = feedback {
