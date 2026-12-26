@@ -162,6 +162,70 @@
                     <Button x:Name="BackToShelf" Content="返回书架" ToolTipService.ToolTip="返回书架，收听不间断"/>
                     <Button x:Name="MiniButton" Content="迷你播放器" Visibility="Collapsed"
                             ToolTipService.ToolTip="切换到可置顶的迷你窗口"/>
+                    <Button x:Name="SleepButton" Content="定时关闭" IsEnabled="False" AutomationProperties.Name="定时关闭">
+                        <Button.Flyout>
+                            <Flyout x:Name="SleepOptions">
+                                <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="SleepContent" Spacing="12" Width="302" Padding="2,4,6,4">
+                                        <TextBlock Text="定时关闭" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                        <TextBlock x:Name="SleepHint" TextWrapping="Wrap" Opacity="0.8"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="After15" Content="15 分钟"/>
+                                            <Button x:Name="After30" Content="30 分钟"/>
+                                            <Button x:Name="After60" Content="60 分钟"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <NumberBox x:Name="SleepMinutes" Minimum="1" Maximum="360" Value="30"
+                                                       SpinButtonPlacementMode="Inline" Width="136" AutomationProperties.Name="自定义分钟数"/>
+                                            <TextBlock Text="分钟" VerticalAlignment="Center"/>
+                                            <Button x:Name="ApplyMinutes" Content="开始定时" Style="{StaticResource AccentButtonStyle}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="FinishChapter" Content="到时播完本章再停"/>
+                                        <CheckBox x:Name="FadeAudio" Content="最后 5 秒渐弱"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <ComboBox x:Name="SleepChapters" Width="160" SelectedIndex="0" AutomationProperties.Name="按章定时">
+                                                <ComboBoxItem Content="本章结束"/>
+                                                <ComboBoxItem Content="听完 2 章"/>
+                                                <ComboBoxItem Content="听完 3 章"/>
+                                                <ComboBoxItem Content="听完 5 章"/>
+                                                <ComboBoxItem Content="听完 10 章"/>
+                                            </ComboBox>
+                                            <Button x:Name="ApplyChapters" Content="按章定时"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <Button x:Name="ExtendSleep" Content="延长 5 分钟"/>
+                                            <Button x:Name="CancelSleep" Content="取消定时"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="SleepError" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Button x:Name="SkipButton" Content="片头片尾" AutomationProperties.Name="跳过片头片尾">
+                        <Button.Flyout>
+                            <Flyout x:Name="SkipOptions">
+                                <StackPanel x:Name="SkipContent" Width="294" Spacing="14">
+                                    <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Opacity="0.8"/>
+                                    <Grid ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <NumberBox x:Name="IntroSeconds" Header="每章片头（秒）" Minimum="0" Maximum="180"
+                                                   Value="0" SpinButtonPlacementMode="Inline"/>
+                                        <NumberBox x:Name="OutroSeconds" Grid.Column="1" Header="每章片尾（秒）" Minimum="0"
+                                                   Maximum="180" Value="0" SpinButtonPlacementMode="Inline"/>
+                                    </Grid>
+                                    <TextBlock Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Opacity="0.72"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                                        <Button x:Name="ClearSkip" Content="全部清零"/>
+                                        <Button x:Name="ApplySkip" Content="保存" Style="{StaticResource AccentButtonStyle}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="倍速" VerticalAlignment="Center"/>
@@ -318,6 +382,19 @@
                     <Button x:Name="NowForward" Content="+15 秒" AutomationProperties.Name="快进 15 秒"/>
                     <Button x:Name="NowStop" Content="停止"/>
                     <ComboBox x:Name="NowSpeed" Width="86" AutomationProperties.Name="当前播放倍速"/>
+                    <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Padding="8,6">
+                        <FontIcon Glyph="&#xE916;" FontSize="16"/>
+                        <Button.Flyout>
+                            <MenuFlyout x:Name="QuickSleep">
+                                <MenuFlyoutItem x:Name="Quick15" Text="15 分钟"/>
+                                <MenuFlyoutItem x:Name="Quick30" Text="30 分钟"/>
+                                <MenuFlyoutItem x:Name="Quick60" Text="60 分钟"/>
+                                <MenuFlyoutItem x:Name="QuickChapter" Text="本章结束"/>
+                                <MenuFlyoutItem x:Name="QuickExtend" Text="延长 5 分钟"/>
+                                <MenuFlyoutItem x:Name="QuickCancel" Text="取消定时"/>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                     <Button x:Name="NowMini" Content="迷你" AutomationProperties.Name="迷你播放器"/>
                 </StackPanel>
             </Grid>

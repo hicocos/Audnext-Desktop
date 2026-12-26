@@ -1,0 +1,132 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include <cmath>
+
+namespace winrt::Audnext::implementation {
+using Microsoft::UI::Xaml::Visibility;
+namespace {
+bool whole(double x, int low, int high) {
+    return std::isfinite(x) && x >= low && x <= high && std::floor(x) == x;
+}
+hstring clockLabel(int64_t seconds) {
+    auto part = [](int64_t n) { return (n < 10 ? L"0" : L"") + std::to_wstring(n); };
+    return hstring((seconds >= 3600 ? part(seconds / 3600) + L":" : std::wstring{}) +
+        part(seconds / 60 % 60) + L":" + part(seconds % 60));
+}
+}
+
+hstring MainWindow::sleepLabel() const {
+    if (sleep_.mode == 1) return clockLabel(sleep_.seconds);
+    if (sleep_.mode == 2) {
+        if (sleep_.chapters <= 1) return L"本章结束";
+        return hstring(L"剩 " + std::to_wstring(sleep_.chapters) + L" 章");
+    }
+    if (sleep_.mode == 3) return L"定时结束";
+    return {};
+}
+
+void MainWindow::showSleep(AudSleep s) {
+    sleep_ = s;
+    auto label = sleepLabel();
+    SleepButton().Content(winrt::box_value(label.empty() ? hstring(L"定时关闭") : label));
+    auto hint = hstring(L"按实际时间倒计时，暂停时也计时。");
+    if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? L" · 到时播完本章" : L"");
+    else if (s.mode == 2) hint = label + L" · 在 " + clockLabel(s.end_ms / 1000) + L" 暂停";
+    else if (s.mode == 3) hint = L"定时结束，已暂停";
+    SleepHint().Text(hint);
+    auto extra = hstring(s.mode == 2 ? L"再听一章" : L"延长 5 分钟");
+    auto canExtend = s.mode == 1 || (s.mode == 2 && s.end_ms < audio_.duration);
+    ExtendSleep().Content(winrt::box_value(extra));
+    ExtendSleep().IsEnabled(canExtend);
+    QuickExtend().Text(extra);
+    QuickExtend().IsEnabled(canExtend);
+    CancelSleep().IsEnabled(s.mode == 1 || s.mode == 2);
+    QuickCancel().IsEnabled(CancelSleep().IsEnabled());
+}
+
+void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
+    if (busy_ || !activePlayer()) return;
+    Request job;
+    job.action = Action::SleepTimer;
+    job.command = mode;
+    job.index = value;
+    job.save = !quick && mode == 1 && FinishChapter().IsChecked().Value();
+    job.at = FadeAudio().IsChecked().Value() ? 5 : 0;
+    busy_ = true;
+    enqueue(std::move(job));
+}
+
+void MainWindow::showRule(AudSkip rule) {
+    rule_ = rule;
+    SkipButton().Visibility(rule.state < 0 ? Visibility::Collapsed : Visibility::Visible);
+    std::wstring title = L"片头片尾";
+    if (rule.intro || rule.outro)
+        title = L"片头 " + std::to_wstring(rule.intro) + L"s · 片尾 " + std::to_wstring(rule.outro) + L"s";
+    std::wstring text = offline_ ? L"离线修改会在登录原账号后同步。" : L"仅作用于此专辑，随账号同步。";
+    if (rule.state == 1) { title += L" · 待同步"; text = L"已保存到本机，联网后自动同步。"; }
+    if (rule.state == 2) {
+        title = L"片头片尾 · 待确认";
+        text = L"其他设备已修改，已载入站点设置。请核对后重新保存。";
+    }
+    if (rule.state == 3) { title += L" · 本机"; text = L"站点暂不支持同步，此设置仅在本机生效。"; }
+    SkipButton().Content(winrt::box_value(hstring(title)));
+    SkipHint().Text(text);
+    IntroSeconds().Value(rule.intro);
+    OutroSeconds().Value(rule.outro);
+}
+
+void MainWindow::saveSkip() {
+    if (busy_ || rule_.state < 0) return;
+    double a = IntroSeconds().Value(), b = OutroSeconds().Value();
+    if (!whole(a, 0, 180) || !whole(b, 0, 180)) {
+        SkipHint().Text(L"请输入 0 至 180 的整数秒");
+        return;
+    }
+    Request job;
+    job.action = Action::Skip;
+    job.at = rule_.revision;
+    job.index = static_cast<uint32_t>(a);
+    job.command = static_cast<int32_t>(b);
+    ApplySkip().IsEnabled(false);
+    busy_ = true;
+    enqueue(std::move(job));
+}
+
+void MainWindow::setupListeningTools() {
+    SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); });
+    ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
+    ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });
+    SleepOptions().Opening([this](auto&&,auto&&) {
+        FinishChapter().IsChecked(sleep_.finish_chapter == 1);
+        FadeAudio().IsChecked(sleep_.fade_seconds != 0);
+        SleepError().Visibility(Visibility::Collapsed);
+        showSleep(sleep_);
+    });
+    After15().Click([this](auto&&,auto&&) { schedule(1, 900); });
+    After30().Click([this](auto&&,auto&&) { schedule(1, 1800); });
+    After60().Click([this](auto&&,auto&&) { schedule(1, 3600); });
+    ApplyMinutes().Click([this](auto&&,auto&&) {
+        auto minutes = SleepMinutes().Value();
+        if (whole(minutes, 1, 360)) schedule(1, static_cast<uint32_t>(minutes) * 60);
+        else {
+            SleepError().Text(L"请输入 1 至 360 的整数分钟");
+            SleepError().Visibility(Visibility::Visible);
+        }
+    });
+    ApplyChapters().Click([this](auto&&,auto&&) {
+        const uint32_t choices[] = {1,2,3,5,10};
+        int index = SleepChapters().SelectedIndex();
+        if (index >= 0 && index < 5) schedule(2, choices[index]);
+    });
+    auto extend = [this](auto&&,auto&&) { schedule(sleep_.mode == 2 ? 4 : 3, 300); };
+    auto cancel = [this](auto&&,auto&&) { schedule(0); };
+    ExtendSleep().Click(extend);
+    CancelSleep().Click(cancel);
+    Quick15().Click([this](auto&&,auto&&) { schedule(1, 900, true); });
+    Quick30().Click([this](auto&&,auto&&) { schedule(1, 1800, true); });
+    Quick60().Click([this](auto&&,auto&&) { schedule(1, 3600, true); });
+    QuickChapter().Click([this](auto&&,auto&&) { schedule(2, 1, true); });
+    QuickExtend().Click(extend);
+    QuickCancel().Click(cancel);
+}
+}

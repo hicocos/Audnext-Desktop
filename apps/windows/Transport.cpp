@@ -140,6 +140,7 @@ void MainWindow::clearTransport() {
     timer_.Stop();
     scrub_.Stop();
     audio_ = {};
+    sleep_ = {};
     releaseMediaKeys();
     playing_ = {};
     follows_ = false;
@@ -165,6 +166,7 @@ void MainWindow::renderTransport() {
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
     if (next == playing_.chapters.begin()) NowChapter().Text(label);
     else NowChapter().Text(hstring(label) + L"  ·  " + winrt::to_hstring((next - 1)->name));
+    if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
     NowTime().Text(displayTime(audio_.position) + L" / " + displayTime(audio_.duration));
     NowToggle().Content(winrt::box_value(hstring(audio_.state == 3 ? L"继续" : L"暂停")));
     if (!scrub_.IsRunning()) {

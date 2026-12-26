@@ -119,7 +119,9 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         result.current = aud_reader_is_current(reader) != 0;
         return result;
     }
-    if (job.action == Action::Play && !aud_reader_play(reader, job.at, job.probe)) {
+    if (job.action == Action::Chapter && !aud_reader_chapter(reader, job.at, job.probe)) {
+        fail();
+    } else if (job.action == Action::Play && !aud_reader_play(reader, job.at, job.probe)) {
         fail();
     } else if (job.action == Action::Control && !aud_reader_control(reader, job.command, job.at)) {
         fail();
@@ -283,7 +285,7 @@ void MainWindow::setupPlayback() {
         switch (follows_ ? audio_.state : 0) {
         case 1: case 2: audio(Action::Control, 1); break;
         case 3: audio(Action::Control, 2); break;
-        case 4: audio(Action::Play, 0, 0); break;
+        case 4: audio(Action::Chapter, 0, 0); break;
         default: audio(Action::Play, 0, -1); break;
         }
     });
@@ -292,7 +294,8 @@ void MainWindow::setupPlayback() {
     StopAudio().Click([this](auto&&, auto&&) { audio(Action::Control, 0); });
     auto playSelection = [this](auto&&, auto&&) {
         auto index = Chapters().SelectedIndex();
-        if (index >= 0 && static_cast<size_t>(index) < album_.chapters.size()) jump(album_.chapters[index].offset);
+        if (playable() && index >= 0 && static_cast<size_t>(index) < album_.chapters.size())
+            audio(Action::Chapter, 0, album_.chapters[index].offset);
     };
     PlayChapter().Click(playSelection);
     Chapters().DoubleTapped(playSelection);
@@ -338,6 +341,7 @@ void MainWindow::leaveAlbum() {
 
 void MainWindow::displayAlbum(Result const& result) {
     album_ = result.album;
+    showRule(result.rule);
     follows_ = result.current && activePlayer();
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
@@ -438,6 +442,7 @@ void MainWindow::renderStatus(AudStatus status) {
     ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
         (active ? L"暂停" : status.state == 4 ? L"重新播放" : start))));
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
+    SleepButton().IsEnabled(active);
     if (!scrub_.IsRunning()) {
         moving_ = true;
         SeekBar().Value(static_cast<double>(status.position));
@@ -469,6 +474,7 @@ void MainWindow::renderStatus(AudStatus status) {
             Chapters().ScrollIntoView(Chapters().Items().GetAt(row));
         }
     }
+    if (active && sleep_.mode == 3) label = L"定时结束，已暂停";
     PlayerStatus().Text(label);
 }
 

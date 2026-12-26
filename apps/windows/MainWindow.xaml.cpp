@@ -77,6 +77,9 @@ MainWindow::MainWindow() {
                     result.progress = aud_reader_progress(reader.get(), 1);
                     if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
                 }
+                result.sleep = aud_reader_sleep(reader.get());
+                if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip)
+                    result.rule = aud_reader_skip(reader.get());
                 result.download = aud_reader_download_state(reader.get());
                 if (result.download.state >= 0) result.downloadText = aud_reader_download_text(reader.get());
             }
@@ -107,6 +110,7 @@ MainWindow::MainWindow() {
     });
     setupPlayback();
     setupTransport();
+    setupListeningTools();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {
@@ -177,7 +181,8 @@ MainWindow::MainWindow() {
 void MainWindow::enqueue(Request job) {
     {
         std::lock_guard lock{mutex_};
-        if (job.action == Action::Control || job.action == Action::Speed || job.action == Action::Sync) {
+        if (job.action == Action::Control || job.action == Action::Speed ||
+            job.action == Action::Sync || job.action == Action::SleepTimer) {
             job.serial = serial_;
             transportPending_.push_back(std::move(job));
         } else {
@@ -375,6 +380,12 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (job.action == Action::Offline ? !aud_reader_offline(reader) : !aud_reader_download(reader, job.command)) fail();
         return result;
     }
+    if (job.action == Action::SleepTimer || job.action == Action::Skip) {
+        if (job.action == Action::SleepTimer && !aud_reader_set_sleep(reader, job.command, job.index, job.save,
+                                                                      static_cast<uint32_t>(job.at))) fail();
+        if (job.action == Action::Skip && !aud_reader_set_skip(reader, job.at, job.index, job.command)) fail();
+        return result;
+    }
     if (job.action == Action::Speed || job.action == Action::Sync || job.action == Action::Progress) {
         if (job.action == Action::Progress && job.section == AUD_DOWNLOADS) {
             Request local = job;
@@ -418,6 +429,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     if (!result.progressText.empty()) displayProgress(result);
+    if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
     if (job.action == Action::Progress) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         displayDownload(result);
@@ -458,6 +470,19 @@ void MainWindow::display(Request const& job, Result const& result) {
         if ((siteSmoke_ || offlineSmoke_) && job.action == Action::Speed) {
             if (!result.error.empty() || result.progress.speed != 150) ExitProcess(53);
             audio(Action::Play, 0, -1);
+        }
+        return;
+    }
+    if (job.action == Action::SleepTimer || job.action == Action::Skip) {
+        ApplySkip().IsEnabled(true);
+        if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+        if (job.action == Action::SleepTimer) {
+            SleepOptions().Hide();
+            if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
+        } else {
+            showRule(result.rule);
+            if (result.error.empty()) SkipOptions().Hide();
+            else SkipHint().Text(winrt::to_hstring(result.error));
         }
         return;
     }
@@ -507,10 +532,10 @@ void MainWindow::display(Request const& job, Result const& result) {
         displayAlbum(result);
         return;
     }
-    if (job.action == Action::Play || job.action == Action::Control || job.action == Action::Poll) {
+    if (job.action == Action::Play || job.action == Action::Chapter || job.action == Action::Control || job.action == Action::Poll) {
         if (AlbumView().Visibility() == Visibility::Visible) displayDownload(result);
         if (!result.error.empty()) {
-            bool here = follows_ || job.action == Action::Play;
+            bool here = follows_ || job.action == Action::Play || job.action == Action::Chapter;
             clearTransport();
             if (here) {
                 renderStatus({});
@@ -518,7 +543,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             } else Status().Text(winrt::to_hstring(result.error));
             return;
         }
-        if (job.action == Action::Play) {
+        if (job.action == Action::Play || job.action == Action::Chapter) {
             playing_ = album_;
             follows_ = true;
             NowCover().Source(nullptr);

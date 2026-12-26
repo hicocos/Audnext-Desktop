@@ -79,6 +79,7 @@
     </ClInclude>
     <ClCompile Include="Album.cpp" />
     <ClCompile Include="Transport.cpp" />
+    <ClCompile Include="ListeningTools.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>

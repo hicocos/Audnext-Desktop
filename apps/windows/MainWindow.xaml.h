@@ -7,7 +7,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -43,6 +43,8 @@ private:
         Album album;
         std::vector<uint8_t> png;
         AudStatus audio{};
+        AudSkip rule{};
+        AudSleep sleep{};
         AudProgress progress{};
         AudDownload download{};
         std::string downloadText;
@@ -71,6 +73,14 @@ private:
     void checkOnline();
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
+    void setupListeningTools();
+    void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
+    void saveSkip();
+    void showRule(AudSkip rule);
+    void showSleep(AudSleep sleep);
+    hstring sleepLabel() const;
+    AudSkip rule_{};
+    AudSleep sleep_{};
     void setupTransport();
     void renderTransport();
     void clearTransport();
