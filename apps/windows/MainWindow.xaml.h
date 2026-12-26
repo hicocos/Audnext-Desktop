@@ -109,6 +109,13 @@ private:
     void setupAccount();
     void setupLibrary();
     void renderLibrary(PanelData const& data);
+    struct ToolGroup {
+        std::string words;
+        Microsoft::UI::Xaml::Controls::Border card{nullptr};
+        Microsoft::UI::Xaml::Controls::Button first{nullptr};
+    };
+    std::vector<ToolGroup> toolGroups_;
+    void filterTools(bool scroll);
     winrt::fire_and_forget performPanel(PanelCommand command);
     void closeLibrary();
     void updateBadge(PanelData const& data);

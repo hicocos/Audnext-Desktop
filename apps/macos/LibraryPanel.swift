@@ -18,12 +18,14 @@ private final class CommandButton: NSButton {
 }
 
 @MainActor
-final class LibraryPanel: NSObject, NSWindowDelegate {
+final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let shelf: Shelf
     private let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 672, height: 480),
                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
     private let header = NSTextField(labelWithString: "")
     private let back = NSButton()
+    private let filter = NSSearchField()
+    private var toolGroups: [(words: String, box: NSStackView)] = []
     private var rootRequest = true
     private var accessTicket: Int64 = 0
     private let note = NSTextField(wrappingLabelWithString: "")
@@ -62,7 +64,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         back.keyEquivalent = "["
         back.keyEquivalentModifierMask = .command
         back.isHidden = true
-        let heading = NSStackView(views: [back,header])
+        filter.delegate = self
+        filter.placeholderString = "查找设置和功能  ⌘K"
+        filter.setAccessibilityLabel("查找设置和功能")
+        filter.isHidden = true
+        filter.widthAnchor.constraint(equalToConstant: 237).isActive = true
+        let heading = NSStackView(views: [back,header,NSView(),filter])
+        heading.distribution = .fill
+        header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.alignment = .centerY
         heading.spacing = 8
         let content = sheet.contentView!
@@ -85,7 +94,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             close.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             close.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
-            heading.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -14),
+            heading.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -14),
             note.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             note.trailingAnchor.constraint(equalTo: close.trailingAnchor),
             note.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 7),
@@ -152,6 +161,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             render(value)
             let image = ["home.edit": "shortcuts", "sync.center": "sync"][op] ?? op
             await withCheckedContinuation { done in snapshot(sheet, image) { done.resume() } }
+            if op == "tools" {
+                filter.stringValue = "封面 缓存"
+                filterTools(top: true)
+                guard toolGroups.filter({ !$0.box.isHidden }).count == 1 else { exit(99) }
+                filter.stringValue = ""
+                filterTools(top: true)
+            }
             if op == "sound" {
                 guard !back.isHidden, value.previous == "播放设置" else { exit(94) }
                 let parent = try await shelf.panel("panel.back", scroll: 0)
@@ -162,7 +178,51 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         dismiss()
     }
 
+    func focusTools() -> Bool {
+        guard sheet.sheetParent != nil, !filter.isHidden, !running else { return false }
+        sheet.makeFirstResponder(filter)
+        filter.selectText(nil)
+        return true
+    }
+
+    private func filterTools(top: Bool) {
+        guard !filter.isHidden else { return }
+        let query = filter.stringValue.lowercased().split(whereSeparator: { $0.isWhitespace }).map { String($0.prefix(80)) }
+        var any = false
+        for group in toolGroups {
+            let show = query.allSatisfy { group.words.contains($0) }
+            group.box.isHidden = !show
+            if show { any = true }
+        }
+        note.stringValue = !any ? "未找到匹配的功能，试试“下载”“字幕”或“同步”。" :
+            (query.isEmpty ? "" : "按回车或 ↓ 移到第一个匹配的功能。")
+        if top {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+
+    func controlTextDidChange(_ notification: Notification) { filterTools(top: true) }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard !running, control === filter, !textView.hasMarkedText(),
+              command == #selector(NSResponder.insertNewline(_:)) || command == #selector(NSResponder.moveDown(_:))
+        else { return false }
+        for group in toolGroups where !group.box.isHidden {
+            for row in group.box.arrangedSubviews.compactMap({ $0 as? NSStackView }) {
+                if let button = row.arrangedSubviews.first as? CommandButton {
+                    button.scrollToVisible(button.bounds)
+                    sheet.makeFirstResponder(button)
+                    return true
+                }
+            }
+        }
+        return true
+    }
+
     private func clear() {
+        toolGroups.removeAll()
+        filter.isHidden = true
         for v in list.arrangedSubviews { list.removeArrangedSubview(v); v.removeFromSuperview() }
     }
 
@@ -183,6 +243,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             Task { [shelf] in _ = try? await shelf.panel("access.cancel", arg: key) }
         }
         parent.endSheet(sheet)
+        filter.stringValue = ""
         clear()
         dismissed()
     }
@@ -513,6 +574,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         note.stringValue = data.note
         note.textColor = .secondaryLabelColor
         clear()
+        let tools = data.flags == 61
+        filter.isHidden = !tools
         if let bytes = data.picture, let image = NSImage(data: bytes) {
             let photo = NSImageView(image:image)
             let side: CGFloat = data.flags == 22 ? 202 : 78
@@ -541,13 +604,30 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             }
             let box = NSStackView()
             box.wantsLayer = true
-            box.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            sheet.effectiveAppearance.performAsCurrentDrawingAppearance {
+                box.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.045).cgColor
+            }
             box.layer?.cornerRadius = 11
             box.orientation = .vertical
             box.alignment = .leading
             box.spacing = 7
             box.edgeInsets = NSEdgeInsets(top: 13, left: 16, bottom: 13, right: 16)
-            if !item.title.isEmpty {
+            if tools {
+                let words = ([item.title, item.key, item.info] + item.actions.map { $0.label }).joined(separator: " ").lowercased()
+                toolGroups.append((words,box))
+            }
+            if tools && (61...67).contains(item.flags) {
+                let symbols = ["speaker.wave.2", "bookmark", "arrow.down.circle", "clock", "person.crop.circle", "paintpalette", "questionmark.circle"]
+                let icon = NSImageView()
+                icon.image = NSImage(systemSymbolName: symbols[Int(item.flags)-61], accessibilityDescription: nil)
+                icon.contentTintColor = .controlAccentColor
+                icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+                let title = line(item.title, width: 544, size: 15, bold: true)
+                let block = NSStackView(views: [icon,title])
+                block.spacing = 10
+                block.alignment = .centerY
+                box.addArrangedSubview(block)
+            } else if !item.title.isEmpty {
                 let title = line(item.title, width: 572, size: 15, bold: true)
                 if item.flags == 1 { title.textColor = .controlAccentColor }
                 box.addArrangedSubview(title)
@@ -561,6 +641,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             actions(item.actions, in: box, width: 572)
             list.addArrangedSubview(box)
         }
+        if tools { filterTools(top: false); sheet.makeFirstResponder(filter) }
         list.layoutSubtreeIfNeeded()
         let clip = scroll.contentView
         let position = min(CGFloat(data.offset ?? 0), max(0, list.bounds.height - clip.bounds.height))

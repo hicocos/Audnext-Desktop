@@ -1,13 +1,54 @@
 #include "pch.h"
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.UI.Text.h>
 #include "MainWindow.xaml.h"
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
+namespace {
+std::string normalized(std::string text) {
+    for (auto& c:text)
+        if (c>='A' && c<='Z') c=static_cast<char>(c+'a'-'A');
+    return text;
+}
+}
+void MainWindow::filterTools(bool scroll) {
+    if (toolGroups_.empty() || ToolFilter().Visibility()!=Visibility::Visible) return;
+    const auto text=normalized(winrt::to_string(ToolFilter().Text()));
+    bool any=false;
+    for (auto const& group:toolGroups_) {
+        bool visible=true;
+        size_t start=0;
+        while ((start=text.find_first_not_of(" \r\n\t",start))!=std::string::npos) {
+            const auto next=text.find_first_of(" \r\n\t",start);
+            if (group.words.find(text.substr(start,next-start))==std::string::npos) { visible=false; break; }
+            if (next==std::string::npos) break;
+            start=next;
+        }
+        group.card.Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
+        any|=visible;
+    }
+    LibraryNote().Text(!any ? L"未找到匹配的功能，试试“下载”“字幕”或“同步”。" :
+                       text.empty() ? L"" : L"按 Enter 或 ↓ 移到第一个匹配的功能。");
+    if (scroll) LibraryScroll().ScrollToVerticalOffset(0);
+}
+
 void MainWindow::setupLibrary() {
+    ToolFilter().TextChanged([this](auto&&,auto&&){ filterTools(true); });
+    ToolFilter().KeyDown([this](auto&&,auto&& args) {
+        using Key=Windows::System::VirtualKey;
+        if (busy_ || (args.Key()!=Key::Enter && args.Key()!=Key::Down)) return;
+        for (auto const& group : toolGroups_) {
+            if (group.first && group.card.Visibility()==Visibility::Visible) {
+                group.first.Focus(FocusState::Keyboard);
+                args.Handled(true);
+                break;
+            }
+        }
+    });
     TransferButton().Click([this](auto&&,auto&&) {
         requestPanel(currentSection()==AUD_LISTENING ? "recent" : "transfers");
     });
@@ -49,6 +90,9 @@ void MainWindow::closeLibrary() {
         accessTicket_=0;
         enqueue(std::move(cancel));
     }
+    toolGroups_.clear();
+    ToolFilter().Visibility(Visibility::Collapsed);
+    ToolFilter().Text(L"");
     LibraryOverlay().Visibility(Visibility::Collapsed);
     LibraryBack().Visibility(Visibility::Collapsed);
     LibraryRows().Children().Clear();
@@ -82,15 +126,22 @@ void MainWindow::renderLibrary(PanelData const& data) {
         ToolTipService::SetToolTip(LibraryBack(),box_value(target + L"  (Alt+←)"));
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(LibraryBack(),target);
     }
+    toolGroups_.clear();
+    const bool tools=data.flags==61;
+    ToolFilter().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
+    ToolFilter().Width(Root().ActualWidth()<660 ? 165 : 248);
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
     LibraryRows().Children().Clear();
     auto appendActions = [this](StackPanel const& target, auto const& commands, double available = 535.0) {
-        available=(std::max)(160.0,(std::min)(available+65.0,Root().ActualWidth()-165.0));
+        const double width=Root().ActualWidth();
+        available=(std::max)(160.0,(std::min)(available+65.0,width>0 ? width-165.0 : 570.0));
+        Button first{nullptr};
         StackPanel line{nullptr};
         double used = 0;
         for (auto const& cmd : commands) {
             Button b;
+            if (!first) first=b;
             b.Content(box_value(winrt::to_hstring(cmd.label)));
             b.MaxWidth(available);
             if (winrt::to_hstring(cmd.label).size()>18) ToolTipService::SetToolTip(b,box_value(winrt::to_hstring(cmd.label)));
@@ -108,6 +159,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
             line.Children().Append(b);
             used += w;
         }
+        return first;
     };
     if (!data.picture.empty()) {
         const auto side=data.flags==22 ? 186.0 : 78.0;
@@ -201,16 +253,38 @@ void MainWindow::renderLibrary(PanelData const& data) {
             field.Opacity(opacity);
             content.Children().Append(field);
         };
-        text(row.title,17,1);
+        if (tools && row.flags>=61 && row.flags<=67) {
+            static constexpr const wchar_t* glyphs[]={L"\xE767",L"\xE8F1",L"\xE896",L"\xE81C",L"\xE77B",L"\xE790",L"\xE897"};
+            StackPanel heading;
+            heading.Orientation(Orientation::Horizontal);
+            heading.Spacing(10);
+            FontIcon icon;
+            icon.Glyph(glyphs[row.flags-61]);
+            icon.FontSize(17);
+            TextBlock label;
+            label.Text(winrt::to_hstring(row.title));
+            label.FontSize(readingSize(16));
+            label.FontWeight({600});
+            heading.Children().Append(icon);
+            heading.Children().Append(label);
+            content.Children().Append(heading);
+        } else text(row.title,17,1);
         text(row.info,13,0.75);
         text(row.detail,15,1);
-        appendActions(content, row.actions);
+        auto first=appendActions(content,row.actions);
+        if (tools) {
+            std::string words=row.title+" "+row.key+" "+row.info;
+            for (auto const& cmd:row.actions) words+=" "+cmd.label;
+            toolGroups_.push_back({normalized(std::move(words)),card,first});
+        }
         card.Child(content);
         LibraryRows().Children().Append(card);
     }
+    if (tools) filterTools(false);
     LibraryScroll().UpdateLayout();
     LibraryScroll().ScrollToVerticalOffset(static_cast<double>(data.offset));
-    LibraryClose().Focus(FocusState::Programmatic);
+    if (tools) ToolFilter().Focus(FocusState::Programmatic);
+    else LibraryClose().Focus(FocusState::Programmatic);
 }
 
 winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {

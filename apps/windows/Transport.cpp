@@ -33,11 +33,11 @@ void MainWindow::setupShortcuts() {
     Root().KeyboardAccelerators().Append(mark);
     AddInstant().Click([this](auto&&,auto&&) { addInstant(); });
     NowMark().Click([this](auto&&,auto&&) { addInstant(); });
-    for (Key key : {Key::F1,Key::F,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
+    for (Key key : {Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
                     Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
         binding.Key(key);
-        auto simple = key==Key::F || key==Key::J || key==Key::L || key==Key::B || key==Key::P;
+        auto simple = key==Key::F || key==Key::K || key==Key::J || key==Key::L || key==Key::B || key==Key::P;
         if (key!=Key::F1) binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
         binding.Invoked([weak=get_weak(), key](auto&&,auto&& args){
             if (auto self = weak.get(); self && self->shortcut(key)) args.Handled(true);
@@ -55,7 +55,11 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
-    if (busy_ || LibraryOverlay().Visibility()==Visibility::Visible) return false;
+    if (busy_) return false;
+    if (key==Key::K && ToolFilter().Visibility()==Visibility::Visible) {
+        ToolFilter().Focus(FocusState::Keyboard); ToolFilter().SelectAll(); return true;
+    }
+    if (LibraryOverlay().Visibility()==Visibility::Visible) return false;
     const bool login = LoginView().Visibility()==Visibility::Visible;
     if (key==Key::F1 && !compact_) {
         requestPanel(login || demo_ ? "about.start" : "about.help");
@@ -69,6 +73,11 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (CaptionPanel().Visibility() == Visibility::Visible) { CaptionSearch().Focus(FocusState::Keyboard); CaptionSearch().SelectAll(); }
         else if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
         else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
+        return true;
+    case Key::K:
+        if (demo_) return false;
+        if (compact_) setCompact(false);
+        requestPanel("tools");
         return true;
     case Key::Number1:
     case Key::Number2:

@@ -1108,7 +1108,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"home") requestPanel("inbox");
     else if (name == L"inbox") requestPanel("tools");
-    else if (name == L"tools") requestPanel("account");
+    else if (name == L"tools") {
+        ToolFilter().Text(L"封面 缓存");
+        filterTools(true);
+        if (std::count_if(toolGroups_.begin(),toolGroups_.end(),[](auto const& group) {
+            return group.card.Visibility()==Visibility::Visible;
+        })!=1) ExitProcess(99);
+        ToolFilter().Text(L"");
+        filterTools(true);
+        requestPanel("account");
+    }
     else if (name == L"account") requestPanel("points");
     else if (name == L"points") requestPanel("storage");
     else if (name == L"storage") requestPanel("listen",{},{},30);

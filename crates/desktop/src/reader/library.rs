@@ -329,57 +329,22 @@ impl Reader {
         Ok(p)
     }
     fn reader_tools(&mut self) -> Result<Panel> {
+        // Both front ends search these groups locally. The keys are plain
+        // search terms, never account identifiers or command payloads.
+        let group = |flags, title: &str, keywords: &str, actions: Vec<Cmd>| Entry {
+            flags,
+            title: title.into(),
+            key: keywords.into(),
+            actions,
+            ..Default::default()
+        };
         let mut p = Panel {
             title: "我的收听".into(),
-            actions: vec![
-                Cmd::new("外观与阅读", "appearance"),
-                Cmd::new("播放设置", "playback"),
-                Cmd::new("音效与快节奏", "sound"),
-                Cmd::new("音频输出", "output"),
-            ],
-            ..Panel::default()
+            flags: 61,
+            ..Default::default()
         };
         self.queue_shortcut(&mut p);
         self.bedtime_shortcut(&mut p);
-        p.actions.push(Cmd::new("进度同步", "sync.center"));
-        p.actions.push(Cmd::new("全部书签", "notebook"));
-        p.actions.push(Cmd::new("本机字幕", "subtitles"));
-        p.rows.push(Entry {
-            title: "系统播放器".into(),
-            info: if self.media_public {
-                "系统媒体面板会显示当前专辑、章节和封面。"
-            } else {
-                "系统媒体面板仅显示应用名。播放键和切章键仍可使用。"
-            }
-            .into(),
-            actions: vec![
-                Cmd::new(
-                    if self.media_public {
-                        "隐藏收听信息"
-                    } else {
-                        "显示书名和封面"
-                    },
-                    "media.privacy",
-                )
-                .arg(i64::from(!self.media_public)),
-            ],
-            ..Entry::default()
-        });
-        p.rows.push(Entry {
-            title: "我的书单".into(),
-            info: if self.offline {
-                "查看已缓存书单中的本机下载"
-            } else {
-                "选择整本或单集，按书单顺序连续播放"
-            }
-            .into(),
-            actions: vec![Cmd::new("管理书单", "lists")],
-            ..Entry::default()
-        });
-        p.actions.push(Cmd::new("本机足迹", "local.days").arg(30));
-        p.actions.push(Cmd::new("存储管理", "storage"));
-        p.actions.push(Cmd::new("使用帮助", "about.help"));
-        p.actions.push(Cmd::new("关于与更新", "about"));
         let next = self.update_reminder();
         if !next.is_empty() {
             p.rows.insert(
@@ -394,43 +359,109 @@ impl Reader {
                 },
             );
         }
+        p.rows.push(group(61,"播放与声音","速度 倍速 片头 片尾 停止 睡前 快退 快进 回退 静音 变速 音量 耳机 扬声器 蓝牙 连播 HLS 转码 原音 完听 播放方式",vec![
+            Cmd::new("播放设置","playback"),Cmd::new("音效与快节奏","sound"),
+            Cmd::new("音频输出","output"),Cmd::new("本机字幕","subtitles")
+        ]));
+        let mut library = vec![
+            Cmd::new("全部书签", "notebook"),
+            Cmd::new("管理书单", "lists"),
+        ];
         if !self.offline {
-            p.actions.insert(0, Cmd::new("账号中心", "account"));
-            p.actions.push(Cmd::new("首页快捷入口", "home.edit"));
-            p.actions.push(Cmd::new("发现好书", "discover"));
-            let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
-            if supported {
-                p.rows.push(Entry {
-                    title: "收藏音频".into(),
-                    info: "只播放加入收藏的单集，可按专辑查看。".into(),
-                    actions: vec![
-                        Cmd::new("全部音频", "tracks"),
-                        Cmd::new("按专辑", "tracks.albums"),
-                    ],
-                    ..Entry::default()
-                });
+            if self.supports_tracks {
+                library.push(Cmd::new("收藏音频", "tracks"));
+                library.push(Cmd::new("按专辑看收藏", "tracks.albums"));
             }
-            p.rows.push(Entry {
-                title: "收听足迹".into(),
-                info: "查看已同步的收听时长、书目和每日记录。".into(),
-                actions: vec![
-                    Cmd::new("最近收听", "recent"),
-                    Cmd::new("已听完", "recent").arg(1),
-                    Cmd::new("今天", "listen").arg(1),
-                    Cmd::new("近 7 天", "listen").arg(7),
-                    Cmd::new("近 30 天", "listen").arg(30),
-                ],
-                ..Entry::default()
-            });
-            p.rows.push(Entry {
-                title: "消息中心".into(),
-                actions: vec![
+            library.push(Cmd::new("发现好书", "discover"));
+        }
+        p.rows.push(group(
+            62,
+            "书签与书单",
+            "笔记 导出 搜索 章节 单集 音轨 音频收藏 书架",
+            library,
+        ));
+        let mut sync = vec![
+            Cmd::new("进度同步", "sync.center"),
+            Cmd::new("下载管理", "transfers"),
+            Cmd::new("存储管理", "storage"),
+        ];
+        if !self.offline {
+            sync.push(Cmd::new("导出个人记录", "export"));
+        }
+        p.rows.push(group(
+            63,
+            "同步与下载",
+            "进度冲突 续播位置 离线 缓存 封面 清理 空间 许可 网络 流量 批量 计费",
+            sync,
+        ));
+        let mut history = vec![Cmd::new("本机足迹", "local.days").arg(30)];
+        if !self.offline {
+            history.extend([
+                Cmd::new("最近收听", "recent"),
+                Cmd::new("已听完", "recent").arg(1),
+                Cmd::new("今天", "listen").arg(1),
+                Cmd::new("近 7 天", "listen").arg(7),
+                Cmd::new("近 30 天", "listen").arg(30),
+            ]);
+        }
+        p.rows.push(group(
+            64,
+            "收听记录",
+            "历史 在听 完听 统计 每日目标 记录 日历 同期对比 收听时长",
+            history,
+        ));
+        if !self.offline {
+            p.rows.push(group(
+                65,
+                "账号与消息",
+                "头像 密码 邮箱 Telegram 绑定 安全 通知 签到 奖励 活动 续期 兑换码 会员 反馈 求书",
+                vec![
+                    Cmd::new("账号中心", "account"),
+                    Cmd::new("积分与会员", "points"),
+                    Cmd::new("管理设备", "account.devices"),
                     Cmd::new("站内消息", "inbox"),
                     Cmd::new("站点公告", "inbox.announcement"),
+                    Cmd::new("意见反馈", "feedback"),
                 ],
-                ..Entry::default()
-            });
+            ));
         }
+        let mut style = vec![Cmd::new("外观与阅读", "appearance")];
+        if !self.offline {
+            style.push(Cmd::new("首页快捷入口", "home.edit"))
+        }
+        style.push(
+            Cmd::new(
+                if self.media_public {
+                    "隐藏收听信息"
+                } else {
+                    "显示书名和封面"
+                },
+                "media.privacy",
+            )
+            .arg(i64::from(!self.media_public)),
+        );
+        let mut display = group(
+            66,
+            "外观与隐私",
+            "主题 深色 浅色 夜间 字体 字号 系统媒体 锁屏 显示 封面 网格 首页 快捷方式",
+            style,
+        );
+        display.info = if self.media_public {
+            "系统媒体面板会显示正在收听的专辑、章节和封面。"
+        } else {
+            "系统媒体面板仅显示应用名，媒体键仍可用。"
+        }
+        .into();
+        p.rows.push(display);
+        p.rows.push(group(
+            67,
+            "帮助与版本",
+            "快捷键 使用说明 日志 发布 新版",
+            vec![
+                Cmd::new("使用帮助", "about.help"),
+                Cmd::new("关于与更新", "about"),
+            ],
+        ));
         Ok(p)
     }
 

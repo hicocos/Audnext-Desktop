@@ -822,7 +822,11 @@
                             </Button>
                             <TextBlock Grid.Column="1" x:Name="LibraryTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
                         </Grid>
-                        <ProgressRing x:Name="LibraryWait" Grid.Column="1" Width="22" Height="22" IsActive="False"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <TextBox x:Name="ToolFilter" Visibility="Collapsed" Width="248" PlaceholderText="查找设置和功能  Ctrl+K"
+                                     AutomationProperties.Name="查找设置和功能" MaxLength="80"/>
+                            <ProgressRing x:Name="LibraryWait" Width="22" Height="22" IsActive="False"/>
+                        </StackPanel>
                         <Button Grid.Column="2" x:Name="LibraryClose" Content="完成"/>
                     </Grid>
                     <TextBlock Grid.Row="1" x:Name="LibraryNote" TextWrapping="Wrap" Opacity="0.8" AutomationProperties.LiveSetting="Polite"/>

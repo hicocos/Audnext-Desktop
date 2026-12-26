@@ -378,14 +378,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             ("播放或暂停", "p"), ("跳到指定时间", "j"), ("定位当前章节", "l"), ("本书书签", "b"),
             ("快退", "\u{f702}"), ("快进", "\u{f703}"), ("上一章或上一集", "\u{f700}"), ("下一章或下一集", "\u{f701}"),
             ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m"),
-            ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2"), ("在播放处加书签", "b")
+            ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2"), ("在播放处加书签", "b"), ("查找设置和功能", "k")
         ]
         for (index,pair) in actions.enumerated() {
             if index == 4 || index == 8 { playback.addItem(.separator()) }
             let item = playback.addItem(withTitle: pair.0, action: #selector(playbackShortcut(_:)), keyEquivalent: pair.1)
             item.tag = index
             item.target = self
-            item.keyEquivalentModifierMask = index < 4 ? [.command] : [.command, .option]
+            item.keyEquivalentModifierMask = index < 4 || index == 14 ? [.command] : [.command, .option]
         }
         let windowMenu = NSMenu(title: "窗口")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windowMenu
@@ -1127,8 +1127,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         else if !browser.isHidden { window.makeFirstResponder(search); search.selectText(nil) }
     }
     @objc private func playbackShortcut(_ item: NSMenuItem) {
+        if item.tag == 14 && libraryTools.focusTools() { return }
         guard !transitioning, window.attachedSheet == nil, window.isKeyWindow || mini.isKeyWindow else { return }
         switch item.tag {
+        case 14 where !demo && loginView.isHidden:
+            if mini.isKeyWindow { showMain() }
+            libraryTools.show(window, action: "tools")
         case 0:
             if player.active { player.toggle() }
             else { panel?.shortcut("play") }
