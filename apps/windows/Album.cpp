@@ -106,12 +106,128 @@ int MainWindow::selectedBook() {
     return grid_ ? BookGrid().SelectedIndex() : BookList().SelectedIndex();
 }
 
+bool MainWindow::isCurrent(std::string const& id) const {
+    return activePlayer() && !id.empty() && playing_.key.starts_with(id + "/");
+}
+
+void MainWindow::revealPlay(size_t index) {
+    if (index >= actions_.size() || index >= rows_.size()) return;
+    auto const& view = actions_[index];
+    auto const& row = rows_[index];
+    const bool show = row.quickPlay && (view.hover || isCurrent(row.id) || selectedBook() == static_cast<int>(index));
+    view.play.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+}
+
+void MainWindow::updateBookActions(bool force) {
+    const bool pause = activePlayer() && audio_.state != 3;
+    if (!force && indicated_ == (activePlayer() ? playing_.key : "") && indicatedPause_ == pause) return;
+    indicated_ = activePlayer() ? playing_.key : "";
+    indicatedPause_ = pause;
+    if (featured_) {
+        const bool current = isCurrent(featured_->id);
+        const bool running = current && pause;
+        ContinuePlayLabel().Text(running ? L"暂停收听" : current || featured_->progress > 0 ? L"继续收听" : L"开始收听");
+        ContinueGlyph().UriSource(desk::symbol(running ? L"pause-fill" : L"play-fill"));
+        desk::tip(ContinuePlay(), ContinuePlayLabel().Text() + L" · " + winrt::to_hstring(featured_->title));
+    }
+    for (size_t i = 0; i < actions_.size() && i < rows_.size(); ++i) {
+        auto const& book = rows_[i];
+        auto const& view = actions_[i];
+        const bool current = isCurrent(book.id);
+        const bool running = current && pause;
+        const hstring text(running ? L"暂停收听" : current || book.progress > 0 ? L"继续收听" : L"立即播放");
+        view.glyph.UriSource(desk::symbol(running ? L"pause-fill" : L"play-fill"));
+        view.command.Text(text);
+        view.command.Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
+        view.time.Text(hstring(book.duration > 0 ? timestamp(book.duration) : L""));
+        desk::tip(view.play, text + L" · " + winrt::to_hstring(book.title));
+    }
+    selectionChanged();
+}
+
+void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
+    auto& view = actions_.emplace_back();
+    auto const& book = rows_[i];
+    auto button = view.play;
+    button.Style(desk::style(L"CallToAction"));
+    button.Width(grid_ ? 36 : 33);
+    button.Height(grid_ ? 36 : 33);
+    button.Padding({0,0,0,0});
+    button.CornerRadius({19,19,19,19});
+    button.HorizontalAlignment(grid_ ? HorizontalAlignment::Right : HorizontalAlignment::Center);
+    button.VerticalAlignment(grid_ ? VerticalAlignment::Bottom : VerticalAlignment::Center);
+    if (grid_) button.Margin({0,0,9,9});
+    button.Visibility(Visibility::Collapsed);
+    button.IsTabStop(false);
+    view.glyph = desk::icon(L"play-fill", 16);
+    button.Content(view.glyph);
+    art.Children().Append(button);
+    auto hover = [weak=get_weak(),i,id=book.id](bool over) {
+        if (auto self = weak.get(); self && i < self->rows_.size() && i < self->actions_.size() && self->rows_[i].id == id) {
+            self->actions_[i].hover = over;
+            self->revealPlay(i);
+        }
+    };
+    line.Background(desk::color(0,0));
+    line.PointerEntered([hover](auto&&, auto&&) { hover(true); });
+    line.PointerExited([hover](auto&&, auto&&) { hover(false); });
+    auto invoke = [weak=get_weak(),i,id=book.id,source=winrt::make_weak(button)](int action) {
+        auto self = weak.get();
+        if (!self || self->busy_ || self->demo_ || self->people_ || !self->ReloadButton().IsEnabled() ||
+            self->BrowserView().Visibility()!=Visibility::Visible || self->LibraryOverlay().Visibility()==Visibility::Visible ||
+            i >= self->rows_.size() || i >= self->actions_.size() || self->actions_[i].play != source.get() ||
+            self->rows_[i].id != id) return;
+        if (self->grid_) self->BookGrid().SelectedIndex(static_cast<int>(i));
+        else self->BookList().SelectedIndex(static_cast<int>(i));
+        if (action == 2) self->favorite();
+        else if (action == 1 || self->rows_[i].quickPlay) self->openBook(id, action == 0);
+    };
+    auto play = [invoke](auto&&, auto&&) { invoke(0); };
+    auto consume = [](auto&&,auto&& args) { args.Handled(true); };
+    button.DoubleTapped(consume);
+    button.Click(play);
+    MenuFlyout menu;
+    view.command.Click(play);
+    menu.Items().Append(view.command);
+    MenuFlyoutItem detail;
+    detail.Text(L"专辑详情");
+    detail.Click([invoke](auto&&,auto&&) { invoke(1); });
+    menu.Items().Append(detail);
+    if (book.favorite >= 0) {
+        MenuFlyoutItem favoriteItem;
+        favoriteItem.Text(book.favorite ? L"取消收藏" : L"加入收藏");
+        favoriteItem.Click([invoke](auto&&,auto&&) { invoke(2); });
+        menu.Items().Append(favoriteItem);
+    }
+    line.ContextFlyout(menu);
+    if (!grid_) {
+        for (int k = 0; k < 2; ++k) {
+            ColumnDefinition trailing;
+            trailing.Width({1,GridUnitType::Auto});
+            line.ColumnDefinitions().Append(trailing);
+        }
+        view.time.Style(desk::style(L"Note"));
+        Grid::SetColumn(view.time,2);
+        line.Children().Append(view.time);
+        Button more;
+        more.Style(desk::style(L"IconAction"));
+        more.Content(desk::icon(L"more-horizontal",18));
+        more.Flyout(menu);
+        more.DoubleTapped(consume);
+        desk::tip(more,L"更多操作 · " + winrt::to_hstring(book.title));
+        Grid::SetColumn(more,3);
+        line.Children().Append(more);
+    }
+}
+
 void MainWindow::addRows(int selection) {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     const double coverWidth=static_cast<double>(style_.cover);
     const double coverHeight=std::round(coverWidth*152.0/124.0);
     auto old = std::move(covers_);
     covers_.clear();
+    actions_.clear();
+    actions_.reserve(rows_.size());
     const bool local = !demo_ && currentSection() == AUD_DOWNLOADS;
     localRows_.clear();
     placeholders_.clear();
@@ -175,7 +291,9 @@ void MainWindow::addRows(int selection) {
             covers_.push_back(cover);
             placeholders_.push_back(blank);
             layers.Children().Append(blank);
+            cover.Stretch(Microsoft::UI::Xaml::Media::Stretch::UniformToFill);
             layers.Children().Append(cover);
+            if (!people_) installActions(i, line, layers);
             frame.Child(layers);
             line.Children().Append(frame);
         }
@@ -185,6 +303,7 @@ void MainWindow::addRows(int selection) {
                                       Microsoft::UI::Xaml::VerticalAlignment::Center);
         TextBlock title, subtitle;
         title.Text(name);
+        title.FontWeight({600});
         title.TextTrimming(TextTrimming::CharacterEllipsis);
         title.FontSize(readingSize(grid_ ? 15 : 16));
         subtitle.Text(info);
@@ -229,7 +348,7 @@ void MainWindow::addRows(int selection) {
     };
     if (grid_) fill(BookGrid());
     else fill(BookList());
-    selectionChanged();
+    updateBookActions(true);
 }
 
 void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {

@@ -269,6 +269,7 @@ void MainWindow::clearTransport() {
     updateHeart();
     releaseMediaKeys();
     playing_ = {};
+    updateBookActions();
     markUntil_=0;
     markResult_=L"";
     follows_ = false;
@@ -281,6 +282,7 @@ void MainWindow::clearTransport() {
 
 void MainWindow::renderTransport() {
     auto active = activePlayer();
+    updateBookActions();
     updateMediaKeys();
     if (!active && compact_) { setCompact(false); return; }
     auto show = active && (compact_ || !follows_ || AlbumView().Visibility() != Visibility::Visible);

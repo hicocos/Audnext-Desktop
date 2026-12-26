@@ -345,7 +345,7 @@
                                         <Button x:Name="ContinuePlay" CornerRadius="18" Padding="15,7" Background="White" BorderThickness="0"
                                                 Foreground="#103C48" AutomationProperties.Name="继续收听">
                                             <StackPanel Orientation="Horizontal" Spacing="7">
-                                                <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Width="14" Height="14"/>
+                                                <BitmapIcon x:Name="ContinueGlyph" UriSource="ms-appx:///Controls/play-fill.png" Width="14" Height="14"/>
                                                 <TextBlock x:Name="ContinuePlayLabel" Text="继续收听" FontWeight="SemiBold"/>
                                             </StackPanel>
                                         </Button>
@@ -414,13 +414,22 @@
                     <TextBlock x:Name="Status" TextWrapping="Wrap" MaxLines="2" Style="{StaticResource Note}"
                                AutomationProperties.LiveSetting="Polite"/>
                     <StackPanel x:Name="Pager" Grid.Column="1" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
-                        <Button x:Name="PlaySelected" Style="{StaticResource CallToAction}" Content="继续听" Visibility="Collapsed" ToolTipService.ToolTip="播放或续听选中的专辑 (Ctrl+Enter)">
+                        <Button x:Name="PlaySelected" Style="{StaticResource CallToAction}" Visibility="Collapsed" ToolTipService.ToolTip="播放或续听选中的专辑 (Ctrl+Enter)">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <BitmapIcon x:Name="SelectedGlyph" UriSource="ms-appx:///Controls/play-fill.png" Width="14" Height="14"/>
+                                <TextBlock x:Name="SelectedLabel" Text="继续听" FontWeight="SemiBold"/>
+                            </StackPanel>
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="Enter" Modifiers="Control"/>
                             </Button.KeyboardAccelerators>
                         </Button>
                         <Button x:Name="DetailButton" Content="专辑详情" Visibility="Collapsed" Style="{StaticResource SoftAction}"/>
-                        <Button x:Name="FavoriteButton" Style="{StaticResource SoftAction}" Content="加入收藏" Visibility="Collapsed"/>
+                        <Button x:Name="FavoriteButton" Style="{StaticResource SoftAction}" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <BitmapIcon x:Name="FavoriteGlyph" UriSource="ms-appx:///Controls/heart.png" Width="15" Height="15"/>
+                                <TextBlock x:Name="FavoriteLabel" Text="加入收藏"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="ReloadButton" Style="{StaticResource IconAction}" AutomationProperties.Name="刷新" ToolTipService.ToolTip="刷新当前栏目">
                             <BitmapIcon UriSource="ms-appx:///Controls/rotate-cw.png" Width="16" Height="16"/>
                         </Button>

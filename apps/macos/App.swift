@@ -65,6 +65,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var books: [Book] = []
     private var pageIndex: UInt32 = 0
     private var hadNextPage = false
+    private var indicated: String?
+    private var indicatedPause = false
     private var demo = false
     private var offline = false
     private var transfers: Task<Void, Never>?
@@ -334,6 +336,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func updateTransport() {
         let show = player.active && panel?.follows != true
         if show { dock.render() }
+        let key = player.active ? player.album?.key : nil
+        let paused = player.status.state == 3
+        if key != indicated || paused != indicatedPause {
+            indicated = key
+            indicatedPause = paused
+            updateFeatureAction()
+            if !browser.isHidden {
+                for row in books.indices {
+                    if let actions = visibleActions(row) { bind(actions, to: row) }
+                }
+                updateSelection()
+            }
+        }
         if dock.isHidden == show {
             dock.isHidden = !show
             bottom.constant = show ? -90 : 0
@@ -981,6 +996,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sizeHome()
         featuredCard.isHidden = false
         featuredCard.configure(first, at: featureIndex, count: listening.count)
+        updateFeatureAction()
         let id = first.id
         if let image = thumbnails[id] { featuredCard.artwork.image = image; return }
         featuredCard.artwork.image = Artwork.icon("book-open", 30)
@@ -1815,7 +1831,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         for row in books.indices {
                             let book = page.books[row]
                             guard book.subtitle != books[row].subtitle || book.progress != books[row].progress ||
-                                  book.quickPlay != books[row].quickPlay else { continue }
+                                  book.quickPlay != books[row].quickPlay || book.duration != books[row].duration else { continue }
                             books[row] = book
                             if grid {
                                 wall.tile(row)?.updateProgress(book)
@@ -1823,6 +1839,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                                 let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell
                                 cell?.updateProgress(book)
                             }
+                            if let actions = visibleActions(row) { bind(actions, to: row) }
                             if row == selectedBook { updateSelection() }
                         }
                     }
@@ -1894,6 +1911,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard let tile = item as? CoverTile, books.indices.contains(path.item) else { return item }
         let book = books[path.item]
         tile.display(book, cover: thumbnails[book.id])
+        bind(tile.actions, to: path.item)
         requestCover(path.item)
         return tile
     }
@@ -1928,6 +1946,47 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     func numberOfRows(in tableView: NSTableView) -> Int { books.count }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        ListeningRow()
+    }
+    private func updateFeatureAction() {
+        guard let book = featured else { return }
+        let current = player.isPlayingBook(book.id)
+        let pause = current && player.status.state != 3
+        let button = featuredCard.play
+        button.title = pause ? "暂停收听" : current || book.progress > 0 ? "继续收听" : "开始收听"
+        button.glyph = pause ? "pause-fill" : "play-fill"
+        button.setAccessibilityLabel(button.title + " · " + book.title)
+        featuredCard.needsLayout = true
+    }
+    private func visibleActions(_ row: Int) -> BookActions? {
+        if grid { return wall.tile(row)?.actions }
+        guard row < table.numberOfRows else { return nil }
+        return (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell)?.actions
+    }
+    private func bind(_ actions: BookActions, to row: Int) {
+        let book = books[row]
+        actions.selected = selectedBook == row
+        actions.configure(book, active: player.isPlayingBook(book.id), paused: player.status.state == 3,
+                          enabled: peopleMode == 0 && !demo)
+        actions.performAction = { [weak self, weak actions, id = book.id] command in
+            guard let self, let actions, !self.transitioning, self.retry.isEnabled, !self.demo,
+                  self.panel == nil, self.peopleMode == 0, self.window.attachedSheet == nil,
+                  !self.browser.isHidden, self.books.indices.contains(row), self.books[row].id == id,
+                  self.visibleActions(row) === actions else { return }
+            if self.grid {
+                self.wall.selectItems(at: [IndexPath(item: row, section: 0)], scrollPosition: .nearestVerticalEdge)
+            } else {
+                self.table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+            switch command {
+            case .play: if self.books[row].quickPlay { self.playOnShelf(id) }
+            case .detail: self.loadAlbum(id)
+            case .favorite: self.setFavorite()
+            }
+        }
+    }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
         if !grid { updateSelection() }
     }
@@ -1937,12 +1996,22 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         details.isHidden = demo || !books.indices.contains(row)
         let selected = books.indices.contains(row) ? books[row] : nil
         playSelected.isHidden = details.isHidden || peopleMode != 0 || selected?.quickPlay != true
-        playSelected.title = (selected?.progress ?? 0) > 0 ? "继续听" : "播放"
+        let current = selected.map { player.isPlayingBook($0.id) } ?? false
+        let pause = current && player.status.state != 3
+        playSelected.title = pause ? "暂停" : current || (selected?.progress ?? 0) > 0 ? "继续听" : "播放"
+        playSelected.glyph = pause ? "pause-fill" : "play-fill"
+        playSelected.setAccessibilityLabel(playSelected.title + "选中的专辑")
+        if !grid {
+            table.enumerateAvailableRowViews { view, index in
+                (view.view(atColumn: 0) as? BookCell)?.actions.selected = index == row
+            }
+        }
         guard books.indices.contains(row), let saved = books[row].favorite else {
             favorite.isHidden = true
             return
         }
         favorite.title = saved ? "取消收藏" : "加入收藏"
+        favorite.glyph = saved ? "heart-fill" : "heart"
         favorite.isHidden = false
     }
 
@@ -1955,6 +2024,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         cell.name.stringValue = book.title
         cell.name.toolTip = book.title
         cell.updateProgress(book)
+        bind(cell.actions, to: row)
         cell.art.isHidden = demo
         if peopleMode != 0 {
             cell.art.image = NSImage(systemSymbolName: peopleMode == 256 ? "person.crop.circle" : "mic.circle", accessibilityDescription: nil)

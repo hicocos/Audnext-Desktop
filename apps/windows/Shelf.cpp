@@ -201,7 +201,7 @@ void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {
 
 void MainWindow::openBook(std::string const& item, bool autoplay) {
     if (busy_ || demo_ || item.empty()) return;
-    if (autoplay && activePlayer() && playing_.key.starts_with(item + "/")) {
+    if (autoplay && isCurrent(item)) {
         audio(Action::Control, audio_.state == 3 ? 2 : 1);
         return;
     }
@@ -329,8 +329,7 @@ void MainWindow::changeFeature(int step) {
     FeatureCounter().Text(hstring(std::to_wstring(featureIndex_ + 1) + L" / " + std::to_wstring(count)));
     FeatureSwitch().Visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed);
     ContinuePlay().Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
-    ContinuePlayLabel().Text(book.progress > 0 ? L"继续收听" : L"开始收听");
-    desk::tip(ContinuePlay(),ContinuePlayLabel().Text() + L" · " + winrt::to_hstring(book.title));
+    updateBookActions(true);
     ContinueTitle().Text(winrt::to_hstring(book.title));
     ContinueSubtitle().Text(winrt::to_hstring(book.subtitle));
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),box_value(ContinueTitle().Text()));

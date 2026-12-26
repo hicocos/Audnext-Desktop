@@ -31,6 +31,8 @@ final class CoverGrid: NSCollectionView {
 
     @objc private func openBook(_ recognizer: NSClickGestureRecognizer) {
         guard let path = indexPathForItem(at: recognizer.location(in: self)) else { return }
+        if let button = tile(path.item)?.actions.play, !button.isHidden,
+           button.bounds.contains(recognizer.location(in: button)) { return }
         open(path.item)
     }
     override func keyDown(with event: NSEvent) {
@@ -48,9 +50,9 @@ private final class TileSurface: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if marked {
             let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11)
-            NSColor.controlAccentColor.withAlphaComponent(0.15).setFill()
+            Palette.soft.setFill()
             shape.fill()
-            NSColor.controlAccentColor.setStroke()
+            Palette.accent.setStroke()
             shape.lineWidth = 1.5
             shape.stroke()
         }
@@ -64,11 +66,12 @@ final class CoverTile: NSCollectionViewItem {
     private let plate = NSView()
     private let spine = NSView()
     private let printTitle = NSTextField(wrappingLabelWithString: "")
-    private let picture = NSImageView()
+    private let picture = CoverArt()
+    let actions = BookActions()
     private let name = NSTextField(labelWithString: "")
     let subtitle = NSTextField(labelWithString: "")
     private let meter = DownloadMeter()
-    override var isSelected: Bool { didSet { surface.marked = isSelected } }
+    override var isSelected: Bool { didSet { surface.marked = isSelected; actions.selected = isSelected } }
 
     private var plateHeight: NSLayoutConstraint!
 
@@ -92,13 +95,11 @@ final class CoverTile: NSCollectionViewItem {
             child.translatesAutoresizingMaskIntoConstraints = false
             plate.addSubview(child)
         }
-        picture.wantsLayer = true
-        picture.layer?.cornerRadius = 8
-        picture.layer?.masksToBounds = true
-        picture.imageScaling = .scaleProportionallyUpOrDown
+        picture.corner = 9
+        name.textColor = Palette.ink
         name.font = .systemFont(ofSize: 15, weight: .semibold)
         subtitle.font = .systemFont(ofSize: 12)
-        subtitle.textColor = .secondaryLabelColor
+        subtitle.textColor = Palette.secondary
         for field in [name, subtitle] {
             field.lineBreakMode = .byTruncatingTail
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -107,6 +108,7 @@ final class CoverTile: NSCollectionViewItem {
             child.translatesAutoresizingMaskIntoConstraints = false
             surface.addSubview(child)
         }
+        actions.attach(to: surface, artwork: picture, tile: true)
         plateHeight = plate.heightAnchor.constraint(equalToConstant: ReadingStyle.height)
         NSLayoutConstraint.activate([
             plate.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7),
@@ -165,6 +167,7 @@ final class CoverTile: NSCollectionViewItem {
     }
     func show(_ cover: NSImage?) {
         picture.image = cover
+        picture.isHidden = cover == nil
         plate.isHidden = cover != nil
     }
 }

@@ -475,6 +475,7 @@ void MainWindow::clearPage() {
     BookList().IsHitTestVisible(true);
     BookGrid().IsHitTestVisible(true);
     rows_.clear();
+    actions_.clear();
     covers_.clear();
     placeholders_.clear();
     featured_.reset();
@@ -568,7 +569,14 @@ void MainWindow::selectionChanged() {
     auto i = selectedBook();
     const bool resume=!demo_ && !people_ && i>=0 && static_cast<size_t>(i)<rows_.size() &&
                       rows_[i].quickPlay;
-    if (resume) PlaySelected().Content(winrt::box_value(hstring(rows_[i].progress <= 0 ? L"播放" : L"继续听")));
+    if (resume) {
+        const bool current = isCurrent(rows_[i].id);
+        const bool pause = current && audio_.state != 3;
+        SelectedLabel().Text(pause ? L"暂停" : current || rows_[i].progress > 0 ? L"继续听" : L"播放");
+        SelectedGlyph().UriSource(desk::symbol(pause ? L"pause-fill" : L"play-fill"));
+        desk::tip(PlaySelected(),SelectedLabel().Text()+L" · "+winrt::to_hstring(rows_[i].title)+L" (Ctrl+Enter)");
+    }
+    for (size_t row = 0; row < actions_.size(); ++row) revealPlay(row);
     PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
     DetailButton().Content(winrt::box_value(hstring(people_ ? L"查看作品" : L"专辑详情")));
     DetailButton().Visibility(!demo_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
@@ -577,7 +585,9 @@ void MainWindow::selectionChanged() {
         FavoriteButton().Visibility(Visibility::Collapsed);
         return;
     }
-    FavoriteButton().Content(winrt::box_value(hstring(rows_[i].favorite ? L"取消收藏" : L"加入收藏")));
+    FavoriteGlyph().UriSource(desk::symbol(rows_[i].favorite ? L"heart-fill" : L"heart"));
+    FavoriteLabel().Text(rows_[i].favorite ? L"取消收藏" : L"加入收藏");
+    desk::tip(FavoriteButton(),FavoriteLabel().Text());
     FavoriteButton().Visibility(Visibility::Visible);
 }
 
@@ -817,6 +827,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 return;
             }
             Next().IsEnabled(result.more);
+            bool refreshButtons = false;
             for (size_t i = 0; i < rows_.size(); ++i) {
                 auto& row = rows_[i];
                 auto const& fresh = result.rows[i];
@@ -827,15 +838,18 @@ void MainWindow::display(Request const& job, Result const& result) {
                     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(view.line,
                         winrt::box_value(winrt::to_hstring(row.title + "\n" + row.subtitle)));
                 }
-                if (row.progress != fresh.progress || row.quickPlay != fresh.quickPlay) {
+                if (row.progress != fresh.progress || row.quickPlay != fresh.quickPlay || row.duration != fresh.duration) {
+                    refreshButtons = refreshButtons || row.quickPlay != fresh.quickPlay || row.duration != fresh.duration ||
+                                     (row.progress > 0) != (fresh.progress > 0);
+                    row.duration = fresh.duration;
                     row.progress = fresh.progress;
                     row.quickPlay = fresh.quickPlay;
                     const bool show = row.progress > 0 && row.progress < 10000;
                     view.meter.Value(show ? row.progress : 0);
                     view.meter.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
-                    if (selectedBook() == static_cast<int>(i)) selectionChanged();
                 }
             }
+            if (refreshButtons) updateBookActions(true);
         }
         return;
     }

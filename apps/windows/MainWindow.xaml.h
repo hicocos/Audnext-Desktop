@@ -261,6 +261,21 @@ private:
     void resetAlbum();
     void addRows(int selection = -1);
     int selectedBook();
+    struct RowActions {
+        Microsoft::UI::Xaml::Controls::Button play;
+        Microsoft::UI::Xaml::Controls::BitmapIcon glyph;
+        Microsoft::UI::Xaml::Controls::TextBlock time;
+        Microsoft::UI::Xaml::Controls::MenuFlyoutItem command;
+        bool hover{};
+    };
+    std::vector<RowActions> actions_;
+    std::string indicated_;
+    bool indicatedPause_{};
+    bool isCurrent(std::string const& id) const;
+    void updateBookActions(bool force = false);
+    void revealPlay(size_t index);
+    void installActions(uint32_t index, Microsoft::UI::Xaml::Controls::Grid const& line,
+                        Microsoft::UI::Xaml::Controls::Grid const& art);
     bool grid_{};
     std::vector<Microsoft::UI::Xaml::UIElement> placeholders_;
     void loadCover(uint32_t row, uint64_t serial);
