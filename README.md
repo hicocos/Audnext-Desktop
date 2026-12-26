@@ -2,7 +2,7 @@
 
 [第一期架构、实测结果与未完成项](docs/phase-one.md)
 
-Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录、自动登录、后台播放、迷你播放器、收藏、在听记录、书库检索、专辑详情、封面、在线音频播放、保留音调的倍速播放、跨设备进度同步、整本下载与离线收听。
+Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录、自动登录、后台播放、迷你播放器、定时关闭、跳过片头片尾、收藏、在听记录、书库检索、专辑详情、封面、在线音频播放、保留音调的倍速播放、跨设备进度同步、整本下载与离线收听。
 
 ## 登录自己的站点
 
@@ -34,6 +34,23 @@ Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录�
 - 点「迷你播放器」切到小窗。小窗默认置顶，可切换置顶、暂停、继续、前后跳 15 秒、拖动进度、调倍速和停止。点「展开」恢复主窗口。在线和下载的专辑均支持。
 - 最小化窗口后仍可收听。播放或暂停时关闭主窗口会转入迷你播放器。关闭迷你窗口会退出应用，也可以先停止播放再关闭主窗口。macOS 可随时按 ⌘Q 退出。
 - 在系统支持时可用媒体键暂停、继续和停止播放。系统媒体面板仅显示应用名。进入系统睡眠或退出应用后不会继续播放。
+
+## 定时关闭
+
+播放或暂停时，点专辑页的「定时关闭」。书架播放栏和迷你播放器也有定时入口。**到点暂停播放，保留收听位置，应用保持打开。**
+
+- 按时间可选 15、30、60 分钟或输入 1 至 360 分钟。倍速不会改变倒计时，暂停和缓冲期间继续计时。勾选「到时播完本章再停」后，时间到且正在播放时会继续至本章结束。
+- 按章节可选本章结束或听完 2、3、5、10 章，当前章节计入总数。若剩余章数不足，播放至专辑结束。手动跳到定时终点或更后面会取消按章定时。
+- 可延长 5 分钟、再听一章或取消定时。勾选「最后 5 秒渐弱」仅调整 Audnext 的播放音量。暂停后再继续，音量会恢复。
+- 倒计时在切换专辑时保留，按章定时只用于当前专辑。手动停止或退出应用会清除定时。
+
+## 跳过片头片尾
+
+在专辑页点「片头片尾」，分别输入每章要跳过的片头和片尾秒数，点「保存」。每项可填 0 至 180 的整数，填 0 关闭该项。点「全部清零」再保存可关闭两项。
+
+- 有章节时按章节判断，没有章节时按音轨判断。片头和片尾时长之和达到或超过章节长度时，完整播放这一章。
+- 从章首播放、选择章节或自然连播时应用跳过设置。手动拖动进度条可听到片头片尾。按章定时优先在章末暂停，继续时才跳过下一章片头。跳过的部分不计入实际听时。
+- 设置按账号和专辑保存，线上与本机副本共用。离线修改先在本机生效，重新登录原账号后同步。若其他设备已修改，客户端会载入站点值并提示核对。确认要覆盖时再编辑并保存。旧站点不支持同步时，设置仅在本机生效。
 
 ## 下载与离线收听
 
@@ -115,6 +132,7 @@ open build/macos/Audnext.app
 cargo build --locked -p audnext-desktop
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
+python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --assist
 python3 tests/session_smoke.py --protocol
 ```
 
@@ -145,6 +163,8 @@ cargo run --locked -p audnext-site -- https://books.example.org
 | [自动登录](crates/desktop/src/vault.rs) | 系统凭据保护、轮换时的跨进程互斥与清除 |
 | [播放时间轴](crates/desktop/src/playback.rs) | 校验整书毫秒坐标、音轨边界、资源区间和后续窗口 |
 | [音频引擎](crates/desktop/src/audio) | Symphonia 解码，WSOLA 变速，CPAL 通过 WASAPI 或 Core Audio 播放 |
+| [定时与跳过](crates/desktop/src/audio/assist.rs) | 倒计时、章末暂停、音量渐弱、片头片尾边界及手动定位 |
+| [跳过设置同步](crates/desktop/src/skip.rs) | 本机规则、按专辑排队、离线补传、版本冲突与幂等重试 |
 | [进度同步](crates/desktop/src/progress) | 以实际输出帧计时，SQLite 保存批次与回执，按分支恢复并处理冲突 |
 | [apps/windows](apps/windows) | C++/WinRT 与 WinUI 3。工作线程合并待处理请求，界面丢弃过期结果 |
 | [apps/macos](apps/macos) | Swift 与 AppKit。独立 actor 访问书架，搜索变化取消旧任务 |
