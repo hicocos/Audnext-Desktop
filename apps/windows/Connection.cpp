@@ -190,6 +190,12 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
+    } else if (p.navigate == "layout") {
+        if (p.value == currentSection() && !demo_) {
+            int selection = selectedBook();
+            grid_ = p.flags != 0;
+            addRows(selection);
+        }
     } else if (p.navigate == "verify" && !p.actions.empty()) {
         busy_=true;
         LibraryNote().Text(L"等待人机验证…");

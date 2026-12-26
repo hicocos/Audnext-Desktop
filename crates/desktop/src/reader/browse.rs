@@ -120,6 +120,38 @@ impl Reader {
 }
 
 impl Reader {
+    fn layout_section(&self) -> Result<usize> {
+        let scope = self.pages.scope.as_ref().ok_or(INVALID_PAGE)?.0;
+        Ok(match scope {
+            Section::Shelf => 0,
+            Section::Listening => 1,
+            Section::Catalog => 2,
+            Section::Downloads => 3,
+            Section::Home => 4,
+        })
+    }
+    pub fn grid_layout(&self) -> bool {
+        let Ok(section) = self.layout_section() else {
+            return false;
+        };
+        match self.preference(&format!("grid.{section}")) {
+            Ok(v) if v == "1" => true,
+            Ok(v) if v == "0" => false,
+            _ => section == 4,
+        }
+    }
+    pub(super) fn set_layout(&self, key: &str, section: i64) -> Result<panels::Panel> {
+        if self.layout_section()? as i64 != section || !matches!(key, "0" | "1") {
+            return Err(INVALID_PAGE);
+        }
+        self.prefer(&format!("grid.{section}"), key)?;
+        Ok(panels::Panel {
+            navigate: "layout".into(),
+            flags: i32::from(key == "1"),
+            value: section,
+            ..Default::default()
+        })
+    }
     pub fn library_name(&self) -> &str {
         self.browse
             .selected

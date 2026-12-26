@@ -168,6 +168,7 @@ impl Reader {
             op if op.starts_with("about") => self.about(op, key, arg),
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
+            "layout" => self.set_layout(key, arg),
             "tools" => self.reader_tools(),
             v if v == "transfers" || v.starts_with("transfers.") => self.transfers(v, key, arg),
             "storage" | "storage.clear" | "storage.artwork" => self.storage_panel(op, arg),

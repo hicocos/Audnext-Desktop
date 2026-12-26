@@ -649,7 +649,7 @@ impl Reader {
         let (album, allowed, download) = result?;
         let cover = match album.cover.as_ref() {
             Some(c) if Some(c.media_version_id) == album.media_version_id => {
-                self.online_cover(id, c, true).ok()
+                self.online_cover(id, c, 480).ok()
             }
             _ => {
                 self.remove_artwork(id);
@@ -720,7 +720,8 @@ impl Reader {
             .find(|(v, _)| *v == id)
             .and_then(|(_, cover)| cover.as_ref())
             .ok_or("暂无封面")?;
-        self.online_cover(id, &cover.clone(), false)
+        let side = if self.grid_layout() { 240 } else { 120 };
+        self.online_cover(id, &cover.clone(), side)
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {

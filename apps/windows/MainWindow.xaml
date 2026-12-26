@@ -179,7 +179,7 @@
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/><ColumnDefinition Width="2*" MaxWidth="325"/>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="我的书架" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
@@ -207,7 +207,11 @@
                         </Button.Flyout>
                     </Button>
 
-                    <Button Grid.Column="3" x:Name="InboxButton" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="消息和站点公告">
+                    <Button Grid.Column="3" x:Name="LayoutButton" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"
+                            AutomationProperties.Name="切换列表和封面网格" VerticalAlignment="Center">
+                        <FontIcon x:Name="LayoutGlyph" Glyph="&#xE80A;" FontSize="17"/>
+                    </Button>
+                    <Button Grid.Column="4" x:Name="InboxButton" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="消息和站点公告">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xEA8F;" FontSize="16"/>
                             <TextBlock x:Name="InboxBadge" Text="消息"/>
@@ -250,6 +254,13 @@
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
                     <Grid>
                         <ListView x:Name="BookList" SelectionMode="Single" Padding="6" AutomationProperties.Name="书目"/>
+                        <GridView x:Name="BookGrid" Visibility="Collapsed" SelectionMode="Single" Padding="10,12,10,10"
+                                  AutomationProperties.Name="封面网格" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <GridView.ItemsPanel>
+                                <ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal"/></ItemsPanelTemplate>
+                            </GridView.ItemsPanel>
+                        </GridView>
                         <StackPanel x:Name="EmptyPanel" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center"
                                     IsHitTestVisible="False" Visibility="Collapsed">
                             <FontIcon Glyph="&#xE736;" FontSize="34" Opacity="0.48"/>

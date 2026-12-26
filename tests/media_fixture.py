@@ -23,8 +23,13 @@ MEDIA = "/api/v1/media/" + V + "/"
 COVER_INFO = {"media_version_id": V, "resource_id": COVER, "url": MEDIA + "covers/" + COVER}
 
 
-@functools.lru_cache(maxsize=1)
-def png():
+def artwork(i):
+    resource = f"00000000-0000-4000-8000-{111 + i:012d}"
+    return {"media_version_id": V, "resource_id": resource, "url": MEDIA + "covers/" + resource}
+
+
+@functools.lru_cache(maxsize=5)
+def png(variant=0):
     def chunk(key, data):
         return struct.pack(">I", len(data)) + key + data + struct.pack(">I", binascii.crc32(key + data))
 
@@ -46,6 +51,32 @@ def png():
             radius = min(34, (d % 35 + d // 2) // 3)
             for x in range(max(0, center - radius), min(w, center + radius + 1)):
                 pixels[y][x] = (10, 43, 64)
+    if variant:
+        for y in range(h):
+            for x in range(w):
+                if variant == 1:
+                    color = (238, 143 + y // 4, 104 + y // 4)
+                    if (x - 88) ** 2 + (y - 103) ** 2 < 54 ** 2: color = (255, 241, 190)
+                    if y > 160 + 18 * math.sin(x / 39): color = (202, 95, 68)
+                    if y > 211 - x * .18 + 18 * math.sin(x / 51): color = (143, 65, 76)
+                    if y > 208 + x * .18 + 24 * math.cos(x / 68): color = (75, 45, 75)
+                elif variant == 2:
+                    color = (28 + y // 4, 27 + y // 6, 80 + y // 4)
+                    if (x * 312 + y * 1013 + x * y) % 1348 < 4: color = (221, 222, 246)
+                    b = (y - 129) + (x - 120) * .36
+                    on_ring = 0.92 < (x - 120) ** 2 / 8960 + b ** 2 / 545 < 1.07
+                    if on_ring: color = (215, 187, 252)
+                    if (x - 120) ** 2 + (y - 129) ** 2 < 55 ** 2: color = (201, 151, 211)
+                    if on_ring and b > 0: color = (248, 227, 255)
+                else:
+                    color = (94 + y // 2, 168 + y // 4, 180 + y // 5)
+                    if y > 172: color = (26, 128, 146)
+                    if y > 172 and int(y + 3 * math.sin(x / 13)) % 25 < 2: color = (121, 200, 190)
+                    if 84 < y < 191 and abs(x - 149) < 11 + y // 22:
+                        color = (250, 236, 183) if y // 22 % 2 else (191, 71, 53)
+                    if 65 < y <= 84 and abs(x - 149) < y - 65: color = (39, 60, 78)
+                    if y > 203 + 28 * math.cos(x / 44): color = (23, 69, 88)
+                pixels[y][x] = color
     rows = b"".join(b"\0" + bytes(v for pixel in row for v in pixel) for row in pixels)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
@@ -129,17 +160,19 @@ def respond(h, path, query, body, item, device):
                                              "download": state.downloads and state.fault != "grant"}, "duration_ms": 16000,
                              "media_version_id": V, "timeline": LAYOUT})
     if path.startswith("media/" + V + "/covers/"):
-        assert h.command == "GET" and path.split("/")[-2] == COVER
+        resources = [COVER] + [artwork(i)["resource_id"] for i in range(1, 4)]
+        assert h.command == "GET" and path.split("/")[-2] in resources
+        variant = resources.index(path.split("/")[-2])
         size = int(path.split("/")[-1])
-        assert size in (120, 480)
+        assert size in (120, 240, 480)
         state.images.add(size)
-        tag = '"art-' + str(size) + '"'
+        tag = f'"art-{variant}-{size}"'
         headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
         if h.headers.get("If-None-Match"):
             assert h.headers["If-None-Match"] == tag
             state.revalidated.add(size)
             return binary(b"", "image/png", 304, headers)
-        return binary(png(), "image/png", headers=headers)
+        return binary(png(variant), "image/png", headers=headers)
     if path == "media/" + V + "/manifests/" + SESSION:
         assert h.command == "GET" and "Range" not in h.headers
         return binary(state.codec["manifest"], mime)

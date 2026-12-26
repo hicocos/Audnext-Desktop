@@ -30,7 +30,7 @@ enum Audnext {
 
 @MainActor
 final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate,
-                         NSTableViewDataSource, NSTableViewDelegate {
+                         NSTableViewDataSource, NSTableViewDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var launchTime: DispatchTime?
     private let shelf = Shelf()
     private let body = NSView()
@@ -127,6 +127,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         backing: .buffered, defer: false)
     private let search = NSSearchField()
     private let table = NSTableView()
+    private let shelfScroll = NSScrollView()
+    private let coverScroll = NSScrollView()
+    private let wall = CoverGrid()
+    private var grid = false
+    private var layoutTask: Task<Void, Never>?
+    private lazy var layoutButton = NSButton(title: "", target: self, action: #selector(toggleLayout))
+    private var selectedBook: Int { grid ? wall.selectedBook : table.selectedRow }
     private let status = NSTextField(labelWithString: "")
     private lazy var back = NSButton(title: "上一页", target: self, action: #selector(previous))
     private lazy var forward = NSButton(title: "下一页", target: self, action: #selector(next))
@@ -451,7 +458,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         empty.textColor = .secondaryLabelColor
         empty.alignment = .center
         empty.font = .systemFont(ofSize: 15, weight: .medium)
-        let scroll = NSScrollView()
+        let scroll = shelfScroll
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         table.style = .inset
@@ -472,6 +479,23 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         table.delegate = self
         table.dataSource = self
         scroll.documentView = table
+        wall.prepare()
+        wall.dataSource = self
+        wall.delegate = self
+        wall.open = { [weak self] row in
+            guard let self, self.grid, !self.transitioning, self.panel == nil, self.books.indices.contains(row) else { return }
+            self.loadAlbum(self.books[row].id)
+        }
+        coverScroll.hasVerticalScroller = true
+        coverScroll.autohidesScrollers = true
+        coverScroll.wantsLayer = true
+        coverScroll.layer?.cornerRadius = 12
+        coverScroll.layer?.masksToBounds = true
+        coverScroll.documentView = wall
+        coverScroll.isHidden = true
+        layoutButton.imagePosition = .imageOnly
+        layoutButton.bezelStyle = .texturedRounded
+        layoutButton.setAccessibilityLabel("切换列表和封面网格")
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -560,9 +584,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             sidebar.addSubview(view)
         }
         transferButton.toolTip = "暂停、续传、优先下载和更新离线许可"
-        let controls = NSStackView(views: [syncButton,filterButton,transferButton,bell])
+        let controls = NSStackView(views: [syncButton,filterButton,transferButton,layoutButton,bell])
         controls.spacing = 8
-        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, scroll, empty, status, buttons]
+        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -621,6 +645,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: featuredCard.bottomAnchor, constant: 13),
             scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -14),
+            coverScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            coverScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            coverScroll.topAnchor.constraint(equalTo: scroll.topAnchor),
+            coverScroll.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
             empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             empty.widthAnchor.constraint(equalToConstant: 400),
@@ -695,6 +723,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         browser.isHidden = true
         loginView.isHidden = false
         books.removeAll()
+        layoutTask?.cancel()
+        wall.reloadData()
         table.reloadData()
         password.stringValue = ""
         identity.stringValue = ""
@@ -960,7 +990,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func openAlbum() {
-        let row = table.selectedRow
+        let row = selectedBook
         guard !demo, !transitioning, panel == nil, books.indices.contains(row) else { return }
         loadAlbum(books[row].id)
     }
@@ -971,6 +1001,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         transfers?.cancel()
         syncButton.reset()
         cancelImages()
+        layoutTask?.cancel()
         status.stringValue = "正在读取专辑…"
         for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
             control.isEnabled = false
@@ -1040,6 +1071,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         retry.isEnabled = false
         favorite.isHidden = true
         books = []
+        layoutTask?.cancel()
+        layoutButton.isEnabled = false
+        wall.deselectAll(nil)
+        wall.reloadData()
         table.deselectAll(nil)
         table.reloadData()
     }
@@ -1058,7 +1093,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func setFavorite() {
-        let row = table.selectedRow
+        let row = selectedBook
         guard !transitioning, books.indices.contains(row), let value = books[row].favorite else { return }
         let book = books[row]
         transitioning = true
@@ -1114,8 +1149,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     books.removeFirst()
                     showFeatured(first)
                 }
-                table.reloadData()
-                if !books.isEmpty { table.scrollRowToVisible(0) }
+                displayBooks(asGrid: page.grid, selected: -1)
                 back.isEnabled = index > 0
                 forward.isEnabled = page.hasNext
                 retry.isEnabled = true
@@ -1160,7 +1194,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if verifySite { checkOnline() }
                 if verifyDownload || verifyOffline {
                     if verifyDownload && (section == 0 || section == 4) {
-                        guard featured != nil, books.count == 2 else { exit(91) }
+                        guard grid, featured != nil, books.count == 5, wall.numberOfItems(inSection: 0) == 5 else { exit(91) }
                         await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
                         try await libraryTools.preview(window)
                         currentSection = 2
@@ -1211,6 +1245,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                             let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell
                             cell?.detail.stringValue = books[row].subtitle
                             cell?.detail.toolTip = books[row].subtitle
+                            wall.tile(row)?.subtitle.stringValue = books[row].subtitle
                         }
                     }
                     if count == 0 { return }
@@ -1222,10 +1257,102 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
+    @objc private func toggleLayout() {
+        guard !demo, !transitioning, retry.isEnabled, layoutButton.isEnabled else { return }
+        layoutButton.isEnabled = false
+        let section = currentSection
+        let selection = selectedBook
+        let next = !grid
+        layoutTask = Task {
+            do {
+                let answer = try await shelf.panel("layout", key: next ? "1" : "0", arg: Int64(section))
+                try Task.checkCancellation()
+                guard answer.navigate == "layout", currentSection == section, panel == nil else { return }
+                if next {
+                    for book in books {
+                        images.removeValue(forKey: book.id)?.cancel()
+                        thumbnails.removeValue(forKey: book.id)
+                    }
+                }
+                displayBooks(asGrid: next, selected: selection)
+            } catch {
+                guard !Task.isCancelled else { return }
+                layoutButton.isEnabled = true
+                if (error as? ShelfError)?.signedOut == true { handleError(error) }
+                else { status.stringValue = (error as? ShelfError)?.message ?? "无法切换视图" }
+            }
+        }
+    }
+
+    private func displayBooks(asGrid: Bool, selected: Int) {
+        grid = asGrid && !demo
+        layoutButton.isHidden = demo
+        layoutButton.isEnabled = !books.isEmpty
+        layoutButton.toolTip = grid ? "切换到列表" : "切换到封面网格"
+        layoutButton.image = NSImage(systemSymbolName: grid ? "list.bullet" : "square.grid.2x2", accessibilityDescription: layoutButton.toolTip)
+        shelfScroll.isHidden = grid
+        coverScroll.isHidden = !grid
+        table.reloadData()
+        wall.reloadData()
+        if !books.isEmpty {
+            if grid {
+                let path = IndexPath(item: max(0, selected), section: 0)
+                if selected >= 0 { wall.selectItems(at: [path], scrollPosition: .nearestVerticalEdge) }
+                else { wall.scrollToItems(at: [path], scrollPosition: .top) }
+            } else {
+                if selected >= 0 { table.selectRowIndexes(IndexSet(integer: selected), byExtendingSelection: false) }
+                table.scrollRowToVisible(max(0, selected))
+            }
+        }
+        updateSelection()
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
+        grid ? books.count : 0
+    }
+    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
+        let item = collectionView.makeItem(withIdentifier: CoverTile.key, for: path)
+        guard let tile = item as? CoverTile, books.indices.contains(path.item) else { return item }
+        let book = books[path.item]
+        tile.display(book, cover: thumbnails[book.id])
+        requestCover(path.item)
+        return tile
+    }
+    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt paths: Set<IndexPath>) {
+        if grid { updateSelection() }
+    }
+    func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt paths: Set<IndexPath>) {
+        if grid { updateSelection() }
+    }
+
+    private func requestCover(_ row: Int) {
+        guard !demo, !transitioning, books.indices.contains(row) else { return }
+        let id = books[row].id
+        guard thumbnails[id] == nil && images[id] == nil else { return }
+        images[id] = Task {
+            do {
+                let data = try await shelf.thumbnail(id)
+                try Task.checkCancellation()
+                guard let data, let cover = NSImage(data: data), books.indices.contains(row),
+                      books[row].id == id else { return }
+                thumbnails[id] = cover
+                if grid { wall.tile(row)?.show(cover) }
+                else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
+                    v.art.image = cover
+                }
+            } catch {
+                if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }
+            }
+        }
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int { books.count }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = table.selectedRow
+        if !grid { updateSelection() }
+    }
+    private func updateSelection() {
+        let row = selectedBook
         details.isHidden = demo || !books.indices.contains(row)
         guard books.indices.contains(row), let saved = books[row].favorite else {
             favorite.isHidden = true
@@ -1246,25 +1373,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         cell.detail.stringValue = book.subtitle
         cell.detail.toolTip = book.subtitle
         cell.art.isHidden = demo
-        if !demo {
-            let id = book.id
-            cell.art.image = thumbnails[id] ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
-            if thumbnails[id] == nil && images[id] == nil && !demo && !transitioning {
-                images[id] = Task {
-                    do {
-                        let data = try await shelf.thumbnail(id)
-                        try Task.checkCancellation()
-                        guard let data, let cover = NSImage(data: data), books.indices.contains(row),
-                              books[row].id == id else { return }
-                        thumbnails[id] = cover
-                        if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
-                            v.art.image = cover
-                        }
-                    } catch {
-                        if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }
-                    }
-                }
-            }
+        if !demo && !grid {
+            cell.art.image = thumbnails[book.id] ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+            requestCover(row)
         }
         return cell
     }
@@ -1358,7 +1469,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "tools", "account", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "tools", "account", "points", "storage", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

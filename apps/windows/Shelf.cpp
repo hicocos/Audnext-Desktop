@@ -16,6 +16,20 @@ void MainWindow::setupShelf() {
         ContinueCoverFrame().Width(size.Height < 540 ? 63 : 83);
         ContinueCoverFrame().Height(size.Height < 540 ? 75 : 102);
     });
+    LayoutButton().Click([this](auto&&,auto&&) {
+        if (!demo_ && !busy_ && ReloadButton().IsEnabled())
+            requestPanel("layout",grid_ ? "0" : "1",{},currentSection());
+    });
+    BookGrid().DoubleTapped([this](auto&&,auto&&){openAlbum();});
+    BookGrid().SelectionChanged([this](auto&&,auto&&){if (grid_) selectionChanged();});
+    auto enter = [this](auto&&,auto&& args) {
+        if (args.Key()==Windows::System::VirtualKey::Enter && selectedBook()>=0) {
+            args.Handled(true);
+            openAlbum();
+        }
+    };
+    BookGrid().KeyDown(enter);
+    BookList().KeyDown(enter);
     ScopeButton().Click([this](auto&&,auto&&){requestPanel("library");});
     ListShortcut().Click([this](auto&&,auto&&){requestPanel("lists");});
     AudioFavorites().Click([this](auto&&,auto&&){requestPanel("tracks");});

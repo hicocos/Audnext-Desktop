@@ -159,16 +159,15 @@ impl Reader {
             c.remove(&id.to_string());
         }
     }
-    pub(super) fn online_cover(&mut self, id: Uuid, c: &Cover, large: bool) -> Result<Vec<u8>> {
+    pub(super) fn online_cover(&mut self, id: Uuid, c: &Cover, side: u32) -> Result<Vec<u8>> {
         let item = id.to_string();
-        let side = if large { 480 } else { 120 };
         let resource = format!("{}/{}", c.media_version_id, c.resource_id);
         let cached = self
             .artwork
             .as_ref()
             .and_then(|v| v.lookup(&item, side, &resource));
         let tag = cached.as_ref().map(|v| v.tag.as_str());
-        let response = self.online(async |s| s.artwork(c, large, tag).await);
+        let response = self.online(async |s| s.artwork(c, side, tag).await);
         match response {
             Ok(Artwork::Current) => {
                 if let Some(cache) = self.artwork.as_ref() {

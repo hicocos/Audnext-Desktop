@@ -78,6 +78,7 @@ private:
         std::string origin;
         bool more{};
         bool recentSort{};
+        bool grid{};
         bool tracks{};
         std::string library, counts;
         int32_t verification{};
@@ -192,8 +193,10 @@ private:
     void renderStatus(AudStatus status);
     void checkPlayer(AudStatus status);
     void resetAlbum();
-    void addRows();
-    std::vector<Microsoft::UI::Xaml::Controls::FontIcon> placeholders_;
+    void addRows(int selection = -1);
+    int selectedBook();
+    bool grid_{};
+    std::vector<Microsoft::UI::Xaml::UIElement> placeholders_;
     void loadCover(uint32_t row, uint64_t serial);
     static void copyAlbum(Result& result, AudReader* reader, AudAlbum* album);
     static Result media(AudReader* reader, Request const& job);

@@ -339,6 +339,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     busy_ = false;
     LoginView().Visibility(Visibility::Collapsed);
     BrowserView().Visibility(Visibility::Visible);
+    LayoutButton().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     Heading().Text(demo ? L"示例书架" : offline ? L"离线书架" : L"我的书架");
     if (demo) AccountLabel().Text(L"10 万本模拟书目 · 本地索引");
     else if (offline) AccountLabel().Text(L"本机下载  ·  重新登录后同步进度");
@@ -374,7 +375,9 @@ void MainWindow::clearPage() {
     subtitles_.clear();
     EmptyPanel().Visibility(Visibility::Collapsed);
     DetailButton().Visibility(Visibility::Collapsed);
+    LayoutButton().IsEnabled(false);
     BookList().ItemsSource(nullptr);
+    BookGrid().ItemsSource(nullptr);
     Previous().IsEnabled(false);
     Next().IsEnabled(false);
     FavoriteButton().Visibility(Visibility::Collapsed);
@@ -412,7 +415,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh) {
 }
 
 void MainWindow::selectionChanged() {
-    auto i = BookList().SelectedIndex();
+    auto i = selectedBook();
     DetailButton().Visibility(!demo_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
                               Visibility::Visible : Visibility::Collapsed);
     if (i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) {
@@ -424,7 +427,7 @@ void MainWindow::selectionChanged() {
 }
 
 void MainWindow::favorite() {
-    auto i = BookList().SelectedIndex();
+    auto i = selectedBook();
     if (busy_ || i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) return;
     Request job;
     job.action = Action::Favorite;
@@ -542,6 +545,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     result.library = aud_page_library(page.get());
     result.counts = aud_page_counts(page.get());
     result.recentSort = aud_page_recent_sort(page.get()) != 0;
+    result.grid = aud_page_grid(page.get()) != 0;
     result.tracks = !job.demo && aud_reader_track_support(reader);
     auto count = aud_page_len(page.get());
     result.more = job.demo ? count > pageSize : aud_page_has_next(page.get()) != 0;
@@ -569,7 +573,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         else if (job.index == UINT32_MAX && featured_ && job.item == featured_->id && !result.png.empty()) {
             showImage(ContinueCover(),result.png);
             ContinuePlaceholder().Visibility(Visibility::Collapsed);
-        } else if (job.index < covers_.size() && !result.png.empty()) {
+        } else if (job.index < covers_.size() && job.index < rows_.size() && rows_[job.index].id==job.item && !result.png.empty()) {
             showImage(covers_[job.index], result.png);
             if (job.index < placeholders_.size()) placeholders_[job.index].Visibility(Visibility::Collapsed);
         }
@@ -813,6 +817,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     rows_ = result.rows;
+    grid_ = !demo_ && result.grid;
     recentSort_ = result.recentSort;
     if (!recentSort_) filters_ &= ~16u;
     if (!demo_ && !offline_) {
@@ -869,7 +874,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         checkOnline();
     } else if (downloadSmoke_ || offlineSmoke_) {
         if (downloadSmoke_ && (job.section == AUD_SHELF || job.section == AUD_HOME)) {
-            if (!featured_ || rows_.size() != 2) ExitProcess(91);
+            if (!featured_ || rows_.size() != 5 || !grid_ || BookGrid().Items().Size()!=5) ExitProcess(91);
             snapshot(L"home");
         }
         else {
@@ -955,7 +960,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
 }
 
 void MainWindow::checkOnline() {
-    if (BookList().Items().Size() != 1 || rows_.size() != 1) ExitProcess(30 + checkStep_);
+    if ((grid_ ? BookGrid().Items().Size() : BookList().Items().Size()) != 1 || rows_.size() != 1) ExitProcess(30 + checkStep_);
     switch (checkStep_++) {
     case 0:
         if (rows_[0].favorite != 1) ExitProcess(40);

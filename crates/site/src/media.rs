@@ -194,10 +194,12 @@ impl Session {
     pub async fn artwork(
         &mut self,
         cover: &Cover,
-        large: bool,
+        size: u32,
         cached: Option<&str>,
     ) -> Result<Artwork> {
-        let size = if large { 480 } else { 120 };
+        if !matches!(size, 120 | 240 | 360 | 480) {
+            return Err(INVALID_RESPONSE);
+        }
         let resource = format!("{}/{size}", cover.path()?);
         let tag = cached.filter(|v| validator(v));
         let response = self
@@ -235,7 +237,10 @@ impl Session {
     }
 
     pub async fn cover(&mut self, cover: &Cover, large: bool) -> Result<Vec<u8>> {
-        match self.artwork(cover, large, None).await? {
+        match self
+            .artwork(cover, if large { 480 } else { 120 }, None)
+            .await?
+        {
             Artwork::Fresh { data, .. } => Ok(data),
             Artwork::Current => Err(INVALID_RESPONSE),
         }

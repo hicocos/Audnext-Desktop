@@ -86,6 +86,7 @@ const char *aud_page_library(const AudPage *page);
 const char *aud_page_counts(const AudPage *page);
 int32_t aud_reader_track_support(const AudReader *reader);
 int32_t aud_page_recent_sort(const AudPage *page);
+int32_t aud_page_grid(const AudPage *page); // Current profile and section, 0 list / 1 covers
 int32_t aud_page_progress(const AudPage *page, uint32_t index); // 0..10000 or -1
 int32_t aud_page_has_next(const AudPage *page);
 // Online rows use a UUID and display metadata in aud_page_author. Demo rows use aud_page_id.

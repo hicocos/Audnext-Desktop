@@ -172,7 +172,13 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(200, {"counts": {"readable_items": 68, "completed_items": 8, "in_progress_items": 1},
                                     "recently_added": [
                 {"item_id": ITEM, "title": "森林来信", "cover": media.COVER_INFO, "authors": [{"name": "林舟"}]},
-                {"item_id": "10000000-0000-4000-8000-000000000045", "title": "山谷手记", "authors": [{"name": "许晴川"}]}],
+                {"item_id": "10000000-0000-4000-8000-000000000045", "title": "山谷手记", "authors": [{"name": "许晴川"}]},
+                {"item_id": "10000000-0000-4000-8000-000000000046", "title": "越过沙丘以后", "authors": [{"name": "罗青"}],
+                 "cover": media.artwork(1)},
+                {"item_id": "10000000-0000-4000-8000-000000000047", "title": "来自夜空的第七封信", "authors": [{"name": "秦明月"}],
+                 "cover": media.artwork(2)},
+                {"item_id": "10000000-0000-4000-8000-000000000048", "title": "北岸灯塔", "authors": [{"name": "江风"}],
+                 "cover": media.artwork(3)}],
                 "continue_series": []})
         if state.native_download and path in ("me/notifications", "me/notifications/summary"):
             assert query["include_messages"] == ["true"]
@@ -212,9 +218,9 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "me/continue":
             assert query["preview"] == ["true"]
             state.listening += 1
-            return self.reply(200, {"items": [{"item_id": OTHER, "title": "在听示例",
+            return self.reply(200, {"items": [{"item_id": OTHER, "title": "在山海之间" if state.native_download else "在听示例",
                                                "position": {"book_ms": 3712000}, "preview": {"duration_ms": 14848000,
-                                                "cover_url": media.COVER_INFO["url"] if state.native_download else None}}],
+                                                "cover_url": media.artwork(3)["url"] if state.native_download else None}}],
                                     "next_cursor": None})
         assert query["cards"] == ["true"]
         following = None

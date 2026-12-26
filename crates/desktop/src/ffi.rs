@@ -13,7 +13,7 @@ struct Row {
     favorite: Option<bool>,
     resume: Option<(u64, u64)>,
 }
-struct Page(Vec<Row>, bool, CString, CString, bool);
+struct Page(Vec<Row>, bool, CString, CString, bool, bool);
 
 #[unsafe(no_mangle)]
 extern "C" fn aud_shelf_demo(books: u32) -> *mut Shelf {
@@ -65,6 +65,7 @@ unsafe extern "C" fn aud_search(
             false,
             CString::default(),
             CString::default(),
+            false,
             false,
         )))
     })
@@ -349,6 +350,7 @@ unsafe extern "C" fn aud_reader_browse(
                 text(r.library_name()),
                 text(r.library_counts()),
                 r.has_recent_sort(),
+                r.grid_layout(),
             ))
         })
     });
@@ -782,6 +784,10 @@ extern "C" fn aud_page_counts(p: Option<&Page>) -> *const c_char {
 #[unsafe(no_mangle)]
 extern "C" fn aud_page_recent_sort(p: Option<&Page>) -> i32 {
     i32::from(p.is_some_and(|p| p.4))
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_grid(p: Option<&Page>) -> i32 {
+    i32::from(p.is_some_and(|p| p.5))
 }
 #[unsafe(no_mangle)]
 extern "C" fn aud_page_progress(p: Option<&Page>, i: u32) -> i32 {

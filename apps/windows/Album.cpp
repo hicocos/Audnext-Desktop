@@ -2,7 +2,7 @@
 #include "MainWindow.xaml.h"
 
 namespace winrt::Audnext::implementation {
-using Microsoft::UI::Xaml::Visibility;
+using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
 namespace {
@@ -38,7 +38,7 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
 }
 
 void MainWindow::loadCover(uint32_t row, uint64_t serial) {
-    if (serial != serial_ || row >= rows_.size() || covers_[row].Source()) return;
+    if (serial != serial_ || row >= rows_.size() || row >= covers_.size() || covers_[row].Source()) return;
     Request job;
     job.action = Action::Thumbnail;
     job.serial = serial;
@@ -51,33 +51,105 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     changed_.notify_one();
 }
 
-void MainWindow::addRows() {
+namespace {
+// A book without artwork gets a stable spine and title in both native clients.
+Grid bookplate(std::string const& id, hstring const& title, bool tile) {
+    using Microsoft::UI::Xaml::Media::SolidColorBrush;
+    const Windows::UI::Color palette[] {
+        {255,27,96,101}, {255,82,74,123}, {255,48,83,124},
+        {255,133,75,65}, {255,53,94,85}, {255,116,71,99}
+    };
+    uint32_t hash=2166136261u;
+    for (unsigned char ch : id) hash=(hash^ch)*16777619u;
+    Grid plate;
+    plate.Background(SolidColorBrush(palette[hash%6]));
+    Border spine;
+    spine.Width(tile ? 8 : 4);
+    spine.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
+    spine.Background(SolidColorBrush(Windows::UI::Color{36,0,0,0}));
+    plate.Children().Append(spine);
+    SolidColorBrush ink{Windows::UI::Color{242,255,255,255}};
+    if (tile) {
+        TextBlock label;
+        label.Margin({18,15,13,32});
+        label.Text(title);
+        label.Foreground(ink);
+        label.FontSize(18);
+        label.MaxLines(3);
+        label.TextWrapping(Microsoft::UI::Xaml::TextWrapping::Wrap);
+        label.TextTrimming(TextTrimming::CharacterEllipsis);
+        plate.Children().Append(label);
+    }
+    FontIcon symbol;
+    symbol.Glyph(L"\uE8F1");
+    symbol.FontSize(tile ? 19 : 21);
+    symbol.Foreground(ink);
+    symbol.Opacity(0.8);
+    if (tile) {
+        symbol.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Right);
+        symbol.VerticalAlignment(Microsoft::UI::Xaml::VerticalAlignment::Bottom);
+        symbol.Margin({0,0,14,13});
+    }
+    plate.Children().Append(symbol);
+    return plate;
+}
+}
+
+int MainWindow::selectedBook() {
+    return grid_ ? BookGrid().SelectedIndex() : BookList().SelectedIndex();
+}
+
+void MainWindow::addRows(int selection) {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    auto old = std::move(covers_);
     covers_.clear();
     subtitles_.clear();
     placeholders_.clear();
+    BookList().ItemsSource(nullptr);
+    BookGrid().ItemsSource(nullptr);
+    BookGrid().Visibility(grid_ ? Visibility::Visible : Visibility::Collapsed);
+    BookList().Visibility(grid_ ? Visibility::Collapsed : Visibility::Visible);
+    LayoutButton().IsEnabled(!demo_ && !rows_.empty());
+    LayoutGlyph().Glyph(grid_ ? L"\uEA37" : L"\uE80A");
+    ToolTipService::SetToolTip(LayoutButton(),box_value(hstring(grid_ ? L"切换到列表" : L"切换到封面网格")));
     for (uint32_t i = 0; i < rows_.size(); ++i) {
-        const auto& row = rows_[i];
-        StackPanel line;
-        line.Orientation(Orientation::Horizontal);
-        line.Spacing(14);
-        line.Padding({6, 8, 6, 8});
+        auto const& row = rows_[i];
+        auto name=winrt::to_hstring(row.title);
+        auto info=winrt::to_hstring(row.subtitle);
+        Grid line;
+        line.Padding({7,8,7,8});
+        if (grid_) {
+            line.Width(148);
+            line.Height(234);
+            RowDefinition artRow, textRow;
+            artRow.Height({164,GridUnitType::Pixel});
+            line.RowDefinitions().Append(artRow);
+            line.RowDefinitions().Append(textRow);
+            line.RowSpacing(7);
+        } else if (!demo_) {
+            ColumnDefinition artColumn, textColumn;
+            artColumn.Width({54,GridUnitType::Pixel});
+            line.ColumnDefinitions().Append(artColumn);
+            line.ColumnDefinitions().Append(textColumn);
+            line.ColumnSpacing(14);
+        }
         if (!demo_) {
             Image cover;
-            cover.Width(54);
-            cover.Height(64);
+            cover.Width(grid_ ? 134 : 54);
+            cover.Height(grid_ ? 164 : 64);
             cover.Loaded([weak = get_weak(), serial = serial_, i](auto&&, auto&&) {
                 if (auto window = weak.get()) window->loadCover(i, serial);
             });
-            covers_.push_back(cover);
             Border frame;
-            frame.CornerRadius({6,6,6,6});
+            frame.CornerRadius({8,8,8,8});
             frame.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{24,84,145,164}));
             Grid layers;
-            FontIcon blank;
-            blank.Glyph(L"\uE8F1");
-            blank.FontSize(22);
-            blank.Opacity(0.6);
+            auto blank = bookplate(row.id, name, grid_);
+            if (!grid_ && i<old.size() && old[i].Source()) {
+                cover.Source(old[i].Source());
+                blank.Visibility(Visibility::Collapsed);
+            }
+            covers_.push_back(cover);
             placeholders_.push_back(blank);
             layers.Children().Append(blank);
             layers.Children().Append(cover);
@@ -85,13 +157,16 @@ void MainWindow::addRows() {
             line.Children().Append(frame);
         }
         StackPanel text;
-        text.Spacing(3);
-        text.VerticalAlignment(Microsoft::UI::Xaml::VerticalAlignment::Center);
+        text.Spacing(grid_ ? 1 : 3);
+        text.VerticalAlignment(grid_ ? Microsoft::UI::Xaml::VerticalAlignment::Top :
+                                      Microsoft::UI::Xaml::VerticalAlignment::Center);
         TextBlock title, subtitle;
-        title.Text(winrt::to_hstring(row.title));
-        title.FontSize(16);
-        subtitle.Text(winrt::to_hstring(row.subtitle));
-        subtitle.FontSize(13);
+        title.Text(name);
+        title.TextTrimming(TextTrimming::CharacterEllipsis);
+        title.FontSize(grid_ ? 15 : 16);
+        subtitle.Text(info);
+        subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
+        subtitle.FontSize(grid_ ? 12 : 13);
         subtitle.Opacity(0.72);
         subtitles_.push_back(subtitle);
         text.Children().Append(title);
@@ -100,16 +175,36 @@ void MainWindow::addRows() {
             ProgressBar progress;
             progress.Maximum(10000);
             progress.Value(row.progress);
-            progress.Width(164);
+            progress.Width(grid_ ? 130 : 164);
             progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
             progress.Margin({0,3,0,0});
             text.Children().Append(progress);
         }
+        if (grid_) Grid::SetRow(text,1);
+        else if (!demo_) Grid::SetColumn(text,1);
         line.Children().Append(text);
-        items.Append(line);
+        ToolTipService::SetToolTip(line,box_value(name+L"\n"+info));
+        if (grid_) {
+            GridViewItem cell;
+            cell.Content(line);
+            items.Append(cell);
+        } else {
+            ListViewItem cell;
+            cell.HorizontalContentAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Stretch);
+            cell.Content(line);
+            items.Append(cell);
+        }
     }
-    BookList().ItemsSource(items);
-    if (!rows_.empty()) BookList().ScrollIntoView(items.GetAt(0));
+    auto fill=[&](auto const& list) {
+        list.ItemsSource(items);
+        if (items.Size()) {
+            if (selection>=0 && static_cast<uint32_t>(selection)<items.Size()) list.SelectedIndex(selection);
+            list.ScrollIntoView(items.GetAt(list.SelectedIndex()<0 ? 0 : list.SelectedIndex()));
+        }
+    };
+    if (grid_) fill(BookGrid());
+    else fill(BookList());
+    selectionChanged();
 }
 
 void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
@@ -347,7 +442,7 @@ void MainWindow::setupPlayback() {
 }
 
 void MainWindow::openAlbum() {
-    auto row = BookList().SelectedIndex();
+    auto row = selectedBook();
     if (busy_ || demo_ || row < 0 || static_cast<size_t>(row) >= rows_.size()) return;
     openBook(rows_[row].id,false);
 }
