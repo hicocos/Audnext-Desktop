@@ -607,6 +607,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 } else {
                     status.stringValue = "第 \(index + 1) 页 · 本页 \(books.count) 本"
                 }
+                if section == 3 {
+                    let totals = try await shelf.download()
+                    try Task.checkCancellation()
+                    showTotals(totals)
+                }
                 if launchTime != nil {
                     mark("main_to_first_page")
                     launchTime = nil
@@ -638,6 +643,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         }
     }
 
+    private func showTotals(_ value: DownloadSnapshot) {
+        status.stringValue = "第 \(pageIndex + 1) 页  ·  \(value.text)"
+        status.toolTip = status.stringValue
+    }
+
     // Only refresh subtitles while a transfer is active. Keep the user's
     // selection, scroll position and thumbnails across progress changes.
     private func monitorDownloads(_ local: Bool, query: String, index: UInt32) {
@@ -649,6 +659,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                     let count = value.pending
                     sections.setLabel(count > 0 ? "本机下载 (\(count))" : "本机下载", forSegment: 3)
                     if local {
+                        showTotals(value)
                         let page = try await shelf.page(query, index: index, section: 3)
                         try Task.checkCancellation()
                         guard page.books.map(\.id) == books.map(\.id) else { return }

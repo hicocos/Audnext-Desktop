@@ -61,19 +61,22 @@ fn pointer(root: &Path) -> Result<rusqlite::Connection> {
     let p = root.join("active.sqlite3");
     drop(file(&p)?);
     let c = db(rusqlite::Connection::open(p))?;
-    db(c.execute_batch("CREATE TABLE IF NOT EXISTS active(id INTEGER PRIMARY KEY CHECK(id=1),owner TEXT NOT NULL,device TEXT NOT NULL)"))?;
+    db(c.execute_batch("CREATE TABLE IF NOT EXISTS active(id INTEGER PRIMARY KEY CHECK(id=1),owner TEXT NOT NULL,device TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS loopback(owner TEXT PRIMARY KEY);"))?;
     Ok(c)
 }
-pub fn active(root: &Path) -> Result<(String, Uuid)> {
-    let (key, device): (String, String) = pointer(root)?
-        .query_row("SELECT owner,device FROM active WHERE id=1", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+pub fn active(root: &Path) -> Result<(String, Uuid, bool)> {
+    let (key, device, loopback): (String, String, bool) = pointer(root)?
+        .query_row(
+            "SELECT owner,device,owner IN (SELECT owner FROM loopback) FROM active WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .map_err(|_| NO_LOCAL)?;
     if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(NO_LOCAL);
     }
-    Ok((key, device.parse().map_err(|_| NO_LOCAL)?))
+    Ok((key, device.parse().map_err(|_| NO_LOCAL)?, loopback))
 }
 
 #[derive(Clone)]
@@ -188,17 +191,25 @@ impl Catalog {
             _guard: Arc::new(lock),
         })
     }
-    pub fn activate(&self) -> Result<()> {
-        db(pointer(self.root.parent().ok_or(DISK)?)?.execute(
+    pub fn activate(&self, loopback: bool) -> Result<()> {
+        let mut c = pointer(self.root.parent().ok_or(DISK)?)?;
+        let tx = db(c.transaction())?;
+        db(tx.execute("DELETE FROM loopback", []))?;
+        if loopback {
+            db(tx.execute("INSERT INTO loopback VALUES(?)", [&self.key]))?;
+        }
+        db(tx.execute(
             "INSERT OR REPLACE INTO active VALUES(1,?,?)",
             params![self.key, self.device.to_string()],
         ))?;
-        Ok(())
+        db(tx.commit())
     }
     pub fn deactivate(&self) -> Result<()> {
-        db(pointer(self.root.parent().ok_or(DISK)?)?
-            .execute("DELETE FROM active WHERE owner=?", [&self.key]))?;
-        Ok(())
+        let mut c = pointer(self.root.parent().ok_or(DISK)?)?;
+        let tx = db(c.transaction())?;
+        db(tx.execute("DELETE FROM loopback WHERE owner=?", [&self.key]))?;
+        db(tx.execute("DELETE FROM active WHERE owner=?", [&self.key]))?;
+        db(tx.commit())
     }
     pub fn count(&self) -> Result<u32> {
         db(self
@@ -206,6 +217,32 @@ impl Catalog {
             .lock()
             .unwrap()
             .query_row("SELECT count(*) FROM downloads", [], |r| r.get(0)))
+    }
+    pub fn overview(&self) -> Result<(Status, String)> {
+        let value = db(self.database.lock().unwrap().query_row(
+            "SELECT count(*),coalesce(sum(bytes),0),count(*) FILTER(WHERE state IN (1,2)),
+                count(*) FILTER(WHERE state=4 AND until>?1 AND checked<=?1+300) FROM downloads",
+            [now()],
+            |row| {
+                Ok(Status {
+                    count: row.get(0)?,
+                    bytes: row.get(1)?,
+                    pending: row.get(2)?,
+                    done: row.get(3)?,
+                    ..Status::default()
+                })
+            },
+        ))?;
+        let mut label = format!(
+            "可离线收听 {} / {} 本  ·  已保存 {}",
+            value.done,
+            value.count,
+            size(value.bytes)
+        );
+        if value.pending > 0 {
+            label.push_str(&format!("  ·  {} 本下载中", value.pending));
+        }
+        Ok((value, label))
     }
     pub fn get(&self, id: Uuid) -> Result<(Status, String)> {
         db(self
@@ -430,5 +467,100 @@ impl Catalog {
         let next = (items.len() > limit).then(|| (index + 1).to_string());
         items.truncate(limit);
         Ok(Books { items, next })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Temporary(PathBuf);
+    impl Drop for Temporary {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn folder() -> Temporary {
+        Temporary(std::env::temp_dir().join(format!("audnext-download-test-{}", Uuid::new_v4())))
+    }
+
+    fn sample_album() -> Album {
+        Album {
+            item_id: Uuid::new_v4(),
+            media_version_id: Some(Uuid::new_v4()),
+            title: "临时测试专辑".into(),
+            authors: vec![],
+            narrators: vec![],
+            series: vec![],
+            description: None,
+            cover: None,
+            availability: "available".into(),
+            permissions: audnext_site::Permissions {
+                play: true,
+                download: true,
+            },
+            duration_ms: None,
+            timeline: None,
+        }
+    }
+
+    #[test]
+    fn active_library_is_scoped_locked_and_cleared_by_owner() {
+        let root = folder();
+        let user = Uuid::new_v4();
+        let device = Uuid::new_v4();
+        let key = owner("https://books.example", user, device);
+        assert_ne!(key, owner("https://other.example", user, device));
+        assert_ne!(key, owner("https://books.example", user, Uuid::new_v4()));
+        assert_ne!(key, owner("https://books.example", Uuid::new_v4(), device));
+        assert!(active(&root.0).is_err());
+        let open = |key| {
+            Catalog::open(
+                Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap())),
+                &root.0,
+                key,
+                device,
+            )
+        };
+        let a = open(key.clone()).unwrap();
+        a.activate(false).unwrap();
+        assert!(open(key.clone()).is_err());
+        let b = open(owner("https://127.0.0.1:1000", user, device)).unwrap();
+        b.activate(true).unwrap();
+        a.deactivate().unwrap();
+        assert_eq!(active(&root.0).unwrap(), (b.key.clone(), device, true));
+        b.deactivate().unwrap();
+        assert!(active(&root.0).is_err());
+        drop(a);
+        assert!(open(key).is_ok());
+    }
+
+    #[test]
+    fn queue_reopens_paused_and_old_writes_cannot_complete_it() {
+        let root = folder();
+        let device = Uuid::new_v4();
+        let key = owner("https://books.example", Uuid::new_v4(), device);
+        let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        let open = || Catalog::open(db.clone(), &root.0, key.clone(), device).unwrap();
+        let catalog = open();
+        let mut a = sample_album();
+        let b = sample_album();
+        catalog.request(&a, None).unwrap();
+        catalog.request(&b, None).unwrap();
+        assert_eq!(catalog.next(), Ok(Some(a.item_id)));
+        catalog.step(a.item_id, QUEUED, RUNNING, "").unwrap();
+        catalog.progress(a.item_id, 1024, 0).unwrap();
+        assert_eq!(catalog.next(), Ok(Some(b.item_id)));
+        catalog.pause(a.item_id).unwrap();
+        assert_eq!(catalog.progress(a.item_id, 2048, 0), Err(INTERRUPTED));
+        assert_eq!(catalog.ready(a.item_id, None), Err(INTERRUPTED));
+        drop(catalog);
+        let reopened = open();
+        assert_eq!(reopened.get(b.item_id).unwrap().0.state, PAUSED);
+        let info = reopened.overview().unwrap().0;
+        assert_eq!((info.count, info.pending, info.bytes), (2, 0, 1024));
+        a.media_version_id = Some(Uuid::new_v4());
+        assert_eq!(reopened.request(&a, None), Err(download::CHANGED));
+        assert!(reopened.list("未知书名", 0, 10).unwrap().items.is_empty());
     }
 }

@@ -216,6 +216,7 @@ impl Transfer {
             if let Err(e) = verified(&partial, entry, || self.check(id)) {
                 if e == CORRUPT {
                     fs::remove_file(&partial).map_err(|_| DISK)?;
+                    self.catalog.progress(id, saved, i)?;
                 }
                 return Err(e);
             }
@@ -290,24 +291,21 @@ impl Manager {
         })
     }
     pub fn status(&self, selection: Option<&Selected>) -> Result<(Status, String)> {
-        let pending = self.catalog.active_jobs()?;
         let Some(selected) = selection else {
-            return Ok((
-                Status {
-                    pending,
-                    ..Status::default()
-                },
-                if pending > 0 {
-                    format!("{pending} 个下载任务")
-                } else {
-                    String::new()
-                },
-            ));
+            return self.catalog.overview();
         };
         let (mut s, message) = self.catalog.get(selected.album.item_id)?;
-        s.pending = pending;
+        s.pending = self.catalog.active_jobs()?;
         s.local = i32::from(selected.local);
         s.allowed = i32::from(selected.allowed && self.enabled);
+        if s.state != 0
+            && !selected.local
+            && Some(self.catalog.version(selected.album.item_id)?)
+                != selected.album.media_version_id
+        {
+            s.allowed = 0;
+            return Ok((s, "已保存其他音频版本，可在「本机下载」中查看".into()));
+        }
         Ok((s, store::display(s, &message)))
     }
     pub fn action(&self, selection: &Selected, command: i32) -> Result<()> {

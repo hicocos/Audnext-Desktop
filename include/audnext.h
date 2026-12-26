@@ -46,10 +46,14 @@ typedef struct AudDownload {
     int32_t local;
     uint32_t pending;
 } AudDownload;
+// With no album selected, count/done are all/ready albums, bytes is saved audio,
+// and pending includes both queued and running albums.
 AudDownload aud_reader_download_state(AudReader *reader);
 const char *aud_reader_download_text(const AudReader *reader); // copy before next poll
-int32_t aud_reader_download(AudReader *reader, int32_t action); // 1 enqueue/resume, 2 pause, 3 remove from this device
-// Zero-based page index. Search only in the catalog. Page 0 resets cursor history.
+// 1 enqueue/resume, 2 pause, 3 remove from this device, 4 use the downloaded
+// version of the current online album for subsequent aud_reader_play calls.
+int32_t aud_reader_download(AudReader *reader, int32_t action);
+// Zero-based page index. Search in catalog or downloads. Page 0 resets cursor history.
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 int32_t aud_page_has_next(const AudPage *page);
 // Online rows use a UUID and display metadata in aud_page_author. Demo rows use aud_page_id.
@@ -79,7 +83,7 @@ typedef struct AudStatus {
     int64_t duration;
     uint64_t audible; // non-silent frames consumed
 } AudStatus;
-// Whole-book milliseconds. -1 requests the server's last confirmed position.
+// Whole-book milliseconds. -1 resumes at the last applicable server/local position.
 // probe=1 is an explicit silent clock for automated decoder tests only.
 int32_t aud_reader_play(AudReader *reader, int64_t at, int32_t probe);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek
@@ -95,8 +99,9 @@ int32_t aud_reader_speed(AudReader *reader, uint32_t percent);
 AudProgress aud_reader_progress(AudReader *reader, int32_t global);
 const char *aud_reader_progress_text(const AudReader *reader); // copy before polling again
 int32_t aud_reader_sync(AudReader *reader, int32_t choice, uint64_t token); // 0 retry, 1 branch, 2 current
-int32_t aud_reader_logout(AudReader *reader); // always clears local state
-void aud_reader_free(AudReader *reader); // best-effort sign out if still connected
+// Explicit online logout hides the offline profile. Returning from offline mode preserves it.
+int32_t aud_reader_logout(AudReader *reader);
+void aud_reader_free(AudReader *reader); // close session, keep offline profile available
 
 #ifdef __cplusplus
 }

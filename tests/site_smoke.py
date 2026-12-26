@@ -62,7 +62,7 @@ class Fixture(BaseHTTPRequestHandler):
 
     def auth(self, rotated):
         self.reply(200, {
-            "user_id": OTHER if rotated and self.server.mode == "wrong-user" else USER,
+            "user_id": OTHER if self.server.mode == "other-profile" or (rotated and self.server.mode == "wrong-user") else USER,
             "device": {"device_id": OTHER if rotated and self.server.mode == "wrong-device" else DEVICE},
             "transport": "web",
             "access_expires_at": "2090-01-01T00:00:00Z", "refresh_expires_at": "2090-02-01T00:00:00Z",

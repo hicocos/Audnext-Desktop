@@ -233,20 +233,24 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         progress.doubleValue = Double(value.bytes) / Double(max(1, value.total))
         remove.isHidden = !hasFile || value.busy
         remove.isEnabled = !changingDownload && !(1...3).contains(state)
-        save.isHidden = !value.allowed || value.state == 4
-        save.isEnabled = !changingDownload
+        save.isHidden = !value.allowed || (value.state == 4 && value.local)
+        save.isEnabled = !changingDownload && (value.state != 4 || !(1...3).contains(state))
         switch value.state {
         case 1, 2: save.title = "暂停下载"
         case 3: save.title = "继续下载"
+        case 4: save.title = "本机播放"
         case 5: save.title = "重试下载"
         case 6, 7: save.title = "更新许可"
         default: save.title = "下载专辑"
         }
-        save.image = NSImage(systemSymbolName: value.busy ? "pause.circle" : "arrow.down.circle", accessibilityDescription: nil)
-        if value.local && value.state != previous { update(state, current) }
+        save.image = NSImage(systemSymbolName: value.busy ? "pause.circle" : (value.state == 4 ? "play.circle" : "arrow.down.circle"),
+                             accessibilityDescription: nil)
+        if value.state != previous { update(state, current) }
     }
 
-    @objc private func toggleDownload() { changeDownload(download.busy ? 2 : 1) }
+    @objc private func toggleDownload() {
+        changeDownload(download.busy ? 2 : (download.state == 4 ? 4 : 1))
+    }
 
     @objc private func confirmRemoval() {
         guard let window, !changingDownload, !download.busy, !(1...3).contains(state) else { return }
@@ -273,13 +277,15 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 if action == 3 && download.local { closePanel(); return }
                 while true {
                     renderDownload(value)
+                    if action == 4 { command(-1, at: -1); return }
                     if !value.busy { break }
                     try await Task.sleep(nanoseconds: 450_000_000)
                     value = try await shelf.download()
                     try Task.checkCancellation()
                 }
                 if testingDownload {
-                    guard value.state == 4, value.total == value.bytes, value.total > 0 else { exit(EXIT_FAILURE) }
+                    guard value.state == 4, value.total == value.bytes, value.total > 0,
+                          !save.isHidden, save.title == "本机播放" else { exit(EXIT_FAILURE) }
                     NSApp.terminate(nil)
                 }
             } catch {
@@ -312,6 +318,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let active = (1...3).contains(state)
         let allowed = canPlay
         remove.isEnabled = !changingDownload && !active
+        if download.state == 4 { save.isEnabled = !changingDownload && !active }
         elapsed.stringValue = "\(timestamp(current)) / \(timestamp(album.duration))"
         slider.doubleValue = Double(position)
         slider.isEnabled = allowed
@@ -320,7 +327,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         stop.isEnabled = active
         play.isEnabled = allowed
         pick.isEnabled = allowed && !album.chapters.isEmpty
-        play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : "播放"))
+        let start = download.local ? "本机播放" : (download.state == 4 ? "在线播放" : "播放")
+        play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : start))
         play.image = NSImage(systemSymbolName: active && state != 3 ? "pause.fill" : "play.fill",
                              accessibilityDescription: nil)
         play.imagePosition = .imageLeading

@@ -195,7 +195,13 @@ void MainWindow::displayDownload(Result const& result) {
     download_ = result.download;
     auto info = download_;
     DownloadTab().Text(info.pending ? L"本机下载 (" + std::to_wstring(info.pending) + L")" : std::wstring(L"本机下载"));
-    if (AlbumView().Visibility() != Visibility::Visible) return;
+    if (AlbumView().Visibility() != Visibility::Visible) {
+        if (!demo_ && Sections().SelectedIndex() == AUD_DOWNLOADS && !result.downloadText.empty() &&
+            ReloadButton().IsEnabled()) {
+            Status().Text(hstring(L"第 " + std::to_wstring(index_ + 1) + L" 页  ·  ") + winrt::to_hstring(result.downloadText));
+        }
+        return;
+    }
     bool transferring = info.state == 1 || info.state == 2;
     bool active = audio_.state >= 1 && audio_.state <= 3;
     auto text = info.state == 0 ?
@@ -204,23 +210,25 @@ void MainWindow::displayDownload(Result const& result) {
     if (text != DownloadInfo().Text()) DownloadInfo().Text(text);
     TransferBar().Visibility((transferring || info.state == 3) && info.total > 0 ? Visibility::Visible : Visibility::Collapsed);
     TransferBar().Value(info.total > 0 ? static_cast<double>(info.bytes) / info.total : 0.0);
-    DownloadButton().Visibility(info.allowed && info.state != 4 ? Visibility::Visible : Visibility::Collapsed);
-    DownloadButton().IsEnabled(true);
+    DownloadButton().Visibility(info.allowed && (!info.local || info.state != 4) ? Visibility::Visible : Visibility::Collapsed);
+    DownloadButton().IsEnabled(info.state != 4 || !active);
     RemoveButton().Visibility(info.state > 0 && !transferring ? Visibility::Visible : Visibility::Collapsed);
     RemoveButton().IsEnabled(!active);
-    DownloadGlyph().Glyph(transferring ? L"\xE769" : L"\xE896");
+    DownloadGlyph().Glyph(transferring ? L"\xE769" : info.state == 4 ? L"\xE768" : L"\xE896");
     DownloadLabel().Text(transferring ? L"暂停下载" : info.state == 3 ? L"继续下载" :
-                         info.state == 5 ? L"重试下载" : info.state >= 6 ? L"更新许可" : L"下载专辑");
-    if (info.local && previous != info.state) renderStatus(audio_);
+                         info.state == 4 ? L"本机播放" : info.state == 5 ? L"重试下载" :
+                         info.state >= 6 ? L"更新许可" : L"下载专辑");
+    if (previous != info.state) renderStatus(audio_);
     if (downloadSmoke_ && info.state >= 3) {
-        if (info.state != 4 || info.total == 0 || info.total != info.bytes) ExitProcess(61);
+        if (info.state != 4 || info.total == 0 || info.total != info.bytes ||
+            DownloadButton().Visibility() != Visibility::Visible || DownloadLabel().Text() != L"本机播放") ExitProcess(61);
         Close();
     }
 }
 
 void MainWindow::setupPlayback() {
     DownloadButton().Click([this](auto&&, auto&&) {
-        download(download_.state == 1 || download_.state == 2 ? 2 : 1);
+        download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? 4 : 1);
     });
     CancelRemove().Click([this](auto&&, auto&&) { RemoveFlyout().Hide(); });
     ConfirmRemove().Click([this](auto&&, auto&&) {
@@ -393,6 +401,7 @@ void MainWindow::renderStatus(AudStatus status) {
     audio_ = status;
     bool active = status.state >= 1 && status.state <= 3;
     bool allowed = playable();
+    if (download_.state == 4) DownloadButton().IsEnabled(!active);
     RemoveButton().IsEnabled(!active);
     RewindAudio().IsEnabled(active);
     ForwardAudio().IsEnabled(active);
@@ -400,8 +409,9 @@ void MainWindow::renderStatus(AudStatus status) {
     ToggleAudio().IsEnabled(allowed);
     PlayChapter().IsEnabled(allowed && !album_.chapters.empty());
     SeekBar().IsEnabled(allowed);
+    auto start = download_.local ? L"本机播放" : download_.state == 4 ? L"在线播放" : L"播放";
     ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
-        (active ? L"暂停" : status.state == 4 ? L"重新播放" : L"播放"))));
+        (active ? L"暂停" : status.state == 4 ? L"重新播放" : start))));
     BackToShelf().Content(winrt::box_value(hstring(active ? L"停止并返回书架" : L"返回书架")));
     if (!scrub_.IsRunning()) {
         moving_ = true;

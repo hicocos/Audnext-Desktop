@@ -164,9 +164,9 @@ def check_api(lib, folder, server, item, media):
         method("page_free", None, ptr)(p)
         return key
 
-    def login():
+    def login(user=b"fixture-reader"):
         assert method("reader_login", num, ptr, text, text, text)(
-            client, server.origin.encode(), b"fixture-reader", b"fixture-password"), error(client)
+            client, server.origin.encode(), user, b"fixture-password"), error(client)
         assert read(0)
 
     def select(local=True):
@@ -204,10 +204,14 @@ def check_api(lib, folder, server, item, media):
         assert download(client, 1)
         wait(lambda: info(client).bytes == 512 * 1024)
         assert download(client, 2)
+        assert info(client).state == 3
+        assert download(client, 1)
+        # Closing the window during a resumed transfer must also preserve the partial.
         restart()
         assert offline(client)
         select()
         assert info(client).state == 3 and not play(client, 0, 1) and not download(client, 1)
+        assert info(client).bytes == 512 * 1024
         restart()
         login()
         select()
@@ -216,6 +220,16 @@ def check_api(lib, folder, server, item, media):
         finish()
         assert server.parts[0] == (media.TRACK, 512 * 1024)
         assert not list(folder.rglob("*.part"))
+        assert read(3) == item
+        assert info(client).count == info(client).done == 1
+        assert info(client).bytes == 2 * len(server.pcm)
+        select(False)
+        assert not info(client).local and download(client, 4) and info(client).local
+        assert play(client, 0, 1)
+        wait(lambda: audio(client).audible > 0)
+        assert control(client, 0, 0)
+        wait(lambda: progress(client, 1).state == 0)
+        assert server.ranges == 0
         restart()
         before = server.requests
         assert offline(client)
@@ -293,8 +307,22 @@ def check_api(lib, folder, server, item, media):
         assert download(client, 1)
         finish()
         assert logout(client) and not offline(client)
+        login(b"other-profile")
+        assert not read(3) and progress(client, 1).speed == 100
+        assert not method("reader_album", ptr, ptr, text)(client, item)
+        restart()
+        assert not offline(client)
+        server.fault = "disabled"
         login()
         select()
+        assert info(client).state == 6 and not info(client).allowed
+        assert not play(client, 0, 1) and not download(client, 1)
+        assert logout(client)
+        server.fault = None
+        login()
+        select()
+        assert info(client).allowed and download(client, 1)
+        finish()
         wait(lambda: download(client, 3))
         assert not read(3) and not list(folder.rglob("*.audio"))
         assert logout(client)

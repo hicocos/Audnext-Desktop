@@ -145,6 +145,7 @@ pub(crate) struct Reader {
     downloads: Option<Manager>,
     selected: Option<Selected>,
     offline: bool,
+    loopback: bool,
     sync: Option<crate::progress::Service>,
     rt: Runtime,
     session: Option<Arc<Mutex<Session>>>,
@@ -159,6 +160,7 @@ impl Reader {
             downloads: None,
             selected: None,
             offline: false,
+            loopback: false,
             rt: Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -184,14 +186,9 @@ impl Reader {
         if self.active() {
             return Err("请先退出当前账号");
         }
-        self.player.take();
-        self.downloads.take();
-        self.selected = None;
-        self.sync.take();
-        self.edition = None;
-        self.session = None;
-        self.pages = Pages::default();
+        self.discard_expired();
         let site = self.rt.block_on(Site::connect(address.trim()))?;
+        self.loopback = site.origin().starts_with("https://127.0.0.1:");
         let mut storage = DeviceFile::open(site.origin(), username)?;
         let saved = storage.id()?;
         let session = match self.rt.block_on(site.login(username, password, saved)) {
@@ -231,7 +228,7 @@ impl Reader {
                 device,
             )?;
             let manager = Manager::new(catalog, Some((self.rt.handle().clone(), account.clone())))?;
-            manager.catalog.activate()?;
+            manager.catalog.activate(self.loopback)?;
             Ok(manager)
         };
         let result = start();
@@ -254,7 +251,7 @@ impl Reader {
         }
         self.discard_expired();
         let root = directory()?.with_file_name("offline");
-        let (key, device) = downloads::active(&root)?;
+        let (key, device, loopback) = downloads::active(&root)?;
         let service =
             crate::progress::Service::offline(&directory()?.with_file_name("progress"), &key)?;
         let catalog = downloads::Catalog::open(service.database(), &root, key, device)?;
@@ -264,6 +261,7 @@ impl Reader {
         self.sync = Some(service);
         self.downloads = Some(Manager::new(catalog, None)?);
         self.offline = true;
+        self.loopback = loopback;
         Ok(())
     }
 
@@ -276,14 +274,21 @@ impl Reader {
     }
 
     pub fn download_action(&mut self, action: i32) -> Result<()> {
-        if action == 3 {
+        self.discard_expired();
+        if matches!(action, 3 | 4) {
             self.stop()?;
         }
-        let selected = self.selected.as_ref().ok_or(INVALID_PAGE)?;
-        self.downloads
-            .as_ref()
-            .ok_or(SIGN_IN)?
-            .action(selected, action)?;
+        let selected = self.selected.as_mut().ok_or(INVALID_PAGE)?;
+        let downloads = self.downloads.as_ref().ok_or(SIGN_IN)?;
+        if action == 4 {
+            let (status, _) = downloads.status(Some(selected))?;
+            if status.state != downloads::READY || status.allowed == 0 || selected.local {
+                return Err("当前专辑版本没有可播放的本机下载");
+            }
+            selected.local = true;
+            return Ok(());
+        }
+        downloads.action(selected, action)?;
         if action == 3 && selected.local {
             self.edition = None;
             self.selected = None;
@@ -292,6 +297,7 @@ impl Reader {
     }
 
     pub fn page(&mut self, section: Section, query: &str, index: usize) -> Result<Books> {
+        self.discard_expired();
         self.edition = None;
         self.selected = None;
         self.stop()?;
@@ -344,6 +350,7 @@ impl Reader {
     }
 
     pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.discard_expired();
         self.stop()?;
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
@@ -424,6 +431,7 @@ impl Reader {
     }
 
     pub fn thumbnail(&mut self, item: &str) -> Result<Vec<u8>> {
+        self.discard_expired();
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
         if self
             .pages
@@ -458,21 +466,15 @@ impl Reader {
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
+        self.discard_expired();
         self.stop()?;
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
         let mut log = service.log.clone();
         // The diagnostic sink must never submit progress to a production site.
-        if probe && let Some(session) = &self.session {
-            log.enabled = self.rt.block_on(async {
-                session
-                    .lock()
-                    .await
-                    .identity()
-                    .0
-                    .starts_with("https://127.0.0.1:")
-            });
+        if probe && !self.loopback {
+            log.enabled = false;
         }
         if log.enabled {
             service.flush();
@@ -589,6 +591,7 @@ impl Reader {
 impl Drop for Reader {
     fn drop(&mut self) {
         let _ = self.stop();
+        self.discard_expired();
         self.downloads.take();
         self.sync.take();
         if let Some(session) = self

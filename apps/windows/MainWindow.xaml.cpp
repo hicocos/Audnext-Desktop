@@ -423,6 +423,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         displayDownload(result);
         if (!result.error.empty()) DownloadInfo().Text(winrt::to_hstring(result.error));
+        else if (job.command == 4) audio(Action::Play, 0, -1);
         return;
     }
     if (job.action == Action::Detail) {
@@ -463,7 +464,6 @@ void MainWindow::display(Request const& job, Result const& result) {
     rows_ = result.rows;
     index_ = job.index;
     if (job.section == AUD_DOWNLOADS && rows_.empty() && index_ > 0) { request(index_ - 1); return; }
-    displayDownload(result);
     addRows();
     Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
@@ -478,6 +478,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         Status().Text(L"第 " + std::to_wstring(index_ + 1) + L" 页 · 本页 " +
                       std::to_wstring(rows_.size()) + L" 本");
     }
+    displayDownload(result);
     if (smoke_) {
         if (BookList().Items().Size() != pageSize || job.query != "森林" ||
             rows_.front().title.find("森林") == std::string::npos) ExitProcess(2);
