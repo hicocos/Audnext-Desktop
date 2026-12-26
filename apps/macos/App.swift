@@ -774,10 +774,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 }
 
-// Only the isolated offline smoke run opts into rendering its own test views.
+// Render only the isolated fixture's own test views.
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
-    guard CommandLine.arguments.contains("--offline-smoke"),
+    guard CommandLine.arguments.contains("--offline-smoke") ||
+          (name == "download" && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

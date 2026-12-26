@@ -29,7 +29,7 @@
                     <GradientStop Offset="1" Color="#1A7967EC"/>
                 </LinearGradientBrush>
             </ScrollViewer.Background>
-            <Border MaxWidth="448" Margin="24" Padding="32,28,32,18" CornerRadius="18" BorderThickness="1"
+            <Border MaxWidth="448" Margin="24" Padding="32,28,32,18" CornerRadius="18" BorderThickness="1" VerticalAlignment="Center"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
             <StackPanel x:Name="LoginForm" Spacing="16">
                 <Grid ColumnSpacing="18" Margin="0,0,0,6">

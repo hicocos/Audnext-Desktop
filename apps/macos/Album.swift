@@ -14,6 +14,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var transfer: Task<Void, Never>?
     private var download: DownloadSnapshot
     private var testingDownload = false
+    private var capturedTransfer = false
     private var changingDownload = false
     private let leave: (Error?) -> Void
     private var playback: Task<Void, Never>?
@@ -277,6 +278,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 if action == 3 && download.local { closePanel(); return }
                 while true {
                     renderDownload(value)
+                    if testingDownload && !capturedTransfer && value.busy && value.bytes > 0 && value.bytes < value.total {
+                        capturedTransfer = true
+                        snapshot(window, "download") {}
+                    }
                     if action == 4 { command(-1, at: -1); return }
                     if !value.busy { break }
                     try await Task.sleep(nanoseconds: 450_000_000)

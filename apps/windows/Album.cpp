@@ -219,6 +219,10 @@ void MainWindow::displayDownload(Result const& result) {
                          info.state == 4 ? L"本机播放" : info.state == 5 ? L"重试下载" :
                          info.state >= 6 ? L"更新许可" : L"下载专辑");
     if (previous != info.state) renderStatus(audio_);
+    if (downloadSmoke_ && !capturedTransfer_ && transferring && info.bytes > 0 && info.bytes < info.total) {
+        capturedTransfer_ = true;
+        snapshot(L"download");
+    }
     if (downloadSmoke_ && info.state >= 3) {
         if (info.state != 4 || info.total == 0 || info.total != info.bytes ||
             DownloadButton().Visibility() != Visibility::Visible || DownloadLabel().Text() != L"本机播放") ExitProcess(61);

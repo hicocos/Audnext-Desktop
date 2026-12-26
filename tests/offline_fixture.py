@@ -16,7 +16,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "shelf", "player"):
+    for name in ("login", "download", "shelf", "player"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -69,7 +69,7 @@ def respond(h, path, item, media):
     start, end = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", h.headers["Range"]).groups())
     assert 0 <= start <= end < len(data) and end - start < 512 * 1024
     state.parts.append((track, start))
-    time.sleep(.08)
+    time.sleep(state.chunk_delay)
     payload = data[start:end + 1]
     if state.fault == "corrupt":
         payload = bytes([payload[0] ^ 1]) + payload[1:]
@@ -94,6 +94,7 @@ def run(program, folder, server, env, item, media):
         out.writeframes(media.AUDIO[44:] * 2)
     server.download_data = server.codec["data"] if server.codec else buffer.getvalue()
     server.parts, server.releases = [], 0
+    server.chunk_delay = .08 if program.endswith(".so") else .65
     if program.endswith(".so"):
         os.environ.update(env)
         check_api(c.CDLL(program), folder, server, item.encode(), media)
@@ -101,6 +102,7 @@ def run(program, folder, server, env, item, media):
             assert server.releases and server.synchronized
     else:
         env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
+        env["AUDNEXT_TEST_RENDER"] = str(folder)
         try:
             subprocess.run([program, "--download-smoke"], env=env, check=True, timeout=60)
         finally:
@@ -109,7 +111,6 @@ def run(program, folder, server, env, item, media):
         assert server.logins == server.logouts == server.starts == server.closes == 1
         assert len(list(folder.rglob("*.audio"))) == 2
         before = server.requests
-        env["AUDNEXT_TEST_RENDER"] = str(folder)
         subprocess.run([program, "--offline-smoke"], env=env, check=True, timeout=60)
         assert server.requests == before, "offline UI made a network request"
         assert not server.ranges and not server.seeks

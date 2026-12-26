@@ -107,6 +107,7 @@ private:
     bool demo_{};
     bool offline_{};
     bool downloadSmoke_{};
+    bool capturedTransfer_{};
     bool offlineSmoke_{};
     bool switching_{};
     bool busy_{};

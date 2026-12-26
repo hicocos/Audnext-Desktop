@@ -504,7 +504,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     auto lifetime = get_strong();
     wchar_t directory[MAX_PATH]{};
     auto size = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
-    if (offlineSmoke_ && size && size < MAX_PATH) {
+    if ((offlineSmoke_ || (downloadSmoke_ && name == L"download")) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
             co_await winrt::resume_after(std::chrono::milliseconds(400));
@@ -524,7 +524,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     if (name == L"login") openOffline();
     else if (name == L"shelf") openAlbum();
-    else leaveAlbum();
+    else if (name == L"player") leaveAlbum();
 }
 
 void MainWindow::checkOnline() {
