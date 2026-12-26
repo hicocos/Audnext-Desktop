@@ -129,6 +129,13 @@ MainWindow::MainWindow() {
             }
             if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel))
                 result.style=aud_reader_display(reader.get());
+            if (reader && !job.demo && result.error.empty() && aud_reader_active(reader.get()) &&
+                ((job.action==Action::Page && job.section==AUD_HOME) ||
+                 (job.action==Action::Panel && job.operation.starts_with("home.")))) {
+                Request links;
+                links.operation="home.links";
+                result.homeLinks=executePanel(reader.get(),links).panel.actions;
+            }
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action != Action::Display &&
                 job.action > Action::Offline) {
@@ -444,6 +451,7 @@ void MainWindow::clearPage() {
     placeholders_.clear();
     featured_.reset();
     ContinuePanel().Visibility(Visibility::Collapsed);
+    showHomeLinks({});
     ContinueCover().Source(nullptr);
     ContinueTitle().Text(L"");
     ContinueSubtitle().Text(L"");
@@ -1111,7 +1119,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         requestPanel("panel.back");
     }
     else if (name == L"transfers") requestPanel("recent");
-    else if (name == L"recent") requestPanel("appearance");
+    else if (name == L"recent") requestPanel("home.edit");
+    else if (name == L"shortcuts") requestPanel("appearance");
     else if (name == L"appearance") requestPanel("appearance.theme",{},{},2);
     else if (name == L"night") requestPanel("appearance.reset");
     else if (name == L"shelf" || name == L"catalog") openAlbum();

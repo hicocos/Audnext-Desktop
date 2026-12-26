@@ -264,7 +264,8 @@
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
-                <Border Grid.Row="1" x:Name="ContinuePanel" CornerRadius="14" Visibility="Collapsed" Padding="20,15">
+                <StackPanel Grid.Row="1" Spacing="10">
+                <Border x:Name="ContinuePanel" CornerRadius="14" Visibility="Collapsed" Padding="20,15">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.8">
                             <GradientStop Offset="0" Color="#2907B99B"/>
@@ -295,6 +296,15 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+                <Grid x:Name="HomeShortcuts" ColumnSpacing="8" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid x:Name="HomeButtons" ColumnSpacing="8" AutomationProperties.Name="首页快捷入口"/>
+                    <Button x:Name="EditHome" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="编辑首页快捷入口"
+                            ToolTipService.ToolTip="编辑首页快捷入口" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE70F;" FontSize="15"/>
+                    </Button>
+                </Grid>
+                </StackPanel>
                 <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="12">
                     <Grid>

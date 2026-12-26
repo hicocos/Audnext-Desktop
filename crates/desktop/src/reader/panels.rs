@@ -186,7 +186,7 @@ impl Reader {
             return Err("输入过长");
         }
         if !action.starts_with("records.")
-            && !matches!(action, "badge" | "network" | "home.preview")
+            && !matches!(action, "badge" | "network" | "home.preview" | "home.links")
         {
             self.records = None;
         }

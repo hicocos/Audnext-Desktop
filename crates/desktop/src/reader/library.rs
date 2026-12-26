@@ -167,6 +167,7 @@ impl Reader {
             op if op.starts_with("about") => self.about(op, key, arg),
             op if op.starts_with("search.") => self.search_panel(op, key, arg),
             "home.preview" => Ok(self.home_preview()),
+            op if op.starts_with("home.") => self.home_shortcuts(op, key, arg),
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             v if v == "export" || v.starts_with("export.") => self.export_panel(v, key, value),
@@ -391,6 +392,7 @@ impl Reader {
         }
         if !self.offline {
             p.actions.insert(0, Cmd::new("账号中心", "account"));
+            p.actions.push(Cmd::new("首页快捷入口", "home.edit"));
             p.actions.push(Cmd::new("发现好书", "discover"));
             let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
             if supported {

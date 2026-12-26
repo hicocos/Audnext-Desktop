@@ -61,6 +61,7 @@ private:
     struct Result {
         std::shared_ptr<Transcript> captions;
         PanelData panel;
+        std::vector<PanelCommand> homeLinks;
         Album album;
         std::vector<uint8_t> png;
         AudStatus audio{};
@@ -142,6 +143,7 @@ private:
     std::optional<Row> featured_;
     void openBook(std::string const& item, bool autoplay);
     void presentHome(Result const& data);
+    void showHomeLinks(std::vector<PanelCommand> const& links);
     void loadFeatured();
     void setupShelf();
     AudDisplay style_{0,100,124,0,1};

@@ -362,7 +362,21 @@ def smoke_library(library, origin):
             browse = method("reader_browse", ptr, ptr, num, text, num, num)
             scoped = method("page_library", text, ptr)
             recent = method("page_recent_sort", num, ptr)
+            def shortcuts():
+                return [c["key"] for c in json.loads(panel(reader, b"home.links", b"", b"", 0))["actions"]]
+            if attempt == 1:
+                assert shortcuts() == ["stats", "favorites", "lists", "marks"]
+                assert panel(reader, b"home.clear", b"", b"", 0) and not shortcuts()
+                assert panel(reader, b"home.reset", b"", b"", 0) and len(shortcuts()) == 4
             if attempt == 0:
+                assert shortcuts() == ["favorites", "lists", "marks", "history"]
+                assert not panel(reader, b"home.add", b"stats", b"", 0)
+                assert panel(reader, b"home.remove", b"history", b"", 3)
+                assert not panel(reader, b"home.add", b"marks", b"", 0)
+                assert panel(reader, b"home.add", b"stats", b"", 0)
+                for i in [3, 2, 1]:
+                    assert panel(reader, b"home.left", b"stats", b"", i)
+                assert not panel(reader, b"home.remove", b"history", b"", 3)
                 assert json.loads(panel(reader, b"library.select", OTHER.encode(), b"", 0))["navigate"] == "library"
                 visit = method("reader_visit_panel", text, ptr, text, text, text, c.c_int64, c.c_int64)
                 name = json.loads(visit(reader, b"discover.search", b"authors", "林".encode(), 0, -1))

@@ -12,6 +12,7 @@ mod collections;
 mod discovery;
 mod export;
 mod feedback;
+mod home;
 mod inbox;
 mod journal;
 mod library;

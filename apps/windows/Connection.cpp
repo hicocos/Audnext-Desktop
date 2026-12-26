@@ -222,6 +222,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         if (job.operation == "network") lanGrant_ = 0;
         return;
     }
+    if (job.operation.starts_with("home.") && currentSection()==AUD_HOME &&
+        BrowserView().Visibility()==Visibility::Visible && !demo_ && !offline_) showHomeLinks(result.homeLinks);
     if (p.flags == 41) {
         accessTicket_ = p.value;
         LoginStatus().Text(L"请使用当前密码登录");
@@ -342,7 +344,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 selectSection(AUD_CATALOG);
                 return;
             }
-            if (job.operation == "access.open") snapshot(L"access");
+            if (job.operation == "home.edit") snapshot(L"shortcuts");
+            else if (job.operation == "access.open") snapshot(L"access");
             else snapshot(winrt::to_hstring(job.operation).c_str());
         }
     }

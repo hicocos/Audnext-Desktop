@@ -120,6 +120,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let featuredCard = ContinueCard(frame: .zero)
     private var featuredHeight: NSLayoutConstraint!
     private var featured: Book?
+    private let homeButtons = NSStackView()
+    private var homeHeight: NSLayoutConstraint!
+    private var homeLinks: [PanelCommand] = []
     private var currentSection: Int {
         get { (sections.selectedSegment + 4) % 5 }
         set { sections.selectedSegment = (newValue + 1) % 5 }
@@ -575,6 +578,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 self.loadAlbum(data.next)
             }
         }
+        libraryTools.shortcutsChanged = { [weak self] links in
+            guard let self, !self.demo, !self.offline, self.currentSection == 4,
+                  !self.browser.isHidden else { return }
+            self.showHomeLinks(links)
+        }
         libraryTools.styleChanged = { [weak self] data in self?.applyDisplay(data, refresh: true) }
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
         libraryTools.dismissed = { [weak self] in
@@ -667,7 +675,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             localOptions.addArrangedSubview(box)
         }
         localOptions.isHidden = true
-        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
+        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, homeButtons, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -676,6 +684,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         heading.lineBreakMode = .byTruncatingTail
         featuredCard.isHidden = true
         featuredHeight = featuredCard.heightAnchor.constraint(equalToConstant: 0)
+        homeButtons.isHidden = true
+        homeButtons.orientation = .horizontal
+        homeButtons.alignment = .centerY
+        homeButtons.spacing = 8
+        homeHeight = homeButtons.heightAnchor.constraint(equalToConstant: 0)
         featuredCard.play.target = self
         featuredCard.play.action = #selector(playFeatured)
         featuredCard.more.target = self
@@ -730,7 +743,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             localOptions.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: featuredCard.bottomAnchor, constant: 13),
+            homeButtons.topAnchor.constraint(equalTo: featuredCard.bottomAnchor),
+            homeButtons.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            homeButtons.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
+            homeHeight,
+            scroll.topAnchor.constraint(equalTo: homeButtons.bottomAnchor, constant: 13),
             scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -14),
             coverScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             coverScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
@@ -762,7 +779,59 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !transitioning, let item = featured else { return }
         loadAlbum(item.id)
     }
+    private func showHomeLinks(_ links: [PanelCommand]) {
+        homeLinks = links
+        homeButtons.arrangedSubviews.forEach {
+            homeButtons.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        homeButtons.isHidden = links.isEmpty
+        homeHeight?.constant = links.isEmpty ? 0 : 43
+        guard !links.isEmpty else { return }
+        let symbols = [
+            "favorites": "heart", "lists": "text.badge.plus", "marks": "bookmark", "history": "clock",
+            "journal": "calendar", "downloads": "arrow.down.circle", "inProgress": "headphones",
+            "stats": "chart.bar", "discover": "safari", "playback": "play.circle", "messages": "envelope",
+            "servers": "person.crop.circle", "preferences": "gearshape"
+        ]
+        let buttons = NSStackView()
+        buttons.orientation = .horizontal
+        buttons.distribution = .fillEqually
+        buttons.spacing = 8
+        for (i, link) in links.enumerated() {
+            let button = NSButton(title: link.label, target: self, action: #selector(followShortcut(_:)))
+            button.image = NSImage(systemSymbolName: symbols[link.key] ?? "arrow.right", accessibilityDescription: nil)
+            button.imagePosition = .imageLeading
+            button.controlSize = .large
+            button.bezelStyle = .rounded
+            button.tag = i
+            button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            buttons.addArrangedSubview(button)
+        }
+        buttons.setHuggingPriority(.defaultLow, for: .horizontal)
+        homeButtons.addArrangedSubview(buttons)
+        let edit = NSButton(image: NSImage(systemSymbolName: "pencil", accessibilityDescription: "编辑首页快捷入口")!,
+                            target: self, action: #selector(editShortcuts))
+        edit.toolTip = "编辑首页快捷入口"
+        edit.isBordered = false
+        edit.widthAnchor.constraint(equalToConstant: 29).isActive = true
+        homeButtons.addArrangedSubview(edit)
+    }
+    @objc private func editShortcuts() {
+        if !transitioning { libraryTools.show(window, action: "home.edit") }
+    }
+    @objc private func followShortcut(_ sender: NSButton) {
+        guard !transitioning, !demo, !offline, currentSection == 4, homeLinks.indices.contains(sender.tag) else { return }
+        let link = homeLinks[sender.tag]
+        if link.action == "section" {
+            currentSection = Int(link.arg)
+            changeSection()
+        } else {
+            libraryTools.show(window, action: link.action, arg: link.arg)
+        }
+    }
     private func hideFeatured() {
+        showHomeLinks([])
         featured = nil
         featuredHeight?.constant = 0
         featuredCard.isHidden = true
@@ -1386,8 +1455,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if !retained {
                     books = page.books
                     if section == 4 && index == 0 {
+                        let links = try? await shelf.panel("home.links")
                         await shelf.warmHome()
                         try Task.checkCancellation()
+                        showHomeLinks(links?.actions ?? [])
                     }
                 }
                 if !demo && !offline {
@@ -1756,7 +1827,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

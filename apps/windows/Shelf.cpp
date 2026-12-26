@@ -38,6 +38,7 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
 }
 
 void MainWindow::setupShelf() {
+    EditHome().Click([this](auto&&,auto&&) { if (!busy_) requestPanel("home.edit"); });
     SidebarToggle().Click([this](auto&&,auto&&) {
         if (busy_) return;
         Sidebar().Visibility(Sidebar().Visibility()==Visibility::Visible ? Visibility::Collapsed : Visibility::Visible);
@@ -197,7 +198,57 @@ void MainWindow::openBook(std::string const& item, bool autoplay) {
     enqueue(std::move(job));
 }
 
-void MainWindow::presentHome(Result const&) {
+void MainWindow::showHomeLinks(std::vector<PanelCommand> const& links) {
+    using namespace Microsoft::UI::Xaml;
+    using namespace Microsoft::UI::Xaml::Controls;
+    auto grid=HomeButtons();
+    grid.Children().Clear();
+    grid.ColumnDefinitions().Clear();
+    HomeShortcuts().Visibility(links.empty() ? Visibility::Collapsed : Visibility::Visible);
+    auto glyph=[](std::string const& key) {
+        if (key=="favorites") return L"\xEB51";
+        if (key=="lists") return L"\xE8FD";
+        if (key=="marks") return L"\xE8A4";
+        if (key=="history") return L"\xE81C";
+        if (key=="journal") return L"\xE787";
+        if (key=="downloads") return L"\xE896";
+        if (key=="inProgress") return L"\xE7F6";
+        if (key=="stats") return L"\xE9D9";
+        if (key=="discover") return L"\xE721";
+        if (key=="playback") return L"\xE768";
+        if (key=="messages") return L"\xE715";
+        if (key=="servers") return L"\xE77B";
+        return L"\xE713";
+    };
+    for (auto const& link : links) {
+        Button button;
+        button.HorizontalAlignment(HorizontalAlignment::Stretch);
+        button.HorizontalContentAlignment(HorizontalAlignment::Center);
+        button.Padding(Thickness{4,7,4,7});
+        StackPanel content;
+        content.Orientation(Orientation::Horizontal);
+        content.Spacing(8);
+        FontIcon icon;
+        icon.Glyph(glyph(link.key));
+        icon.FontSize(16);
+        TextBlock label;
+        label.Text(winrt::to_hstring(link.label));
+        content.Children().Append(icon);
+        content.Children().Append(label);
+        button.Content(content);
+        Grid::SetColumn(button,static_cast<int32_t>(grid.ColumnDefinitions().Size()));
+        grid.ColumnDefinitions().Append(ColumnDefinition{});
+        button.Click([this,link](auto&&,auto&&) {
+            if (busy_ || demo_ || offline_ || currentSection()!=AUD_HOME) return;
+            if (link.action=="section") selectSection(static_cast<int>(link.arg));
+            else requestPanel(link.action,{},{},link.arg);
+        });
+        grid.Children().Append(button);
+    }
+}
+
+void MainWindow::presentHome(Result const& data) {
+    if (!demo_ && !offline_) showHomeLinks(data.homeLinks);
     if (rows_.empty() || rows_.front().progress < 0 || demo_ || offline_) return;
     featured_=rows_.front();
     rows_.erase(rows_.begin());

@@ -35,6 +35,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private(set) var downloadsEdited = false
     private(set) var recordsEdited = false
     var dismissed: () -> Void = {}
+    var shortcutsChanged: ([PanelCommand]) -> Void = { _ in }
     var styleChanged: (AudDisplay) -> Void = { _ in }
     var navigate: (PanelData) -> Void = { _ in }
     var failed: (Error) -> Void = { _ in }
@@ -124,12 +125,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "recent", "appearance"] {
+        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "recent", "home.edit", "appearance"] {
             let nested = ["account", "points", "sound"].contains(op)
             let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0, scroll: nested ? 0 : -1)
             guard !value.rows.isEmpty else { exit(93) }
             render(value)
-            await withCheckedContinuation { done in snapshot(sheet, op) { done.resume() } }
+            await withCheckedContinuation { done in snapshot(sheet, op == "home.edit" ? "shortcuts" : op) { done.resume() } }
             if op == "sound" {
                 guard !back.isHidden, value.previous == "播放设置" else { exit(94) }
                 let parent = try await shelf.panel("panel.back", scroll: 0)
@@ -187,6 +188,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
+                if action.hasPrefix("home.") {
+                    let links = try await shelf.panel("home.links")
+                    try Task.checkCancellation()
+                    shortcutsChanged(links.actions)
+                }
                 if action == "appearance" || action.hasPrefix("appearance.") {
                     let display = await shelf.displayStyle()
                     try Task.checkCancellation()
