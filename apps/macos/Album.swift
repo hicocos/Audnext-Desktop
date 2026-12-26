@@ -446,7 +446,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             toggle()
         case 3 where state == 2 && current >= 8000 && value.audible > testFrames:
             testStep = 4
-            closePanel()
+            snapshot(window, "player") { [weak self] in self?.closePanel() }
         default: break
         }
     }

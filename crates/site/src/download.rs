@@ -214,3 +214,93 @@ impl Session {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::Track;
+
+    fn sample() -> Manifest {
+        let version = Uuid::new_v4();
+        let track = Uuid::new_v4();
+        let resource = Uuid::new_v4();
+        Manifest {
+            item_id: Uuid::new_v4(),
+            media_version_id: version,
+            timeline: Layout {
+                media_version_id: version,
+                duration_ms: 8000,
+                tracks: vec![Track {
+                    track_id: track,
+                    offset_ms: 0,
+                    duration_ms: 8000,
+                    label: None,
+                }],
+                chapters: vec![],
+            },
+            offline_valid_until: "2090-01-01T00:00:00Z".into(),
+            files: vec![Entry {
+                resource_id: resource,
+                track_ids: vec![track],
+                url: format!("/api/v1/media/{version}/downloads/{resource}"),
+                content_type: "audio/mp4".into(),
+                length_bytes: 123456,
+                etag: format!("\"{}\"", "7".repeat(64)),
+                sha256: "a".repeat(64),
+            }],
+        }
+    }
+
+    #[test]
+    fn grants_are_bounded_and_do_not_renew_offline() {
+        let mut m = sample();
+        assert_eq!(m.expires(100), Ok(100 + 30 * 86400));
+        m.offline_valid_until = "1970-01-01T00:02:00+00:00".into();
+        assert_eq!(m.expires(100), Ok(120));
+        assert_eq!(m.expires(120), Err(EXPIRED));
+        m.offline_valid_until.clear();
+        assert_eq!(m.expires(0), Err(INVALID));
+    }
+
+    #[test]
+    fn reject_foreign_paths_and_weak_validators() {
+        let m = sample();
+        let file = &m.files[0];
+        for path in [
+            format!("https://example.org{}", file.url),
+            format!("{}?token=0", file.url),
+            format!("{}/..", file.url),
+            file.url.replace("/downloads/", "/tracks/"),
+        ] {
+            let mut entry = file.clone();
+            entry.url = path;
+            assert_eq!(entry.path(m.media_version_id), Err(INVALID));
+        }
+        for tag in [format!("W/{}", file.etag), "x".repeat(64), String::new()] {
+            let mut entry = file.clone();
+            entry.etag = tag;
+            assert_eq!(entry.path(m.media_version_id), Err(INVALID));
+        }
+    }
+
+    #[test]
+    fn files_are_pinned_to_the_selected_timeline_and_hash() {
+        let m = sample();
+        let check = |v: &Manifest| v.validate(m.item_id, &m.timeline);
+        assert_eq!(check(&m), Ok(123456));
+        let mut edited = m.clone();
+        edited.timeline.duration_ms += 1;
+        assert_eq!(check(&edited), Err(INVALID));
+        edited = m.clone();
+        edited.files[0].track_ids = vec![Uuid::new_v4()];
+        assert_eq!(check(&edited), Err(INVALID));
+        edited = m.clone();
+        edited.files[0].length_bytes = 0;
+        assert_eq!(check(&edited), Err(INVALID));
+        edited = m.clone();
+        edited.files[0].sha256 = "b".repeat(64);
+        assert!(!edited.compatible(&m));
+        edited.files[0].sha256 = "x".repeat(64);
+        assert_eq!(check(&edited), Err(INVALID));
+    }
+}

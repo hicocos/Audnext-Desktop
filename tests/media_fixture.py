@@ -2,6 +2,7 @@
 import progress_fixture as sync
 import binascii
 import ctypes as c
+import functools
 from datetime import datetime, timedelta, timezone
 import io
 import json
@@ -22,12 +23,31 @@ MEDIA = "/api/v1/media/" + V + "/"
 COVER_INFO = {"media_version_id": V, "resource_id": COVER, "url": MEDIA + "covers/" + COVER}
 
 
+@functools.lru_cache(maxsize=1)
 def png():
     def chunk(key, data):
         return struct.pack(">I", len(data)) + key + data + struct.pack(">I", binascii.crc32(key + data))
 
-    rows = b"".join(b"\0" + bytes((x, 72, 145)) * 40 for x in range(64))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 40, 64, 8, 2, 0, 0, 0))
+    # A procedurally drawn woodland cover for the isolated reading fixture.
+    w, h = 240, 300
+    pixels = [[(39 + y * 2 // 3, 73 + y // 2, 118 + y // 4)] * w for y in range(h)]
+    for y in range(32, 120):
+        for x in range(90, 185):
+            if (x - 138) ** 2 + (y - 80) ** 2 < 39 ** 2:
+                pixels[y][x] = (255, 239, 196)
+    for x in range(w):
+        for depth, color in enumerate([(116, 164, 172), (63, 130, 147), (30, 95, 122), (21, 65, 91)]):
+            line = 141 + depth * 27 + int(20 * math.sin(x * .026 + depth * 1.9) + 5 * math.cos(x * .06))
+            for y in range(line, h):
+                pixels[y][x] = color
+    for center, top in [(10, 116), (43, 154), (197, 165), (229, 95), (80, 205), (154, 217)]:
+        for y in range(top, h):
+            d = y - top
+            radius = min(34, (d % 35 + d // 2) // 3)
+            for x in range(max(0, center - radius), min(w, center + radius + 1)):
+                pixels[y][x] = (10, 43, 64)
+    rows = b"".join(b"\0" + bytes(v for pixel in row for v in pixel) for row in pixels)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 

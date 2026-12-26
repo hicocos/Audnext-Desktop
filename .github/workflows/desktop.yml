@@ -32,6 +32,11 @@ jobs:
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Preview-macOS
+          path: build/previews/*.png
+          retention-days: 7
       - run: ditto -c -k --keepParent build/macos/Audnext.app build/macos/Audnext-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -47,6 +52,11 @@ jobs:
       - run: ./apps/windows/build.ps1 -Smoke
       - run: python tests/site_smoke.py build/windows/Audnext.exe
       - run: python tests/site_smoke.py build/windows/Audnext.exe --downloads
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Preview-Windows
+          path: build/previews/*.png
+          retention-days: 7
       - run: cargo test --locked --release -p audnext-desktop --lib audio::output::tests -- --nocapture
       - run: cargo run --locked --release -p audnext-desktop --example shelf_bench
       - uses: actions/upload-artifact@v4

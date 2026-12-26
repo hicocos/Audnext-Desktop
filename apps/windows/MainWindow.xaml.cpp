@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <filesystem>
+#include <fstream>
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -106,7 +108,8 @@ MainWindow::MainWindow() {
     if (smoke_) {
         openBrowser(true);
     } else if (offlineSmoke_) {
-        openOffline();
+        if (!GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", nullptr, 0)) ExitProcess(63);
+        snapshot(L"login");
     } else if (siteSmoke_ || downloadSmoke_) {
         wchar_t port[6]{};
         auto length = GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", port, 6);
@@ -467,9 +470,39 @@ void MainWindow::display(Request const& job, Result const& result) {
                 (offlineSmoke_ && (job.section != AUD_DOWNLOADS || rows_[0].subtitle.find("已下载") == std::string::npos)))
                 ExitProcess(60);
             BookList().SelectedIndex(0);
-            openAlbum();
+            if (offlineSmoke_ && job.query.empty()) SearchBox().Text(L"森林");
+            else if (offlineSmoke_) snapshot(L"shelf");
+            else openAlbum();
         }
     }
+}
+
+// No screen access. Render only the isolated offline fixture's own XAML.
+winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
+    auto lifetime = get_strong();
+    wchar_t directory[MAX_PATH]{};
+    auto size = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
+    if (offlineSmoke_ && size && size < MAX_PATH) {
+        try {
+            winrt::apartment_context ui;
+            co_await winrt::resume_after(std::chrono::milliseconds(400));
+            co_await ui;
+            Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
+            co_await bitmap.RenderAsync(Root());
+            auto buffer = co_await bitmap.GetPixelsAsync();
+            auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buffer);
+            std::vector<uint8_t> pixels(buffer.Length());
+            reader.ReadBytes(pixels);
+            std::ofstream file(std::filesystem::path(directory) / (name + L".bgra"), std::ios::binary);
+            file << bitmap.PixelWidth() << " " << bitmap.PixelHeight() << "\n";
+            file.write(reinterpret_cast<char const*>(pixels.data()), pixels.size());
+        } catch (winrt::hresult_error const&) {
+            // Some headless machines have no renderer. Keep the interaction assertions.
+        }
+    }
+    if (name == L"login") openOffline();
+    else if (name == L"shelf") openAlbum();
+    else leaveAlbum();
 }
 
 void MainWindow::checkOnline() {

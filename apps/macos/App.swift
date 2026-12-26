@@ -41,6 +41,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private var offline = false
     private var transfers: Task<Void, Never>?
     private var transitioning = false
+    private var disconnecting = false
+    private var disconnected = false
     private let verifySite = CommandLine.arguments.contains("--site-smoke")
     private let verifyDownload = CommandLine.arguments.contains("--download-smoke")
     private let verifyOffline = CommandLine.arguments.contains("--offline-smoke")
@@ -116,7 +118,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         NSApp.activate(ignoringOtherApps: true)
         mark("main_to_window")
         if verifyOffline {
-            local.performClick(nil)
+            guard ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"] != nil else { exit(EXIT_FAILURE) }
+            snapshot(window, "login") { [weak self] in self?.local.performClick(nil) }
         } else if verifySite || verifyDownload {
             guard let raw = ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"],
                   let port = UInt16(raw), port > 0 else { exit(EXIT_FAILURE) }
@@ -130,17 +133,24 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if disconnected { return .terminateNow }
+        if disconnecting { return .terminateCancel }
         request?.cancel()
         transfers?.cancel()
         syncButton.reset()
         cancelImages()
         panel?.cancelTasks()
         guard panel != nil || transitioning || (!browser.isHidden && !demo) else { return .terminateNow }
+        // Keep the main queue running while the actor stops playback and closes
+        // the session. A nested AppKit termination loop can block that same queue.
+        disconnecting = true
+        window.orderOut(nil)
         Task {
             await shelf.disconnect()
-            sender.reply(toApplicationShouldTerminate: true)
+            disconnected = true
+            sender.terminate(nil)
         }
-        return .terminateLater
+        return .terminateCancel
     }
 
     private func installMenu() {
@@ -607,7 +617,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                               !verifyOffline || (section == 3 && books[0].subtitle.contains("已下载"))
                         else { exit(EXIT_FAILURE) }
                         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-                        openAlbum()
+                        if verifyOffline && search.stringValue.isEmpty {
+                            search.stringValue = "森林"
+                            controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+                        } else if verifyOffline {
+                            snapshot(window, "shelf") { [weak self] in self?.openAlbum() }
+                        } else { openAlbum() }
                     }
                 } else if !demo && !offline && !verifySite {
                     monitorDownloads(section == 3, query: query, index: index)
@@ -741,5 +756,21 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             openAlbum()
         default: exit(EXIT_FAILURE)
         }
+    }
+}
+
+// Only the isolated offline smoke run opts into rendering its own test views.
+@MainActor
+func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
+    guard CommandLine.arguments.contains("--offline-smoke"),
+          let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
+          let window, let view = window.contentView else { then(); return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+        defer { then() }
+        window.displayIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
     }
 }

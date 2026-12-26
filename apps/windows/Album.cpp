@@ -435,7 +435,8 @@ void MainWindow::checkPlayer(AudStatus value) {
     } else if (playerStep_ == 3 && value.state == 2 && value.position >= 8000 && value.audible > frames_) {
         if (!Artwork().Source()) ExitProcess(52);
         ++playerStep_;
-        leaveAlbum();
+        if (offlineSmoke_) snapshot(L"player");
+        else leaveAlbum();
     }
 }
 }

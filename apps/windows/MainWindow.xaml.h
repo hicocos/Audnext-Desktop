@@ -66,6 +66,7 @@ private:
     void favorite();
     void display(Request const& job, Result const& result);
     void checkOnline();
+    winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
     void changeProgress(Action action, int32_t choice = 0);
     void displayProgress(Result const& result);

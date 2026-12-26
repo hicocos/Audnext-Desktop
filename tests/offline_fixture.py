@@ -1,14 +1,42 @@
 """Exercise downloads with synthetic PCM and an isolated, temporary application directory."""
 import ctypes as c
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import os
 import re
 import sqlite3
+import struct
 import subprocess
 import time
 import wave
+import zlib
+
+
+def save_previews(folder, output):
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("login", "shelf", "player"):
+        png = folder / (name + ".png")
+        raw = folder / (name + ".bgra")
+        if png.is_file():
+            data = png.read_bytes()
+        elif raw.is_file():
+            header, pixels = raw.read_bytes().split(b"\n", 1)
+            width, height = map(int, header.split())
+            assert len(pixels) == width * height * 4
+            rgb = bytearray(width * height * 3)
+            rgb[0::3], rgb[1::3], rgb[2::3] = pixels[2::4], pixels[1::4], pixels[0::4]
+            rows = b"".join(b"\0" + rgb[y:y + width * 3] for y in range(0, len(rgb), width * 3))
+
+            def chunk(tag, content):
+                return struct.pack(">I", len(content)) + tag + content + struct.pack(">I", zlib.crc32(tag + content))
+
+            data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        else:
+            continue
+        (output / (name + ".png")).write_bytes(data)
 
 
 def respond(h, path, item, media):
@@ -71,13 +99,19 @@ def run(program, folder, server, env, item, media):
         assert server.releases and server.synchronized
     else:
         env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
-        subprocess.run([program, "--download-smoke"], env=env, check=True, timeout=60)
+        try:
+            subprocess.run([program, "--download-smoke"], env=env, check=True, timeout=60)
+        finally:
+            print("Test login, file ranges, sessions, closes, sign-outs:",
+                  server.logins, len(server.parts), server.starts, server.closes, server.logouts, flush=True)
         assert server.logins == server.logouts == server.starts == server.closes == 1
         assert len(list(folder.rglob("*.audio"))) == 2
         before = server.requests
+        env["AUDNEXT_TEST_RENDER"] = str(folder)
         subprocess.run([program, "--offline-smoke"], env=env, check=True, timeout=60)
         assert server.requests == before, "offline UI made a network request"
         assert not server.ranges and not server.seeks
+        save_previews(folder, Path("build/previews"))
         print("Window download, application restart, offline search, playback and seek passed")
     assert not server.failed and server.parts and 480 in server.images
 
