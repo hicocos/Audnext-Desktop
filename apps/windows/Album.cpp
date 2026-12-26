@@ -40,7 +40,7 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
 }
 
 void MainWindow::loadCover(uint32_t row, uint64_t serial) {
-    if (serial != serial_ || row >= rows_.size() || row >= covers_.size() || covers_[row].Source()) return;
+    if (people_ || serial != serial_ || row >= rows_.size() || row >= covers_.size() || covers_[row].Source()) return;
     Request job;
     job.action = Action::Thumbnail;
     job.serial = serial;
@@ -139,14 +139,22 @@ void MainWindow::addRows(int selection) {
             Image cover;
             cover.Width(grid_ ? 124 : 54);
             cover.Height(grid_ ? 152 : 64);
-            cover.Loaded([weak = get_weak(), serial = serial_, i](auto&&, auto&&) {
-                if (auto window = weak.get()) window->loadCover(i, serial);
+            cover.Loaded([weak = get_weak(), i](auto&& sender, auto&&) {
+                if (auto window = weak.get(); window && i<window->covers_.size() && window->covers_[i]==sender)
+                    window->loadCover(i, window->serial_);
             });
             Border frame;
             frame.CornerRadius({8,8,8,8});
             frame.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{24,84,145,164}));
             Grid layers;
             auto blank = bookplate(row.id, name, grid_);
+            if (people_) {
+                blank.Children().Clear();
+                FontIcon icon;
+                icon.Glyph(people_==256 ? L"\uE77B" : L"\uE720");
+                icon.Foreground(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{255,255,255,255}));
+                blank.Children().Append(icon);
+            }
             // The image can still be decoding after its bytes arrive.
             // Retain the bookplate until WinUI can actually paint the cover.
             cover.ImageOpened([placeholder=winrt::make_weak(blank)](auto&&,auto&&) {
@@ -453,8 +461,9 @@ void MainWindow::setupPlayback() {
 
 void MainWindow::openAlbum() {
     auto row = selectedBook();
-    if (busy_ || demo_ || row < 0 || static_cast<size_t>(row) >= rows_.size()) return;
-    openBook(rows_[row].id,false);
+    if (busy_ || demo_ || !ReloadButton().IsEnabled() || row < 0 || static_cast<size_t>(row) >= rows_.size()) return;
+    if (people_) requestPanel("search.works", rows_[row].id);
+    else openBook(rows_[row].id,false);
 }
 
 void MainWindow::resetAlbum() {
@@ -484,7 +493,7 @@ void MainWindow::leaveAlbum() {
     resetAlbum();
     BrowserView().Visibility(Visibility::Visible);
     renderTransport();
-    request(index_);
+    request(index_,false,false,32,true);
 }
 
 void MainWindow::displayAlbum(Result const& result) {

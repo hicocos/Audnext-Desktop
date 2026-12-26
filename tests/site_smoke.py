@@ -222,6 +222,12 @@ class Fixture(BaseHTTPRequestHandler):
             assert self.command == "DELETE" and state.saved
             state.saved = False
             return self.reply(204)
+        if path == "discovery/entities":
+            assert query["kind"] in (["authors"], ["narrators"])
+            assert query["limit"] == ["24"] and query["include_total"] == ["true"]
+            assert query["library_id"] == [OTHER] and query["q"] == ["林"]
+            return self.reply(200, {"items":[{"entity_id": ITEM, "name": "林舟", "item_count": 4}],
+                                    "next_cursor": None, "current_page": 1, "total_pages": 1})
         assert self.command == "GET" and query["limit"] == (["24"] if path == "items" else ["50"])
         if path == "items":
             assert query["include_total"] == ["true"]
@@ -322,6 +328,22 @@ def smoke_library(library, origin):
             recent = method("page_recent_sort", num, ptr)
             if attempt == 0:
                 assert json.loads(panel(reader, b"library.select", OTHER.encode(), b"", 0))["navigate"] == "library"
+                token = method("page_token", c.c_uint64, ptr)
+                first = browse(reader, 2, "林".encode(), 0, 256)
+                assert first and method("page_people", num, ptr)(first) == 256 and title(first,0).decode() == "林舟"
+                assert not json.loads(panel(reader, b"search.history", b"", b"", 0))["rows"][0]["actions"]
+                repeated = browse(reader, 2, "林".encode(), 0, 256 | 1024)
+                assert repeated and token(first) and token(first) == token(repeated)
+                free_page(repeated)
+                changed = browse(reader, 2, "林".encode(), 0, 512)
+                assert changed and token(first) != token(changed)
+                free_page(changed)
+                free_page(first)
+                commands = json.loads(panel(reader, b"search.history", b"", b"", 0))["rows"][0]["actions"]
+                choice = json.loads(panel(reader, b"search.choose", commands[0]["key"].encode(), b"", 0))
+                assert choice["navigate"] == "search" and choice["note"] == "林" and choice["value"] == 256
+                assert panel(reader, b"search.remove", commands[1]["key"].encode(), b"", 0)
+                assert not panel(reader, b"search.choose", commands[0]["key"].encode(), b"", 0)
                 for i in [0, 1]:
                     p = browse(reader, 2, "森林".encode(), i, 64 | 17 if i == 0 else 32 | 1)
                     assert p and recent(p) and scoped(p).decode() == "声音书房", error(reader)

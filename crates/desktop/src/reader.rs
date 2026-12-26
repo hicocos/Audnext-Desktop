@@ -16,6 +16,7 @@ mod library;
 mod membership;
 mod panels;
 mod preferences;
+mod search;
 pub(crate) mod sequence;
 mod signin;
 mod subtitles;
@@ -276,6 +277,12 @@ impl Reader {
             self.session = None;
         }
         self.browse.recent = recent;
+        if result
+            .as_ref()
+            .is_err_and(|e| audnext_site::download::denied(e))
+        {
+            self.browse.clear_pages();
+        }
         self.supports_tracks = tracks;
         self.discard_expired();
         result
@@ -478,6 +485,7 @@ impl Reader {
         self.edition = None;
         self.selected = None;
         self.pages.items.clear();
+        self.browse.token = 0;
         self.captions = None;
         let query = query.trim();
         self.pages.visible.clear();
@@ -485,6 +493,7 @@ impl Reader {
             self.pages = Pages::default();
         }
         if section == Section::Downloads {
+            self.browse.options = 0;
             let books = self
                 .downloads
                 .as_ref()
@@ -492,12 +501,16 @@ impl Reader {
                 .catalog
                 .list(query, index, PAGE_SIZE)?;
             self.pages.loaded(section, query, index, &books)?;
+            if options & search::SUBMIT != 0 {
+                self.remember_query();
+            }
             return Ok(books);
         }
         if self.offline {
             return Err("离线模式只能查看本机下载");
         }
         if query.contains("://") {
+            self.browse.options = 0;
             if section != Section::Catalog || index != 0 {
                 return Err(INVALID_PAGE);
             }
@@ -566,9 +579,18 @@ impl Reader {
             }
         };
         self.pages.loaded(section, query, index, &books)?;
+        if options & search::SUBMIT != 0 {
+            self.remember_query();
+        }
         Ok(books)
     }
 
+    pub fn page_token(&self) -> u64 {
+        self.browse.token
+    }
+    pub fn people_scope(&self) -> u32 {
+        self.browse.options & search::PEOPLE
+    }
     pub fn loaded_index(&self) -> u32 {
         self.pages.index as u32
     }
@@ -598,6 +620,12 @@ impl Reader {
         let panel_selection = self.discovery.next.take() == Some(id);
         if !panel_selection && !self.pages.items.iter().any(|(v, _)| *v == id) {
             return Err(INVALID_PAGE);
+        }
+        if !panel_selection {
+            if self.people_scope() != 0 {
+                return Err(INVALID_PAGE);
+            }
+            self.remember_query();
         }
         self.selected = None;
         if !panel_selection

@@ -225,6 +225,9 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         if (p.navigate == "captions.cleared") closeCaptions();
     } else if (p.navigate == "releases") {
         Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(L"https://github.com/hicocos/Audnext-Desktop/releases"));
+    } else if (p.navigate == "search") {
+        closeLibrary();
+        changeSearch(static_cast<uint32_t>(p.value),winrt::to_hstring(p.note),true);
     } else if (p.navigate == "library") {
         closeLibrary();
         ScopeLabel().Text(winrt::to_hstring(p.title));

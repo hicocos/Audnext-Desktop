@@ -1,43 +1,82 @@
-//! Short-lived first pages belong to one login only.
+//! A short-lived catalog cache belongs to one signed-in reader and library.
+//! Cursors stay opaque. Only an identical page can reuse the native view.
 use super::*;
-use std::time::Instant;
-struct First {
-    when: Instant,
+use std::{
+    collections::VecDeque,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Instant,
+};
+
+const AGE: Duration = Duration::from_secs(30);
+const MAX_PAGES: usize = 8;
+static NEXT_PAGE: AtomicU64 = AtomicU64::new(1);
+
+#[derive(PartialEq, Eq)]
+struct Key {
     section: Section,
     options: u32,
+    query: String,
+    cursor: Option<String>,
+}
+impl Key {
+    fn first(section: Section) -> Self {
+        Self {
+            section,
+            options: 0,
+            query: String::new(),
+            cursor: None,
+        }
+    }
+}
+struct Cached {
+    when: Instant,
+    key: Key,
     books: Books,
+    token: u64,
 }
 #[derive(Default)]
 pub(super) struct Browse {
-    first: Vec<First>,
+    pages: VecDeque<Cached>,
     pub options: u32,
     pub selected: Option<audnext_site::Library>,
     pub counts: String,
     pub recent: bool,
     pub remember_home: bool,
+    pub token: u64,
 }
 impl Browse {
     pub fn clear_pages(&mut self) {
-        self.first.clear()
+        self.pages.clear();
+        self.token = 0;
     }
-    fn get(&self, section: Section, options: u32) -> Option<Books> {
-        self.first
+    fn get(&self, key: &Key) -> Option<&Cached> {
+        self.pages
             .iter()
-            .find(|p| {
-                p.section == section
-                    && p.options == options
-                    && p.when.elapsed() < Duration::from_secs(30)
-            })
-            .map(|p| p.books.clone())
+            .find(|p| p.key == *key && p.when.elapsed() < AGE)
     }
-    fn set(&mut self, section: Section, options: u32, books: &Books) {
-        self.first.retain(|p| p.section != section);
-        self.first.push(First {
+    fn set(&mut self, key: Key, books: &Books) -> u64 {
+        self.pages
+            .retain(|p| p.key != key && p.when.elapsed() < AGE);
+        // A server can return very long metadata. Keep a hard bound on the
+        // extra copies retained by the navigation cache.
+        if books
+            .items
+            .iter()
+            .map(|b| b.title.len() + b.subtitle.len())
+            .sum::<usize>()
+            > 512 * 1024
+        {
+            return 0;
+        }
+        let token = NEXT_PAGE.fetch_add(1, Ordering::Relaxed);
+        self.pages.push_front(Cached {
             when: Instant::now(),
-            section,
-            options,
+            key,
             books: books.clone(),
-        })
+            token,
+        });
+        self.pages.truncate(MAX_PAGES);
+        token
     }
 }
 // Relevance is specific to keyword searches. Keep the ordinary browsing
@@ -53,7 +92,7 @@ fn order(saved: &str, search: bool, recent: bool) -> u32 {
 }
 
 impl Reader {
-    fn home_scope(&self) -> String {
+    pub(super) fn home_scope(&self) -> String {
         self.browse
             .selected
             .as_ref()
@@ -64,7 +103,7 @@ impl Reader {
         let mut preview = panels::Panel::default();
         if !self.offline
             && self.browse.remember_home
-            && self.browse.get(Section::Home, 0).is_none()
+            && self.browse.get(&Key::first(Section::Home)).is_none()
             && let Some((counts, titles)) = self
                 .artwork
                 .as_ref()
@@ -106,7 +145,13 @@ impl Reader {
         options: u32,
     ) -> Result<Books> {
         let filter = if section == Section::Catalog {
-            if options & 96 != 0 {
+            if options & super::search::PEOPLE != 0 {
+                let mode = options & super::search::PEOPLE;
+                if mode == super::search::PEOPLE {
+                    return Err(INVALID_PAGE);
+                }
+                mode
+            } else if options & 96 != 0 {
                 options & 3 | self.preferred_order(query, options, index)?
             } else {
                 options & 23
@@ -119,17 +164,28 @@ impl Reader {
             return Err(INVALID_PAGE);
         }
         self.browse.options = filter;
-        let reusable = query.is_empty() && index == 0;
-        if reusable
-            && !fresh
-            && let Some(page) = self.browse.get(section, filter)
-        {
-            return Ok(page);
-        }
         let cursor = self.pages.cursor(section, query, index)?.map(str::to_owned);
+        let key = Key {
+            section,
+            options: filter,
+            query: query.to_owned(),
+            cursor,
+        };
+        if !fresh && let Some(cached) = self.browse.get(&key) {
+            let books = cached.books.clone();
+            self.browse.token = cached.token;
+            return Ok(books);
+        }
+        if fresh && index == 0 {
+            self.browse.pages.retain(|p| p.key.section != section);
+        }
         let result = if section == Section::Home {
             let cached = (!fresh)
-                .then(|| self.browse.get(Section::Listening, 0))
+                .then(|| {
+                    self.browse
+                        .get(&Key::first(Section::Listening))
+                        .map(|p| p.books.clone())
+                })
                 .flatten();
             let ((home, counts), continue_page) = self.online(async |s| {
                 // Early installations without the public site description only
@@ -143,6 +199,7 @@ impl Reader {
                         None,
                     ));
                 }
+                let fetched = cached.is_none();
                 let recent = if let Some(page) = cached {
                     page
                 } else {
@@ -156,7 +213,7 @@ impl Reader {
                     ),
                     Err(e) => return Err(e),
                 };
-                Ok((data, Some(recent)))
+                Ok((data, fetched.then_some(recent)))
             })?;
             if self.browse.remember_home
                 && let Some(c) = &self.artwork
@@ -179,9 +236,31 @@ impl Reader {
             }
             self.browse.counts = counts;
             if let Some(recent) = continue_page {
-                self.browse.set(Section::Listening, 0, &recent);
+                self.browse.set(Key::first(Section::Listening), &recent);
             }
             Ok(home)
+        } else if let Some(kind) = super::search::people_kind(filter) {
+            self.online(async |s| {
+                let page = s
+                    .people(kind, query, key.cursor.as_deref().unwrap_or_default())
+                    .await?;
+                Ok(Books {
+                    items: page
+                        .items
+                        .into_iter()
+                        .map(|e| audnext_site::Book {
+                            id: e.entity_id,
+                            title: e.name,
+                            subtitle: format!("{} 本作品", e.item_count),
+                            favorite: None,
+                            resume: None,
+                            cover: None,
+                        })
+                        .collect(),
+                    next: page.next,
+                    numbers: page.numbers,
+                })
+            })
         } else {
             self.online(async |s| {
                 let limit = if section == Section::Catalog {
@@ -189,14 +268,12 @@ impl Reader {
                 } else {
                     PAGE_SIZE
                 };
-                s.filtered(section, query, cursor.as_deref(), limit, filter)
+                s.filtered(section, query, key.cursor.as_deref(), limit, filter)
                     .await
             })
         };
-        if let Ok(books) = &result
-            && reusable
-        {
-            self.browse.set(section, filter, books)
+        if let Ok(books) = &result {
+            self.browse.token = self.browse.set(key, books);
         }
         if result.is_err() {
             self.browse.clear_pages()
@@ -217,6 +294,9 @@ impl Reader {
         })
     }
     pub fn grid_layout(&self) -> bool {
+        if self.browse.options & super::search::PEOPLE != 0 && self.layout_section() == Ok(2) {
+            return false;
+        }
         let Ok(section) = self.layout_section() else {
             return false;
         };

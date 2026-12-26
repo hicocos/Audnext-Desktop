@@ -186,8 +186,15 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="我的书架" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
-                    <TextBox x:Name="SearchBox" Grid.Column="1" VerticalAlignment="Center" MaxLength="3000" PlaceholderText="搜索书名、作者或演播者"
-                             AutomationProperties.Name="搜索书名、作者或演播者"/>
+                    <Grid Grid.Column="1" ColumnSpacing="4">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="SearchBox" VerticalAlignment="Center" MaxLength="3000" PlaceholderText="搜索书名、作者或演播者"
+                                 AutomationProperties.Name="搜索书名、作者或演播者"/>
+                        <Button x:Name="SearchHistory" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Padding="8"
+                                AutomationProperties.Name="最近搜索" ToolTipService.ToolTip="最近搜索">
+                            <FontIcon Glyph="&#xE81C;" FontSize="16"/>
+                        </Button>
+                    </Grid>
                     <Button x:Name="TransferButton" Content="下载管理" Visibility="Collapsed" Grid.Column="2" VerticalAlignment="Center"
                             ToolTipService.ToolTip="暂停、续传、优先下载和更新离线许可"/>
                     <Button x:Name="FilterButton" Content="筛选" VerticalAlignment="Center" Grid.Column="2">
@@ -220,12 +227,24 @@
                         </StackPanel>
                     </Button>
                 </Grid>
-                <StackPanel Grid.Row="1" x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>
-                    <ToggleButton x:Name="ByRelevance" Content="相关度" Visibility="Collapsed"/>
-                    <ToggleButton x:Name="ByTitle" Content="书名"/>
-                    <ToggleButton x:Name="ByRecent" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
-                </StackPanel>
+                <ScrollViewer Grid.Row="1" x:Name="CatalogBar" Visibility="Collapsed"
+                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                              HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="18">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <ToggleButton x:Name="FindBooks" Content="书目"/>
+                            <ToggleButton x:Name="FindAuthors" Content="作者"/>
+                            <ToggleButton x:Name="FindNarrators" Content="演播者"/>
+                            <ToggleButton x:Name="FindLocal" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                        </StackPanel>
+                        <StackPanel x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>
+                            <ToggleButton x:Name="ByRelevance" Content="相关度" Visibility="Collapsed"/>
+                            <ToggleButton x:Name="ByTitle" Content="书名"/>
+                            <ToggleButton x:Name="ByRecent" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
                 <Border Grid.Row="1" x:Name="ContinuePanel" CornerRadius="14" Visibility="Collapsed" Padding="20,15">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.8">

@@ -15,6 +15,8 @@ struct Row {
 }
 #[derive(Default)]
 struct CatalogMeta {
+    token: u64,
+    people: u32,
     index: u32,
     order: u32,
 }
@@ -367,6 +369,8 @@ unsafe extern "C" fn aud_reader_browse(
                 r.has_recent_sort(),
                 r.grid_layout(),
                 CatalogMeta {
+                    token: r.page_token(),
+                    people: r.people_scope(),
                     index: r.loaded_index(),
                     order: r.catalog_order(),
                 },
@@ -881,4 +885,13 @@ extern "C" fn aud_page_index(p: Option<&Page>) -> u32 {
 #[unsafe(no_mangle)]
 extern "C" fn aud_page_order(p: Option<&Page>) -> u32 {
     p.map_or(0, |v| v.6.order)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_token(p: Option<&Page>) -> u64 {
+    p.map_or(0, |p| p.6.token)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_people(p: Option<&Page>) -> u32 {
+    p.map_or(0, |p| p.6.people)
 }

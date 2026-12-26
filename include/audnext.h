@@ -81,6 +81,8 @@ int32_t aud_reader_download(AudReader *reader, int32_t action);
 // 4 title order, 8 bypass first-page cache, 16 newest first (when supported).
 // 32 use saved order, 64 save explicit order on catalog page zero (0 relevance).
 // For other callers omitting both flags preserves explicit ordering.
+// 256 authors or 512 narrators instead of books. 1024 records an intentional
+// search submission in the local history when the owner has enabled it.
 AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 // Snapshot metadata remains valid until this page is freed.
@@ -89,6 +91,8 @@ const char *aud_page_counts(const AudPage *page);
 int32_t aud_reader_track_support(const AudReader *reader);
 int32_t aud_page_recent_sort(const AudPage *page);
 uint32_t aud_page_index(const AudPage *page); // actual zero-based cursor index
+uint64_t aud_page_token(const AudPage *page); // Same nonzero value = identical cached page
+uint32_t aud_page_people(const AudPage *page); // 0 books, 256 authors, 512 narrators
 uint32_t aud_page_order(const AudPage *page); // 0 relevance, 4 title, 16 recent
 int32_t aud_page_grid(const AudPage *page); // Current profile and section, 0 list / 1 covers
 int32_t aud_page_progress(const AudPage *page, uint32_t index); // 0..10000 or -1

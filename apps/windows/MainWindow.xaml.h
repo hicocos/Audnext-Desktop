@@ -25,6 +25,7 @@ private:
         std::string operation;
         std::wstring path;
         bool editing{};
+        bool preserve{};
         int32_t command{};
         int64_t at{}, end{};
         bool probe{};
@@ -79,7 +80,8 @@ private:
         std::string origin;
         bool more{};
         bool recentSort{};
-        uint32_t catalogOrder{}, pageIndex{};
+        uint32_t catalogOrder{}, pageIndex{}, people{};
+        uint64_t pageToken{};
         bool grid{};
         bool tracks{};
         std::string library, counts;
@@ -118,7 +120,12 @@ private:
     void logout();
     void showLogin(hstring const& message);
     void openBrowser(bool demo, bool offline = false);
-    void request(uint32_t index, bool editing = false, bool fresh = false, uint32_t order = 32);
+    void request(uint32_t index, bool editing = false, bool fresh = false, uint32_t order = 32, bool preserve = false);
+    void changeSearch(uint32_t mode, hstring const& term, bool submit);
+    void searchControls();
+    uint32_t searchMode_{};
+    uint32_t people_{};
+    uint64_t pageToken_{};
     int currentSection();
     void selectSection(int section);
     uint32_t filters_{};
@@ -126,6 +133,7 @@ private:
     std::optional<Row> featured_;
     void openBook(std::string const& item, bool autoplay);
     void presentHome(Result const& data);
+    void loadFeatured();
     void setupShelf();
     void clearPage();
     void selectionChanged();
