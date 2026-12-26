@@ -236,8 +236,10 @@ impl Player {
                 f.stop = true;
                 f.clear_pcm();
             }
-            if let Ok(Err(CLOSE_FAILED)) = task.join() {
-                return Err(CLOSE_FAILED);
+            match task.join() {
+                Ok(Err(e @ (CLOSE_FAILED | crate::progress::DISK))) => return Err(e),
+                Err(_) => return Err("播放线程异常退出，未能确认进度"),
+                _ => {}
             }
         }
         Ok(())
@@ -299,6 +301,7 @@ fn play(c: Connection, edition: Edition, at: i64, probe: bool, log: Log) -> Resu
         }
     };
     let mut engine = Engine {
+        branch: first.session.branch_id,
         journal,
         c: c.clone(),
         id,
@@ -319,6 +322,7 @@ fn play(c: Connection, edition: Edition, at: i64, probe: bool, log: Log) -> Resu
 }
 
 struct Engine {
+    branch: Uuid,
     journal: Journal,
     c: Connection,
     id: Uuid,
@@ -350,6 +354,7 @@ impl Engine {
     }
     fn bind(&mut self, lease: &Lease) -> Result<()> {
         if lease.session_id != self.id
+            || lease.branch_id != self.branch
             || lease.device_id != self.device
             || lease.item_id != self.edition.item
             || lease.media_version_id != self.edition.layout.media_version_id

@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn speed_changes_duration_without_transposing_speech() {
         let rate = 24000;
-        for speed in [50, 75, 100, 125, 150, 175, 200, 250, 300] {
+        for speed in (50..=300).step_by(25) {
             let mut s = Stretch::new(rate).unwrap();
             let mut out = Vec::new();
             let mut input = Vec::new();

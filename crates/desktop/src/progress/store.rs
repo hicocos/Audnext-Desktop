@@ -70,8 +70,11 @@ pub(super) fn verify(body: &str, receipt: &Value) -> Result<()> {
         return Err(BAD_RECEIPT);
     }
     match receipt["outcome"].as_str() {
-        Some("applied" | "history_only") => {
-            revision(&receipt["next_base_revision"])?;
+        Some("applied" | "history_only") if receipt["conflict_id"].is_null() => {
+            let next = revision(&receipt["next_base_revision"])?;
+            if receipt["outcome"] == "applied" && next != revision(&batch["base_revision"])? + 1 {
+                return Err(BAD_RECEIPT);
+            }
         }
         Some("conflict_pending") if receipt.get("next_base_revision") == Some(&Value::Null) => {
             uuid(&receipt["conflict_id"])?;

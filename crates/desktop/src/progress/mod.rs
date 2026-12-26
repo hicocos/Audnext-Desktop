@@ -2,12 +2,18 @@
 //! callback, batched locally, and sent by a separate, serialized worker.
 mod journal;
 mod store;
+#[cfg(test)]
+mod tests;
 use audnext_site::{Result, Session, media::Lease, sync};
 pub(crate) use journal::{Action, Journal, Mark};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -15,7 +21,7 @@ use store::{Branch, Store, parse};
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
-const DISK: &str = "无法读写本机收听记录";
+pub(crate) const DISK: &str = "无法读写本机收听记录";
 const BAD: &str = "同步响应不符合当前账号或书目";
 type Account = Arc<tokio::sync::Mutex<Session>>;
 
@@ -32,6 +38,7 @@ enum Signal {
     Quit,
 }
 pub(crate) struct Service {
+    closing: Arc<AtomicBool>,
     pub log: Log,
     worker: Option<thread::JoinHandle<()>>,
     labels: Arc<Mutex<HashMap<Uuid, String>>>,
@@ -53,6 +60,7 @@ fn token(key: &str, snapshot: &str) -> u64 {
 }
 
 struct Worker {
+    closing: Arc<AtomicBool>,
     rt: Handle,
     session: Account,
     store: Store,
@@ -63,7 +71,7 @@ struct Worker {
 impl Worker {
     fn run(mut self, rx: mpsc::Receiver<Signal>) {
         self.pump();
-        loop {
+        while !self.closing.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::from_secs(15)) {
                 Ok(Signal::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 Ok(Signal::Flush(done)) => {
@@ -87,6 +95,9 @@ impl Worker {
             return;
         };
         for b in branches {
+            if self.closing.load(Ordering::Acquire) {
+                return;
+            }
             if let Err(e) = self.transfer(&b) {
                 self.store.report(&b.key, e);
             }
@@ -100,6 +111,9 @@ impl Worker {
             return Ok(());
         }
         for _ in 0..16 {
+            if self.closing.load(Ordering::Acquire) {
+                return Ok(());
+            }
             let limit = if let Some(n) = self.limit {
                 n
             } else {
@@ -110,18 +124,30 @@ impl Worker {
             let Some(batch) = self.store.batch(b, limit)? else {
                 break;
             };
-            let receipt = self.call(async |s| {
-                if batch.recovery {
-                    if let Some(receipt) = s.receipt(batch.id).await? {
-                        return Ok(receipt);
-                    }
-                    if batch.expired {
-                        return Err(sync::ARCHIVED);
-                    }
-                    s.verify_playable(batch.item).await?;
+            // Release the session between requests. In particular a slow
+            // reconnect must not queue three network waits ahead of audio.
+            let saved = if batch.recovery {
+                self.call(async |s| s.receipt(batch.id).await)?
+            } else {
+                None
+            };
+            let receipt = if let Some(saved) = saved {
+                saved
+            } else {
+                if self.closing.load(Ordering::Acquire) {
+                    return Ok(());
                 }
-                s.submit(&batch.body).await
-            })?;
+                if batch.expired {
+                    return Err(sync::ARCHIVED);
+                }
+                if batch.recovery {
+                    self.call(async |s| s.verify_playable(batch.item).await)?;
+                }
+                if self.closing.load(Ordering::Acquire) {
+                    return Ok(());
+                }
+                self.call(async |s| s.submit(&batch.body).await)?
+            };
             self.store.accept(&batch, &receipt)?;
             if receipt["outcome"] == "conflict_pending" {
                 let id = receipt["conflict_id"]
@@ -202,7 +228,9 @@ impl Service {
         let store = Store::open(dir, (&identity.0, identity.1, identity.2))?;
         let (tx, rx) = mpsc::channel();
         let labels = Arc::new(Mutex::new(HashMap::new()));
+        let closing = Arc::new(AtomicBool::new(false));
         let worker = Worker {
+            closing: closing.clone(),
             rt,
             session,
             store: store.clone(),
@@ -214,6 +242,7 @@ impl Service {
             .spawn(move || worker.run(rx))
             .map_err(|_| DISK)?;
         Ok(Self {
+            closing,
             log: Log {
                 store,
                 tx,
@@ -267,6 +296,7 @@ impl Service {
         let snapshot: Option<String> = r.get(6).map_err(|_| DISK)?;
         let decision: Option<String> = r.get(7).map_err(|_| DISK)?;
         if conflict.is_some()
+            && (error.is_none() || error.as_deref() == Some(store::STALE))
             && decision.is_none()
             && let Some(snapshot) = snapshot
         {
@@ -330,6 +360,8 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        // Leave offline batches intact and skip already queued retry wakes.
+        self.closing.store(true, Ordering::Release);
         let _ = self.log.tx.send(Signal::Quit);
         if let Some(task) = self.worker.take() {
             let _ = task.join();

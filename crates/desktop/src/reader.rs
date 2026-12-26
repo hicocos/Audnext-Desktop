@@ -404,7 +404,7 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        self.player.take();
+        let _ = self.stop();
         self.sync.take();
         if let Some(session) = self
             .session

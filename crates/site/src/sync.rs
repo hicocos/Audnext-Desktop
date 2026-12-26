@@ -9,7 +9,7 @@ pub const CHANGED: &str = "进度已变化，请重新确认";
 
 impl Session {
     pub async fn sync_limit(&mut self) -> Result<usize> {
-        let me: Value = self.get("me", &[]).await?;
+        let me = self.sync_request("me", None, None).await?;
         let limit = me["limits"]["sync_batch"]
             .as_u64()
             .filter(|n| *n > 0)
