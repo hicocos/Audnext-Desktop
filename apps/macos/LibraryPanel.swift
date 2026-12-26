@@ -81,14 +81,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         clear()
         let h = min(570, max(340, parent.contentLayoutRect.height - 76))
         sheet.setContentSize(NSSize(width: 672, height: h))
-        parent.beginSheet(sheet)
+        parent.beginSheet(sheet, completionHandler: nil)
         request(action, key: key, value: "", arg: arg)
     }
 
     func preview(_ parent: NSWindow) async throws {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
-        parent.beginSheet(sheet)
+        parent.beginSheet(sheet, completionHandler: nil)
         for op in ["inbox", "tools", "sound"] {
             let value = try await shelf.panel(op)
             guard !value.rows.isEmpty else { exit(93) }

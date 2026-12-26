@@ -153,6 +153,7 @@ impl Reader {
             }
             "sound" | "sound.select" | "sound.fast" => self.sound_tools(op, key, arg),
             op if op.starts_with("discover") => self.discover(op, key, value, arg),
+            op if op.starts_with("about") => self.about(op, key, arg),
             "tools" => self.reader_tools(),
             op if op == "lists" || op.starts_with("list.") => {
                 self.collection_panel(op, key, value, arg)
@@ -296,6 +297,21 @@ impl Reader {
             ..Entry::default()
         });
         p.actions.push(Cmd::new("本机足迹", "local.days").arg(30));
+        p.actions.push(Cmd::new("关于与更新", "about"));
+        let next = self.update_reminder();
+        if !next.is_empty() {
+            p.rows.insert(
+                0,
+                Entry {
+                    title: format!("有新版本 {next}"),
+                    actions: vec![
+                        Cmd::new("正式发布页", "about.open"),
+                        Cmd::new("稍后提醒", "about.later").key(next),
+                    ],
+                    ..Default::default()
+                },
+            );
+        }
         if !self.offline {
             p.actions.push(Cmd::new("发现好书", "discover"));
             let supported = self.online(async |s| Ok(s.rules().track_favorites))?;

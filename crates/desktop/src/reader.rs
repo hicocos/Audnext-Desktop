@@ -1,4 +1,5 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
+mod about;
 mod browse;
 mod collections;
 mod discovery;

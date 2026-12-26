@@ -93,7 +93,7 @@ private:
     void showLogin(hstring const& message);
     void openBrowser(bool demo, bool offline = false);
     void request(uint32_t index, bool editing = false, bool fresh = false);
-    int currentSection() const;
+    int currentSection();
     void selectSection(int section);
     uint32_t filters_{};
     void clearPage();

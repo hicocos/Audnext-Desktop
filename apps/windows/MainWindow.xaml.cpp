@@ -368,7 +368,7 @@ void MainWindow::clearPage() {
     Status().Text(L"");
 }
 
-int MainWindow::currentSection() const {
+int MainWindow::currentSection() {
     int selected = Sections().SelectedIndex();
     return selected < 0 ? -1 : (selected + 4) % 5;
 }

@@ -58,6 +58,7 @@ impl Reader {
             if !announcement {
                 p.flags = i32::from(!body.is_empty() && self.preference(SEEN)? != token);
                 p.value = unread.into();
+                p.next = self.update_reminder();
                 p.title = match unread {
                     0 if p.flags != 0 => "消息 · 新公告".into(),
                     0 => "消息".into(),

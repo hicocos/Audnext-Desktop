@@ -6,6 +6,7 @@ pub mod inbox;
 pub mod lan;
 pub mod library;
 pub mod media;
+pub mod releases;
 mod session;
 pub mod skip;
 pub mod sync;

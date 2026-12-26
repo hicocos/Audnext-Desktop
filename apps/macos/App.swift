@@ -450,6 +450,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
         libraryTools.navigate = { [weak self] data in
             guard let self else { return }
+            if data.navigate == "releases", let url = URL(string: "https://github.com/hicocos/Audnext-Desktop/releases") {
+                NSWorkspace.shared.open(url)
+            }
             if data.navigate == "playing" { self.player.command(-3) }
             if data.navigate == "detail" {
                 self.panel?.cancelTasks()
@@ -1217,6 +1220,7 @@ extension ShelfWindow {
             while !Task.isCancelled {
                 if let data = try? await shelf.panel("badge", arg: reload),
                    !Task.isCancelled, let self {
+                    readingTools.title = data.next.isEmpty ? "我的收听" : "我的收听 · 更新"
                     bell.title = data.value > 0 ? data.title : (data.flags != 0 ? "新公告" : "消息")
                     bell.contentTintColor = (data.value > 0 || data.flags != 0) ? .systemRed : nil
                     bell.image = NSImage(systemSymbolName: (data.value > 0 || data.flags != 0) ? "bell.badge.fill" : "bell", accessibilityDescription: "消息中心")
