@@ -400,6 +400,7 @@ impl Manager {
             Some(v) if sync_valid(v) => self.catalog.branch_base(v)?,
             _ => None,
         };
+        let keep_local_bookmark = base.is_none() && position >= 0;
         if base.is_none() {
             lease = None;
         }
@@ -421,6 +422,7 @@ impl Manager {
                     lease = None;
                 }
                 if let Some(p) = bookmark.position
+                    && !keep_local_bookmark
                     && p.media_version_id == layout.media_version_id
                 {
                     let expected = crate::album::timeline(layout)?.position(p.book_ms);

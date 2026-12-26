@@ -42,4 +42,8 @@ if __name__ == "__main__":
         print("Testing", args[0], flush=True)
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
-            site_smoke.main(folder, library, build(folder, *args))
+            sample = build(folder, *args)
+            site_smoke.main(folder, library, sample)
+        if "manifest" not in sample:
+            with tempfile.TemporaryDirectory() as root:
+                site_smoke.main(Path(root), library, sample, downloads=True)

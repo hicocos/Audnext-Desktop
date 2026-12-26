@@ -46,7 +46,8 @@ def respond(h, path, item, media):
         state.releases += 1
         return h.reply(204)
     assert h.command == "GET"
-    data = state.pcm
+    data = state.download_data
+    mime = state.codec["mime"] if state.codec else "audio/wav"
     digest = hashlib.sha256(data).hexdigest()
     etag = '"' + digest + '"'
     if path == f"items/{item}/media-versions/{media.V}/download":
@@ -55,7 +56,7 @@ def respond(h, path, item, media):
         if state.fault == "unavailable":
             return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
         files = [{"resource_id": t, "track_ids": [t], "url": media.MEDIA + "downloads/" + t,
-                  "sha256": digest, "etag": etag, "content_type": "audio/wav", "length_bytes": len(data)}
+                  "sha256": digest, "etag": etag, "content_type": mime, "length_bytes": len(data)}
                  for t in [media.TRACK, media.TRACK2]]
         if state.fault == "cross-origin":
             files[0]["url"] = "https://invalid.example/audio"
@@ -73,7 +74,7 @@ def respond(h, path, item, media):
     if state.fault == "corrupt":
         payload = bytes([payload[0] ^ 1]) + payload[1:]
     h.send_response(206)
-    h.send_header("Content-Type", "audio/wav")
+    h.send_header("Content-Type", mime)
     h.send_header("Content-Length", str(len(payload)))
     h.send_header("ETag", etag if state.fault != "etag" else '"changed"')
     h.send_header("Content-Range", f"bytes {start}-{end}/{len(data) + (state.fault == 'range')}")
@@ -91,12 +92,13 @@ def run(program, folder, server, env, item, media):
         out.setsampwidth(2)
         out.setframerate(48000)
         out.writeframes(media.AUDIO[44:] * 2)
-    server.pcm = buffer.getvalue()
+    server.download_data = server.codec["data"] if server.codec else buffer.getvalue()
     server.parts, server.releases = [], 0
     if program.endswith(".so"):
         os.environ.update(env)
         check_api(c.CDLL(program), folder, server, item.encode(), media)
-        assert server.releases and server.synchronized
+        if not server.codec:
+            assert server.releases and server.synchronized
     else:
         env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
         try:
@@ -182,10 +184,29 @@ def check_api(lib, folder, server, item, media):
         value = info(client)
         assert value.state == state and not value.pending, (state, value.state, error(client))
         if state == 4:
-            assert value.bytes == value.total == 2 * len(server.pcm) and value.done == value.count == 2
+            assert value.bytes == value.total == 2 * len(server.download_data) and value.done == value.count == 2
 
     try:
         assert not offline(client)
+        if server.codec:
+            login()
+            select(False)
+            assert download(client, 1)
+            finish()
+            restart()
+            before = server.requests
+            assert offline(client)
+            select()
+            assert method("reader_speed", num, ptr, num)(client, 175)
+            assert play(client, 7400, 1)
+            wait(lambda: audio(client).position > 8300 or audio(client).state < 0)
+            assert audio(client).audible and audio(client).state == 2, error(client)
+            assert control(client, 3, 12000)
+            wait(lambda: audio(client).position > 12300)
+            assert control(client, 0, 0)
+            assert before == server.requests and server.ranges == 0
+            print("Verified local playback, variable speed, track transition and seek", server.codec["mime"])
+            return
         server.fault = "disabled"
         login()
         select(False)
@@ -222,7 +243,7 @@ def check_api(lib, folder, server, item, media):
         assert not list(folder.rglob("*.part"))
         assert read(3) == item
         assert info(client).count == info(client).done == 1
-        assert info(client).bytes == 2 * len(server.pcm)
+        assert info(client).bytes == 2 * len(server.download_data)
         select(False)
         assert not info(client).local and download(client, 4) and info(client).local
         assert play(client, 0, 1)
@@ -283,7 +304,7 @@ def check_api(lib, folder, server, item, media):
         finish()
         restart()
         target = next(folder.rglob(media.TRACK + ".audio"))
-        target.write_bytes(bytes([0]) + server.pcm[1:])
+        target.write_bytes(bytes([0]) + server.download_data[1:])
         assert offline(client)
         select()
         assert play(client, 0, 1)
@@ -294,7 +315,30 @@ def check_api(lib, folder, server, item, media):
         select()
         assert download(client, 1)
         finish()
-        assert target.read_bytes() == server.pcm
+        assert target.read_bytes() == server.download_data
+        restart()
+        # A sync deadline must never extend or shorten the media grant.
+        with sqlite3.connect(next(folder.glob("Audnext/Desktop/progress/*.sqlite3"))) as db:
+            db.execute("UPDATE downloads SET lease=json_set(lease,'$.sync_deadline_at','2000-01-01T00:00:00Z')")
+            previous = db.execute("SELECT count(*) FROM events").fetchone()
+        assert offline(client)
+        select()
+        assert info(client).state == 4
+        assert "进度仅保存在本机" in method("reader_download_text", text, ptr)(client).decode()
+        assert play(client, 4000, 1)
+        wait(lambda: audio(client).audible > 0)
+        assert control(client, 0, 0)
+        restart()
+        assert previous == db.execute("SELECT count(*) FROM events").fetchone()
+        assert 4000 <= db.execute("SELECT position FROM downloads").fetchone()[0] < 5000
+        db.close()
+        login()
+        select()
+        assert play(client, -1, 1)
+        wait(lambda: audio(client).audible > 0)
+        assert 4000 <= audio(client).position < 5500
+        assert control(client, 0, 0)
+        wait(lambda: progress(client, 1).state == 0)
         restart()
         with sqlite3.connect(next(folder.glob("Audnext/Desktop/progress/*.sqlite3"))) as db:
             db.execute("UPDATE downloads SET until=1")

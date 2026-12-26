@@ -81,7 +81,13 @@ def respond(h, path, query, body, item, device):
         for k, v in (headers or {}).items():
             h.send_header(k, v)
         h.end_headers()
-        h.wfile.write(content)
+        try:
+            h.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError):
+            # This negative case must reject the changed validator as soon as
+            # headers arrive. TLS may still be sending the intentionally bad body.
+            if not headers or headers.get("ETag") != '"changed"':
+                raise
 
     def key():
         key = uuid.UUID(h.headers["Idempotency-Key"])

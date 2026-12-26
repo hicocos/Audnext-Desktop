@@ -2,17 +2,17 @@
 
 [第一期架构、实测结果与未完成项](docs/phase-one.md)
 
-Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录、收藏、在听记录、书库检索、专辑详情、封面、在线音频播放、保留音调的倍速播放和跨设备进度同步。
+Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录、收藏、在听记录、书库检索、专辑详情、封面、在线音频播放、保留音调的倍速播放、跨设备进度同步、整本下载与离线收听。
 
 ## 登录自己的站点
 
 1. 启动应用，填写站点的 HTTPS 源地址、账号和密码，例如 `https://books.example.org`。地址可以带端口或末尾斜杠。请核实域名，勿填写 API 路径。
 2. 登录后默认显示「收藏」，按最近收藏时间排列。「在听」显示站点已确认的收听进度。「书库」可浏览当前账号有权查看且有音频的书目，每页最多 50 本。
-3. 输入关键词会切到「书库」，支持书名、作者、演播者等站点检索字段。清空关键词恢复书库首页。按「刷新」从当前栏目首页重新读取。
+3. 在「收藏」或「在听」中输入关键词会切到「书库」，支持书名、作者、演播者等站点检索字段。清空关键词恢复书库首页。按「刷新」从当前栏目首页重新读取。
 4. 在「收藏」或「书库」单击书目，使用「加入收藏」或「取消收藏」。操作会保存到当前账号。用「退出登录」结束会话并清除窗口内容。
-5. 如需离线体验，登录页的「打开示例书架」独立生成 10 万条模拟书目，不会联系站点。
+5. 登录页的「浏览示例书架」独立生成 10 万条模拟书目，不会联系站点。
 
-密码、会话 Cookie、书目详情和音频只在内存中使用。应用会在本机保存设备号、倍速偏好、同步所需的标识、进度和回执。重启后须重新登录。首次登录会在站点登记一个设备，后续在同一台电脑上按站点和账号复用设备号。退出不会释放站点设备名额。如设备被撤销，按提示再次登录。极验暂未接入，Telegram 验证请先在网页完成。
+密码和会话 Cookie 只在内存中使用。设备号、倍速偏好、同步记录和主动下载的内容保存在本机。重启后，联网访问须重新登录。首次登录会在站点登记一个设备，后续在同一台电脑上按站点和账号复用设备号。退出不会释放站点设备名额。如设备被撤销，按提示再次登录。极验暂未接入，Telegram 验证请先在网页完成。
 
 ## 打开专辑和播放
 
@@ -20,6 +20,17 @@ Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录�
 2. 点「播放」由站点决定起始位置，通常从上次确认的进度继续。双击章节或选择「播放选中章节」可定位到对应章节。暂停时选章或拖动进度条会保持暂停，按「继续」即可从新位置播放。
 3. 播放时可暂停、快退或快进 15 秒、拖动整书进度条。当前音轨或窗口结束后会继续下一段。停止、返回书架或退出时会请求关闭播放会话。
 4. 站点须开放同源播放，账号须有该专辑的播放权限，且当前媒体版本和音轨可用。缺少封面时仍可浏览和播放。请确认系统默认音频输出设备可用。
+
+## 下载与离线收听
+
+1. 登录后打开专辑，点「下载专辑」。站点须开放相应入口，账号须有播放和下载权限。应用会按队列下载整本音频，可以返回书架继续浏览。
+2. 在「本机下载」查看任务、可离线收听的数量和已保存的音频大小，按书名或作者搜索。打开任务可以暂停、续传或重试。关闭窗口会暂停未完成的任务，重新登录同一账号后点「继续下载」。
+3. 等状态变为「已下载」，在专辑页点「本机播放」。也可从「本机下载」打开专辑。选择「在线播放」仍会使用站点音频。文件校验失败时，联网后点「重试下载」修复。
+4. 准备断网使用时，直接关闭应用。下次在登录页点「离线书架」，即可打开上次登录账号的下载，无需联网。**主动退出登录会关闭这个入口**，下次需要登录原账号。离线书架的「返回登录」不会移除下载。
+5. 离线许可由站点签发，最长 30 天，可能因会员到期提前结束。联网打开本机副本时会复核许可。失效后可在「本机下载」点「更新许可」。如果站点撤销权限，需先恢复权限。如果媒体版本变更，请移除旧副本再下载。
+6. 停止播放并暂停下载后，可在详情页点「移除下载」并确认。操作仅删除本机的专辑副本，保留收藏和待同步记录。联网时还会请求释放该设备的下载名额，离线移除时等待站点名额自然到期。
+
+下载按站点、账号和设备隔离。音频、临时分片、封面、专辑信息和进度数据保存在当前系统用户目录下，未额外加密。Windows 使用 `%LOCALAPPDATA%\Audnext\Desktop`，macOS 使用 `~/Library/Application Support/Audnext/Desktop`。共享电脑上请使用独立的系统账号，离开前主动退出登录。
 
 ## 倍速与收听进度
 
@@ -29,7 +40,9 @@ Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录�
 - 如果两台设备同时修改续播位置，Windows 会显示两边的位置和选择按钮。macOS 请点「处理进度冲突」。选择「保留本机」后按本机分支继续同步。选择「保留站点」后，本次会话只补充收听历史，下一次打开专辑时再按站点位置播放。站点版本变化后需重新确认。
 - 进度和速度设置存放在用户数据目录的 SQLite 数据库中，未额外加密。清理应用数据前请确认同步完成。服务端已归档的回执或超过提交期限的记录会保留在本机并停止重传。
 
-示例书架不含音频，不会提交进度。下载与离线收听尚未接入。
+联网播放下载副本时，如果没有未确认的本机记录，会读取同版本的站点续播位置。离线时优先从本机书签继续。离线收听记录在原账号重新登录后补传。进度提交有独立期限，如果下载时无法取得同步会话，或提交窗口已过期，仍可在离线许可有效时收听，此时只保存本机位置。
+
+示例书架不含音频，不会提交进度。
 
 ## 试用原型
 
@@ -57,6 +70,7 @@ cargo run --locked --release -p audnext-desktop --example shelf_bench
 ```powershell
 ./apps/windows/build.ps1 -Smoke
 python tests/site_smoke.py build/windows/Audnext.exe
+python tests/site_smoke.py build/windows/Audnext.exe --downloads
 ./build/windows/Audnext.exe
 ```
 
@@ -71,6 +85,7 @@ apps/macos/build.sh
 build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
 build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
 python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
+python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
 open build/macos/Audnext.app
 ```
 
@@ -83,9 +98,10 @@ open build/macos/Audnext.app
 ```sh
 cargo build --locked -p audnext-desktop
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
+python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
 ```
 
-Linux 安装 FFmpeg 后可运行 `python3 tests/media_formats.py target/debug/libaudnext_desktop.so`，额外验证 MP3、M4A/AAC、FLAC、Ogg Vorbis 和分片 MP4 HLS。FFmpeg 仅用于生成测试数据，客户端运行时无需安装。原生平台用 `cargo test --release --locked -p audnext-desktop --lib audio::output::tests -- --nocapture` 检查音频回调。没有默认输出设备时会报告跳过设备测试。
+Linux 安装 FFmpeg 后可运行 `python3 tests/media_formats.py target/debug/libaudnext_desktop.so`，额外验证 MP3、M4A/AAC、FLAC、Ogg Vorbis 的在线与离线播放，以及分片 MP4 HLS 在线播放。FFmpeg 仅用于生成测试数据，客户端运行时无需安装。原生平台用 `cargo test --release --locked -p audnext-desktop --lib audio::output::tests -- --nocapture` 检查音频回调。没有默认输出设备时会报告跳过设备测试。
 
 ### 命令行探测
 
@@ -105,6 +121,8 @@ cargo run --locked -p audnext-site -- https://books.example.org
 | [include/audnext.h](include/audnext.h) | 原生界面共享的 C 接口。每个书架由单一后台队列持有，界面在释放结果页前复制文字 |
 | [专辑详情](crates/desktop/src/album.rs) | 生成目录、过滤简介、校验可播性、将受限尺寸的缩略图统一为 PNG |
 | [站点媒体](crates/site/src/media.rs) | 创建、轮询、选择、续期与关闭播放会话，校验媒体路径、范围和版本 |
+| [下载协议](crates/site/src/download.rs) | 获取下载清单，校验资源路径、范围、ETag 与许可时间 |
+| [离线书架](crates/desktop/src/downloads) | 串行队列、分片续传、文件校验、授权复核与本机书签 |
 | [播放时间轴](crates/desktop/src/playback.rs) | 校验整书毫秒坐标、音轨边界、资源区间和后续窗口 |
 | [音频引擎](crates/desktop/src/audio) | Symphonia 解码，WSOLA 变速，CPAL 通过 WASAPI 或 Core Audio 播放 |
 | [进度同步](crates/desktop/src/progress) | 以实际输出帧计时，SQLite 保存批次与回执，按分支恢复并处理冲突 |

@@ -165,10 +165,18 @@ fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, String)> {
     if s.state == READY && (now() >= s.until || now() + 300 < row.get::<_, i64>(7)?) {
         s.state = EXPIRED;
         message = "请联网更新离线许可".into();
+    } else if s.state == READY
+        && !row
+            .get::<_, Option<String>>("lease")?
+            .and_then(|value| decode::<Lease>(&value).ok())
+            .as_ref()
+            .is_some_and(sync_valid)
+    {
+        message = "进度仅保存在本机".into();
     }
     Ok((s, message))
 }
-const FIELDS: &str = "state,bytes,total,done,count,until,message,checked";
+const FIELDS: &str = "state,bytes,total,done,count,until,message,checked,lease";
 impl Catalog {
     pub fn open(database: Database, root: &Path, key: String, device: Uuid) -> Result<Self> {
         let root = root.join(&key);
@@ -443,14 +451,14 @@ impl Catalog {
         let rows = db(
             stmt.query_map(params![query, limit as i64 + 1, offset as i64], |row| {
                 let (s, msg) = status(row)?;
-                let id: String = row.get(8)?;
-                let credits: String = row.get(10)?;
+                let id: String = row.get("item")?;
+                let credits: String = row.get("credits")?;
                 let subtitle = if credits.is_empty() {
                     display(s, &msg)
                 } else {
                     format!("{} · {credits}", display(s, &msg))
                 };
-                Ok((id, row.get::<_, String>(9)?, subtitle))
+                Ok((id, row.get::<_, String>("title")?, subtitle))
             }),
         )?;
         let mut items = Vec::new();
