@@ -599,10 +599,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
         else if (job.index == UINT32_MAX && featured_ && job.item == featured_->id && !result.png.empty()) {
             showImage(ContinueCover(),result.png);
-            ContinuePlaceholder().Visibility(Visibility::Collapsed);
         } else if (job.index < covers_.size() && job.index < rows_.size() && rows_[job.index].id==job.item && !result.png.empty()) {
             showImage(covers_[job.index], result.png);
-            if (job.index < placeholders_.size()) placeholders_[job.index].Visibility(Visibility::Collapsed);
         }
         return;
     }
@@ -935,6 +933,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             winrt::apartment_context ui;
             co_await winrt::resume_after(std::chrono::milliseconds(400));
             co_await ui;
+            // The synthetic home has four real covers and one title plate.
+            // A slower hosted runner can still be decoding the last image.
+            if (name == L"home" && placeholders_.size() == 5) {
+                for (int attempt = 0; attempt < 16; ++attempt) {
+                    if (placeholders_.size()!=5 || std::count_if(placeholders_.begin(), placeholders_.end(),
+                        [](auto const& view) { return view.Visibility()==Visibility::Collapsed; })>=4) break;
+                    co_await winrt::resume_after(std::chrono::milliseconds(100));
+                    co_await ui;
+                }
+            }
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
             if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
             else if (name == L"skip") co_await bitmap.RenderAsync(SkipContent());

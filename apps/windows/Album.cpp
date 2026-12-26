@@ -23,14 +23,16 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
     // A new Image belongs to each shelf row. A delayed decode cannot replace
     // another book's thumbnail even if the user opens another page.
     try {
+        // Bind the source before yielding. A later selection can clear it or
+        // replace it while the stream is written without a stale reassignment.
+        Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap;
+        image.Source(bitmap);
         Windows::Storage::Streams::InMemoryRandomAccessStream memory;
         Windows::Storage::Streams::DataWriter writer{memory};
         writer.WriteBytes(bytes);
         co_await writer.StoreAsync();
         writer.DetachStream();
         memory.Seek(0);
-        Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap;
-        image.Source(bitmap);
         co_await bitmap.SetSourceAsync(memory);
     } catch (winrt::hresult_error const&) {
         // Covers are optional. A missing image must not block album playback.
@@ -145,10 +147,12 @@ void MainWindow::addRows(int selection) {
             frame.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{24,84,145,164}));
             Grid layers;
             auto blank = bookplate(row.id, name, grid_);
-            if (!grid_ && i<old.size() && old[i].Source()) {
-                cover.Source(old[i].Source());
-                blank.Visibility(Visibility::Collapsed);
-            }
+            // The image can still be decoding after its bytes arrive.
+            // Retain the bookplate until WinUI can actually paint the cover.
+            cover.ImageOpened([placeholder=winrt::make_weak(blank)](auto&&,auto&&) {
+                if (auto view=placeholder.get()) view.Visibility(Visibility::Collapsed);
+            });
+            if (!grid_ && i<old.size() && old[i].Source()) cover.Source(old[i].Source());
             covers_.push_back(cover);
             placeholders_.push_back(blank);
             layers.Children().Append(blank);

@@ -33,6 +33,10 @@ void MainWindow::setupShelf() {
     ScopeButton().Click([this](auto&&,auto&&){requestPanel("library");});
     ListShortcut().Click([this](auto&&,auto&&){requestPanel("lists");});
     AudioFavorites().Click([this](auto&&,auto&&){requestPanel("tracks");});
+    ContinueCover().ImageOpened([weak=get_weak()](auto&&,auto&&) {
+        if (auto window=weak.get(); window && window->featured_)
+            window->ContinuePlaceholder().Visibility(Visibility::Collapsed);
+    });
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
     CatalogFilters().Opening([this](auto&&,auto&&) {
