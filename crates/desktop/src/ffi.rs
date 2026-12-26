@@ -633,3 +633,16 @@ extern "C" fn aud_reader_playing(client: Option<&mut Client>) -> *mut Album {
 extern "C" fn aud_reader_media_public(client: Option<&Client>) -> i32 {
     i32::from(client.is_some_and(|c| c.reader.active() && c.reader.media_public))
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_heart(client: Option<&Client>) -> crate::progress::hearts::Heart {
+    client.map(|c| c.reader.heart()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_like(client: Option<&mut Client>, token: u64, save: i32) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.like_track(token, save == 1)))
+            .is_some(),
+    )
+}

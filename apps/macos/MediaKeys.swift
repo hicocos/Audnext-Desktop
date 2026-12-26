@@ -28,6 +28,8 @@ final class MediaKeys {
             on(center.playCommand) { [weak player] in player?.resume() }
             on(center.pauseCommand) { [weak player] in player?.pause() }
             on(center.togglePlayPauseCommand) { [weak player] in player?.toggle() }
+            on(center.likeCommand) { [weak player] in player?.likeCurrent(true) }
+            center.likeCommand.localizedTitle = "收藏音频"
             on(center.stopCommand) { [weak player] in player?.command(0) }
             on(center.previousTrackCommand) { [weak player] in player?.command(4) }
             on(center.nextTrackCommand) { [weak player] in player?.command(5) }
@@ -40,6 +42,9 @@ final class MediaKeys {
                 if let player { player.seek(player.status.position - 15_000) }
             }
         }
+        let like = MPRemoteCommandCenter.shared().likeCommand
+        like.isEnabled = player.heart.token != 0
+        like.isActive = player.heart.state == 1
         let s = player.status
         if previousSecond == s.position / 1000 && previousState == s.state && previousSpeed == player.speed &&
             previousVisible == player.mediaPublic && previousToken == player.album?.token { return }

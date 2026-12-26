@@ -55,6 +55,64 @@ fn from_favorite(f: &Favorite) -> Option<Target> {
     })
 }
 impl Reader {
+    fn current_track(&self) -> Option<(Uuid, Uuid, Uuid)> {
+        if !self.supports_tracks || self.offline {
+            return None;
+        }
+        let s = self.player.as_ref()?.status().ok()?;
+        if !(1..=3).contains(&s.state) || (s.state == 1 && s.audible == 0) {
+            return None;
+        }
+        let album = &self.playing.as_ref()?.album;
+        let layout = album.timeline.as_ref()?;
+        let idx = layout
+            .tracks
+            .partition_point(|t| t.offset_ms <= s.position)
+            .checked_sub(1)?;
+        Some((
+            album.item_id,
+            layout.media_version_id,
+            layout.tracks[idx].track_id,
+        ))
+    }
+    pub fn heart(&self) -> crate::progress::hearts::Heart {
+        if let Some((item, version, track)) = self.current_track()
+            && let Some(sync) = self.sync.as_ref()
+        {
+            sync.track_status(item, version, track)
+        } else {
+            Default::default()
+        }
+    }
+    pub fn like_track(&mut self, token: u64, save: bool) -> Result<()> {
+        let (item, version, track) = self.current_track().ok_or(STALE)?;
+        let heart = self.heart();
+        if token == 0 || token != heart.token {
+            return Err(STALE);
+        }
+        if heart.state < 0 {
+            let data = self.online(async |s| s.favorite_tracks(item).await)?;
+            if data.media_version_id != Some(version) {
+                return Err(STALE);
+            }
+            self.sync
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .set_tracks(item, version, data.track_ids);
+        }
+        let current = self.heart();
+        if current.token != token {
+            return Err(STALE);
+        }
+        if current.state != i32::from(save) {
+            self.online(async |s| s.favorite_track(item, track, save).await)?;
+            self.sync
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .set_like(item, track, save);
+        }
+        Ok(())
+    }
     pub(super) fn album_context(&self) -> Result<(Uuid, Uuid)> {
         let e = self.edition.as_ref().ok_or(STALE)?;
         Ok((e.item, e.layout.media_version_id))
@@ -107,6 +165,7 @@ impl Reader {
             }
             "history" => self.history(key),
             "listen" => self.footprint(arg),
+            "local.days" => self.local_days(arg),
             "exact" => {
                 self.verify_album(key)?;
                 let end = self.edition.as_ref().ok_or(STALE)?.layout.duration_ms;
@@ -236,6 +295,7 @@ impl Reader {
             actions: vec![Cmd::new("管理书单", "lists")],
             ..Entry::default()
         });
+        p.actions.push(Cmd::new("本机足迹", "local.days").arg(30));
         if !self.offline {
             p.actions.push(Cmd::new("发现好书", "discover"));
             let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
@@ -299,6 +359,10 @@ impl Reader {
             if op == "tracks.remove" {
                 let (i, t) = key.split_once('/').ok_or(INVALID_PAGE)?;
                 self.online(async |s| s.favorite_track(id(i)?, id(t)?, false).await)?;
+                self.sync
+                    .as_ref()
+                    .ok_or(SIGN_IN)?
+                    .set_like(id(i)?, id(t)?, false);
                 p.note = "已取消音频收藏".into();
             } else if op == "tracks.album" {
                 filter = Some(id(key)?);
@@ -445,6 +509,10 @@ impl Reader {
             };
             if let Some(tracks) = tracks.filter(|v| v.media_version_id == Some(version)) {
                 let saved = tracks.track_ids.contains(&t.track_id);
+                self.sync
+                    .as_ref()
+                    .ok_or(SIGN_IN)?
+                    .set_tracks(item, version, tracks.track_ids);
                 row.actions.push(
                     Cmd::new(
                         if saved {
@@ -661,6 +729,43 @@ impl Reader {
         Ok(p)
     }
 
+    fn local_days(&self, arg: i64) -> Result<Panel> {
+        let days = if matches!(arg, 1 | 7 | 30) { arg } else { 30 };
+        let t = self.sync.as_ref().ok_or(SIGN_IN)?.local_listening(days)?;
+        let mut p = Panel {
+            title: "本机收听足迹".into(),
+            note: "仅统计本机实际播放的时长，按北京时间分日，保留最近 30 天。".into(),
+            actions: vec![
+                Cmd::new("今天", "local.days").arg(1),
+                Cmd::new("近 7 天", "local.days").arg(7),
+                Cmd::new("近 30 天", "local.days").arg(30),
+            ],
+            ..Default::default()
+        };
+        if !self.offline {
+            p.actions.push(Cmd::new("查看同步足迹", "listen").arg(days));
+        }
+        p.rows.push(Entry {
+            title: format!("累计收听 {}", duration(t.total)),
+            info: format!("{} 天收听了 {} 本", t.days.len(), t.count),
+            ..Default::default()
+        });
+        let max = t
+            .days
+            .iter()
+            .map(|(_, ms, _)| *ms)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        for (date, ms, n) in t.days {
+            p.rows.push(Entry {
+                title: format!("{date}     {}", duration(ms)),
+                info: format!("{}   {} 本", "▰".repeat((ms * 18 / max).max(1) as usize), n),
+                ..Default::default()
+            })
+        }
+        Ok(p)
+    }
     fn footprint(&mut self, arg: i64) -> Result<Panel> {
         let days = if matches!(arg, 1 | 7 | 30) {
             arg as u32
@@ -684,6 +789,8 @@ impl Reader {
             info: format!("共 {} 本", n(&r.totals, "books")),
             ..Entry::default()
         });
+        p.actions
+            .push(Cmd::new("查看本机足迹", "local.days").arg(days.into()));
         for (i, book) in r.top.iter().take(8).enumerate() {
             p.rows.push(Entry {
                 title: format!("{}   {}", i + 1, book["title"].as_str().unwrap_or("未命名")),

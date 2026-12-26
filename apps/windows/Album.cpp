@@ -370,6 +370,7 @@ void MainWindow::displayAlbum(Result const& result) {
     showRule(result.rule);
     Bookmarks().Visibility(!offline_ && result.rule.state >= 0 ? Visibility::Visible : Visibility::Collapsed);
     follows_ = result.current && activePlayer();
+    updateHeart();
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
     AlbumTitle().Text(winrt::to_hstring(album_.title));

@@ -16,6 +16,9 @@ final class PlaybackController {
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
     private(set) var status = AudStatus()
+    private(set) var heart = AudHeart(token: 0, state: -2)
+    private var savingHeart: UInt64?
+    var likeError: (Error) -> Void = { _ in }
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
     private(set) var speed: UInt32 = 100
@@ -27,6 +30,8 @@ final class PlaybackController {
     func reset() {
         mediaKeys.clear()
         mediaPublic = false
+        heart = AudHeart(token: 0, state: -2)
+        savingHeart = nil
         task?.cancel()
         task = nil
         album = nil
@@ -72,11 +77,13 @@ final class PlaybackController {
                     }
                     let timer = await shelf.sleepInfo()
                     let visible = await shelf.mediaPublic()
+                    let favorite = await shelf.heart()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
                     sleep = timer
                     mediaPublic = visible
+                    heart = favorite
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
@@ -99,6 +106,31 @@ final class PlaybackController {
         }
     }
 
+    func likeCurrent(_ desired: Bool? = nil) {
+        let token = heart.token
+        guard token != 0, savingHeart != token, active else { return }
+        savingHeart = token
+        let save = desired ?? (heart.state != 1)
+        Task {
+            defer { if savingHeart == token { savingHeart = nil } }
+            do {
+                let result = try await shelf.like(token, save: save)
+                guard active, result.token == token, token == heart.token else { return }
+                heart = result
+                mediaKeys.update(self)
+                display(status)
+            } catch { if token == heart.token { likeError(error) } }
+        }
+    }
+    func renderHeart(_ button: NSButton) {
+        button.isHidden = !active || heart.token == 0
+        let name = heart.state == 1 ? "取消音频收藏" : "收藏当前音频"
+        button.image = NSImage(systemSymbolName: heart.state == 1 ? "heart.fill" : "heart", accessibilityDescription: name)
+        button.imagePosition = .imageOnly
+        button.contentTintColor = heart.state == 1 ? .systemRed : nil
+        button.toolTip = name
+        button.setAccessibilityLabel(name)
+    }
     func setSpeed(_ value: UInt32) async throws {
         try await shelf.setSpeed(value)
         speed = value
@@ -131,6 +163,7 @@ final class TransportView: NSView {
     private let position = NSSlider()
     private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
     private lazy var play = button("pause.fill", "暂停", #selector(toggle))
+    private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
     private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
     private lazy var timer = SleepButton(player, iconOnly: true)
 
@@ -186,9 +219,9 @@ final class TransportView: NSView {
         play.keyEquivalent = compact ? " " : ""
         play.widthAnchor.constraint(equalToConstant: 54).isActive = true
         timer.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
-        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed, timer] :
-                                   [earlier, play, later, stop, speed, timer, mini, full])
-        controls.spacing = compact ? 12 : 6
+        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed, timer, love] :
+                                   [earlier, play, later, stop, speed, timer, love, mini, full])
+        controls.spacing = compact ? 8 : 5
         controls.setHuggingPriority(.required, for: .horizontal)
         let tools = NSStackView(views: compact ? [pin, full] : [])
         tools.spacing = 5
@@ -257,7 +290,10 @@ final class TransportView: NSView {
         return b
     }
 
+    @objc private func toggleHeart() { player.likeCurrent() }
+
     func render() {
+        player.renderHeart(love)
         guard let album = player.album else { return }
         let s = player.status
         let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "正在播放")

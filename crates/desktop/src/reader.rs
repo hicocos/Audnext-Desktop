@@ -185,6 +185,7 @@ pub(crate) struct Reader {
     timer_defaults: (bool, u32),
     sound: crate::audio::sound::Sound,
     pub media_public: bool,
+    supports_tracks: bool,
 }
 
 impl Reader {
@@ -212,6 +213,7 @@ impl Reader {
             timer_defaults: (false, 0),
             sound: Default::default(),
             media_public: false,
+            supports_tracks: false,
         })
     }
 
@@ -339,6 +341,7 @@ impl Reader {
 
     fn attach(&mut self, session: Session) -> Result<()> {
         self.loopback = session.identity().0.starts_with("https://127.0.0.1:");
+        self.supports_tracks = session.rules().track_favorites;
         let account = Arc::new(Mutex::new(session));
         let dir = directory()?.with_file_name("progress");
         match crate::progress::Service::new(self.rt.handle().clone(), account.clone(), &dir) {
@@ -709,6 +712,12 @@ impl Reader {
             },
         )?);
         self.browse.clear_pages();
+        if self.supports_tracks
+            && !self.offline
+            && let Some(version) = selected.album.media_version_id
+        {
+            service.follow_tracks(selected.album.item_id, version);
+        }
         self.playing = Some(selected);
         Ok(())
     }

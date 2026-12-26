@@ -92,7 +92,30 @@ void MainWindow::saveSkip() {
     enqueue(std::move(job));
 }
 
+void MainWindow::updateHeart() {
+    auto visible = activePlayer() && heart_.token;
+    LikeTrack().Visibility(visible && follows_ ? Visibility::Visible : Visibility::Collapsed);
+    NowLike().Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
+    auto glyph = heart_.state == 1 ? L"\uEB52" : L"\uEB51";
+    LikeIcon().Glyph(glyph);
+    NowLikeIcon().Glyph(glyph);
+    auto label = box_value(hstring(heart_.state == 1 ? L"取消音频收藏" : L"收藏当前音频"));
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(LikeTrack(), label);
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(NowLike(), label);
+}
 void MainWindow::setupListeningTools() {
+    ChooseSound().Click([this](auto&&,auto&&){requestPanel("sound");});
+    auto like = [this](auto&&,auto&&) {
+        if (busy_ || !heart_.token) return;
+        Request job;
+        job.action = Action::Like;
+        job.proof = heart_.token;
+        job.save = heart_.state != 1;
+        busy_ = true;
+        enqueue(std::move(job));
+    };
+    LikeTrack().Click(like);
+    NowLike().Click(like);
     SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); });
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
     ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });

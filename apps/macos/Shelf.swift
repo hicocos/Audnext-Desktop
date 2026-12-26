@@ -235,6 +235,11 @@ extension Shelf {
         guard aud_reader_chapter(reader, at, probe ? 1 : 0) == 1 else { throw failure() }
     }
 
+    func heart() -> AudHeart { aud_reader_heart(reader) }
+    func like(_ token: UInt64, save: Bool) throws -> AudHeart {
+        guard aud_reader_like(reader, token, save ? 1 : 0) == 1 else { throw failure() }
+        return aud_reader_heart(reader)
+    }
     func mediaPublic() -> Bool { aud_reader_media_public(reader) == 1 }
     func sleepInfo() -> AudSleep { aud_reader_sleep(reader) }
     func setSleep(_ mode: Int32, value: UInt32, finish: Bool, fade: UInt32) throws -> AudSleep {

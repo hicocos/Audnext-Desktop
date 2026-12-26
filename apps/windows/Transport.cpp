@@ -71,7 +71,7 @@ void MainWindow::setCompact(bool value) {
         normalBounds_ = {point.X, point.Y, size.Width, size.Height};
         auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
         double scale = Root().XamlRoot().RasterizationScale();
-        int w = (std::min)(area.Width, static_cast<int32_t>(486 * scale));
+        int w = (std::min)(area.Width, static_cast<int32_t>(526 * scale));
         int h = (std::min)(area.Height, static_cast<int32_t>(244 * scale));
         auto x = hasPosition_ ? miniPosition_.X : area.X + area.Width - w - 18;
         auto y = hasPosition_ ? miniPosition_.Y : area.Y + area.Height - h - 18;
@@ -141,6 +141,8 @@ void MainWindow::clearTransport() {
     scrub_.Stop();
     audio_ = {};
     sleep_ = {};
+    heart_ = {};
+    updateHeart();
     releaseMediaKeys();
     playing_ = {};
     follows_ = false;

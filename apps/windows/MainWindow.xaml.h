@@ -7,7 +7,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -52,6 +52,7 @@ private:
         AudStatus audio{};
         AudSkip rule{};
         AudSleep sleep{};
+        AudHeart heart{};
         AudProgress progress{};
         AudDownload download{};
         std::string downloadText;
@@ -110,6 +111,8 @@ private:
     hstring sleepLabel() const;
     AudSkip rule_{};
     AudSleep sleep_{};
+    AudHeart heart_{};
+    void updateHeart();
     void setupTransport();
     void renderTransport();
     void clearTransport();

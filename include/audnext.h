@@ -112,6 +112,10 @@ typedef struct AudStatus {
 // Whole-book milliseconds. -1 resumes at the last applicable server/local position.
 // probe=1 is an explicit silent clock for automated decoder tests only.
 int32_t aud_reader_play(AudReader *reader, int64_t at, int32_t probe);
+// -2 unsupported, -1 loading, 0 not saved, 1 saved. Tokens are scoped to one playback.
+typedef struct AudHeart { uint64_t token; int32_t state; } AudHeart;
+AudHeart aud_reader_heart(const AudReader *reader);
+int32_t aud_reader_like(AudReader *reader, uint64_t token, int32_t save);
 int32_t aud_reader_media_public(const AudReader *reader);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter
 AudStatus aud_reader_status(AudReader *reader);

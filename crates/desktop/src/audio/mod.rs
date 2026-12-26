@@ -312,6 +312,7 @@ fn play(
     let output = output::Output::open(&c.state, probe)?;
     let _stage = tempo::Stage::start(&c.state, output.rate)?;
     let timeline = album::timeline(&edition.layout)?;
+    let meter = crate::progress::daily::Meter::new(&log, edition.item, output.rate);
     if let Some(copy) = local {
         copy.check()?;
         let lease = copy.lease.as_ref().filter(|_| copy.sync_allowed());
@@ -331,6 +332,7 @@ fn play(
             pos
         };
         let mut engine = Engine {
+            meter,
             c: c.clone(),
             id: Uuid::nil(),
             branch: Uuid::nil(),
@@ -366,6 +368,7 @@ fn play(
         }
     };
     let mut engine = Engine {
+        meter,
         branch: first.session.branch_id,
         journal: Some(journal),
         local: None,
@@ -389,6 +392,7 @@ fn play(
 }
 
 struct Engine {
+    meter: crate::progress::daily::Meter,
     branch: Uuid,
     journal: Option<Journal>,
     local: Option<Box<crate::downloads::Copy>>,
@@ -451,6 +455,7 @@ impl Engine {
             let Some(m) = next else {
                 return Ok(());
             };
+            self.meter.record(m.rendered);
             if let Some(copy) = &self.local {
                 if !copy.sync_allowed() {
                     self.journal = None;

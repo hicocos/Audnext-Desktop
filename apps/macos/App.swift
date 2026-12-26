@@ -176,6 +176,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.panel = nil
             self.loadAlbum(nil)
         }
+        player.likeError = { [weak self] error in
+            guard let self else { return }
+            if (error as? ShelfError)?.signedOut == true { self.handleError(error); return }
+            let msg = (error as? ShelfError)?.message ?? "收藏失败，请重试"
+            if let active = self.panel { active.showMessage(msg) }
+            else { self.status.stringValue = msg }
+        }
         player.failure = { [weak self] error in self?.playbackFailed(error) }
         player.showMini = { [weak self] in self?.openMini() }
         player.showFull = { [weak self] in self?.expandPlayer() }

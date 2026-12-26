@@ -20,6 +20,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let controller: PlaybackController
     private(set) var follows: Bool
     private lazy var mini = NSButton(title: "迷你播放器", target: self, action: #selector(showMini))
+    private lazy var love = NSButton(title: "", target: self, action: #selector(likeCurrent))
+    private lazy var effects = NSButton(title: "音效", target: self, action: #selector(chooseSound))
     private lazy var more = NSButton(title: "更多", target: self, action: #selector(moreTools))
     private lazy var marks = NSButton(title: "书签", target: self, action: #selector(bookmarks))
     private lazy var timer = SleepButton(controller, iconOnly: false)
@@ -177,7 +179,13 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         save.imagePosition = .imageLeading
         more.toolTip = "收藏音频、分享与本书收听明细"
         marks.isHidden = offline || album.rule.state < 0
-        let tools = NSStackView(views: [back, mini, timer, skip, marks, more])
+        for (button, symbol) in [(effects, "slider.horizontal.3"), (marks, "bookmark"), (more, "ellipsis.circle")] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.title)
+            button.toolTip = button.title
+            button.imagePosition = .imageOnly
+        }
+        let tools = NSStackView(views: [back, mini, timer, skip, love, marks, effects, more])
+        tools.spacing = 6
         let views: [NSView] = [tools, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
                                heading, scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
@@ -358,6 +366,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                              accessibilityDescription: nil)
         play.imagePosition = .imageLeading
         mini.isHidden = !active
+        controller.renderHeart(love)
+        if !active { love.isHidden = true }
         timer.isEnabled = active
         timer.refresh()
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
@@ -396,6 +406,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.toolTip = status.stringValue
     }
 
+    func showMessage(_ text: String) { status.stringValue = text; status.toolTip = text }
+    @objc private func likeCurrent() { controller.likeCurrent() }
+    @objc private func chooseSound() { controller.tools("sound") }
     @objc private func moreTools() { controller.tools("album.tools") }
     @objc private func bookmarks() { controller.tools("marks") }
     @objc private func showMini() { controller.showMini() }

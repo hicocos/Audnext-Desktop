@@ -244,7 +244,11 @@
                             </Flyout>
                         </Button.Flyout>
                     </Button>
-                    <Button x:Name="Bookmarks" Content="书签"/>
+                    <Button x:Name="LikeTrack" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
+                        <FontIcon x:Name="LikeIcon" FontSize="16" Glyph="&#xEB51;"/>
+                    </Button>
+                    <Button x:Name="Bookmarks" AutomationProperties.Name="书签" ToolTipService.ToolTip="书签"><FontIcon FontSize="16" Glyph="&#xE8A4;"/></Button>
+                    <Button x:Name="ChooseSound" AutomationProperties.Name="音效" ToolTipService.ToolTip="音效和快节奏"><FontIcon FontSize="16" Glyph="&#xE9E9;"/></Button>
                     <Button x:Name="MoreTools" Content="更多" ToolTipService.ToolTip="收藏音频、分享与收听明细"/>
                     <Button x:Name="SkipButton" Content="片头片尾" AutomationProperties.Name="跳过片头片尾">
                         <Button.Flyout>
@@ -427,6 +431,9 @@
                     <Button x:Name="NowToggle" Content="暂停" Style="{StaticResource AccentButtonStyle}" MinWidth="68"/>
                     <Button x:Name="NowForward" Content="+15 秒" AutomationProperties.Name="快进 15 秒"/>
                     <Button x:Name="NowStop" Content="停止"/>
+                    <Button x:Name="NowLike" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
+                        <FontIcon x:Name="NowLikeIcon" FontSize="15" Glyph="&#xEB51;"/>
+                    </Button>
                     <ComboBox x:Name="NowSpeed" Width="86" AutomationProperties.Name="当前播放倍速"/>
                     <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Padding="8,6">
                         <FontIcon Glyph="&#xE916;" FontSize="16"/>

@@ -79,6 +79,7 @@ MainWindow::MainWindow() {
                     if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
                 }
                 result.sleep = aud_reader_sleep(reader.get());
+                result.heart = aud_reader_heart(reader.get());
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
                     job.action == Action::Progress)
@@ -207,7 +208,7 @@ void MainWindow::enqueue(Request job) {
     {
         std::lock_guard lock{mutex_};
         if (job.action == Action::Control || job.action == Action::Speed ||
-            job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel) {
+            job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like) {
             job.serial = serial_;
             transportPending_.push_back(std::move(job));
         } else {
@@ -422,6 +423,10 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader);
     };
+    if (job.action == Action::Like) {
+        if (!aud_reader_like(reader,job.proof,job.save)) fail();
+        return result;
+    }
     if (job.action == Action::Panel) return executePanel(reader, job);
     if (job.action == Action::Login) {
         auto ok = aud_reader_connect(reader, job.site.c_str(), job.user.c_str(), job.password.c_str(), job.save, job.recent, job.proof);
@@ -512,6 +517,11 @@ void MainWindow::display(Request const& job, Result const& result) {
         mediaChapter_ = -2;
         updateMediaKeys();
     }
+    if (job.action > Action::Offline && job.action != Action::Logout &&
+        (result.heart.token != heart_.token || result.heart.state != heart_.state)) {
+        heart_ = result.heart;
+        updateHeart();
+    }
     if (!result.progressText.empty()) displayProgress(result);
     if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
     if (job.action == Action::Progress) {
@@ -536,6 +546,14 @@ void MainWindow::display(Request const& job, Result const& result) {
                            job.action == Action::Speed || job.action == Action::Sync)) {
         searchPending_ = false;
         if (BrowserView().Visibility() == Visibility::Visible && !result.signedOut) request(0, true);
+    }
+    if (job.action == Action::Like) {
+        if (result.signedOut) showLogin(winrt::to_hstring(result.error));
+        else if (!result.error.empty()) {
+            if (follows_) PlayerStatus().Text(winrt::to_hstring(result.error));
+            else Status().Text(winrt::to_hstring(result.error));
+        }
+        return;
     }
     if (job.action == Action::Panel) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));

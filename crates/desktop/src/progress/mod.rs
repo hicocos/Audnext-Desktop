@@ -1,5 +1,7 @@
 //! Durable, account-scoped progress. Events are produced outside the audio
 //! callback, batched locally, and sent by a separate, serialized worker.
+pub(crate) mod daily;
+pub(crate) mod hearts;
 mod journal;
 mod store;
 #[cfg(test)]
@@ -34,12 +36,14 @@ pub(crate) struct Log {
 
 enum Signal {
     Wake,
+    Tracks(Uuid, Uuid, Uuid),
     Flush(mpsc::SyncSender<()>),
     Quit,
 }
 pub(crate) struct Service {
     closing: Arc<AtomicBool>,
     skip_updated: Arc<AtomicBool>,
+    hearts: hearts::Hearts,
     pub log: Log,
     worker: Option<thread::JoinHandle<()>>,
     labels: Arc<Mutex<HashMap<Uuid, String>>>,
@@ -63,6 +67,7 @@ fn token(key: &str, snapshot: &str) -> u64 {
 struct Worker {
     closing: Arc<AtomicBool>,
     skip_updated: Arc<AtomicBool>,
+    hearts: hearts::Hearts,
     rt: Handle,
     session: Account,
     store: Store,
@@ -76,6 +81,7 @@ impl Worker {
         while !self.closing.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::from_secs(15)) {
                 Ok(Signal::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(Signal::Tracks(item, version, nonce)) => self.fetch_tracks(item, version, nonce),
                 Ok(Signal::Flush(done)) => {
                     self.pump();
                     let _ = done.send(());
@@ -247,7 +253,9 @@ impl Service {
         let labels = Arc::new(Mutex::new(HashMap::new()));
         let closing = Arc::new(AtomicBool::new(false));
         let skip_updated = Arc::new(AtomicBool::new(false));
+        let hearts = hearts::Hearts::default();
         let worker = Worker {
+            hearts: hearts.clone(),
             closing: closing.clone(),
             skip_updated: skip_updated.clone(),
             rt,
@@ -263,6 +271,7 @@ impl Service {
         Ok(Self {
             closing,
             skip_updated,
+            hearts,
             log: Log {
                 store,
                 tx,
@@ -278,6 +287,7 @@ impl Service {
         Ok(Self {
             closing: Arc::new(AtomicBool::new(false)),
             skip_updated: Arc::new(AtomicBool::new(false)),
+            hearts: Default::default(),
             log: Log {
                 store: Store::open_key(dir, key)?,
                 tx,

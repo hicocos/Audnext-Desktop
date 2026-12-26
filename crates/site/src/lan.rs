@@ -71,7 +71,7 @@ pub(crate) struct Grant {
 }
 impl Grant {
     pub(crate) fn check(&self) -> Result<()> {
-        if generation() != self.version || source(self.remote)? != self.local {
+        if self.version == 0 || generation() != self.version || source(self.remote)? != self.local {
             return Err(PAUSED);
         }
         Ok(())
