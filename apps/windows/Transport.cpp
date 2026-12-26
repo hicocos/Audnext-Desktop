@@ -183,6 +183,7 @@ void MainWindow::setCompact(bool value) {
     auto window = AppWindow();
     auto presenter = window.Presenter().as<OverlappedPresenter>();
     compact_ = value;
+    showTimerOptions(timerOptions_);
     if (value) {
         maximized_ = presenter.State() == OverlappedPresenterState::Maximized;
         if (presenter.State() != OverlappedPresenterState::Restored) presenter.Restore();

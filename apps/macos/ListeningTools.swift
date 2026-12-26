@@ -51,6 +51,9 @@ final class SleepButton: NSButton {
     private let note = label("")
     private let plan = NSPopUpButton(frame: .zero, pullsDown: false)
     private lazy var extra = NSButton(title: "延长 5 分钟", target: self, action: #selector(extendTimer))
+    private lazy var night = NSButton(checkboxWithTitle: "夜间播放器", target: self, action: #selector(switchNight))
+    private lazy var ten = NSButton(title: "+10 分", target: self, action: #selector(extendTen))
+    private lazy var fifteen = NSButton(title: "+15 分", target: self, action: #selector(extendFifteen))
     private lazy var cancel = NSButton(title: "取消定时", target: self, action: #selector(cancelTimer))
 
     init(_ controller: PlaybackController, iconOnly: Bool) {
@@ -107,7 +110,9 @@ final class SleepButton: NSButton {
         default: note.stringValue = "按实际时间倒计时，暂停时也计时。"
         }
         if player.segment.current != 0 { note.stringValue += " 设置按章定时将结束复听。" }
-        extra.title = s.mode == 2 ? (player.queue.track != 0 ? "再听一集" : "再听一章") : "延长 5 分钟"
+        extra.title = s.mode == 2 ? (player.queue.track != 0 ? "再听一集" : "再听一章") : "+5 分"
+        ten.isHidden = s.mode != 1
+        fifteen.isHidden = s.mode != 1
         extra.isEnabled = s.mode == 1 || (s.mode == 2 && (player.queue.track != 0 ? player.queue.can_extend == 1 : s.end_ms < player.status.duration))
         cancel.isEnabled = s.mode == 1 || s.mode == 2
     }
@@ -116,6 +121,10 @@ final class SleepButton: NSButton {
         guard player.active else { return }
         if popup.isShown { dismiss(); return }
         let s = player.sleep
+        let options = player.timerOptions
+        minutes.stringValue = String(options.minutes)
+        amount.stringValue = String(options.chapters)
+        night.state = options.night == 1 ? .on : .off
         let unit = player.queue.track != 0 ? "集" : "章"
         for (i,n) in [1,2,3,5,10].enumerated() {
             plan.item(at: i)?.title = i == 0 ? "本\(unit)结束" : "听完 \(n) \(unit)"
@@ -132,13 +141,37 @@ final class SleepButton: NSButton {
         let start = NSButton(title: "开始定时", target: self, action: #selector(custom))
         let chapters = NSButton(title: "按\(unit)定时", target: self, action: #selector(byChapter))
         let customCount = NSButton(title: "自定义\(unit)数", target: self, action: #selector(countChapters))
-        present(popup, from: self, views: [label("定时关闭", heading: true), note, NSStackView(views: presets),
+        let heading = NSStackView(views: [label("定时关闭", heading: true), night])
+        heading.spacing = 36
+        let extensions = NSStackView(views: [extra, ten, fifteen, cancel])
+        extensions.spacing = 4
+        present(popup, from: self, views: [heading, note, NSStackView(views: presets),
             NSStackView(views: [minutes, label("分钟"), start]), finish,
             NSStackView(views: [label("结束时渐弱"),fade]),
             NSStackView(views: [plan, chapters]), NSStackView(views: [amount,label(unit),customCount]),
-            NSStackView(views: [extra, cancel])])
+            extensions])
     }
 
+    @objc private func switchNight() {
+        let enabled = night.state == .on
+        night.isEnabled = false
+        Task {
+            defer { night.isEnabled = true }
+            do { try await player.setNight(enabled) }
+            catch is CancellationError { return }
+            catch {
+                if (error as? ShelfError)?.signedOut == true {
+                    dismiss()
+                    player.likeError(error)
+                    return
+                }
+                night.state = player.timerOptions.night == 1 ? .on : .off
+                note.stringValue = "无法保存夜间播放器设置"
+            }
+        }
+    }
+    @objc private func extendTen() { submit(3,600) }
+    @objc private func extendFifteen() { submit(3,900) }
     @objc private func changeOptions() {
         let complete = finish.state == .on
         let seconds = UInt32(fade.selectedItem?.tag ?? 0)

@@ -98,6 +98,7 @@ private:
         bool canStream{};
         AudDelivery delivery{};
         AudDisplay style{};
+        AudTimerOptions timerOptions{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -185,6 +186,8 @@ private:
     hstring sleepLabel() const;
     AudSkip rule_{};
     AudSleep sleep_{};
+    AudTimerOptions timerOptions_{30,4,0};
+    void showTimerOptions(AudTimerOptions options);
     AudHeart heart_{};
     void updateHeart();
     void setupTransport();

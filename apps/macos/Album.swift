@@ -743,8 +743,14 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 await timer.checkTimer()
                 if offline {
                     guard let window else { exit(98) }
-                    do { try await LibraryPanel(shelf).previewNotebook(window, key: album.key, position: value.position) }
-                    catch { exit(98) }
+                    do {
+                        try await controller.setNight(true)
+                        guard window.appearance?.name == .darkAqua else { exit(96) }
+                        await withCheckedContinuation { done in snapshot(window, "nightplayer") { done.resume() } }
+                        try await controller.setNight(false)
+                        guard window.appearance == nil else { exit(96) }
+                        try await LibraryPanel(shelf).previewNotebook(window, key: album.key, position: value.position)
+                    } catch { exit(98) }
                     readAlong()
                     await captions.preview()
                     await speed.preview()

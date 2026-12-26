@@ -346,7 +346,7 @@
                 </Grid>
             </Grid>
         </Grid>
-        <Grid Grid.Row="1" x:Name="AlbumView" Visibility="Collapsed" Padding="28,18" RowSpacing="10">
+        <Grid Grid.Row="1" x:Name="AlbumView" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Visibility="Collapsed" Padding="28,18" RowSpacing="10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -368,7 +368,11 @@
                             <Flyout x:Name="SleepOptions">
                                 <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
                                     <StackPanel x:Name="SleepContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Spacing="12" Width="302" Padding="2,4,6,4">
-                                        <TextBlock Text="定时关闭" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                        <Grid>
+                                            <TextBlock Text="定时关闭" VerticalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                            <CheckBox x:Name="PlayerNight" Content="夜间播放器" HorizontalAlignment="Right"
+                                                      ToolTipService.ToolTip="只让专辑、字幕和迷你播放器使用深色"/>
+                                        </Grid>
                                         <TextBlock x:Name="SleepHint" TextWrapping="Wrap" Opacity="0.8"/>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <Button x:Name="After15" Content="15 分钟"/>
@@ -406,7 +410,9 @@
                                             <Button x:Name="ApplyCount" Content="自定义章数"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button x:Name="ExtendSleep" Content="延长 5 分钟"/>
+                                            <Button x:Name="ExtendSleep" Content="+5 分" ToolTipService.ToolTip="延长定时"/>
+                                            <Button x:Name="ExtendTen" Content="+10 分" Visibility="Collapsed" Padding="7,5"/>
+                                            <Button x:Name="ExtendFifteen" Content="+15 分" Visibility="Collapsed" Padding="7,5"/>
                                             <Button x:Name="CancelSleep" Content="取消定时"/>
                                         </StackPanel>
                                         <TextBlock x:Name="SleepError" TextWrapping="Wrap" Visibility="Collapsed"/>
@@ -796,11 +802,14 @@
                         <FontIcon Glyph="&#xE916;" FontSize="16"/>
                         <Button.Flyout>
                             <MenuFlyout x:Name="QuickSleep">
+                                <MenuFlyoutItem x:Name="QuickLast" Text="沿用上次" Visibility="Collapsed"/>
                                 <MenuFlyoutItem x:Name="Quick15" Text="15 分钟"/>
                                 <MenuFlyoutItem x:Name="Quick30" Text="30 分钟"/>
                                 <MenuFlyoutItem x:Name="Quick60" Text="60 分钟"/>
                                 <MenuFlyoutItem x:Name="QuickChapter" Text="本章结束"/>
                                 <MenuFlyoutItem x:Name="QuickExtend" Text="延长 5 分钟"/>
+                                <MenuFlyoutItem x:Name="QuickExtraTen" Text="延长 10 分钟" Visibility="Collapsed"/>
+                                <MenuFlyoutItem x:Name="QuickExtraFifteen" Text="延长 15 分钟" Visibility="Collapsed"/>
                                 <MenuFlyoutItem x:Name="QuickCancel" Text="取消定时"/>
                             </MenuFlyout>
                         </Button.Flyout>

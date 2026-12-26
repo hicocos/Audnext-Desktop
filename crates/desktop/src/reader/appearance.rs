@@ -8,6 +8,29 @@ use audnext_site::account::{Appearance, Theme};
 use serde::{Deserialize, Serialize};
 
 const KEY: &str = "interface.appearance";
+const TIMER_KEY: &str = "player.timer_options";
+#[repr(C)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct TimerOptions {
+    pub minutes: u32,
+    pub chapters: u32,
+    pub night: u32,
+}
+impl Default for TimerOptions {
+    fn default() -> Self {
+        Self {
+            minutes: 30,
+            chapters: 4,
+            night: 0,
+        }
+    }
+}
+impl TimerOptions {
+    fn valid(&self) -> bool {
+        (1..=360).contains(&self.minutes) && (1..=999).contains(&self.chapters) && self.night <= 1
+    }
+}
 const INVALID: &str = "外观选项已改变，请重新打开设置";
 const THEMES: [&str; 3] = ["跟随系统", "浅色", "深色"];
 const COVERS: [(u32, &str); 3] = [(100, "紧凑"), (124, "标准"), (156, "大封面")];
@@ -71,7 +94,31 @@ impl Reader {
             Display::default()
         }
     }
+    pub fn timer_options(&self) -> TimerOptions {
+        if self.active() {
+            self.timer_options
+        } else {
+            TimerOptions::default()
+        }
+    }
+    pub(super) fn remember_timer_options(&mut self, value: TimerOptions) -> Result<()> {
+        if !value.valid() {
+            return Err(INVALID);
+        }
+        self.prefer(
+            TIMER_KEY,
+            &serde_json::to_string(&value).map_err(|_| STORAGE)?,
+        )?;
+        self.timer_options = value;
+        Ok(())
+    }
     pub(super) fn load_display(&mut self) {
+        self.timer_options = self
+            .preference(TIMER_KEY)
+            .ok()
+            .and_then(|s| serde_json::from_str::<TimerOptions>(&s).ok())
+            .filter(TimerOptions::valid)
+            .unwrap_or_default();
         self.display = self
             .preference(KEY)
             .ok()
@@ -96,6 +143,12 @@ impl Reader {
         match kind {
             0 => v.clock = value,
             1 => v.caption = value,
+            2 => {
+                return self.remember_timer_options(TimerOptions {
+                    night: value,
+                    ..self.timer_options
+                });
+            }
             _ => return Err(INVALID),
         }
         self.store_display(v)
@@ -107,6 +160,7 @@ impl Reader {
         match op {
             "appearance" => (),
             "appearance.theme" => v.theme = n,
+            "appearance.night" => self.remember_display(2, n)?,
             "appearance.font" => v.percent = n,
             "appearance.cover" => v.cover = n,
             "appearance.reset" => {
@@ -132,7 +186,7 @@ impl Reader {
             }
             _ => return Err(INVALID),
         }
-        if !matches!(op, "appearance" | "appearance.save") {
+        if !matches!(op, "appearance" | "appearance.save" | "appearance.night") {
             self.store_display(v)?;
         }
         let mut size = vec![];
@@ -169,6 +223,22 @@ impl Reader {
                         .enumerate()
                         .map(|(i, t)| choice(t, "appearance.theme", i as u32, v.theme))
                         .collect(),
+                    ..Default::default()
+                },
+                Entry {
+                    title: "夜间播放器".into(),
+                    info: "让专辑、字幕和迷你播放器单独使用深色。书架和站点设置保持不变。".into(),
+                    actions: vec![
+                        Cmd::new(
+                            if self.timer_options.night == 1 {
+                                "关闭夜间播放器"
+                            } else {
+                                "开启夜间播放器"
+                            },
+                            "appearance.night",
+                        )
+                        .arg(i64::from(self.timer_options.night == 0)),
+                    ],
                     ..Default::default()
                 },
                 Entry {

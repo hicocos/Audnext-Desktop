@@ -78,7 +78,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let clearedTest = CommandLine.arguments.contains("--cleared-smoke")
     private var checkStep = 0
 
-    private var panel: AlbumPanel?
+    private var panel: AlbumPanel? { didSet { updatePlayerTheme() } }
     private lazy var syncButton = SyncButton(shelf, global: true)
     private var thumbnails: [String: NSImage] = [:]
     private var images: [String: Task<Void, Never>] = [:]
@@ -223,6 +223,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else { self.status.stringValue = msg }
         }
         player.failure = { [weak self] error in self?.playbackFailed(error) }
+        player.playerThemeChanged = { [weak self] in self?.updatePlayerTheme() }
         player.showMini = { [weak self] in self?.openMini() }
         player.showFull = { [weak self] in self?.expandPlayer() }
         loginView.login = true
@@ -289,6 +290,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             return false
         }
         return true
+    }
+
+    private func updatePlayerTheme() {
+        let tone = player.timerOptions.night == 1 ? NSAppearance(named: .darkAqua) : nil
+        window.appearance = panel == nil ? nil : tone
+        mini.appearance = tone
     }
 
     private func openMini() {
@@ -585,7 +592,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         libraryTools.playbackStopped = { [weak self] in
             guard let self else { return }
-            self.player.reset()
+            self.player.reset(keepPreferences: true)
             self.panel?.report(AudStatus())
             self.updateTransport()
         }
@@ -594,7 +601,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                   !self.browser.isHidden else { return }
             self.showHomeLinks(links)
         }
-        libraryTools.styleChanged = { [weak self] data in self?.applyDisplay(data, refresh: true) }
+        libraryTools.styleChanged = { [weak self] data, options in
+            self?.player.timerOptions = options
+            self?.applyDisplay(data, refresh: true)
+        }
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
         libraryTools.dismissed = { [weak self] in
             guard let self else { return }
@@ -1466,6 +1476,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 try Task.checkCancellation()
                 empty.isHidden = true
                 empty.stringValue = ""
+                player.timerOptions = page.timerOptions
                 applyDisplay(page.style)
                 if section == 3 {
                     localStatus.selectItem(at: Int(localFilter))

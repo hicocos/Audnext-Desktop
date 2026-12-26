@@ -26,6 +26,20 @@ hstring MainWindow::sleepLabel() const {
     return {};
 }
 
+void MainWindow::showTimerOptions(AudTimerOptions options) {
+    using Microsoft::UI::Xaml::ElementTheme;
+    timerOptions_=options;
+    const auto tone=options.night ? ElementTheme::Dark : ElementTheme::Default;
+    AlbumView().RequestedTheme(tone);
+    SleepContent().RequestedTheme(tone);
+    Root().RequestedTheme(compact_ && options.night ? ElementTheme::Dark :
+        style_.theme==2 ? ElementTheme::Dark : style_.theme==1 ? ElementTheme::Light : ElementTheme::Default);
+    PlayerNight().IsChecked(options.night==1);
+    const auto n=options.minutes;
+    QuickLast().Visibility(n==15 || n==30 || n==60 ? Visibility::Collapsed : Visibility::Visible);
+    QuickLast().Text(hstring(L"沿用上次 " + std::to_wstring(n) + L" 分钟"));
+}
+
 void MainWindow::showSleep(AudSleep s) {
     sleep_ = s;
     auto label = sleepLabel();
@@ -40,7 +54,12 @@ void MainWindow::showSleep(AudSleep s) {
     auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
     auto canExtend = s.mode == 1 || (s.mode == 2 && (queue_.track ? queue_.can_extend != 0 : s.end_ms < audio_.duration));
     QuickChapter().Text(queue_.track ? L"本集结束" : L"本章结束");
-    ExtendSleep().Content(winrt::box_value(extra));
+    ExtendSleep().Content(winrt::box_value(s.mode==1 ? hstring(L"+5 分") : extra));
+    const auto extended=s.mode==1 ? Visibility::Visible : Visibility::Collapsed;
+    ExtendTen().Visibility(extended);
+    ExtendFifteen().Visibility(extended);
+    QuickExtraTen().Visibility(extended);
+    QuickExtraFifteen().Visibility(extended);
     ExtendSleep().IsEnabled(canExtend);
     QuickExtend().Text(extra);
     QuickExtend().IsEnabled(canExtend);
@@ -124,7 +143,13 @@ void MainWindow::setupListeningTools() {
     SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); });
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
     ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });
+    PlayerNight().Click([this](auto&&,auto&&) {
+        rememberDisplay(2,PlayerNight().IsChecked().Value() ? 1u : 0u);
+    });
     SleepOptions().Opening([this](auto&&,auto&&) {
+        SleepMinutes().Value(timerOptions_.minutes);
+        CountInput().Value(timerOptions_.chapters);
+        PlayerNight().IsChecked(timerOptions_.night==1);
         auto unit = queue_.track ? L"集" : L"章";
         auto items = SleepChapters().Items();
         const uint32_t values[]{1,2,3,5,10};
@@ -174,6 +199,13 @@ void MainWindow::setupListeningTools() {
     auto extend = [this](auto&&,auto&&) { schedule(sleep_.mode == 2 ? 4 : 3, 300,true); };
     auto cancel = [this](auto&&,auto&&) { schedule(0); };
     ExtendSleep().Click(extend);
+    auto ten=[this](auto&&,auto&&) { schedule(3,600,true); };
+    auto fifteen=[this](auto&&,auto&&) { schedule(3,900,true); };
+    ExtendTen().Click(ten);
+    ExtendFifteen().Click(fifteen);
+    QuickExtraTen().Click(ten);
+    QuickExtraFifteen().Click(fifteen);
+    QuickLast().Click([this](auto&&,auto&&) { schedule(1,timerOptions_.minutes*60,true); });
     CancelSleep().Click(cancel);
     Quick15().Click([this](auto&&,auto&&) { schedule(1, 900, true); });
     Quick30().Click([this](auto&&,auto&&) { schedule(1, 1800, true); });

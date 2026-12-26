@@ -10,6 +10,7 @@ struct Book: Sendable {
 
 struct BookPage: Sendable {
     let style: AudDisplay
+    let timerOptions: AudTimerOptions
     let books: [Book]
     let hasNext: Bool
     let scope, counts: String
@@ -178,7 +179,7 @@ actor Shelf {
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
-        return BookPage(style: aud_reader_display(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
+        return BookPage(style: aud_reader_display(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
                         counts: String(cString: aud_page_counts(page)), recentSort: aud_page_recent_sort(page) != 0,
                         supportsTracks: section != nil && aud_reader_track_support(reader) == 1,
                         grid: aud_page_grid(page) != 0, index: section == nil ? index : aud_page_index(page),
@@ -246,6 +247,12 @@ extension Shelf {
     }
 
     func displayStyle() -> AudDisplay { aud_reader_display(reader) }
+    func timerOptions() -> AudTimerOptions { aud_reader_timer_options(reader) }
+
+    func setNight(_ enabled: Bool) throws -> AudTimerOptions {
+        try rememberDisplay(2, enabled ? 1 : 0)
+        return timerOptions()
+    }
 
     func rememberDisplay(_ kind: Int32, _ value: UInt32) throws {
         guard aud_reader_remember_display(reader, kind, value) == 1 else { throw failure() }
@@ -373,9 +380,9 @@ extension Shelf {
     }
     func mediaPublic() -> Bool { aud_reader_media_public(reader) == 1 }
     func sleepInfo() -> AudSleep { aud_reader_sleep(reader) }
-    func setSleep(_ mode: Int32, value: UInt32, finish: Bool, fade: UInt32) throws -> AudSleep {
+    func setSleep(_ mode: Int32, value: UInt32, finish: Bool, fade: UInt32) throws -> (AudSleep, AudTimerOptions) {
         guard aud_reader_set_sleep(reader, mode, value, finish ? 1 : 0, fade) == 1 else { throw failure() }
-        return sleepInfo()
+        return (sleepInfo(), timerOptions())
     }
 
     func currentRule(_ token: UUID) -> AudSkip? {

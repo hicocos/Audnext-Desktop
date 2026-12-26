@@ -83,7 +83,7 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "site":
             assert self.command == "GET" and not cookies
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
-                                    "recent_item_sort": not state.logins, "telegram_service": "fixture_bot",
+                                    "recent_item_sort": state.native_download or not state.logins, "telegram_service": "fixture_bot",
                                     "registration": "invite", "registration_email_required": True,
                                     **({"telegram_bot": "fixture_bot"} if getattr(state, "mode", "") == "challenge" else {}),
                                     **({"geetest": {"language": "zho", "timeout_ms": 7500,

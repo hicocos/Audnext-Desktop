@@ -17,7 +17,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -138,6 +138,9 @@ def check_api(lib, folder, server, item, media):
     class Status(c.Structure):
         _fields_ = [("state", num), ("position", ms), ("duration", ms), ("audible", c.c_uint64)]
 
+    class TimerOptions(c.Structure):
+        _fields_ = [("minutes", c.c_uint32), ("chapters", c.c_uint32), ("night", c.c_uint32)]
+
     class Transfer(c.Structure):
         _fields_ = [("state", num), ("allowed", num), ("bytes", ms), ("total", ms),
                     ("done", num), ("count", num), ("until", ms), ("local", num), ("pending", num)]
@@ -154,6 +157,9 @@ def check_api(lib, folder, server, item, media):
     play = method("reader_play", num, ptr, ms, num)
     control = method("reader_control", num, ptr, num, ms)
     audio = method("reader_status", Status, ptr)
+    options = method("reader_timer_options", TimerOptions, ptr)
+    arm = method("reader_set_sleep", num, ptr, num, num, num, num)
+    display = method("reader_remember_display", num, ptr, num, num)
     error = method("reader_error", text, ptr)
 
     def restart():
@@ -408,6 +414,12 @@ def check_api(lib, folder, server, item, media):
         assert notebook_action(view, "play", row=0)["navigate"] == "playing"
         wait(lambda: audio(client).position >= 12000)
         assert control(client, 1, 0)
+        assert options(client).minutes == 30 and options(client).night == 0
+        assert arm(client, 1, 37 * 60, 0, 0)
+        assert arm(client, 3, 15 * 60, 0, 0)
+        assert arm(client, 2, 2, 0, 0) and arm(client, 0, 0, 0, 0)
+        assert not arm(client, 2, 1000, 0, 0)
+        assert display(client, 2, 1) and not display(client, 2, 2)
         assert not send_panel(client, b"instant.add", b"old", b"", 12000)
         assert panel("instant.add", token, 12000)["navigate"] == "marked"
         assert "已有" in panel("instant.add", token, 12000)["note"]
@@ -437,7 +449,11 @@ def check_api(lib, folder, server, item, media):
         pos = audio(client).position
         assert audio(client).audible > 0 and control(client, 0, 0)
         restart()
+        assert options(client).night == 0
         assert offline(client)
+        saved_timer = options(client)
+        assert (saved_timer.minutes, saved_timer.chapters, saved_timer.night) == (37, 2, 1)
+        assert display(client, 2, 0)
         select()
         count, order, played = local_view(5)
         assert count == 1 and order == 4 and 5000 < played < 10000

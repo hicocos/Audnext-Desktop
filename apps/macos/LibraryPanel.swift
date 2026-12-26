@@ -42,7 +42,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     var dismissed: () -> Void = {}
     var playbackStopped: () -> Void = {}
     var shortcutsChanged: ([PanelCommand]) -> Void = { _ in }
-    var styleChanged: (AudDisplay) -> Void = { _ in }
+    var styleChanged: (AudDisplay, AudTimerOptions) -> Void = { _,_ in }
     var navigate: (PanelData) -> Void = { _ in }
     var failed: (Error) -> Void = { _ in }
 
@@ -117,6 +117,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         header.stringValue = "Audnext"
         clear()
         let h = min(570, max(340, parent.contentLayoutRect.height - 76))
+        sheet.appearance = parent.appearance
         sheet.setContentSize(NSSize(width: 672, height: h))
         parent.beginSheet(sheet, completionHandler: nil)
         request(action, key: key, value: value, arg: arg)
@@ -303,8 +304,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 }
                 if action == "appearance" || action.hasPrefix("appearance.") {
                     let display = await shelf.displayStyle()
+                    let options = await shelf.timerOptions()
                     try Task.checkCancellation()
-                    styleChanged(display)
+                    styleChanged(display, options)
+                    sheet.appearance = sheet.sheetParent?.appearance
                 }
                 if data.navigate == "save" {
                     let picker = NSSavePanel()

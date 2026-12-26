@@ -187,7 +187,7 @@ typedef struct AudDisplay {
     uint32_t caption; // small, standard, large, extra large
 } AudDisplay;
 AudDisplay aud_reader_display(const AudReader *reader);
-int32_t aud_reader_remember_display(AudReader *reader, int32_t kind, uint32_t value); // 0 clock, 1 caption
+int32_t aud_reader_remember_display(AudReader *reader, int32_t kind, uint32_t value); // 0 clock, 1 caption, 2 dark player (0 or 1)
 typedef struct AudDelivery {
     int32_t route; // 0 pending, 1 original, 2 remux, 3 HLS, 4 download, 5 HLS decode recovery
     int32_t buffered_ms; // decoded book time beyond the current output position
@@ -246,6 +246,14 @@ typedef struct AudSleep {
     uint32_t fade_seconds;
 } AudSleep;
 AudSleep aud_reader_sleep(const AudReader *reader);
+// Preferences, not the active countdown. Changing or cancelling a timer
+// does not change the account's theme or restart playback.
+typedef struct AudTimerOptions {
+    uint32_t minutes;  // last whole-minute duration, 1..360
+    uint32_t chapters; // last requested count, 1..999
+    uint32_t night;    // 1 = dark player independent of the shelf
+} AudTimerOptions;
+AudTimerOptions aud_reader_timer_options(const AudReader *reader);
 // mode 0 cancel, 1 seconds (1..21600), 2 chapter count, 3 add seconds, 4 add one chapter, 5 update finish/fade without resetting time
 int32_t aud_reader_set_sleep(AudReader *reader, int32_t mode, uint32_t value, int32_t finish_chapter, uint32_t fade_seconds);
 typedef struct AudSkip {

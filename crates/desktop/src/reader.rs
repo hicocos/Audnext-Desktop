@@ -213,6 +213,7 @@ pub(crate) struct Reader {
     navigation: navigation::Navigation,
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
+    timer_options: appearance::TimerOptions,
     prefs: preferences::Preferences,
     display: appearance::Display,
     rates: rates::Rates,
@@ -260,6 +261,7 @@ impl Reader {
             navigation: Default::default(),
             discovery: Default::default(),
             timer_defaults: (false, 0),
+            timer_options: Default::default(),
             prefs: Default::default(),
             display: Default::default(),
             rates: Default::default(),
@@ -1081,6 +1083,17 @@ impl Reader {
             }
         }
         self.start_bedtime(mode);
+        if mode == 1 && value.is_multiple_of(60) && (60..=21600).contains(&value) {
+            self.remember_timer_options(appearance::TimerOptions {
+                minutes: value / 60,
+                ..self.timer_options
+            })?;
+        } else if mode == 2 {
+            self.remember_timer_options(appearance::TimerOptions {
+                chapters: value,
+                ..self.timer_options
+            })?;
+        }
         if matches!(mode, 1 | 2 | 5) {
             if mode != 2 {
                 self.timer_defaults.0 = finish;

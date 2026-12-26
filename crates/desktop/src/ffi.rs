@@ -643,6 +643,12 @@ extern "C" fn aud_reader_display(c: Option<&Client>) -> crate::reader::appearanc
     c.map(|c| c.reader.display()).unwrap_or_default()
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_timer_options(
+    c: Option<&Client>,
+) -> crate::reader::appearance::TimerOptions {
+    c.map(|c| c.reader.timer_options()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_remember_display(c: Option<&mut Client>, kind: i32, value: u32) -> i32 {
     i32::from(
         c.and_then(|c| c.call(|r| r.remember_display(kind, value)))

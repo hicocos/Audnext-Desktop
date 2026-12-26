@@ -57,6 +57,18 @@ final class PlaybackController {
     var likeError: (Error) -> Void = { _ in }
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
+    private var session = UUID()
+    var playerThemeChanged: () -> Void = {}
+    var timerOptions = AudTimerOptions(minutes: 30, chapters: 4, night: 0) {
+        didSet { if oldValue.night != timerOptions.night { playerThemeChanged() } }
+    }
+    func setNight(_ enabled: Bool) async throws {
+        let request = session
+        let options = try await shelf.setNight(enabled)
+        try Task.checkCancellation()
+        guard session == request else { throw CancellationError() }
+        timerOptions = options
+    }
     var timeMode = 0
     private(set) var substituted = false
     private(set) var delivery = AudDelivery()
@@ -78,7 +90,8 @@ final class PlaybackController {
 
     init(_ shelf: Shelf) { self.shelf = shelf }
 
-    func reset() {
+    func reset(keepPreferences: Bool = false) {
+        session = UUID()
         mediaKeys.clear()
         mediaPublic = false
         volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
@@ -96,6 +109,7 @@ final class PlaybackController {
         artwork = nil
         status = AudStatus()
         sleep = AudSleep()
+        if !keepPreferences { timerOptions = AudTimerOptions(minutes: 30, chapters: 4, night: 0) }
         transportRate = AudRate()
         selectionRate = AudRate()
         substituted = false
@@ -262,7 +276,11 @@ final class PlaybackController {
     }
 
     func schedule(_ mode: Int32, value: UInt32 = 0, finish: Bool = false, fade: UInt32 = 0) async throws {
-        sleep = try await shelf.setSleep(mode, value: value, finish: finish, fade: fade)
+        let request = session
+        let result = try await shelf.setSleep(mode, value: value, finish: finish, fade: fade)
+        try Task.checkCancellation()
+        guard session == request else { throw CancellationError() }
+        (sleep, timerOptions) = result
     }
 
     func pause() { if status.state == 1 || status.state == 2 { command(1) } }

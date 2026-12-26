@@ -129,6 +129,9 @@ MainWindow::MainWindow() {
             }
             if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel))
                 result.style=aud_reader_display(reader.get());
+            if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel ||
+                job.action==Action::SleepTimer || job.action==Action::Display))
+                result.timerOptions=aud_reader_timer_options(reader.get());
             if (reader && !job.demo && result.error.empty() && aud_reader_active(reader.get()) &&
                 ((job.action==Action::Page && job.section==AUD_HOME) ||
                  (job.action==Action::Panel && job.operation.starts_with("home.")))) {
@@ -348,6 +351,7 @@ void MainWindow::showLogin(hstring const& message) {
     downloadsEdited_ = false;
     recordsEdited_ = false;
     applyStyle({0,100,124,0,1},false);
+    showTimerOptions({30,4,0});
     closeLibrary();
     volumeTask_.Stop();
     rateTask_.Stop();
@@ -681,12 +685,19 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
     if (job.action == Action::Display) {
+        if (result.timerOptions.minutes) showTimerOptions(result.timerOptions);
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
         else if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
+        if (offlineSmoke_ && job.command == 2) {
+            if (!result.error.empty() || timerOptions_.night != job.index) ExitProcess(96);
+            if (job.index == 1) snapshot(L"nightplayer");
+            else if (!playing_.key.starts_with("10000000-0000-4000-8000-000000000043/") || !addInstant()) ExitProcess(98);
+        }
         return;
     }
     if (result.style.percent && !result.signedOut && !job.demo)
         applyStyle(result.style,job.action==Action::Panel);
+    if (result.timerOptions.minutes && !result.signedOut && !job.demo) showTimerOptions(result.timerOptions);
     if (offlineSmoke_ && job.action != Action::Thumbnail) {
         wchar_t directory[MAX_PATH]{};
         auto length = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
@@ -1140,10 +1151,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"night") requestPanel("appearance.reset");
     else if (name == L"shelf" || name == L"catalog") openAlbum();
     else if (name == L"skip") saveSkip();
+    else if (name == L"nightplayer") rememberDisplay(2, 0);
     else if (name == L"timer") {
         SleepOptions().Hide();
         if (offlineSmoke_) {
-            if (!playing_.key.starts_with("10000000-0000-4000-8000-000000000043/") || !addInstant()) ExitProcess(98);
+            rememberDisplay(2, 1);
             co_return;
         }
         playerStep_ = 2;
