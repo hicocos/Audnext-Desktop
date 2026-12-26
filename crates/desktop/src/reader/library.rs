@@ -361,6 +361,7 @@ impl Reader {
         });
         p.actions.push(Cmd::new("本机足迹", "local.days").arg(30));
         p.actions.push(Cmd::new("存储管理", "storage"));
+        p.actions.push(Cmd::new("使用帮助", "about.help"));
         p.actions.push(Cmd::new("关于与更新", "about"));
         let next = self.update_reminder();
         if !next.is_empty() {

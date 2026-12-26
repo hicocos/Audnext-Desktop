@@ -23,12 +23,12 @@ bool MainWindow::activePlayer() const {
 void MainWindow::setupShortcuts() {
     using Key = Windows::System::VirtualKey;
     using Mod = Windows::System::VirtualKeyModifiers;
-    for (Key key : {Key::F,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
+    for (Key key : {Key::F1,Key::F,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
                     Key::Left,Key::Right,Key::Up,Key::Down}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
         binding.Key(key);
         auto simple = key==Key::F || key==Key::J || key==Key::L || key==Key::B || key==Key::P;
-        binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
+        if (key!=Key::F1) binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
         binding.Invoked([weak=get_weak(), key](auto&&,auto&& args){
             if (auto self = weak.get(); self && self->shortcut(key)) args.Handled(true);
         });
@@ -37,9 +37,14 @@ void MainWindow::setupShortcuts() {
 }
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
-    if (busy_ || LoginView().Visibility()==Visibility::Visible ||
-        LibraryOverlay().Visibility()==Visibility::Visible) return false;
     using Key = Windows::System::VirtualKey;
+    if (busy_ || LibraryOverlay().Visibility()==Visibility::Visible) return false;
+    const bool login = LoginView().Visibility()==Visibility::Visible;
+    if (key==Key::F1 && !compact_) {
+        requestPanel(login || demo_ ? "about.start" : "about.help");
+        return true;
+    }
+    if (login) return false;
     const bool album = !compact_ && AlbumView().Visibility()==Visibility::Visible;
     switch (key) {
     case Key::F:

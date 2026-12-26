@@ -181,6 +181,7 @@ impl Reader {
             "order.current" | "order.page" | "order.select" => {
                 self.queue_panel(action, key, arg)?
             }
+            "about.start" => about::start_help(),
             "accounts" => self.accounts(None)?,
             "accounts.remove" => self.accounts(Some(key))?,
             "network" => {

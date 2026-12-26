@@ -6,6 +6,125 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
 }
+fn help(offline: bool) -> Panel {
+    let (key, alt, help) = if cfg!(target_os = "macos") {
+        ("⌘", "⌘⌥", "⌘?")
+    } else {
+        ("Ctrl+", "Ctrl+Alt+", "F1")
+    };
+    let topic = |title: &str, detail: &str| Entry {
+        title: title.into(),
+        detail: detail.into(),
+        ..Default::default()
+    };
+    let mut p = Panel {
+        title: "使用帮助与快捷键".into(),
+        note: format!("在书架或专辑页按 {help} 打开帮助。离线时也可以查看。"),
+        actions: vec![
+            Cmd::new("我的收听", "tools"),
+            Cmd::new("关于与更新", "about"),
+        ],
+        rows: vec![
+            topic(
+                "查找与播放",
+                &format!(
+                    "{key}F  搜索书目、章节或字幕\n{key}P  播放或暂停    {key}J  跳到指定时间\n{key}L  定位当前章节    {key}B  打开本书书签"
+                ),
+            ),
+            topic(
+                "正在收听",
+                &format!(
+                    "{alt}← / →  快退或快进    {alt}↑ / ↓  上一章或下一章\n{alt}V  音量与设备    {alt}R  片段复听    {alt}M  迷你播放器"
+                ),
+            ),
+            Entry {
+                actions: vec![
+                    Cmd::new("播放设置", "playback"),
+                    Cmd::new("音频输出", "output"),
+                ],
+                ..topic(
+                    "继续收听",
+                    "在播放设置里调整快进快退间隔、恢复时回退的秒数和书单连播。睡前设置定时，第二天可从「我的收听」找回上次定时的起点。耳机断开后，选好输出设备再点继续。",
+                )
+            },
+            Entry {
+                actions: vec![Cmd::new("存储管理", "storage")],
+                ..topic(
+                    "离线前先做什么",
+                    "等整本书下载完，在「本机下载」核对许可。直接关闭应用，下次从登录页打开「离线书架」。主动退出账号或改密后，需要重新登录才能打开。",
+                )
+            },
+            Entry {
+                actions: vec![Cmd::new("本机字幕", "subtitles")],
+                ..topic(
+                    "字幕跟读",
+                    "在专辑页打开「字幕」，选整本书或当前音轨，导入 SRT、VTT 或 LRC。预览后点「使用这份字幕」。选中一句可对齐当前播放位置，在「句子操作」里可另存校时后的 SRT。",
+                )
+            },
+            topic(
+                "书签与笔记",
+                "在专辑页点「书签」。留空备注可自动填入章节和时间，搜索后可以只导出命中的笔记。离线修改会在原账号联网后补传。遇到冲突先核对两边，必要时保留两份。",
+            ),
+        ],
+        ..Default::default()
+    };
+    if !offline {
+        p.rows.push(Entry {
+            actions: vec![Cmd::new("账号中心", "account"), Cmd::new("意见反馈", "feedback")],
+            ..topic("账号与站点", "在账号中心管理设备、积分和通知。找不到书可提交求书请求，单本书有问题可从专辑页的「更多」反馈。消息中心可查看回复。")
+        });
+    }
+    p
+}
+
+/// The login screen and the sample library must never load an account,
+/// even if the system credential store or the network is unavailable.
+pub(super) fn start_help() -> Panel {
+    let mut p = help(true);
+    p.actions.clear();
+    for row in &mut p.rows {
+        row.actions.clear();
+    }
+    p.note = format!("Audnext Desktop {VERSION}  ·  在本机查看，不会连接站点");
+    let intro = [
+        (
+            "第一次使用",
+            "输入站点的 HTTPS 地址、账号和密码。只填站点首页地址，不要填书目链接或 API 路径。也可先浏览示例书架，示例仅用于体验检索，没有音频。",
+        ),
+        (
+            "登录与安全",
+            "请核对站点域名。站点要求验证时，在弹窗完成极验或输入本人从站点机器人私聊取得的绑定码。不要向他人发送密码或验证码。",
+        ),
+        (
+            "这台电脑上会保留什么",
+            "「记住账号」便于下次填写站点和用户名。「下次自动登录」会使用系统保护的续期凭据，建议只在个人电脑开启。退出登录会停止播放，保留本机下载和设备登记。",
+        ),
+    ];
+    p.rows.splice(
+        0..0,
+        intro.into_iter().map(|(title, detail)| Entry {
+            title: title.into(),
+            detail: detail.into(),
+            ..Default::default()
+        }),
+    );
+    p.rows.push(changelog());
+    p
+}
+
+fn changelog() -> Entry {
+    Entry {
+        title: "更新日志".into(),
+        detail: include_str!("../../../../CHANGELOG.md")
+            .lines()
+            .skip(2)
+            .map(|l| l.trim_start_matches('#').trim())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        ..Default::default()
+    }
+}
+
 impl Reader {
     fn check_version(&self) -> Result<String> {
         if self.offline {
@@ -45,6 +164,7 @@ impl Reader {
     pub(super) fn about(&self, op: &str, key: &str, arg: i64) -> Result<Panel> {
         let mut note = "Windows 与 macOS 开发版 · 仅检查公开仓库的桌面正式版".to_string();
         match op {
+            "about.help" => return Ok(help(self.offline)),
             "about.auto" => self.prefer("update.auto", if arg == 1 { "1" } else { "0" })?,
             "about.later" => {
                 self.prefer("update.later", &format!("{key}/{}", now() + 86400))?;
@@ -68,6 +188,7 @@ impl Reader {
         }
         let mut p = Panel {
             title: format!("关于 Audnext Desktop  {VERSION}"),
+            actions: vec![Cmd::new("使用帮助与快捷键", "about.help")],
             note,
             ..Default::default()
         };
@@ -93,16 +214,7 @@ impl Reader {
             }
             p.rows.push(Entry{title:"版本提醒".into(),info:"开启后，每 6 小时最多自动检查一次。稍后提醒只影响当前版本。检查不含账号或书库信息。".into(),..Default::default()});
         }
-        p.rows.push(Entry {
-            title: "更新日志".into(),
-            detail: include_str!("../../../../CHANGELOG.md")
-                .lines()
-                .skip(2)
-                .map(|l| l.trim_start_matches('#').trim())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            ..Default::default()
-        });
+        p.rows.push(changelog());
         Ok(p)
     }
 }

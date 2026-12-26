@@ -28,27 +28,30 @@ IAsyncOperation<hstring> humanCheck(XamlRoot root, hstring markup) {
     browser.Width(424);
     browser.Height(416);
     dialog.Content(browser);
-    co_await browser.EnsureCoreWebView2Async(environment,profile);
-    auto core=browser.CoreWebView2();
-    auto settings=core.Settings();
-    settings.AreDevToolsEnabled(false);
-    settings.IsWebMessageEnabled(false);
-    settings.AreHostObjectsAllowed(false);
-    settings.IsGeneralAutofillEnabled(false);
-    settings.IsPasswordAutosaveEnabled(false);
-    settings.AreDefaultContextMenusEnabled(false);
-    settings.AreDefaultScriptDialogsEnabled(false);
-    settings.IsStatusBarEnabled(false);
-    core.NavigationStarting([](auto&&,auto&& args){
-        if (args.Uri()!=L"about:blank") args.Cancel(true);
-    });
-    core.NewWindowRequested([](auto&&,auto&& args){args.Handled(true);});
-    core.PermissionRequested([](auto&&,auto&& args){args.State(CoreWebView2PermissionState::Deny);});
-    core.DownloadStarting([](auto&&,auto&& args){args.Cancel(true);});
+    // Start with explicit InPrivate options, then attach the control before
+    // awaiting initialization. WinUI may wait for the visual tree to load.
+    auto initializing=browser.EnsureCoreWebView2Async(environment,profile);
     auto visible=dialog.ShowAsync();
     hstring reply;
     try {
-        browser.NavigateToString(markup);
+        co_await initializing;
+        auto core=browser.CoreWebView2();
+        auto settings=core.Settings();
+        settings.AreDevToolsEnabled(false);
+        settings.IsWebMessageEnabled(false);
+        settings.AreHostObjectsAllowed(false);
+        settings.IsGeneralAutofillEnabled(false);
+        settings.IsPasswordAutosaveEnabled(false);
+        settings.AreDefaultContextMenusEnabled(false);
+        settings.AreDefaultScriptDialogsEnabled(false);
+        settings.IsStatusBarEnabled(false);
+        core.NavigationStarting([](auto&&,auto&& args){
+            if (args.Uri()!=L"about:blank") args.Cancel(true);
+        });
+        core.NewWindowRequested([](auto&&,auto&& args){args.Handled(true);});
+        core.PermissionRequested([](auto&&,auto&& args){args.State(CoreWebView2PermissionState::Deny);});
+        core.DownloadStarting([](auto&&,auto&& args){args.Cancel(true);});
+        if (visible.Status()==AsyncStatus::Started) browser.NavigateToString(markup);
         apartment_context ui;
         const auto expires=std::chrono::steady_clock::now()+std::chrono::seconds(120);
         while (visible.Status()==AsyncStatus::Started && std::chrono::steady_clock::now()<expires) {

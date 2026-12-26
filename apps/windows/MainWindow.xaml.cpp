@@ -151,6 +151,7 @@ MainWindow::MainWindow() {
             login();
         }
     });
+    StartHelp().Click([this](auto&&, auto&&) { requestPanel("about.start"); });
     DemoButton().Click([this](auto&&, auto&&) { openBrowser(true); });
     SignOut().Click([this](auto&&, auto&&) { logout(); });
     Sections().SelectionChanged([this](auto&&, auto&&) {
@@ -263,6 +264,7 @@ void MainWindow::connect(uint64_t grant) {
     ForgetLogin().IsEnabled(false);
     OfflineButton().IsEnabled(false);
     DemoButton().IsEnabled(false);
+    StartHelp().IsEnabled(false);
     LoginStatus().Text(L"正在连接站点…");
     enqueue(std::move(job));
 }
@@ -309,6 +311,7 @@ void MainWindow::showLogin(hstring const& message) {
     SignIn().IsEnabled(!busy_);
     OfflineButton().IsEnabled(!busy_);
     DemoButton().IsEnabled(!busy_);
+    StartHelp().IsEnabled(!busy_);
     switching_ = false;
 }
 

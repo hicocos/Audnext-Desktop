@@ -65,7 +65,7 @@ actor Shelf {
         guard ![action, key, value].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入含有无效字符")
         }
-        if reader == nil && action == "accounts" { reader = aud_reader_new() }
+        if reader == nil && (action == "accounts" || action == "about.start") { reader = aud_reader_new() }
         let raw: UnsafePointer<CChar>?
         if let image, action == "avatar.choose" {
             guard image.isFileURL, let input = try? FileHandle(forReadingFrom: image) else {

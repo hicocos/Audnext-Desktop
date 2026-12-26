@@ -99,6 +99,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let notice = NSTextField(wrappingLabelWithString: "")
     private lazy var signIn = NSButton(title: "登录站点", target: self, action: #selector(login))
     private lazy var local = NSButton(title: "离线书架", target: self, action: #selector(openOffline))
+    private lazy var startHelp = NSButton(title: "使用帮助", target: self, action: #selector(openGuide))
     private lazy var sample = NSButton(title: "浏览示例书架", target: self, action: #selector(openDemo))
     private let heading = NSTextField(labelWithString: "")
     private let identity = NSTextField(labelWithString: "")
@@ -355,6 +356,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windowMenu
         windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let help = NSMenu(title: "帮助")
+        bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = help
+        let guide = help.addItem(withTitle: "使用帮助与快捷键", action: #selector(openGuide), keyEquivalent: "?")
+        guide.target = self
         NSApp.mainMenu = bar
     }
 
@@ -422,7 +427,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         notice.widthAnchor.constraint(equalToConstant: 360).isActive = true
         sample.isBordered = false
         sample.contentTintColor = .controlAccentColor
-        let more = NSStackView(views: [sample, forget])
+        startHelp.isBordered = false
+        startHelp.contentTintColor = .controlAccentColor
+        let more = NSStackView(views: [sample, startHelp, forget])
         form.addArrangedSubview(more)
         saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
         let card = NSBox()
@@ -708,7 +715,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func busyLogin(_ value: Bool) {
         transitioning = value
-        for control: NSControl in [signIn, local, sample, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
+        for control: NSControl in [signIn, local, sample, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
@@ -1567,6 +1574,11 @@ extension ShelfWindow {
 }
 
 extension ShelfWindow {
+    @objc private func openGuide() {
+        guard !transitioning, window.attachedSheet == nil, loginView.isHidden || signIn.isEnabled else { return }
+        if mini.isKeyWindow { showMain() }
+        libraryTools.show(window, action: demo || !loginView.isHidden ? "about.start" : "about.help")
+    }
     @objc private func openDiscover() { libraryTools.show(window, action: "discover") }
     @objc private func openLibrary() {
         libraryTools.show(window, action: "tools")
