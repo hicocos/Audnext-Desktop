@@ -261,26 +261,44 @@ impl Session {
         )
         .await
     }
+    pub async fn set_completion(
+        &mut self,
+        id: Uuid,
+        revision: i64,
+        completed: bool,
+        key: Uuid,
+    ) -> Result<Completion> {
+        if key.is_nil() || id.is_nil() || !(0..9_007_199_254_740_991).contains(&revision) {
+            return Err(INVALID_RESPONSE);
+        }
+        let path = format!("items/{id}/completion");
+        let body = json!({"expected_revision":revision,"completed":completed});
+        let result: Completion = read(
+            self.authorized(Method::PUT, &path, StatusCode::OK, |r| {
+                r.header("Idempotency-Key", key.to_string()).json(&body)
+            })
+            .await?,
+        )
+        .await?;
+        if result.item_id != id || result.revision != revision + 1 || result.completed != completed
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(result)
+    }
     pub async fn completion(
         &mut self,
         id: Uuid,
         change: Option<(i64, bool)>,
     ) -> Result<Completion> {
         let path = format!("items/{id}/completion");
-        let result: Completion = if let Some((revision, completed)) = change {
-            self.write_json(
-                Method::PUT,
-                &path,
-                json!({"expected_revision":revision,"completed":completed}),
-            )
-            .await?
-        } else {
-            self.get(&path, &[]).await?
-        };
-        if result.item_id != id
-            || result.revision < 0
-            || change.is_some_and(|(_, done)| done != result.completed)
-        {
+        if let Some((revision, completed)) = change {
+            return self
+                .set_completion(id, revision, completed, Uuid::new_v4())
+                .await;
+        }
+        let result: Completion = self.get(&path, &[]).await?;
+        if result.item_id != id || !(0..=9_007_199_254_740_991).contains(&result.revision) {
             return Err(INVALID_RESPONSE);
         }
         Ok(result)

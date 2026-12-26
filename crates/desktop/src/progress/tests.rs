@@ -50,6 +50,7 @@ fn journal(store: &Store, lease: &Lease, t: &Timeline) -> Journal {
             store: store.clone(),
             tx,
             enabled: true,
+            completion_revision: Some(3),
         },
         lease,
         t,
@@ -200,4 +201,71 @@ fn restart_keeps_exact_body_and_partitions_device_account_and_origin() {
         );
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn completion_is_bound_to_a_durable_whole_book_end_and_superseded_by_replay() {
+    let (t, lease) = fixture();
+    let store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+    let mut book = journal(&store, &lease, &t);
+    book.mark(
+        &t,
+        Mark {
+            at: 500_000,
+            rendered: 48_000,
+            action: Action::Complete,
+        },
+    )
+    .unwrap();
+    let pending = || {
+        store
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM pending_finishes WHERE revision=3",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(pending(), 1);
+    let b = store.branches().unwrap().remove(0);
+    let batch = store.batch(&b, 24).unwrap().unwrap();
+    let report = receipt(&batch);
+    assert!(store.eligible_finishes().unwrap().is_empty());
+    store.accept(&batch, &report).unwrap();
+    assert_eq!(store.eligible_finishes().unwrap().len(), 1);
+    let next = Lease {
+        branch_id: Uuid::new_v4(),
+        ..lease
+    };
+    let mut resumed = journal(&store, &next, &t);
+    resumed
+        .mark(
+            &t,
+            Mark {
+                at: 10_000,
+                rendered: 48_000,
+                action: Action::Stop,
+            },
+        )
+        .unwrap();
+    assert_eq!(pending(), 0);
+    let manual = Lease {
+        branch_id: Uuid::new_v4(),
+        ..next
+    };
+    let mut ended = journal(&store, &manual, &t);
+    ended
+        .mark(
+            &t,
+            Mark {
+                at: 500_000,
+                rendered: 48_000,
+                action: Action::Stop,
+            },
+        )
+        .unwrap();
+    assert_eq!(pending(), 0);
 }

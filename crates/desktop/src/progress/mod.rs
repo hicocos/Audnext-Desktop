@@ -1,6 +1,7 @@
 //! Durable, account-scoped progress. Events are produced outside the audio
 //! callback, batched locally, and sent by a separate, serialized worker.
 pub(crate) mod daily;
+mod finish;
 pub(crate) mod hearts;
 mod journal;
 mod store;
@@ -33,6 +34,7 @@ pub(crate) struct Log {
     store: Store,
     tx: mpsc::Sender<Signal>,
     pub enabled: bool,
+    pub completion_revision: Option<i64>,
 }
 
 enum Signal {
@@ -126,6 +128,7 @@ impl Worker {
                 self.store.report(&b.key, e);
             }
         }
+        self.upload_finishes();
         let notes = crate::notes::Store(self.store.0.clone());
         if let Ok(batch) = notes.pending(None) {
             for (item, id) in batch {
@@ -290,6 +293,7 @@ impl Service {
                 store,
                 tx,
                 enabled: true,
+                completion_revision: None,
             },
             worker: Some(thread),
             labels,
@@ -306,6 +310,7 @@ impl Service {
                 store: Store::open_key(dir, key)?,
                 tx,
                 enabled: true,
+                completion_revision: None,
             },
             worker: None,
             labels: Arc::new(Mutex::new(HashMap::new())),

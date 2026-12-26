@@ -596,6 +596,7 @@ impl Reader {
                         title: a.title,
                         subtitle,
                         favorite: a.favorite,
+                        completion_revision: None,
                         resume: None,
                         cover: a.cover,
                     },
@@ -902,6 +903,7 @@ impl Reader {
         self.discard_expired();
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let rule = self.skip_info()?.rule();
+        let completion_revision = self.browse.completion_revision(edition.item);
         let timer = scheduled
             .unwrap_or_else(|| self.player.as_ref().map(Player::clock).unwrap_or_default());
         // A rejected detail never interrupts the current book. Once the user
@@ -916,6 +918,7 @@ impl Reader {
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
         service.remember_name(selected.album.item_id, &selected.album.title);
         let mut log = service.log.clone();
+        log.completion_revision = completion_revision;
         // The diagnostic sink must never submit progress to a production site.
         if probe && !self.loopback {
             log.enabled = false;
@@ -951,6 +954,7 @@ impl Reader {
             log,
             crate::audio::Settings {
                 mode: self.prefs.mode,
+                auto_finish: self.prefs.auto_finish,
                 speed,
                 rewind: self.prefs.rewind,
                 sound: self.sound,

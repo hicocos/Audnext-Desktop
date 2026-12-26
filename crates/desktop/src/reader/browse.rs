@@ -45,6 +45,14 @@ pub(super) struct Browse {
     pub token: u64,
 }
 impl Browse {
+    pub fn completion_revision(&self, item: Uuid) -> Option<i64> {
+        self.pages
+            .iter()
+            .flat_map(|p| &p.books.items)
+            .filter(|b| b.id == item)
+            .filter_map(|b| b.completion_revision)
+            .max()
+    }
     pub fn clear_pages(&mut self) {
         self.pages.clear();
         self.token = 0;
@@ -253,6 +261,7 @@ impl Reader {
                             title: e.name,
                             subtitle: format!("{} 本作品", e.item_count),
                             favorite: None,
+                            completion_revision: None,
                             resume: None,
                             cover: None,
                         })

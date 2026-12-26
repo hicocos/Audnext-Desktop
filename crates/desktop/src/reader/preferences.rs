@@ -30,6 +30,7 @@ pub(super) struct Preferences {
     pub jump: u32,
     pub rewind: u32,
     pub continuous: bool,
+    pub auto_finish: bool,
     pub fallback: bool,
     pub prefer_local: bool,
     pub mode: PlaybackMode,
@@ -45,6 +46,7 @@ impl Default for Preferences {
             jump: 15,
             rewind: 0,
             continuous: true,
+            auto_finish: true,
             fallback: false,
             prefer_local: false,
             mode: PlaybackMode::Auto,
@@ -233,6 +235,7 @@ impl Reader {
             "playback.jump" if JUMPS.contains(&value) => v.jump = value,
             "playback.rewind" if REWINDS.contains(&value) => v.rewind = value,
             "playback.next" if value < 2 => v.continuous = value != 0,
+            "playback.complete" if value < 2 => v.auto_finish = value != 0,
             "playback.mode" if value < 3 => {
                 v.mode = match value {
                     1 => PlaybackMode::DirectOnly,
@@ -267,6 +270,9 @@ impl Reader {
             self.prefs = v.clone();
             if let Some(player) = &self.player {
                 player.rewind(v.rewind);
+                if op == "playback.complete" {
+                    player.set_auto_finish(v.auto_finish);
+                }
             }
         }
 
@@ -328,6 +334,12 @@ impl Reader {
                     ..Default::default()
                 },
                 Entry {
+                    title:if v.auto_finish{"整本播完自动标记已听完"}else{"仅手动标记已听完"}.into(),
+                    info:"自然播完且站点确认进度到达结尾后生效。单独播放一集、定时暂停或手动停止不会标记。".into(),
+                    actions:vec![Cmd::new(if v.auto_finish{"关闭自动标记"}else{"开启自动标记"},"playback.complete").arg(i64::from(!v.auto_finish))],
+                    ..Default::default()
+                },
+                Entry{
                     title: "在线播放方式".into(),
                     info: match v.mode {
                         PlaybackMode::Auto => "逐轨选择原音、重封装或转码，原音解码失败时尝试转码。",

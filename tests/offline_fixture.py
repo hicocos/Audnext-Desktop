@@ -204,7 +204,7 @@ def check_api(lib, folder, server, item, media):
             login()
             context = select(False)
             check(method, client, server, wait, play, audio, control, context)
-            wait(lambda: progress(client, 1).state == 0)
+            wait(lambda: progress(client, 1).state == 0 and server.completed)
             events = server.synchronized
             assert server.starts == server.closes == 1 and any(e["action"] == "pause" for e in events)
             assert {8000,9000,16000}.issubset({e["position"]["book_ms"] for e in events if e["action"]=="seek"})

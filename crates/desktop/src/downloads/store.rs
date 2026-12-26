@@ -578,6 +578,7 @@ impl Catalog {
                 title,
                 subtitle,
                 favorite: None,
+                completion_revision: None,
                 resume: None,
                 cover: None,
             });

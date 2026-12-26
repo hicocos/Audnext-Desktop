@@ -10,6 +10,7 @@ pub(crate) enum Action {
     Resume,
     Seek(i64),
     Stop,
+    Complete,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
@@ -121,7 +122,14 @@ impl Journal {
             }
             self.elapsed = total;
         }
-        let finished = matches!(m.action, Action::Stop);
+        let finished = matches!(m.action, Action::Stop | Action::Complete);
+        let complete = matches!(m.action, Action::Complete)
+            && self.started
+            && m.at == t.position(i64::MAX).book_ms;
+        if complete && self.last.book_ms != m.at {
+            self.last = location(t, m.at);
+            events.push(self.event("seek", self.last));
+        }
         match m.action {
             Action::Seek(dest) => {
                 self.last = location(t, dest);
@@ -130,11 +138,18 @@ impl Journal {
             }
             Action::Pause if self.started => events.push(self.event("pause", self.last)),
             Action::Resume if self.started => events.push(self.event("play", self.last)),
-            Action::Stop if self.started => events.push(self.event("stop", self.last)),
+            Action::Stop | Action::Complete if self.started => {
+                events.push(self.event("stop", self.last))
+            }
             _ => {}
         }
         if !events.is_empty() || finished {
-            self.log.store.append(&self.key, &mut events, finished)?;
+            let end = complete.then_some(super::finish::Automatic {
+                revision: self.log.completion_revision,
+            });
+            self.log
+                .store
+                .append(&self.key, &mut events, finished, end)?;
             if !events.is_empty() {
                 let _ = self.log.tx.send(Signal::Wake);
             }

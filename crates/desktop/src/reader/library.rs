@@ -576,8 +576,31 @@ impl Reader {
             "album.done" => {
                 let (album, done) = key.split_once(':').ok_or(STALE)?;
                 self.verify_album(album)?;
-                self.online(async |s| s.completion(item, Some((arg, done == "1"))).await)
-                    .map_err(revision)?;
+                if !matches!(done, "1" | "0") {
+                    return Err(STALE);
+                }
+                let db = self.sync.as_ref().ok_or(SIGN_IN)?.database();
+                self.online(async |s| {
+                    s.completion(item, Some((arg, done == "1"))).await?;
+                    db.lock()
+                        .unwrap()
+                        .execute(
+                            "DELETE FROM pending_finishes WHERE item=?",
+                            [item.to_string()],
+                        )
+                        .map_err(|_| STORAGE)?;
+                    Ok(())
+                })
+                .map_err(revision)?;
+                if done == "0"
+                    && self
+                        .playing
+                        .as_ref()
+                        .is_some_and(|p| p.album.item_id == item)
+                    && let Some(player) = &self.player
+                {
+                    player.set_auto_finish(false);
+                }
                 self.browse.clear_pages();
                 p.note = "完听状态已更新".into();
             }

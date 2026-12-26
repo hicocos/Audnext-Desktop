@@ -19,6 +19,7 @@ pub struct Book {
     pub subtitle: String,
     // The continue endpoint does not describe whether a book is a favorite.
     pub favorite: Option<bool>,
+    pub completion_revision: Option<i64>,
     pub resume: Option<(u64, u64)>,
     pub cover: Option<Cover>,
 }
@@ -120,6 +121,9 @@ impl From<Item> for Book {
             title: item.title,
             subtitle: parts.join(" · "),
             favorite: Some(card.favorite),
+            completion_revision: card
+                .completion_revision
+                .filter(|v| (0..=9_007_199_254_740_991).contains(v)),
             resume: card.progress_ms.zip(item.duration_ms),
             cover: item.cover,
         }
@@ -142,6 +146,7 @@ impl From<Recent> for Book {
                 item.preview.as_ref().and_then(|v| v.duration_ms),
             ),
             favorite: None,
+            completion_revision: None,
             resume: item
                 .preview
                 .as_ref()
@@ -457,6 +462,7 @@ impl Session {
                         format!("{label}  ·  {authors}")
                     },
                     favorite: None,
+                    completion_revision: None,
                     resume: None,
                     cover: entry.cover,
                 });

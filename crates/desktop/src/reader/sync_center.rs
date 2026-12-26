@@ -209,10 +209,18 @@ impl Reader {
         self.sync_view = View::default();
         for issue in s.rows {
             self.sync_view.local.push(issue.item);
+            let mut actions = vec![Cmd::new("打开专辑", "sync.album").key(issue.item)];
+            if let Some(token) = issue.finish {
+                actions.push(
+                    Cmd::new("保留站点状态", "sync.dismiss")
+                        .key(token)
+                        .confirm("放弃本次待确认的自动完听标记？收听进度与历史会保留。"),
+                );
+            }
             p.rows.push(Entry {
                 title: issue.title,
                 info: issue.detail,
-                actions: vec![Cmd::new("打开专辑", "sync.album").key(issue.item)],
+                actions,
                 ..Default::default()
             })
         }
@@ -315,6 +323,13 @@ impl Reader {
         match op {
             "sync.center" | "sync.run" => self.sync_summary(op, arg),
             "sync.conflicts" => self.sync_conflicts(key),
+            "sync.dismiss" => {
+                self.sync
+                    .as_ref()
+                    .ok_or(SIGN_IN)?
+                    .dismiss_finish(id(key)?)?;
+                self.sync_summary("sync.center", 0)
+            }
             "sync.inspect" => self.inspect_progress(key),
             "sync.album" => {
                 let item = id(key)?;

@@ -75,6 +75,7 @@ struct Flow {
     rewind: u32,
     buffering: bool,
     ended: bool,
+    auto_finish: bool,
     seek: Option<i64>,
     position: i64,
     audible: u64,
@@ -142,6 +143,7 @@ pub(crate) struct Player {
 }
 pub(crate) struct Settings {
     pub mode: PlaybackMode,
+    pub auto_finish: bool,
     pub speed: u32,
     pub rewind: u32,
     pub sound: sound::Sound,
@@ -180,6 +182,7 @@ impl Player {
             flow.sound = settings.sound;
             flow.mixer = output::Fader::new(settings.volume);
             flow.selection = settings.selection;
+            flow.auto_finish = settings.auto_finish;
             flow.schedule = assist::Schedule::new(&edition.layout, settings.rule, settings.timer);
             flow.schedule.focus(settings.selection);
             flow.marks.reserve(64);
@@ -236,6 +239,9 @@ impl Player {
     }
     pub fn rewind(&self, seconds: u32) {
         self.control.flow.lock().unwrap().rewind = seconds;
+    }
+    pub fn set_auto_finish(&self, enabled: bool) {
+        self.control.flow.lock().unwrap().auto_finish = enabled;
     }
     pub fn set_speed(&self, percent: u32) {
         self.control.flow.lock().unwrap().percent = percent;
@@ -429,7 +435,7 @@ fn play(
         engine.initialize(pos, at < 0);
         let result = engine.local_loop(pos);
         drop(output);
-        engine.record(true)?;
+        engine.finish(result.is_ok())?;
         return result;
     }
     let (device, first) = online.ok_or(INVALID)?;
@@ -462,7 +468,7 @@ fn play(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.run(first)))
         .unwrap_or(Err(DECODE));
     drop(output);
-    let recorded = engine.record(true);
+    let recorded = engine.finish(result.is_ok());
     c.call(async |s| s.close_playback(id).await)
         .map_err(|_| CLOSE_FAILED)?;
     recorded?;
@@ -515,15 +521,36 @@ impl Engine {
                     return Ok(f.seek.take());
                 }
             }
-            self.record(false)?;
+            self.record()?;
             self.check_lease()?;
             thread::sleep(Duration::from_millis(20));
         }
     }
-    fn record(&mut self, stop: bool) -> Result<()> {
-        if stop {
-            self.c.state.flow.lock().unwrap().mark(Action::Stop);
+    fn finish(&mut self, natural: bool) -> Result<()> {
+        {
+            let mut flow = self.c.state.flow.lock().unwrap();
+            let whole = natural
+                && !flow.stop
+                && !flow.paused
+                && !flow.schedule.timer.fired
+                && flow.selection.is_none()
+                && flow.seek.is_none()
+                && flow.rendered > 0;
+            if whole {
+                // The final renderer timestamp can round down by a fraction of
+                // a sample. Only a successfully drained whole book reaches EOF.
+                flow.position = self.edition.layout.duration_ms;
+            }
+            let action = if whole && flow.auto_finish {
+                Action::Complete
+            } else {
+                Action::Stop
+            };
+            flow.mark(action);
         }
+        self.record()
+    }
+    fn record(&mut self) -> Result<()> {
         loop {
             let next = {
                 let mut flow = self.c.state.flow.lock().unwrap();
@@ -569,7 +596,7 @@ impl Engine {
     }
 
     fn check(&mut self) -> Result<()> {
-        self.record(false)?;
+        self.record()?;
         self.c.state.check()?;
         self.check_lease()
     }

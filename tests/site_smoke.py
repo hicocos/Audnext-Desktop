@@ -169,7 +169,7 @@ class Fixture(BaseHTTPRequestHandler):
                 return self.reply(409, {"code": "STATE_CONFLICT"})
             assert data == {"shelf": "in_progress"}
             return self.reply(200, {"count": 2, "more": False, "snapshot": "a" * 64})
-        if not path.startswith(("playback/", "sync/")) and not path.endswith("/skip-settings"):
+        if not path.startswith(("playback/", "sync/")) and not path.endswith(("/skip-settings", "/completion")):
             assert not body
         if path == "auth/refresh":
             assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
@@ -248,7 +248,16 @@ class Fixture(BaseHTTPRequestHandler):
                                     "permissions": {"play": False, "download": False}})
         if state.downloads and ("downloads/" in path or path.endswith("/download")):
             return offline.respond(self, path, ITEM, media)
-        if state.downloads and path == f"items/{ITEM}/progress":
+        if path == f"items/{ITEM}/completion":
+            if self.command == "PUT":
+                assert state.synchronized and state.synchronized[-1]["position"]["book_ms"] == 16000
+                assert json.loads(body) == {"expected_revision": 0, "completed": True}
+                assert not state.completed and self.headers.get("Idempotency-Key")
+                state.completed = True
+            else:
+                assert self.command == "GET"
+            return self.reply(200, {"item_id": ITEM, "revision": int(state.completed), "completed": state.completed})
+        if path == f"items/{ITEM}/progress":
             position = state.synchronized[-1]["position"] if state.synchronized else None
             if state.fault == "moved":
                 position = {"book_ms": 2600, "track_ms": 2600, "track_id": media.TRACK, "media_version_id": media.V}
@@ -555,6 +564,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.origin = "https://127.0.0.1:" + str(server.server_port)
     server.logins = server.rotations = server.logouts = 0
     server.shelves = server.listening = server.deep = server.added = 0
+    server.completed = False
     server.saved = server.failed = False
     server.codec = codec
     server.exercise_conflict = program.endswith(".so") and not codec and not downloads

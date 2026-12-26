@@ -18,6 +18,7 @@ pub(crate) struct Issue {
     pub title: String,
     pub detail: String,
     pub item: Uuid,
+    pub finish: Option<String>,
 }
 impl Service {
     pub fn remember_name(&self, item: Uuid, title: &str) {
@@ -83,13 +84,15 @@ impl Service {
                     WHEN conflict IS NOT NULL THEN '续听位置有冲突'
                     WHEN error IS NOT NULL THEN error
                     ELSE '收听事件等待上传' END AS reason,
-                    CASE WHEN conflict IS NOT NULL THEN 0 WHEN blocked=1 THEN 4 WHEN error IS NOT NULL THEN 2 ELSE 3 END AS priority
+                    CASE WHEN conflict IS NOT NULL THEN 0 WHEN blocked=1 THEN 4 WHEN error IS NOT NULL THEN 2 ELSE 3 END AS priority,NULL AS request
                 FROM branches b WHERE error IS NOT NULL OR conflict IS NOT NULL OR EXISTS(SELECT 1 FROM events e WHERE e.branch=b.branch)
-                UNION ALL SELECT item,CASE WHEN state=2 THEN '其他设备更改了片头片尾，请核对站点设置' ELSE '片头片尾等待同步' END,1
+                UNION ALL SELECT item,CASE WHEN state=2 THEN '其他设备更改了片头片尾，请核对站点设置' ELSE '片头片尾等待同步' END,1,NULL
                     FROM skip_rules WHERE state IN (1,2)
+                UNION ALL SELECT item,coalesce('完听待核对  ·  '||error,'待确认已听完  ·  等待整书结尾同步'),1,
+                    CASE WHEN error IS NOT NULL THEN request END FROM pending_finishes
             )
-            SELECT i.item,substr(d.title,1,320),reason FROM issues i LEFT JOIN downloads d ON i.item=d.item
-            GROUP BY i.item,reason ORDER BY min(priority),i.item,reason LIMIT 17 OFFSET ?"
+            SELECT i.item,substr(d.title,1,320),reason,i.request FROM issues i LEFT JOIN downloads d ON i.item=d.item
+            GROUP BY i.item,reason,i.request ORDER BY min(priority),i.item,reason LIMIT 17 OFFSET ?"
         ).map_err(|_|DISK)?;
         let mut rows = query.query([offset]).map_err(|_| DISK)?;
         while let Some(r) = rows.next().map_err(|_| DISK)? {
@@ -111,6 +114,7 @@ impl Service {
                 item,
                 title,
                 detail: r.get(2).map_err(|_| DISK)?,
+                finish: r.get(3).map_err(|_| DISK)?,
             });
         }
         Ok(report)

@@ -190,6 +190,7 @@ def check(method, reader, server, wait, play, audio, control, album):
     assert control(reader, 3, 14700)
     wait(lambda: audio(reader).state == 3)
     assert timer(reader).mode == 3 and audio(reader).position == 16000
+    assert not server.completed
     assert control(reader, 2, 0)
     wait(lambda: audio(reader).state == 4)
     assert control(reader, 0, 0) and timer(reader).mode == 0

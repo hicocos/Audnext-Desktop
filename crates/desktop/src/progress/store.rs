@@ -160,6 +160,11 @@ impl Store {
                 body TEXT,conflict TEXT,candidate TEXT,decision TEXT,receipt TEXT,
                 error TEXT,blocked INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS pending_finishes(
+                item TEXT PRIMARY KEY,branch TEXT NOT NULL REFERENCES branches(branch) ON DELETE CASCADE,
+                request TEXT UNIQUE NOT NULL,point TEXT NOT NULL,revision INTEGER,error TEXT
+            );
+            CREATE INDEX IF NOT EXISTS progress_item ON branches(item);
             CREATE TABLE IF NOT EXISTS events(
                 branch TEXT NOT NULL REFERENCES branches(branch) ON DELETE CASCADE,
                 sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(branch,sequence)
@@ -239,7 +244,13 @@ impl Store {
         Ok(None)
     }
 
-    pub fn append(&self, key: &str, entries: &mut [Value], finished: bool) -> Result<()> {
+    pub fn append(
+        &self,
+        key: &str,
+        entries: &mut [Value],
+        finished: bool,
+        automatic: Option<super::finish::Automatic>,
+    ) -> Result<()> {
         let mut conn = self.0.lock().unwrap();
         let tx = db(conn.transaction())?;
         let mut seq: i64 = db(tx.query_row(
@@ -248,6 +259,13 @@ impl Store {
             |r| r.get(0),
         ))?;
         if let Some(last) = entries.last() {
+            // Any new playback for this book supersedes a stale offline finish.
+            db(tx.execute("DELETE FROM pending_finishes WHERE item=(SELECT item FROM branches WHERE branch=?)",[key]))?;
+            if let Some(end) = automatic {
+                db(tx.execute("INSERT INTO pending_finishes(item,branch,request,point,revision)
+                    SELECT item,branch,?2,?3,?4 FROM branches WHERE branch=?1 AND mode='progress' AND blocked=0",
+                    params![key,Uuid::new_v4().to_string(),last["position"].to_string(),end.revision]))?;
+            }
             db(tx.execute(
                 "INSERT OR REPLACE INTO branch_positions VALUES(?,?)",
                 params![key, last["position"].to_string()],
@@ -369,6 +387,12 @@ impl Store {
             ],
         ))?;
         if n == 1 {
+            if r["outcome"] == "history_only" {
+                db(tx.execute(
+                    "DELETE FROM pending_finishes WHERE branch=?",
+                    [&batch.branch],
+                ))?;
+            }
             db(tx.execute(
                 "DELETE FROM events WHERE branch=? AND sequence<=?",
                 params![batch.branch, last],
@@ -377,7 +401,14 @@ impl Store {
         db(tx.commit())
     }
     pub fn report(&self, key: &str, error: &str) {
-        let _ = self.0.lock().unwrap().execute(
+        let db = self.0.lock().unwrap();
+        if error == sync::ARCHIVED {
+            let _ = db.execute(
+                "UPDATE pending_finishes SET error=? WHERE branch=?",
+                [error, key],
+            );
+        }
+        let _ = db.execute(
             "UPDATE branches SET error=?,blocked=? WHERE branch=?",
             params![error, error == sync::ARCHIVED, key],
         );
@@ -401,9 +432,14 @@ impl Store {
         if r["state"] != "resolved" {
             return Err(BAD_RECEIPT);
         }
-        db(self.0.lock().unwrap().execute("UPDATE branches SET mode=?,base=?,conflict=NULL,candidate=NULL,decision=NULL,error=NULL
+        let mut db_lock = self.0.lock().unwrap();
+        let tx = db(db_lock.transaction())?;
+        let updated=db(tx.execute("UPDATE branches SET mode=?,base=?,conflict=NULL,candidate=NULL,decision=NULL,error=NULL
             WHERE branch=? AND conflict=?",params![mode,next,key,id.to_string()]))?;
-        Ok(())
+        if updated == 1 && mode == "history_only" {
+            db(tx.execute("DELETE FROM pending_finishes WHERE branch=?", [key]))?;
+        }
+        db(tx.commit())
     }
 
     pub fn decision(&self, key: &str, snapshot: &str, choice: &str) -> Result<()> {
