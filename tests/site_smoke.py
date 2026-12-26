@@ -380,7 +380,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.assist = assist
     server.fault = None
     sync.setup(server)
-    server.keys, server.images = set(), set()
+    server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -410,7 +410,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
         assert server.details and server.ranges and server.starts == server.closes == (3 if expected == 7 and not codec else 1) and server.seeks
         assert 480 in server.images and server.renewed
         if program.endswith(".so"):
-            assert server.conditional and 120 in server.images
+            assert server.conditional and 120 in server.images and 120 in server.revalidated
         sync.verify(server)
         print("Album, artwork, PCM, seek and playback session cleanup passed")
         print("HTTPS login, rotation, favorites, listening, Unicode search, cursor paging and logout passed")

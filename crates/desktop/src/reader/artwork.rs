@@ -1,0 +1,304 @@
+//! Disposable online images never enter the sync or offline license database.
+//! Indexes are scoped by site, user and device. A cached PNG is never served
+//! until a conditional GET has confirmed both permission and the exact ETag.
+use super::{
+    panels::{Command as Cmd, Entry, Panel},
+    *,
+};
+use audnext_site::media::Artwork;
+use rusqlite::{Connection, params};
+
+const BUDGET: i64 = 80 * 1024 * 1024;
+const DISABLED: &str = "cache.artwork.disabled";
+const UNAVAILABLE: &str = "无法访问本机封面缓存";
+pub(super) struct Cache {
+    db: Connection,
+    enabled: bool,
+}
+struct Hit {
+    tag: String,
+    png: Vec<u8>,
+}
+impl Cache {
+    fn open(root: &std::path::Path, owner: &str, enabled: bool) -> Result<Self> {
+        if owner.len() != 64 || !owner.bytes().all(|v| v.is_ascii_hexdigit()) {
+            return Err(UNAVAILABLE);
+        }
+        downloads::private_dir(root)?;
+        let path = root.join(format!("{owner}.sqlite3"));
+        drop(downloads::file(&path)?);
+        let db = Connection::open(path).map_err(|_| UNAVAILABLE)?;
+        Self::init(db, enabled).map_err(|_| UNAVAILABLE)
+    }
+    fn init(db: Connection, enabled: bool) -> rusqlite::Result<Self> {
+        db.busy_timeout(Duration::from_millis(120))?;
+        db.execute_batch(
+            "PRAGMA auto_vacuum=FULL;
+            PRAGMA synchronous=NORMAL;
+            CREATE TABLE IF NOT EXISTS pictures(
+                item TEXT NOT NULL,side INTEGER NOT NULL,resource TEXT NOT NULL,etag TEXT NOT NULL,
+                png BLOB NOT NULL,checksum BLOB NOT NULL,touch INTEGER NOT NULL,
+                UNIQUE(item,side)
+            );
+            CREATE INDEX IF NOT EXISTS pictures_access ON pictures(touch);",
+        )?;
+        let cache = Self { db, enabled };
+        if !enabled {
+            cache.clear()?;
+        }
+        Ok(cache)
+    }
+    fn lookup(&self, item: &str, side: u32, resource: &str) -> Option<Hit> {
+        if !self.enabled {
+            return None;
+        }
+        let hit = self
+            .db
+            .query_row(
+                "SELECT etag,png,checksum FROM pictures
+            WHERE item=?1 AND side=?2 AND resource=?3 AND length(png) BETWEEN 1 AND 2097152
+            AND length(etag)<=160 AND length(checksum)=32",
+                params![item, side, resource],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                    ))
+                },
+            )
+            .ok()?;
+        if digest(&SHA256, &hit.1).as_ref() != hit.2 {
+            self.remove(item);
+            return None;
+        }
+        Some(Hit {
+            tag: hit.0,
+            png: hit.1,
+        })
+    }
+    fn touch(&self, item: &str, side: u32) {
+        let _=self.db.execute("UPDATE pictures SET touch=(SELECT coalesce(max(touch),0)+1 FROM pictures) WHERE item=?1 AND side=?2",params![item,side]);
+    }
+    fn save(
+        &mut self,
+        item: &str,
+        side: u32,
+        resource: &str,
+        tag: &str,
+        png: &[u8],
+    ) -> rusqlite::Result<()> {
+        if !self.enabled || png.len() > 2 * 1024 * 1024 {
+            return Ok(());
+        }
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "DELETE FROM pictures WHERE item=?1 AND resource<>?2",
+            params![item, resource],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO pictures(item,side,resource,etag,png,checksum,touch)
+            VALUES(?1,?2,?3,?4,?5,?6,(SELECT coalesce(max(touch),0)+1 FROM pictures))",
+            params![
+                item,
+                side,
+                resource,
+                tag,
+                png,
+                digest(&SHA256, png).as_ref()
+            ],
+        )?;
+        // Keep both many small thumbnails and a few large covers bounded.
+        tx.execute(
+            "DELETE FROM pictures WHERE rowid IN (
+            SELECT id FROM (SELECT rowid AS id, row_number() OVER w AS n,
+                sum(length(png)) OVER w AS bytes FROM pictures WINDOW w AS (ORDER BY touch DESC))
+            WHERE bytes>?1 OR n>1200)",
+            [BUDGET],
+        )?;
+        tx.commit()
+    }
+    pub fn remove(&self, item: &str) {
+        let _ = self.db.execute("DELETE FROM pictures WHERE item=?", [item]);
+    }
+    pub fn clear(&self) -> rusqlite::Result<()> {
+        self.db.execute("DELETE FROM pictures", [])?;
+        Ok(())
+    }
+    fn usage(&self) -> rusqlite::Result<(u32, i64)> {
+        self.db.query_row(
+            "SELECT count(*),coalesce(sum(length(png)),0) FROM pictures",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+}
+impl Reader {
+    pub(super) fn load_artwork(&mut self) {
+        let Some(downloads) = self.downloads.as_ref() else {
+            return;
+        };
+        let enabled = self.preference(DISABLED).is_ok_and(|s| s != "1");
+        self.artwork = directory()
+            .and_then(|dir| {
+                Cache::open(
+                    &dir.with_file_name("covers"),
+                    &downloads.catalog.key,
+                    enabled,
+                )
+            })
+            .ok();
+    }
+    pub(super) fn clear_artwork(&mut self) {
+        if let Some(c) = self.artwork.take() {
+            let _ = c.clear();
+        }
+    }
+    pub(super) fn remove_artwork(&mut self, id: Uuid) {
+        if let Some(c) = self.artwork.as_ref() {
+            c.remove(&id.to_string());
+        }
+    }
+    pub(super) fn online_cover(&mut self, id: Uuid, c: &Cover, large: bool) -> Result<Vec<u8>> {
+        let item = id.to_string();
+        let side = if large { 480 } else { 120 };
+        let resource = format!("{}/{}", c.media_version_id, c.resource_id);
+        let cached = self
+            .artwork
+            .as_ref()
+            .and_then(|v| v.lookup(&item, side, &resource));
+        let tag = cached.as_ref().map(|v| v.tag.as_str());
+        let response = self.online(async |s| s.artwork(c, large, tag).await);
+        match response {
+            Ok(Artwork::Current) => {
+                if let Some(cache) = self.artwork.as_ref() {
+                    cache.touch(&item, side);
+                }
+                Ok(cached.ok_or(UNAVAILABLE)?.png)
+            }
+            Ok(Artwork::Fresh { data, etag }) => {
+                let png = album::png(data, side)?;
+                if let Some(cache) = self.artwork.as_mut() {
+                    if let Some(tag) = etag {
+                        let _ = cache.save(&item, side, &resource, &tag, &png);
+                    } else {
+                        cache.remove(&item);
+                    }
+                }
+                Ok(png)
+            }
+            Err(e) => {
+                if !audnext_site::download::unavailable(e) {
+                    self.remove_artwork(id);
+                }
+                Err(e)
+            }
+        }
+    }
+    pub(super) fn storage_panel(&mut self, op: &str, arg: i64) -> Result<Panel> {
+        let mut p = Panel {
+            title: "存储管理".into(),
+            note: "仅统计当前站点、账号和设备的本机数据。".into(),
+            actions: vec![Cmd::new("我的收听", "tools"), Cmd::new("刷新", "storage")],
+            ..Default::default()
+        };
+        let (_, summary) = self.downloads.as_ref().ok_or(SIGN_IN)?.catalog.overview()?;
+        p.rows.push(Entry {
+            title: "本机下载".into(),
+            info: summary,
+            detail: "下载含离线许可、专辑详情和独立封面，清理在线封面不会影响离线收听。".into(),
+            ..Default::default()
+        });
+        if op == "storage.clear" || op == "storage.artwork" {
+            let enabled = arg == 1;
+            if op == "storage.artwork" && !matches!(arg, 0 | 1) {
+                return Err(INVALID_PAGE);
+            }
+            if op == "storage.clear" || !enabled {
+                self.artwork
+                    .as_ref()
+                    .ok_or(UNAVAILABLE)?
+                    .clear()
+                    .map_err(|_| UNAVAILABLE)?;
+                p.note = "已清理当前账号的在线封面。".into();
+            }
+            if op == "storage.artwork" {
+                self.prefer(DISABLED, if enabled { "0" } else { "1" })?;
+                self.artwork.as_mut().ok_or(UNAVAILABLE)?.enabled = enabled;
+            }
+        }
+        let mut row = Entry {
+            title: "在线封面".into(),
+            ..Default::default()
+        };
+        if let Some(c) = &self.artwork
+            && let Ok((count, bytes)) = c.usage()
+        {
+            row.info = if c.enabled {
+                format!(
+                    "{} 张  ·  {}  ·  最多 80 MiB",
+                    count,
+                    downloads::size(bytes)
+                )
+            } else {
+                "已关闭本机缓存".into()
+            };
+            row.detail = "再次打开时先向站点确认权限和版本。退出登录会清理在线封面。".into();
+            if c.enabled {
+                row.actions.push(
+                    Cmd::new("关闭并清理", "storage.artwork")
+                        .arg(0)
+                        .confirm("关闭此账号的在线封面缓存，并移除已缓存的在线封面？"),
+                );
+            } else {
+                row.actions
+                    .push(Cmd::new("开启缓存", "storage.artwork").arg(1));
+            }
+            if count > 0 {
+                row.actions.push(
+                    Cmd::new("清理封面", "storage.clear")
+                        .confirm("清除本机为这个账号缓存的在线封面？"),
+                );
+            }
+        } else {
+            row.info = "缓存不可用，在线封面仍可按需读取。".into();
+        }
+        p.rows.push(row);
+        let conn = self.sync.as_ref().ok_or(SIGN_IN)?.database();
+        let (files, size): (u32, i64) = conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT count(*),coalesce(sum(length(cues)),0) FROM caption_files",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|_| STORAGE)?;
+        p.rows.push(Entry {
+            title: "本机字幕".into(),
+            info: format!("{files} 份  ·  {}", downloads::size(size)),
+            actions: vec![Cmd::new("字幕设置", "subtitles")],
+            ..Default::default()
+        });
+        Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn artwork_keys_include_size_and_version_and_damaged_entries_are_discarded() {
+        let mut c = Cache::init(Connection::open_in_memory().unwrap(), true).unwrap();
+        c.save("a", 120, "v1", "one", b"small").unwrap();
+        c.save("a", 480, "v1", "two", b"large").unwrap();
+        assert_eq!(c.lookup("a", 480, "v1").unwrap().png, b"large");
+        assert!(c.lookup("a", 120, "v2").is_none());
+        assert!(c.lookup("b", 120, "v1").is_none());
+        c.save("a", 120, "v2", "three", b"small").unwrap();
+        assert!(c.lookup("a", 480, "v1").is_none());
+        c.db.execute("UPDATE pictures SET png=x'1234'", []).unwrap();
+        assert!(c.lookup("a", 120, "v2").is_none());
+        assert_eq!(c.usage().unwrap(), (0, 0));
+    }
+}

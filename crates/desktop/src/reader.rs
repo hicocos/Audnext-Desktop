@@ -1,6 +1,7 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 mod about;
 mod account;
+mod artwork;
 mod audio_settings;
 pub(crate) mod avatar;
 mod browse;
@@ -189,6 +190,7 @@ pub(crate) struct Reader {
     player: Option<Player>,
     pages: Pages,
     browse: browse::Browse,
+    artwork: Option<artwork::Cache>,
     sequence: sequence::Sequence,
     picker: Option<collections::Picker>,
     discovery: discovery::Discover,
@@ -224,6 +226,7 @@ impl Reader {
             player: None,
             pages: Pages::default(),
             browse: browse::Browse::default(),
+            artwork: None,
             sequence: Default::default(),
             picker: None,
             discovery: Default::default(),
@@ -369,6 +372,7 @@ impl Reader {
             Ok(manager) => {
                 self.downloads = Some(manager);
                 self.load_preferences();
+                self.load_artwork();
                 self.load_library();
                 if !self.active() {
                     return Err(SIGN_IN);
@@ -399,6 +403,7 @@ impl Reader {
         self.downloads = Some(Manager::new(catalog, None)?);
         self.offline = true;
         self.load_preferences();
+        self.load_artwork();
         self.loopback = loopback;
         Ok(())
     }
@@ -607,23 +612,14 @@ impl Reader {
             let album = s.album(id).await?;
             let download = s.download_allowed(&album);
             let allowed = s.web_playback();
-            let cover = match album.cover.as_ref() {
-                Some(c) if Some(c.media_version_id) == album.media_version_id => {
-                    s.cover(c, true).await.ok()
-                }
-                _ => None,
-            };
-            if !s.is_active() {
-                return Err(SIGN_IN);
-            }
-            Ok((album, allowed, cover, download))
+            Result::Ok((album, allowed, download))
         });
         if (result
             .as_ref()
             .is_err_and(|e| audnext_site::download::denied(e))
             || result
                 .as_ref()
-                .is_ok_and(|(a, _, _, _)| !a.permissions.download || !a.permissions.play))
+                .is_ok_and(|(a, _, _)| !a.permissions.download || !a.permissions.play))
             && let Some(d) = &self.downloads
         {
             let _ = d
@@ -633,7 +629,7 @@ impl Reader {
         if let Some(now) = &self.playing
             && now.album.item_id == id
             && match &result {
-                Ok((album, allowed, _, download)) => {
+                Ok((album, allowed, download)) => {
                     !allowed || !album.permissions.play || (now.local && !download)
                 }
                 Err(e) => audnext_site::download::denied(e),
@@ -642,8 +638,26 @@ impl Reader {
             let _ = self.stop();
         }
         self.discard_expired();
-        let (album, allowed, cover, download) = result?;
-        let cover = cover.and_then(|bytes| album::png(bytes, 480).ok());
+        if result
+            .as_ref()
+            .is_err_and(|e| audnext_site::download::denied(e))
+        {
+            self.remove_artwork(id);
+            self.browse.clear_pages();
+        }
+        let (album, allowed, download) = result?;
+        let cover = match album.cover.as_ref() {
+            Some(c) if Some(c.media_version_id) == album.media_version_id => {
+                self.online_cover(id, c, true).ok()
+            }
+            _ => {
+                self.remove_artwork(id);
+                None
+            }
+        };
+        if !self.active() {
+            return Err(SIGN_IN);
+        }
         let (detail, edition) = album::detail(album.clone(), allowed);
         self.selected = Some(Selected {
             album,
@@ -705,18 +719,7 @@ impl Reader {
             .find(|(v, _)| *v == id)
             .and_then(|(_, cover)| cover.as_ref())
             .ok_or("暂无封面")?;
-        let session = self.session.as_ref().ok_or(SIGN_IN)?;
-        let cover = cover.clone();
-        if let Some(bytes) = self.browse.art(&cover) {
-            return Ok(bytes);
-        }
-        let data = self
-            .rt
-            .block_on(async { session.lock().await.cover(&cover, false).await });
-        self.discard_expired();
-        let image = album::png(data?, 120)?;
-        self.browse.cache(&cover, &image);
-        Ok(image)
+        self.online_cover(id, &cover.clone(), false)
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
@@ -1023,6 +1026,7 @@ impl Reader {
             self.edition = None;
             self.session = None;
             self.browse = Default::default();
+            self.clear_artwork();
             self.sequence = Default::default();
             self.prefs = Default::default();
             self.avatar = Default::default();
@@ -1045,6 +1049,7 @@ impl Reader {
         }
         self.offline = false;
         self.browse = Default::default();
+        self.clear_artwork();
         self.sequence = Default::default();
         self.prefs = Default::default();
         self.avatar = Default::default();

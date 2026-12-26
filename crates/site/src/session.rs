@@ -351,6 +351,18 @@ impl Session {
         expected: StatusCode,
         configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     ) -> Result<Response> {
+        self.send_authorized(method, path, expected, false, configure)
+            .await
+    }
+
+    pub(super) async fn send_authorized(
+        &mut self,
+        method: Method,
+        path: &str,
+        expected: StatusCode,
+        conditional_get: bool,
+        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<Response> {
         if !self.live {
             return Err(NEED_LOGIN);
         }
@@ -386,6 +398,12 @@ impl Session {
                 self.rotate().await?;
                 rotated = true;
                 continue;
+            }
+            if conditional_get
+                && method == Method::GET
+                && response.status() == StatusCode::NOT_MODIFIED
+            {
+                return Ok(response);
             }
             if expected == StatusCode::PARTIAL_CONTENT
                 && response.status() == StatusCode::OK

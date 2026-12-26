@@ -133,7 +133,13 @@ def respond(h, path, query, body, item, device):
         size = int(path.split("/")[-1])
         assert size in (120, 480)
         state.images.add(size)
-        return binary(png(), "image/png")
+        tag = '"art-' + str(size) + '"'
+        headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
+        if h.headers.get("If-None-Match"):
+            assert h.headers["If-None-Match"] == tag
+            state.revalidated.add(size)
+            return binary(b"", "image/png", 304, headers)
+        return binary(png(), "image/png", headers=headers)
     if path == "media/" + V + "/manifests/" + SESSION:
         assert h.command == "GET" and "Range" not in h.headers
         return binary(state.codec["manifest"], mime)
@@ -216,6 +222,9 @@ def check(method, reader, item, negative):
 
     image = method("reader_thumbnail", ptr, ptr, text)(reader, item)
     size = method("image_size", num, ptr)
+    assert size(image) > 0
+    method("image_free", None, ptr)(image)
+    image = method("reader_thumbnail", ptr, ptr, text)(reader, item)
     assert size(image) > 0
     method("image_free", None, ptr)(image)
     album = method("reader_album", ptr, ptr, text)(reader, item)

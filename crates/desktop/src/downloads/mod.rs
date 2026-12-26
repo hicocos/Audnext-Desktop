@@ -19,8 +19,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub(crate) use store::{Catalog, Status, active, owner};
-use store::{db, decode, file, private_dir};
+pub(crate) use store::{Catalog, Status, active, file, owner, private_dir, size};
+use store::{db, decode};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Handle;
 use uuid::Uuid;

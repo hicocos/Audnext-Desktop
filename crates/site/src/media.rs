@@ -4,7 +4,7 @@ use super::*;
 use cookie::time::format_description::well_known::Rfc3339;
 use reqwest::{
     Method,
-    header::{CONTENT_RANGE, ETAG, RANGE},
+    header::{CACHE_CONTROL, CONTENT_RANGE, ETAG, IF_NONE_MATCH, RANGE},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -14,6 +14,19 @@ pub struct Cover {
     pub media_version_id: Uuid,
     pub resource_id: Uuid,
     url: String,
+}
+
+/// A cached image is usable only after the site authorizes the exact resource.
+pub enum Artwork {
+    Fresh { data: Vec<u8>, etag: Option<String> },
+    Current,
+}
+fn validator(value: &str) -> bool {
+    value.len() <= 160
+        && value
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|v| v.is_ascii_graphic() && v != b'"'))
 }
 
 impl Cover {
@@ -178,15 +191,54 @@ impl Session {
         Ok(detail)
     }
 
-    pub async fn cover(&mut self, cover: &Cover, large: bool) -> Result<Vec<u8>> {
+    pub async fn artwork(
+        &mut self,
+        cover: &Cover,
+        large: bool,
+        cached: Option<&str>,
+    ) -> Result<Artwork> {
         let size = if large { 480 } else { 120 };
         let resource = format!("{}/{size}", cover.path()?);
+        let tag = cached.filter(|v| validator(v));
         let response = self
-            .authorized(Method::GET, &resource, StatusCode::OK, |r| {
-                r.timeout(Duration::from_secs(5))
+            .send_authorized(Method::GET, &resource, StatusCode::OK, tag.is_some(), |r| {
+                let r = r.timeout(Duration::from_secs(5));
+                if let Some(tag) = tag {
+                    r.header(IF_NONE_MATCH, tag)
+                } else {
+                    r
+                }
             })
             .await?;
-        bytes(response, 2 * 1024 * 1024).await
+        let headers = response.headers();
+        let persist = !headers.get_all(CACHE_CONTROL).iter().any(|v| {
+            v.to_str().map_or(true, |s| {
+                s.split(',')
+                    .any(|p| p.trim().eq_ignore_ascii_case("no-store"))
+            })
+        });
+        let etag = headers
+            .get(ETAG)
+            .and_then(|s| s.to_str().ok())
+            .filter(|v| validator(v));
+        if response.status() == StatusCode::NOT_MODIFIED {
+            if !persist || tag.is_none() || tag != etag {
+                return Err(INVALID_RESPONSE);
+            }
+            return Ok(Artwork::Current);
+        }
+        let etag = etag.filter(|_| persist).map(str::to_owned);
+        Ok(Artwork::Fresh {
+            data: bytes(response, 2 * 1024 * 1024).await?,
+            etag,
+        })
+    }
+
+    pub async fn cover(&mut self, cover: &Cover, large: bool) -> Result<Vec<u8>> {
+        match self.artwork(cover, large, None).await? {
+            Artwork::Fresh { data, .. } => Ok(data),
+            Artwork::Current => Err(INVALID_RESPONSE),
+        }
     }
 
     async fn command(

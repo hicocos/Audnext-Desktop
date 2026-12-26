@@ -1,7 +1,6 @@
-//! Short-lived first pages and resized artwork belong to one login only.
+//! Short-lived first pages belong to one login only.
 use super::*;
-use std::{collections::VecDeque, time::Instant};
-type ArtKey = (Uuid, Uuid);
+use std::time::Instant;
 struct First {
     when: Instant,
     section: Section,
@@ -15,7 +14,6 @@ pub(super) struct Browse {
     pub selected: Option<audnext_site::Library>,
     pub counts: String,
     pub recent: bool,
-    covers: VecDeque<(ArtKey, Vec<u8>)>,
 }
 impl Browse {
     pub fn clear_pages(&mut self) {
@@ -39,24 +37,6 @@ impl Browse {
             options,
             books: books.clone(),
         })
-    }
-    pub fn art(&mut self, c: &Cover) -> Option<Vec<u8>> {
-        let index = self
-            .covers
-            .iter()
-            .position(|(k, _)| *k == (c.media_version_id, c.resource_id))?;
-        let value = self.covers.remove(index)?;
-        let image = value.1.clone();
-        self.covers.push_front(value);
-        Some(image)
-    }
-    pub fn cache(&mut self, c: &Cover, image: &[u8]) {
-        if image.len() > 180_000 {
-            return;
-        }
-        self.covers
-            .push_front(((c.media_version_id, c.resource_id), image.to_vec()));
-        self.covers.truncate(120);
     }
 }
 impl Reader {
@@ -184,7 +164,6 @@ impl Reader {
         })?;
         self.pages = Pages::default();
         self.browse.clear_pages();
-        self.browse.covers.clear();
         self.browse.counts.clear();
         self.discovery = Default::default();
         self.browse.selected = selected;

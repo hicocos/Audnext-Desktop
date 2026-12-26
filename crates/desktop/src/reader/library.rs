@@ -169,6 +169,7 @@ impl Reader {
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
+            "storage" | "storage.clear" | "storage.artwork" => self.storage_panel(op, arg),
             v if v == "points" || v.starts_with("points.") => self.points_panel(v, key, value),
             v if v.starts_with("avatar.") => self.avatar_panel(v, key, value, arg),
             "feedback" | "feedback.album" | "feedback.send" | "feedback.hide" => {
@@ -331,6 +332,7 @@ impl Reader {
             ..Entry::default()
         });
         p.actions.push(Cmd::new("本机足迹", "local.days").arg(30));
+        p.actions.push(Cmd::new("存储管理", "storage"));
         p.actions.push(Cmd::new("关于与更新", "about"));
         let next = self.update_reminder();
         if !next.is_empty() {
