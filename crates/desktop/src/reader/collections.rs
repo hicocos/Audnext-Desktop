@@ -3,7 +3,7 @@
 use super::{
     library::{STALE, clock, id, revision, track_label},
     panels::{Command as Cmd, Entry, Panel},
-    sequence::{Order, Target},
+    sequence::{Order, Origin, Target},
     *,
 };
 use audnext_site::collections::{Collection, Member};
@@ -96,7 +96,7 @@ impl Reader {
         self.cache_lists(&lists);
         Ok(lists)
     }
-    fn get_collection(&mut self, i: Uuid) -> Result<Collection> {
+    pub(super) fn get_collection(&mut self, i: Uuid) -> Result<Collection> {
         let mut cache = self.list_cache();
         if self.offline {
             return cache.into_iter().find(|c| c.collection_id == i).ok_or(EDIT);
@@ -447,7 +447,11 @@ impl Reader {
             ..Default::default()
         };
         let key = format!("{i}/{}", c.revision);
-        let mut order = Order::default();
+        let mut order = Order {
+            targets: vec![],
+            origin: Origin::List(i),
+            paged: false,
+        };
         let mut indexes = vec![];
         for entry in &c.items {
             let mut available = entry.track_current != Some(false)
@@ -464,8 +468,9 @@ impl Reader {
             }
             indexes.push(available.then_some(order.targets.len()));
             if available {
-                order.targets.push_back(Target {
+                order.targets.push(Target {
                     item: entry.item_id,
+                    title: entry.title.clone(),
                     version: entry.media_version_id,
                     track: entry.track.clone(),
                 });

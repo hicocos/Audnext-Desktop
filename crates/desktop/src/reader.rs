@@ -7,7 +7,7 @@ mod discovery;
 mod inbox;
 mod library;
 mod panels;
-mod sequence;
+pub(crate) mod sequence;
 use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},
@@ -693,18 +693,20 @@ impl Reader {
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
-        self.start_selection(at, probe, None)
+        self.start_selection(at, probe, None, None)
     }
     fn start_selection(
         &mut self,
         at: i64,
         probe: bool,
         selection: Option<(i64, i64)>,
+        scheduled: Option<crate::audio::assist::Timer>,
     ) -> Result<()> {
         self.discard_expired();
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let rule = self.skip_info()?.rule();
-        let timer = self.player.as_ref().map(Player::clock).unwrap_or_default();
+        let timer = scheduled
+            .unwrap_or_else(|| self.player.as_ref().map(Player::clock).unwrap_or_default());
         // A rejected detail never interrupts the current book. Once the user
         // actually switches, close it and flush its bookmark before consulting
         // the new source (possibly the same book's downloaded edition).
@@ -831,6 +833,7 @@ impl Reader {
     }
     pub fn sleep(&self) -> crate::audio::assist::Sleep {
         let mut timer = self.player.as_ref().map(Player::timer).unwrap_or_default();
+        self.queue_sleep(&mut timer);
         if timer.mode != 1 {
             timer.finish_chapter = i32::from(self.timer_defaults.0);
         }
@@ -840,10 +843,15 @@ impl Reader {
         timer
     }
     pub fn set_sleep(&mut self, mode: i32, value: u32, finish: bool, fade: u32) -> Result<()> {
-        self.player
-            .as_ref()
-            .ok_or("请先播放专辑")?
-            .set_timer(mode, value, finish, fade)?;
+        if !self.schedule_queue(mode, value, fade)? {
+            self.player
+                .as_ref()
+                .ok_or("请先播放专辑")?
+                .set_timer(mode, value, finish, fade)?;
+            if matches!(mode, 0..=2) {
+                self.sequence.cancel_stop();
+            }
+        }
         if matches!(mode, 1 | 2 | 5) {
             if mode != 2 {
                 self.timer_defaults.0 = finish;
@@ -889,6 +897,9 @@ impl Reader {
             return self.stop();
         }
         if action == 4 || action == 5 {
+            if self.step_track(action == 5)? {
+                return Ok(());
+            }
             let pos = self.status()?.position;
             let book = self.playing.as_ref().ok_or("没有正在收听的专辑")?;
             let layout = book.album.timeline.as_ref().ok_or(INVALID_PAGE)?;
@@ -918,19 +929,17 @@ impl Reader {
             );
             return self.control(3, dest);
         }
-        if action == 3
-            && self
-                .player
-                .as_ref()
-                .and_then(Player::selected)
-                .is_some_and(|(start, end)| at < start || at >= end)
-        {
+        let player = self.player.as_ref().ok_or("当前没有播放任务")?;
+        let selected = player.selected();
+        let fired = matches!(action, 2 | 3) && player.timer().mode == 3;
+        player.control(action, at)?;
+        if fired {
+            self.sequence.cancel_stop();
+        }
+        if action == 3 && selected.is_some_and(|(start, end)| at < start || at >= end) {
             self.sequence.clear();
         }
-        self.player
-            .as_ref()
-            .ok_or("当前没有播放任务")?
-            .control(action, at)
+        Ok(())
     }
     pub fn status(&mut self) -> Result<Status> {
         self.discard_expired();

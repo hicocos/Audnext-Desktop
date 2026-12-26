@@ -111,6 +111,7 @@ final class ContinueCard: NSView {
         let actions = NSStackView(views: [play, more])
         actions.orientation = .vertical
         actions.spacing = 5
+        actions.widthAnchor.constraint(equalToConstant: 118).isActive = true
         for v: NSView in [artwork, heading, name, progress, detail, actions] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)

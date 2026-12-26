@@ -56,6 +56,7 @@ private:
         AudHeart heart{};
         AudVolume volume{100,0,0};
         AudRepeat repeat{};
+        AudQueue queue{};
         AudProgress progress{};
         AudDownload download{};
         std::string downloadText;
@@ -124,6 +125,7 @@ private:
     hstring repeatLabel() const;
     AudVolume volume_{100,0,0};
     AudRepeat repeat_{};
+    AudQueue queue_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer volumeTask_{nullptr};
     bool adjustingVolume_{};
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
@@ -141,6 +143,7 @@ private:
     void setCompact(bool value);
     void expandPlayer();
     void seekNow(int64_t target);
+    void skipSeconds(int direction);
     bool activePlayer() const;
     void updateMediaKeys();
     void releaseMediaKeys();

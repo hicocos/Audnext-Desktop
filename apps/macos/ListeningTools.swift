@@ -1,12 +1,14 @@
 import AppKit
 
-func sleepLabel(_ value: AudSleep) -> String {
+func sleepLabel(_ value: AudSleep, track: Bool = false) -> String {
     switch value.mode {
     case 1:
         let seconds = Int(value.seconds)
         return seconds >= 3600 ? timestamp(Int64(seconds) * 1000)
             : String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    case 2: return value.chapters <= 1 ? "本章结束" : "剩 \(value.chapters) 章"
+    case 2:
+        let unit = track ? "集" : "章"
+        return value.chapters <= 1 ? "本\(unit)结束" : "剩 \(value.chapters) \(unit)"
     case 3: return "定时结束"
     default: return ""
     }
@@ -75,7 +77,7 @@ final class SleepButton: NSButton {
 
     func refresh() {
         let s = player.sleep
-        let text = sleepLabel(s)
+        let text = sleepLabel(s, track: player.queue.track != 0)
         title = compact ? "" : (text.isEmpty ? "定时关闭" : text)
         toolTip = text.isEmpty ? "定时关闭" : "定时关闭 · \(text)"
         setAccessibilityLabel(toolTip ?? "定时关闭")
@@ -88,16 +90,17 @@ final class SleepButton: NSButton {
 
     private func updateNote() {
         let s = player.sleep
-        let text = sleepLabel(s)
+        let text = sleepLabel(s, track: player.queue.track != 0)
         switch s.mode {
         case 1: note.stringValue = "剩余 \(text)" + (s.finish_chapter == 1 ? " · 到时播完本章" : "")
+        case 2 where s.end_ms < 0: note.stringValue = "\(text) · 按队列顺序播放后暂停"
         case 2: note.stringValue = "\(text) · 在 \(timestamp(s.end_ms)) 暂停"
         case 3: note.stringValue = "定时结束，已暂停"
         default: note.stringValue = "按实际时间倒计时，暂停时也计时。"
         }
         if player.segment.current != 0 { note.stringValue += " 设置按章定时将结束复听。" }
-        extra.title = s.mode == 2 ? "再听一章" : "延长 5 分钟"
-        extra.isEnabled = s.mode == 1 || (s.mode == 2 && s.end_ms < player.status.duration)
+        extra.title = s.mode == 2 ? (player.queue.track != 0 ? "再听一集" : "再听一章") : "延长 5 分钟"
+        extra.isEnabled = s.mode == 1 || (s.mode == 2 && (player.queue.track != 0 ? player.queue.can_extend == 1 : s.end_ms < player.status.duration))
         cancel.isEnabled = s.mode == 1 || s.mode == 2
     }
 
@@ -105,6 +108,11 @@ final class SleepButton: NSButton {
         guard player.active else { return }
         if popup.isShown { dismiss(); return }
         let s = player.sleep
+        let unit = player.queue.track != 0 ? "集" : "章"
+        for (i,n) in [1,2,3,5,10].enumerated() {
+            plan.item(at: i)?.title = i == 0 ? "本\(unit)结束" : "听完 \(n) \(unit)"
+        }
+        finish.title = "到时播完本\(unit)再停"
         finish.state = s.finish_chapter == 1 ? .on : .off
         fade.state = s.fade_seconds > 0 ? .on : .off
         updateNote()
@@ -114,7 +122,7 @@ final class SleepButton: NSButton {
             return b
         }
         let start = NSButton(title: "开始定时", target: self, action: #selector(custom))
-        let chapters = NSButton(title: "按章定时", target: self, action: #selector(byChapter))
+        let chapters = NSButton(title: "按\(unit)定时", target: self, action: #selector(byChapter))
         present(popup, from: self, views: [label("定时关闭", heading: true), note, NSStackView(views: presets),
             NSStackView(views: [minutes, label("分钟"), start]), finish, fade,
             NSStackView(views: [plan, chapters]), NSStackView(views: [extra, cancel])])

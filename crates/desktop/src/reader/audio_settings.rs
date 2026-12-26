@@ -39,7 +39,11 @@ impl Reader {
         self.player
             .as_ref()
             .ok_or("请先播放专辑")?
-            .set_repeat(start, end, count)
+            .set_repeat(start, end, count)?;
+        if start >= 0 {
+            self.sequence.cancel_stop();
+        }
+        Ok(())
     }
     pub(super) fn outputs(&mut self, op: &str, key: &str) -> Result<Panel> {
         let devices = output::endpoints()?;

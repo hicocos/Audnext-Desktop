@@ -18,8 +18,8 @@ hstring clockLabel(int64_t seconds) {
 hstring MainWindow::sleepLabel() const {
     if (sleep_.mode == 1) return clockLabel(sleep_.seconds);
     if (sleep_.mode == 2) {
-        if (sleep_.chapters <= 1) return L"本章结束";
-        return hstring(L"剩 " + std::to_wstring(sleep_.chapters) + L" 章");
+        if (sleep_.chapters <= 1) return queue_.track ? L"本集结束" : L"本章结束";
+        return hstring(L"剩 " + std::to_wstring(sleep_.chapters) + (queue_.track ? L" 集" : L" 章"));
     }
     if (sleep_.mode == 3) return L"定时结束";
     return {};
@@ -31,12 +31,14 @@ void MainWindow::showSleep(AudSleep s) {
     SleepButton().Content(winrt::box_value(label.empty() ? hstring(L"定时关闭") : label));
     auto hint = hstring(L"按实际时间倒计时，暂停时也计时。");
     if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? L" · 到时播完本章" : L"");
+    else if (s.mode == 2 && s.end_ms < 0) hint = label + L" · 按队列顺序播放后暂停";
     else if (s.mode == 2) hint = label + L" · 在 " + clockLabel(s.end_ms / 1000) + L" 暂停";
     else if (s.mode == 3) hint = L"定时结束，已暂停";
     if (repeat_.current) hint = hint + L"  设置按章定时将结束复听。";
     SleepHint().Text(hint);
-    auto extra = hstring(s.mode == 2 ? L"再听一章" : L"延长 5 分钟");
-    auto canExtend = s.mode == 1 || (s.mode == 2 && s.end_ms < audio_.duration);
+    auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
+    auto canExtend = s.mode == 1 || (s.mode == 2 && (queue_.track ? queue_.can_extend != 0 : s.end_ms < audio_.duration));
+    QuickChapter().Text(queue_.track ? L"本集结束" : L"本章结束");
     ExtendSleep().Content(winrt::box_value(extra));
     ExtendSleep().IsEnabled(canExtend);
     QuickExtend().Text(extra);
@@ -121,6 +123,15 @@ void MainWindow::setupListeningTools() {
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
     ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });
     SleepOptions().Opening([this](auto&&,auto&&) {
+        auto unit = queue_.track ? L"集" : L"章";
+        auto items = SleepChapters().Items();
+        const uint32_t values[]{1,2,3,5,10};
+        for (uint32_t i=0;i<std::size(values);++i) {
+            auto text = i ? L"听完 " + std::to_wstring(values[i]) + L" " + unit : std::wstring(L"本")+unit+L"结束";
+            items.GetAt(i).as<Microsoft::UI::Xaml::Controls::ComboBoxItem>().Content(winrt::box_value(hstring(text)));
+        }
+        FinishChapter().Content(winrt::box_value(hstring(queue_.track ? L"到时播完本集再停" : L"到时播完本章再停")));
+        ApplyChapters().Content(winrt::box_value(hstring(queue_.track ? L"按集定时" : L"按章定时")));
         FinishChapter().IsChecked(sleep_.finish_chapter == 1);
         FadeAudio().IsChecked(sleep_.fade_seconds != 0);
         SleepError().Visibility(Visibility::Collapsed);

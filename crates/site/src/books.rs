@@ -301,8 +301,27 @@ impl Session {
             .iter()
             .take(5)
             .cloned()
-            .map(|mut item| {
-                item.subtitle = format!("接着听  ·  {}", item.subtitle);
+            .enumerate()
+            .map(|(index, mut item)| {
+                item.subtitle = match item.resume {
+                    Some((at, total)) if index == 0 && total > 0 => {
+                        let clock = |ms: u64| {
+                            format!(
+                                "{:02}:{:02}:{:02}",
+                                ms / 3_600_000,
+                                ms / 60_000 % 60,
+                                ms / 1_000 % 60
+                            )
+                        };
+                        format!(
+                            "{}  ·  {} / {}",
+                            item.subtitle,
+                            clock(at.min(total)),
+                            clock(total)
+                        )
+                    }
+                    _ => format!("接着听  ·  {}", item.subtitle),
+                };
                 item
             })
             .collect();

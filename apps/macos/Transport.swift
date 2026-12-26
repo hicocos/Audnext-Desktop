@@ -18,6 +18,7 @@ final class PlaybackController {
     private(set) var status = AudStatus()
     private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
     private(set) var segment = AudRepeat()
+    private(set) var queue = AudQueue()
     private(set) var heart = AudHeart(token: 0, state: -2)
     private var savingHeart: UInt64?
     var likeError: (Error) -> Void = { _ in }
@@ -34,6 +35,7 @@ final class PlaybackController {
         mediaPublic = false
         volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
         segment = AudRepeat()
+        queue = AudQueue()
         heart = AudHeart(token: 0, state: -2)
         savingHeart = nil
         task?.cancel()
@@ -71,15 +73,23 @@ final class PlaybackController {
                 if action == -3 { newAlbum = try await shelf.nextAlbum(false) }
                 else if action == -2 { try await shelf.chapter(at, probe: probe) }
                 else if action == -1 { try await shelf.play(at, probe: probe) }
-                else { try await shelf.control(action, at) }
+                else {
+                    do { try await shelf.control(action, at) }
+                    catch {
+                        guard !Task.isCancelled, (action == 4 || action == 5),
+                              let running = try? await shelf.playback(), (1...3).contains(running.state)
+                        else { throw error }
+                        self?.likeError(error)
+                    }
+                }
                 while !Task.isCancelled {
                     var value = try await shelf.playback()
-                    if value.state == 4, let next = try await shelf.nextAlbum(true) {
+                    if let next = try await shelf.nextAlbum(true) {
                         try Task.checkCancellation()
                         newAlbum = next
                         value = try await shelf.playback()
                     }
-                    let (timer, favorite, visible, level, repeatInfo) = await shelf.playerControls()
+                    let (timer, favorite, visible, level, repeatInfo, order) = await shelf.playerControls()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
@@ -88,6 +98,7 @@ final class PlaybackController {
                     heart = favorite
                     volume = level
                     segment = repeatInfo
+                    queue = order
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
@@ -159,6 +170,13 @@ final class PlaybackController {
     func pause() { if status.state == 1 || status.state == 2 { command(1) } }
     func resume() { if status.state == 3 { command(2) } }
     func toggle() { if status.state == 3 { resume() } else { pause() } }
+    func skipSeconds(_ direction: Int64) {
+        var at = status.position + 15_000 * direction
+        if queue.track != 0, segment.upper > segment.lower {
+            at = min(max(at, segment.lower), segment.upper - 1)
+        }
+        seek(at)
+    }
     func seek(_ value: Int64) {
         command(3, at: min(max(0, value), max(0, status.duration - 1)))
     }
@@ -316,9 +334,10 @@ final class TransportView: NSView {
         cover.image = player.artwork ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
         timer.refresh()
         level.refresh()
-        let timerText = sleepLabel(player.sleep)
+        let timerText = sleepLabel(player.sleep, track: player.queue.track != 0)
+        let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
-        chapter.stringValue = [device, timerText, repeatLabel(player.segment), label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        chapter.stringValue = [device, timerText, repeatLabel(player.segment), order, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         clock.stringValue = "\(timestamp(s.position)) / \(timestamp(s.duration))"
         position.maxValue = Double(max(1, s.duration))
         position.doubleValue = Double(s.position)
@@ -330,8 +349,8 @@ final class TransportView: NSView {
     }
 
     @objc func toggle() { player.toggle() }
-    @objc private func rewind() { player.seek(player.status.position - 15_000) }
-    @objc private func advance() { player.seek(player.status.position + 15_000) }
+    @objc private func rewind() { player.skipSeconds(-1) }
+    @objc private func advance() { player.skipSeconds(1) }
     @objc private func stopPlaying() { player.command(0) }
     @objc private func seek() { player.seek(Int64(position.doubleValue)) }
     @objc private func openMini() { player.showMini() }

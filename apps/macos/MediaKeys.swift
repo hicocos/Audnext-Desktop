@@ -36,10 +36,10 @@ final class MediaKeys {
             center.skipForwardCommand.preferredIntervals = [15]
             center.skipBackwardCommand.preferredIntervals = [15]
             on(center.skipForwardCommand) { [weak player] in
-                if let player { player.seek(player.status.position + 15_000) }
+                if let player { player.skipSeconds(1) }
             }
             on(center.skipBackwardCommand) { [weak player] in
-                if let player { player.seek(player.status.position - 15_000) }
+                if let player { player.skipSeconds(-1) }
             }
         }
         let like = MPRemoteCommandCenter.shared().likeCommand

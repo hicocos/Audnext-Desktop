@@ -36,8 +36,8 @@ void MainWindow::setupTransport() {
         scrub_.Start();
     });
     NowToggle().Click([this](auto&&,auto&&) { audio(Action::Control, audio_.state == 3 ? 2 : 1); });
-    NowRewind().Click([this](auto&&,auto&&) { seekNow(audio_.position - 15000); });
-    NowForward().Click([this](auto&&,auto&&) { seekNow(audio_.position + 15000); });
+    NowRewind().Click([this](auto&&,auto&&) { skipSeconds(-1); });
+    NowForward().Click([this](auto&&,auto&&) { skipSeconds(1); });
     NowStop().Click([this](auto&&,auto&&) { audio(Action::Control, 0); });
     NowMini().Click([this](auto&&,auto&&) { setCompact(true); });
     MiniButton().Click([this](auto&&,auto&&) { setCompact(true); });
@@ -135,11 +135,19 @@ void MainWindow::seekNow(int64_t at) {
     audio(Action::Control, 3, (std::clamp)(at, int64_t{0}, audio_.duration - 1));
 }
 
+void MainWindow::skipSeconds(int direction) {
+    auto target = audio_.position + int64_t{15000} * direction;
+    if (queue_.track && repeat_.upper > repeat_.lower)
+        target = (std::clamp)(target,repeat_.lower,repeat_.upper-1);
+    seekNow(target);
+}
+
 void MainWindow::clearTransport() {
     if (compact_) setCompact(false);
     timer_.Stop();
     scrub_.Stop();
     audio_ = {};
+    queue_ = {};
     sleep_ = {};
     heart_ = {};
     updateHeart();
@@ -168,6 +176,7 @@ void MainWindow::renderTransport() {
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
     if (next == playing_.chapters.begin()) NowChapter().Text(label);
     else NowChapter().Text(hstring(label) + L"  ·  " + winrt::to_hstring((next - 1)->name));
+    if (queue_.total) NowChapter().Text(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total)) + L"  ·  " + NowChapter().Text());
     if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
     if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
     if (volume_.disconnected) NowChapter().Text(L"音频设备已断开，请选择输出设备");
@@ -194,8 +203,8 @@ void MainWindow::remote(Windows::Media::SystemMediaTransportControlsButton butto
     case Button::Stop: audio(Action::Control, 0); break;
     case Button::Previous: audio(Action::Control, 4); break;
     case Button::Next: audio(Action::Control, 5); break;
-    case Button::Rewind: seekNow(audio_.position - 15000); break;
-    case Button::FastForward: seekNow(audio_.position + 15000); break;
+    case Button::Rewind: skipSeconds(-1); break;
+    case Button::FastForward: skipSeconds(1); break;
     default: break;
     }
 }

@@ -24,6 +24,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var effects = NSButton(title: "音效", target: self, action: #selector(chooseSound))
     private lazy var more = NSButton(title: "更多", target: self, action: #selector(moreTools))
     private lazy var marks = NSButton(title: "书签", target: self, action: #selector(bookmarks))
+    private lazy var queue = NSButton(title: "队列", target: self, action: #selector(openQueue))
     private lazy var level = VolumeButton(controller)
     private lazy var segment = RepeatButton(controller)
     private lazy var timer = SleepButton(controller, iconOnly: false)
@@ -169,7 +170,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 changeSpeed()
             }
         }
-        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, segment])
+        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, segment, queue])
         play.widthAnchor.constraint(greaterThanOrEqualToConstant: 102).isActive = true
         downloadInfo.textColor = .secondaryLabelColor
         downloadInfo.lineBreakMode = .byTruncatingTail
@@ -386,7 +387,13 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             chapters.reloadData(forRowIndexes: IndexSet(rows), columnIndexes: IndexSet(integer: 0))
         }
         previousChapter.isEnabled = active
-        nextChapter.isEnabled = active && row + 1 < album.chapters.count
+        let order = controller.queue
+        queue.isHidden = !active || order.total == 0
+        if !queue.isHidden { queue.title = "队列 \(order.number)/\(order.total)" }
+        let tracks = active && order.track != 0
+        previousChapter.toolTip = tracks ? "队列上一项" : "上一章"
+        nextChapter.toolTip = tracks ? "队列下一项" : "下一章"
+        nextChapter.isEnabled = active && (tracks ? order.number < order.total : row + 1 < album.chapters.count)
         if !active {
             selected = -1
             if chapters.selectedRow >= 0 { chapters.deselectAll(nil) }
@@ -421,6 +428,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     func showMessage(_ text: String) { status.stringValue = text; status.toolTip = text }
     @objc private func likeCurrent() { controller.likeCurrent() }
+    @objc private func openQueue() { controller.tools("order.current") }
     @objc private func chooseSound() { controller.tools("sound") }
     @objc private func moreTools() { controller.tools("album.tools") }
     @objc private func bookmarks() { controller.tools("marks") }
@@ -483,8 +491,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func seek() { go(Int64(slider.doubleValue)) }
     @objc private func toPrevious() { command(4) }
     @objc private func toNext() { command(5) }
-    @objc private func earlier() { go(current - 15_000) }
-    @objc private func later() { go(current + 15_000) }
+    @objc private func earlier() { controller.skipSeconds(-1) }
+    @objc private func later() { controller.skipSeconds(1) }
     @objc private func stopPlaying() { command(0) }
     @objc private func chapter() {
         let row = chapters.selectedRow

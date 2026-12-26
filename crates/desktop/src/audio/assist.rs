@@ -30,6 +30,7 @@ struct Region {
 #[derive(Default)]
 pub(super) struct Schedule {
     regions: Vec<Region>,
+    book: Option<Vec<Region>>,
     rule: Rule,
     pub timer: Timer,
     // Replacing a fired timer must not forget that the next chapter is unplayed.
@@ -63,6 +64,22 @@ impl Schedule {
         };
         s.update_rule(rule);
         s
+    }
+    // In a selected-track queue, one entry is one chapter even if the
+    // embedded book chapters cross file boundaries.
+    pub(super) fn focus(&mut self, selection: Option<(i64, i64)>) {
+        if let Some((start, end)) = selection {
+            if self.book.is_none() {
+                self.book = Some(std::mem::take(&mut self.regions));
+            }
+            self.regions.clear();
+            self.regions.push(Region { start, end });
+        } else if let Some(book) = self.book.take() {
+            self.regions = book;
+        } else {
+            return;
+        }
+        self.update_rule(self.rule);
     }
     fn index(&self, at: i64) -> usize {
         self.regions.partition_point(|c| c.end <= at)
@@ -202,6 +219,15 @@ impl Schedule {
     }
 }
 
+pub(crate) fn track_target(bounds: (i64, i64), rule: Rule) -> i64 {
+    let mut s = Schedule {
+        rule,
+        ..Schedule::default()
+    };
+    s.focus(Some(bounds));
+    s.intro(bounds.0)
+}
+
 pub(crate) fn chapter_target(layout: &Layout, rule: Rule, at: i64) -> i64 {
     Schedule::new(layout, rule, Timer::default()).intro(at)
 }
@@ -244,6 +270,8 @@ impl Flow {
             .is_some_and(|(start, end)| at < start || at >= end)
         {
             self.selection = None;
+            self.schedule.focus(None);
+            self.schedule.cancel_chapter_stop();
         }
         self.leave_repeat(at);
         self.schedule.resume_intro = false;
@@ -356,7 +384,33 @@ impl Flow {
     }
 }
 
+impl Timer {
+    pub(crate) fn stop_at(end: i64, fade: u32) -> Self {
+        Self {
+            end: Some(end),
+            fade,
+            ..Default::default()
+        }
+    }
+}
+
 impl Player {
+    // This runs on the serialized reader worker, never in the output callback.
+    pub fn select_track(&self, bounds: (i64, i64), timer: Timer, rule: Rule) -> bool {
+        let mut f = self.control.flow.lock().unwrap();
+        if f.stop || f.ended || f.error.is_some() || f.disconnected {
+            return false;
+        }
+        f.repeat = None;
+        f.selection = Some(bounds);
+        f.schedule.rule = rule;
+        f.schedule.focus(Some(bounds));
+        f.schedule.timer = timer;
+        let target = f.schedule.intro(bounds.0);
+        f.manual(target);
+        f.resume();
+        true
+    }
     pub fn set_rule(&self, rule: Rule) {
         let mut f = self.control.flow.lock().unwrap();
         if f.schedule.rule == rule {
@@ -589,6 +643,7 @@ mod tests {
             control: Default::default(),
             task: None,
             duration: 30000,
+            probe: true,
         };
         *player.control.flow.lock().unwrap() = flow();
         player.set_timer(2, 2, false, 5).unwrap();
@@ -625,6 +680,7 @@ mod tests {
             control: Default::default(),
             task: None,
             duration: 30000,
+            probe: true,
         };
         let mut f = flow();
         f.selection = Some((15000, 30000));
@@ -644,6 +700,31 @@ mod tests {
         player.control(3, 17000).unwrap();
         assert_eq!(player.repeat_info().current, 0);
         assert_eq!(player.selected(), Some((15000, 30000)));
+    }
+
+    #[test]
+    fn queue_timer_uses_track_boundaries_and_seeking_out_restores_book_chapters() {
+        let player = Player {
+            control: Default::default(),
+            task: None,
+            duration: 30000,
+            probe: true,
+        };
+        let f = flow();
+        let rule = f.schedule.rule;
+        *player.control.flow.lock().unwrap() = f;
+        assert!(player.select_track((15000, 30000), Timer::stop_at(30000, 5), rule));
+        let mut f = player.control.flow.lock().unwrap();
+        assert_eq!(f.seek.take(), Some(16000));
+        assert!(!f.crossing(18000));
+        assert!(f.crossing(28000));
+        assert_eq!(f.seek, Some(30000));
+        assert!(f.paused);
+        f.manual(6500);
+        assert!(f.selection.is_none());
+        assert_eq!(f.schedule.chapter(6500), Some((0, 10000)));
+        assert!(f.crossing(8000));
+        assert_eq!(f.seek, Some(11000));
     }
 
     #[test]

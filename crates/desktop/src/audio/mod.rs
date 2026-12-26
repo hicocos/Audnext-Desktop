@@ -131,6 +131,7 @@ pub(crate) struct Player {
     control: Arc<Control>,
     task: Option<thread::JoinHandle<Result<()>>>,
     duration: i64,
+    probe: bool,
 }
 pub(crate) struct Settings {
     pub speed: u32,
@@ -170,6 +171,7 @@ impl Player {
             flow.mixer = output::Fader::new(settings.volume);
             flow.selection = settings.selection;
             flow.schedule = assist::Schedule::new(&edition.layout, settings.rule, settings.timer);
+            flow.schedule.focus(settings.selection);
             flow.marks.reserve(64);
         }
         let task = thread::Builder::new()
@@ -205,7 +207,11 @@ impl Player {
             control,
             task: Some(task),
             duration,
+            probe,
         })
+    }
+    pub fn probing(&self) -> bool {
+        self.probe
     }
     pub fn may_advance(&self) -> bool {
         let f = self.control.flow.lock().unwrap();

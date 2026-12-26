@@ -152,10 +152,11 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         fail();
     } else if (job.action == Action::Control && !aud_reader_control(reader, job.command, job.at)) {
         fail();
+        if (!result.signedOut) result.audio = aud_reader_status(reader);
     } else {
         result.audio = aud_reader_status(reader);
         if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
-        else if (result.audio.state == 4) {
+        else if (result.audio.state == 4 || job.action == Action::Control || job.action == Action::Poll) {
             int changed = aud_reader_advance(reader);
             if (changed < 0) fail();
             else if (changed > 0) {
@@ -333,10 +334,11 @@ void MainWindow::setupPlayback() {
         default: audio(Action::Play, 0, -1); break;
         }
     });
+    ViewQueue().Click([this](auto&&, auto&&) { requestPanel("order.current"); });
     PreviousChapter().Click([this](auto&&, auto&&) { audio(Action::Control, 4); });
     NextChapter().Click([this](auto&&, auto&&) { audio(Action::Control, 5); });
-    RewindAudio().Click([this](auto&&, auto&&) { jump(audio_.position - 15000); });
-    ForwardAudio().Click([this](auto&&, auto&&) { jump(audio_.position + 15000); });
+    RewindAudio().Click([this](auto&&, auto&&) { skipSeconds(-1); });
+    ForwardAudio().Click([this](auto&&, auto&&) { skipSeconds(1); });
     StopAudio().Click([this](auto&&, auto&&) { audio(Action::Control, 0); });
     auto playSelection = [this](auto&&, auto&&) {
         auto index = Chapters().SelectedIndex();
@@ -516,7 +518,11 @@ void MainWindow::renderStatus(AudStatus status) {
         ++row;
     }
     PreviousChapter().IsEnabled(active);
-    NextChapter().IsEnabled(active && static_cast<size_t>(row+1)<album_.chapters.size());
+    NextChapter().IsEnabled(active && (queue_.track ? queue_.number < queue_.total :
+                                        static_cast<size_t>(row+1)<album_.chapters.size()));
+    ViewQueue().Visibility(active && queue_.total ? Visibility::Visible : Visibility::Collapsed);
+    if (active && queue_.total)
+        ViewQueue().Content(winrt::box_value(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total))));
     auto sound = status.state == 2 ? row : -1;
     if (sound != sounding_) {
         auto mark = [this](int i, bool playing) {

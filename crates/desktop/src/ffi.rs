@@ -632,6 +632,11 @@ extern "C" fn aud_network_generation() -> u64 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_queue(client: Option<&Client>) -> crate::reader::sequence::Queue {
+    client.map(|c| c.reader.queue()).unwrap_or_default()
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_advance(client: Option<&mut Client>) -> i32 {
     client
         .and_then(|c| c.call(Reader::advance))

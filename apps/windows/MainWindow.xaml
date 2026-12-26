@@ -228,7 +228,7 @@
                         <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
                             <TextBlock Text="接着听" FontWeight="SemiBold" Opacity="0.72" FontSize="12"/>
                             <TextBlock x:Name="ContinueTitle" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <ProgressBar x:Name="ContinueProgress" Maximum="10000" MinWidth="60" MaxWidth="360" HorizontalAlignment="Stretch"
+                            <ProgressBar x:Name="ContinueProgress" Maximum="10000" MinWidth="60" HorizontalAlignment="Stretch"
                                          Foreground="#079C88" Margin="0,4,0,1"/>
                             <TextBlock x:Name="ContinueSubtitle" FontSize="13" Opacity="0.72" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
@@ -461,7 +461,7 @@
                         <FontIcon x:Name="VolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
                         <Button.Flyout>
                             <Flyout x:Name="VolumeOptions">
-                                <StackPanel x:Name="VolumeContent" Width="272" Spacing="10">
+                                <StackPanel x:Name="VolumeContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="272" Spacing="10">
                                     <TextBlock Text="音量与设备" FontSize="18" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="VolumeValue" TextWrapping="Wrap"/>
                                     <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
@@ -482,7 +482,7 @@
                         </StackPanel>
                         <Button.Flyout>
                             <Flyout x:Name="RepeatOptions">
-                                <StackPanel x:Name="RepeatContent" Width="304" Spacing="12">
+                                <StackPanel x:Name="RepeatContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="304" Spacing="12">
                                     <TextBlock Text="片段复听" FontSize="18" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="RepeatChapter" Content="本章"/>
@@ -514,6 +514,7 @@
                             </Flyout>
                         </Button.Flyout>
                     </Button>
+                    <Button x:Name="ViewQueue" Visibility="Collapsed" AutomationProperties.Name="当前播放队列" Content="队列"/>
                     <Button x:Name="PlayChapter" Content="播放选中章节"/>
                 </StackPanel>
             </ScrollViewer>

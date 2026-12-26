@@ -88,6 +88,7 @@ MainWindow::MainWindow() {
                 result.sleep = aud_reader_sleep(reader.get());
                 result.volume = aud_reader_volume(reader.get());
                 result.repeat = aud_reader_repeat(reader.get());
+                result.queue = aud_reader_queue(reader.get());
                 result.heart = aud_reader_heart(reader.get());
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
@@ -568,7 +569,10 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     if (!result.progressText.empty()) displayProgress(result);
-    if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
+    if (job.action > Action::Offline && job.action != Action::Logout) {
+        queue_ = result.queue;
+        showSleep(result.sleep);
+    }
     if (job.action == Action::Progress) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (job.operation == "badge" && result.error.empty()) updateBadge(result.panel);
@@ -728,6 +732,11 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.action == Action::Play || job.action == Action::Chapter || job.action == Action::Control || job.action == Action::Poll) {
         if (AlbumView().Visibility() == Visibility::Visible) displayDownload(result);
         if (!result.error.empty()) {
+            if (job.action == Action::Control && result.audio.state >= 1 && result.audio.state <= 3) {
+                if (follows_) PlayerStatus().Text(winrt::to_hstring(result.error));
+                else Status().Text(winrt::to_hstring(result.error));
+                return;
+            }
             bool here = follows_ || job.action == Action::Play || job.action == Action::Chapter;
             clearTransport();
             if (here) {

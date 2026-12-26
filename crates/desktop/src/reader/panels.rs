@@ -178,6 +178,9 @@ impl Reader {
         let p = match action {
             op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,
             "order.start" => self.start_order(key, arg)?,
+            "order.current" | "order.page" | "order.select" => {
+                self.queue_panel(action, key, arg)?
+            }
             "accounts" => self.accounts(None)?,
             "accounts.remove" => self.accounts(Some(key))?,
             "network" => {

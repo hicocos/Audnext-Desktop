@@ -1,7 +1,7 @@
 use super::{
     inbox::when,
     panels::{Command as Cmd, Entry, Panel},
-    sequence::{Order, Target},
+    sequence::{Order, Origin, Target},
     *,
 };
 use audnext_site::{
@@ -47,9 +47,10 @@ pub(super) fn track_label(t: &Track) -> String {
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| format!("音频 · {}", clock(t.offset_ms)))
 }
-fn from_favorite(f: &Favorite) -> Option<Target> {
+pub(super) fn from_favorite(f: &Favorite) -> Option<Target> {
     (f.playable && f.item.media_version_id == Some(f.media_version_id)).then(|| Target {
         item: f.item.item_id,
+        title: f.item.title.clone(),
         version: Some(f.media_version_id),
         track: Some(f.track.clone()),
     })
@@ -63,11 +64,16 @@ impl Reader {
         if !(1..=3).contains(&s.state) || (s.state == 1 && s.audible == 0) {
             return None;
         }
+        let at = self
+            .player
+            .as_ref()?
+            .selected()
+            .map_or(s.position, |(_, end)| s.position.min(end - 1));
         let album = &self.playing.as_ref()?.album;
         let layout = album.timeline.as_ref()?;
         let idx = layout
             .tracks
-            .partition_point(|t| t.offset_ms <= s.position)
+            .partition_point(|t| t.offset_ms <= at)
             .checked_sub(1)?;
         Some((
             album.item_id,
@@ -125,7 +131,13 @@ impl Reader {
         if !(1..=3).contains(&status.state) {
             return Err("请先播放当前专辑");
         }
-        Ok(status.position)
+        // A timed stop can point exactly at the next file. Commands such as
+        // liking and adding a track must still apply to the one just heard.
+        Ok(self
+            .player
+            .as_ref()
+            .and_then(Player::selected)
+            .map_or(status.position, |(_, end)| status.position.min(end - 1)))
     }
     pub(super) fn verify_album(&self, key: &str) -> Result<Uuid> {
         let (item, version) = self.album_context()?;
@@ -269,6 +281,7 @@ impl Reader {
             ],
             ..Panel::default()
         };
+        self.queue_shortcut(&mut p);
         p.rows.push(Entry {
             title: "系统播放器".into(),
             info: if self.media_public {
@@ -391,7 +404,8 @@ impl Reader {
             let page = self.online(async |s| s.favorites(filter, cursor).await)?;
             let order = Order {
                 targets: page.items.iter().filter_map(from_favorite).collect(),
-                cursor: page.next_cursor.clone().map(|next| (filter, next)),
+                origin: Origin::Favorites(filter),
+                paged: page.next_cursor.is_some() || !cursor.is_empty(),
             };
             let valid = !order.targets.is_empty();
             let ticket = self.sequence.prepare(order);
@@ -462,6 +476,7 @@ impl Reader {
             ],
             ..Panel::default()
         };
+        self.queue_shortcut(&mut p);
         if self.offline {
             p.note = "当前为离线模式，联网后可使用同步书签和音频收藏。".into();
             return Ok(p);
