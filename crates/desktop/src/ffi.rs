@@ -895,3 +895,23 @@ extern "C" fn aud_page_token(p: Option<&Page>) -> u64 {
 extern "C" fn aud_page_people(p: Option<&Page>) -> u32 {
     p.map_or(0, |p| p.6.people)
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_rate(c: Option<&Client>, transport: i32) -> crate::reader::rates::Rate {
+    c.filter(|v| v.reader.active())
+        .map(|v| v.reader.rate(transport != 0))
+        .unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_apply_rate(
+    c: Option<&mut Client>,
+    transport: i32,
+    token: u64,
+    percent: u32,
+    mode: i32,
+) -> i32 {
+    i32::from(
+        c.and_then(|client| client.call(|r| r.apply_rate(transport != 0, token, percent, mode)))
+            .is_some(),
+    )
+}

@@ -406,20 +406,29 @@
                     </Button>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="倍速" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="PlaybackSpeed" Width="106" SelectedIndex="2" AutomationProperties.Name="播放倍速">
-                    <ComboBoxItem Content="0.5×"/>
-                    <ComboBoxItem Content="0.75×"/>
-                    <ComboBoxItem Content="1×"/>
-                    <ComboBoxItem Content="1.25×"/>
-                    <ComboBoxItem Content="1.5×"/>
-                    <ComboBoxItem Content="1.75×"/>
-                    <ComboBoxItem Content="2×"/>
-                    <ComboBoxItem Content="2.25×"/>
-                    <ComboBoxItem Content="2.5×"/>
-                    <ComboBoxItem Content="2.75×"/>
-                    <ComboBoxItem Content="3×"/>
-                    </ComboBox>
+                    <Button x:Name="PlaybackSpeed" MinWidth="98" Content="倍速  1×" AutomationProperties.Name="播放倍速">
+                        <Button.Flyout>
+                            <Flyout x:Name="RateOptions">
+                                <StackPanel x:Name="RateContent" Width="294" Spacing="12">
+                                    <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <Grid>
+                                        <Button x:Name="RateDown" Content="−" FontSize="20" HorizontalAlignment="Left"
+                                                AutomationProperties.Name="减速 0.05 倍"/>
+                                        <TextBlock x:Name="RateText" Text="1×" FontSize="28" FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Button x:Name="RateUp" Content="+" FontSize="20" HorizontalAlignment="Right"
+                                                AutomationProperties.Name="加速 0.05 倍"/>
+                                    </Grid>
+                                    <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5" TickFrequency="25"
+                                            Value="100" SmallChange="5" LargeChange="25" IsThumbToolTipEnabled="False"
+                                            AutomationProperties.Name="倍速百分比"/>
+                                    <StackPanel x:Name="RatePresets" Spacing="7"/>
+                                    <CheckBox x:Name="RateSeparate" Content="本书单独记忆倍速"/>
+                                    <TextBlock x:Name="RateHint" Opacity="0.78" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
             <Grid x:Name="AlbumHeader" Grid.Row="1" ColumnSpacing="20" Height="174" Padding="17,12" CornerRadius="14">
@@ -719,7 +728,7 @@
                     <Button x:Name="NowLike" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
                         <FontIcon x:Name="NowLikeIcon" FontSize="15" Glyph="&#xEB51;"/>
                     </Button>
-                    <ComboBox x:Name="NowSpeed" Width="86" AutomationProperties.Name="当前播放倍速"/>
+                    <Button x:Name="NowSpeed" Width="76" Content="1×" Padding="6,4" AutomationProperties.Name="当前播放倍速"/>
                     <Button x:Name="NowVolume" ToolTipService.ToolTip="应用音量与输出设备" AutomationProperties.Name="应用音量与输出设备" Padding="8,6">
                         <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
                     </Button>

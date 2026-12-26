@@ -295,10 +295,15 @@ def check(method, reader, item, negative):
             time.sleep(.02)
         raise AssertionError("player timed out")
 
+    class Rate(c.Structure):
+        _fields_ = [("token", c.c_uint64), ("percent", num), ("standard", num), ("independent", num)]
+
+    rate = method("reader_rate", Rate, ptr, num)
+    apply_rate = method("reader_apply_rate", num, ptr, num, c.c_uint64, num, num)
     speed = method("reader_speed", num, ptr, num)
     progress = method("reader_progress", Progress, ptr, num)
     sync_action = method("reader_sync", num, ptr, num, c.c_uint64)
-    assert progress(reader, 0).speed == 100 and not speed(reader, 110)
+    assert progress(reader, 0).speed == 100 and not speed(reader, 111)
     assert speed(reader, 200) and progress(reader, 0).speed == 200
     assert play(reader, -1, 1)
     before = wait_for(lambda s: s.state == 2 and s.audible > 2400)
@@ -314,6 +319,14 @@ def check(method, reader, item, negative):
         assert detail and not current(reader)
         method("album_free", None, ptr)(detail)
         assert not play(reader, -1, 1)
+        active_rate = rate(reader, 1)
+        other_rate = rate(reader, 0)
+        assert active_rate.token != other_rate.token and not apply_rate(reader, 0, active_rate.token, 145, 1)
+        assert apply_rate(reader, 0, other_rate.token, 135, 1)
+        assert rate(reader, 0).independent and progress(reader, 0).speed == 135
+        assert rate(reader, 1).percent == 200 and rate(reader, 1).standard == 200
+        assert not apply_rate(reader, 0, other_rate.token, 110, 0)
+        assert apply_rate(reader, 0, other_rate.token, 135, 2) and rate(reader, 0).percent == 200
         wait_for(lambda s: s.state == 2 and s.audible > before.audible + 1000)
         restored = method("reader_reopen", ptr, ptr)(reader)
         assert restored and current(reader)

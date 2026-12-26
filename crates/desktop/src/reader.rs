@@ -16,6 +16,7 @@ mod library;
 mod membership;
 mod panels;
 mod preferences;
+pub(crate) mod rates;
 mod search;
 pub(crate) mod sequence;
 mod signin;
@@ -203,6 +204,7 @@ pub(crate) struct Reader {
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
     prefs: preferences::Preferences,
+    rates: rates::Rates,
     avatar: avatar::Avatar,
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
@@ -241,6 +243,7 @@ impl Reader {
             discovery: Default::default(),
             timer_defaults: (false, 0),
             prefs: Default::default(),
+            rates: Default::default(),
             avatar: Default::default(),
             offers: Default::default(),
             review: None,
@@ -846,7 +849,7 @@ impl Reader {
             Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone(), backup)
         };
         let selected = selected.clone();
-        let speed = service.speed();
+        let speed = self.rates.speed(selected.album.item_id);
         self.player = Some(Player::start(
             self.rt.handle().clone(),
             source,
@@ -918,6 +921,7 @@ impl Reader {
         Ok(())
     }
     fn load_preferences(&mut self) {
+        self.load_rates();
         self.prefs =
             preferences::Preferences::load(&self.preference("listening.prefs").unwrap_or_default());
         self.output.clear();
@@ -991,22 +995,14 @@ impl Reader {
         }
         self.start(to, probe)
     }
-    pub fn set_speed(&mut self, speed: u32) -> Result<()> {
-        if !crate::audio::tempo::valid(speed) {
-            return Err("倍速须为 0.5 至 3 倍，每档 0.25 倍");
-        }
-        self.sync.as_ref().ok_or(SIGN_IN)?.set_speed(speed)?;
-        if let Some(player) = self.player.as_ref() {
-            player.set_speed(speed);
-        }
-        Ok(())
-    }
     pub fn sync_info(&self, global: bool) -> Result<(crate::progress::Info, String)> {
-        self.sync.as_ref().ok_or(SIGN_IN)?.info(if global {
+        let (mut info, text) = self.sync.as_ref().ok_or(SIGN_IN)?.info(if global {
             None
         } else {
             self.edition.as_ref().map(|e| e.item)
-        })
+        })?;
+        info.speed = self.rate(global).percent;
+        Ok((info, text))
     }
     pub fn sync_action(&self, choice: i32, proof: u64) -> Result<()> {
         self.sync.as_ref().ok_or(SIGN_IN)?.action(choice, proof)
@@ -1124,6 +1120,7 @@ impl Reader {
             self.clear_artwork();
             self.sequence = Default::default();
             self.prefs = Default::default();
+            self.rates = Default::default();
             self.avatar = Default::default();
             self.offers = Default::default();
             self.review = None;
@@ -1149,6 +1146,7 @@ impl Reader {
         self.clear_artwork();
         self.sequence = Default::default();
         self.prefs = Default::default();
+        self.rates = Default::default();
         self.avatar = Default::default();
         self.offers = Default::default();
         self.review = None;

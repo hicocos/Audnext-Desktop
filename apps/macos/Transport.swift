@@ -8,6 +8,7 @@ final class PlaybackController {
     var display: (AudStatus) -> Void = { _ in }
     var failure: (Error) -> Void = { _ in }
     var showMini: () -> Void = {}
+    var rateChanged: () -> Void = {}
     var showFull: () -> Void = {}
     var tools: (String) -> Void = { _ in }
     var detailTools: (String, String, Int64) -> Void = { _,_,_ in }
@@ -28,7 +29,9 @@ final class PlaybackController {
     private(set) var sleep = AudSleep()
     var timeMode = 0
     private(set) var substituted = false
-    private(set) var speed: UInt32 = 100
+    private(set) var transportRate = AudRate()
+    private(set) var selectionRate = AudRate()
+    var speed: UInt32 { transportRate.percent > 0 ? transportRate.percent : 100 }
     private(set) var artwork: NSImage?
     var active: Bool { (1...3).contains(status.state) }
 
@@ -49,7 +52,8 @@ final class PlaybackController {
         artwork = nil
         status = AudStatus()
         sleep = AudSleep()
-        speed = 100
+        transportRate = AudRate()
+        selectionRate = AudRate()
         timeMode = 0
         substituted = false
         setActivity(false)
@@ -109,6 +113,8 @@ final class PlaybackController {
                     queue = controls.queue
                     jump = controls.jump
                     substituted = controls.substituted
+                    transportRate = controls.transportRate
+                    selectionRate = controls.selectionRate
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
@@ -141,6 +147,8 @@ final class PlaybackController {
         let controls = await shelf.playerControls()
         volume = controls.volume
         jump = controls.jump
+        selectionRate = controls.selectionRate
+        transportRate = controls.transportRate
     }
     func renderSkips(_ earlier: NSButton, _ later: NSButton) {
         for (button, symbol, action) in [(earlier,"gobackward","快退"),(later,"goforward","快进")] {
@@ -178,17 +186,28 @@ final class PlaybackController {
         button.toolTip = name
         button.setAccessibilityLabel(name)
     }
-    func setSpeed(_ value: UInt32) async throws {
-        try await shelf.setSpeed(value)
-        speed = value
+    func applyRate(_ value: UInt32, mode: Int32, transport: Bool, token: UInt64) async throws {
+        let state = try await shelf.changeRate(transport: transport, token: token, percent: value, mode: mode)
+        try Task.checkCancellation()
+        guard (transport ? transportRate : selectionRate).token == token else { return }
+        selectionRate = state.selectionRate
+        transportRate = state.transportRate
+        rateChanged()
+        if active { mediaKeys.update(self); display(status) }
+    }
+
+    func stepRate(_ delta: Int, transport: Bool) {
+        let current = transport ? transportRate : selectionRate
+        guard current.token != 0, !transport || active else { return }
+        let target = UInt32(min(300, max(50, Int(current.percent) + delta)))
+        Task {
+            do { try await applyRate(target, mode: current.independent, transport: transport, token: current.token) }
+            catch { likeError(error) }
+        }
     }
 
     func schedule(_ mode: Int32, value: UInt32 = 0, finish: Bool = false, fade: UInt32 = 0) async throws {
         sleep = try await shelf.setSleep(mode, value: value, finish: finish, fade: fade)
-    }
-
-    func setInitialSpeed(_ value: UInt32) {
-        speed = value
     }
 
     func pause() { if status.state == 1 || status.state == 2 { command(1) } }
@@ -215,7 +234,7 @@ final class TransportView: NSView {
     private let chapter = NSTextField(labelWithString: "")
     private let clock = NSTextField(labelWithString: "")
     private let position = NSSlider()
-    private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
+    private lazy var speed = RateButton(player, transport: true)
     private lazy var play = button("pause.fill", "暂停", #selector(toggle))
     private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
     private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
@@ -255,15 +274,7 @@ final class TransportView: NSView {
         position.target = self
         position.action = #selector(seek)
         position.setAccessibilityLabel("收听位置")
-        for value in stride(from: 50, through: 300, by: 25) {
-            speed.addItem(withTitle: String(format: "%g×", Double(value) / 100))
-            speed.lastItem?.tag = value
-        }
-        speed.selectItem(withTag: 100)
-        speed.widthAnchor.constraint(equalToConstant: 78).isActive = true
-        speed.target = self
-        speed.action = #selector(changeSpeed)
-        speed.setAccessibilityLabel("播放倍速")
+        speed.widthAnchor.constraint(equalToConstant: 76).isActive = true
         let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
         let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
         let mini = button("pip.enter", "迷你播放器", #selector(openMini))
@@ -370,7 +381,7 @@ final class TransportView: NSView {
         play.image = NSImage(systemSymbolName: s.state == 3 ? "play.fill" : "pause.fill", accessibilityDescription: action)
         play.toolTip = action
         play.setAccessibilityLabel(action)
-        speed.selectItem(withTag: Int(player.speed))
+        speed.refresh()
     }
 
     func volumePopup() { level.open() }
@@ -390,15 +401,8 @@ final class TransportView: NSView {
         pin.toolTip = label
         pin.setAccessibilityLabel(label)
     }
-    @objc private func changeSpeed() {
-        guard let value = speed.selectedItem?.tag else { return }
-        Task {
-            do { try await player.setSpeed(UInt32(value)) }
-            catch { render(); NSSound.beep() }
-        }
-    }
-
     func clear() {
+        speed.dismiss()
         timer.dismiss()
         level.dismiss()
         name.title = ""

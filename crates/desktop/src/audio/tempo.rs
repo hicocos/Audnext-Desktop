@@ -16,7 +16,7 @@ use wsola::{Config, TimeStretch};
 const BAD: &str = "无法初始化变速播放";
 
 pub(crate) fn valid(percent: u32) -> bool {
-    (50..=300).contains(&percent) && percent.is_multiple_of(25)
+    (50..=300).contains(&percent) && percent.is_multiple_of(5)
 }
 
 struct Stretch {
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn speed_changes_duration_without_transposing_speech() {
         let rate = 24000;
-        for speed in (50..=300).step_by(25) {
+        for speed in (50..=300).step_by(25).chain([55, 95, 110, 135, 205, 295]) {
             let mut s = Stretch::new(rate).unwrap();
             let mut out = Vec::new();
             let mut input = Vec::new();
@@ -217,7 +217,7 @@ mod tests {
             assert!(out.windows(2).all(|w| w[1].at >= w[0].at));
             assert!(out.last().unwrap().at >= 970);
         }
-        for invalid in [0, 49, 110, 301, u32::MAX] {
+        for invalid in [0, 49, 111, 301, u32::MAX] {
             assert!(!valid(invalid));
         }
     }

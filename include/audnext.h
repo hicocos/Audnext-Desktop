@@ -222,11 +222,20 @@ AudSkip aud_reader_skip(AudReader *reader);
 int32_t aud_reader_set_skip(AudReader *reader, int64_t revision, uint32_t intro, uint32_t outro);
 typedef struct AudProgress {
     int32_t state; // -1 error, 0 confirmed, 1 pending, 2 retry, 3 choose position, 4 history only
-    uint32_t speed; // 50..300 percent in steps of 25
+    uint32_t speed; // 50..300 percent in steps of 5
     int64_t local_ms;
     int64_t remote_ms;
     uint64_t token; // only valid for the displayed conflict
 } AudProgress;
+typedef struct AudRate {
+    uint64_t token; // book and login scope, zero when no target is available
+    uint32_t percent, standard;
+    int32_t independent;
+} AudRate;
+// transport=0 addresses the selected album, 1 the active player.
+// mode=0 changes the shared default, 1 sets this book, 2 restores the default.
+AudRate aud_reader_rate(const AudReader *reader,int32_t transport);
+int32_t aud_reader_apply_rate(AudReader *reader,int32_t transport,uint64_t token,uint32_t percent,int32_t mode);
 int32_t aud_reader_speed(AudReader *reader, uint32_t percent);
 AudProgress aud_reader_progress(AudReader *reader, int32_t global);
 const char *aud_reader_progress_text(const AudReader *reader); // copy before polling again

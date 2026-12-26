@@ -24,7 +24,7 @@ void MainWindow::setupShortcuts() {
     using Key = Windows::System::VirtualKey;
     using Mod = Windows::System::VirtualKeyModifiers;
     for (Key key : {Key::F1,Key::F,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
-                    Key::Left,Key::Right,Key::Up,Key::Down}) {
+                    Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
         binding.Key(key);
         auto simple = key==Key::F || key==Key::J || key==Key::L || key==Key::B || key==Key::P;
@@ -52,6 +52,11 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (CaptionPanel().Visibility() == Visibility::Visible) { CaptionSearch().Focus(FocusState::Keyboard); CaptionSearch().SelectAll(); }
         else if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
         else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
+        return true;
+    case Key::Number1:
+    case Key::Number2:
+        if (demo_ || (!album && !activePlayer())) return false;
+        stepRate(key==Key::Number1 ? -5 : 5);
         return true;
     case Key::B:
         if (!album || Bookmarks().Visibility()!=Visibility::Visible) return false;
@@ -95,14 +100,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
 }
 
 void MainWindow::setupTransport() {
-    for (auto label : {L"0.5×", L"0.75×", L"1×", L"1.25×", L"1.5×", L"1.75×", L"2×", L"2.25×", L"2.5×", L"2.75×", L"3×"}) {
-        NowSpeed().Items().Append(winrt::box_value(hstring(label)));
-    }
-    NowSpeed().SelectedIndex(2);
-    NowSpeed().SelectionChanged([this](auto&&,auto&&) {
-        auto index = NowSpeed().SelectedIndex();
-        if (!selectingSpeed_ && activePlayer() && index >= 0) changeProgress(Action::Speed, 50 + index * 25);
-    });
+    setupRates();
     NowSeek().ValueChanged([this](auto&&,auto&&) {
         if (moving_ || busy_ || !activePlayer() || TransportBar().Visibility() != Visibility::Visible) return;
         scrubbingBar_ = true;

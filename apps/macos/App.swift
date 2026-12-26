@@ -188,6 +188,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self?.panel?.report(value)
             self?.updateTransport()
         }
+        player.rateChanged = { [weak self] in self?.panel?.refreshRate() }
         player.tools = { [weak self] action in
             guard let self else { return }
             if self.mini.isVisible { self.showMain() }
@@ -350,7 +351,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let actions = [
             ("播放或暂停", "p"), ("跳到指定时间", "j"), ("定位当前章节", "l"), ("本书书签", "b"),
             ("快退", "\u{f702}"), ("快进", "\u{f703}"), ("上一章或上一集", "\u{f700}"), ("下一章或下一集", "\u{f701}"),
-            ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m")
+            ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m"),
+            ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2")
         ]
         for (index,pair) in actions.enumerated() {
             if index == 4 || index == 8 { playback.addItem(.separator()) }
@@ -984,6 +986,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 9 where window.isKeyWindow: panel?.shortcut("repeat")
         case 10 where player.active:
             if mini.isKeyWindow { showMain() } else { openMini() }
+        case 11,12:
+            player.stepRate(item.tag == 11 ? -5 : 5, transport: mini.isKeyWindow || panel == nil)
         default: break
         }
     }

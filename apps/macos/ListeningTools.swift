@@ -501,3 +501,150 @@ final class RepeatButton: NSButton {
         }
     }
 }
+
+@MainActor
+final class RateButton: NSButton {
+    private let player: PlaybackController
+    private let transport: Bool
+    private let popup = NSPopover()
+    private let slider = NSSlider()
+    private let current = label("")
+    private let note = label("")
+    private var shortcuts: [NSButton] = []
+    private let slower = NSButton(title: "−", target: nil, action: nil)
+    private let faster = NSButton(title: "+", target: nil, action: nil)
+    private let separate = NSButton(checkboxWithTitle: "本书单独记忆倍速", target: nil, action: nil)
+    private var editing = AudRate()
+    private var pending: Task<Void,Never>?
+    var changed: () -> Void = {}
+    private var rate: AudRate { transport ? player.transportRate : player.selectionRate }
+    private static func name(_ n: UInt32) -> String { String(format: "%g×", Double(n) / 100) }
+
+    init(_ player: PlaybackController, transport: Bool) {
+        self.player = player
+        self.transport = transport
+        super.init(frame: .zero)
+        bezelStyle = .rounded
+        title = "1×"
+        target = self
+        action = #selector(open)
+        setAccessibilityLabel("播放倍速")
+        slider.minValue = 50
+        slider.maxValue = 300
+        slider.altIncrementValue = 5
+        slider.isContinuous = true
+        slider.target = self
+        slider.action = #selector(slide)
+        slider.setAccessibilityLabel("倍速百分比")
+        slider.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        current.alignment = .center
+        current.textColor = .labelColor
+        current.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
+        current.widthAnchor.constraint(equalToConstant: 165).isActive = true
+        note.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        for (button,n) in [(slower,-5), (faster,5)] {
+            button.controlSize = .large
+            button.widthAnchor.constraint(equalToConstant: 54).isActive = true
+            button.target = self
+            button.action = #selector(step(_:))
+            button.tag = n
+            button.setAccessibilityLabel(n == 5 ? "加速 0.05 倍" : "减速 0.05 倍")
+        }
+        separate.target = self
+        separate.action = #selector(scope)
+        for n: UInt32 in [75,100,125,150,200,300] {
+            let b = NSButton(title: Self.name(n), target: self, action: #selector(selectPreset(_:)))
+            b.tag = Int(n)
+            b.widthAnchor.constraint(equalToConstant: 91).isActive = true
+            shortcuts.append(b)
+        }
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    private func showDraft(_ value: UInt32) {
+        current.stringValue = Self.name(value)
+        slider.integerValue = Int(value)
+        slower.isEnabled = value > 50
+        faster.isEnabled = value < 300
+        for b in shortcuts { b.bezelColor = b.tag == Int(value) ? .controlAccentColor : nil }
+    }
+
+    func refresh() {
+        let value = rate
+        isEnabled = value.token != 0
+        if editing.token != value.token {
+            pending?.cancel()
+            pending = nil
+            if popup.isShown { dismiss() }
+        }
+        if value.percent == editing.percent && value.token == editing.token &&
+            value.independent == editing.independent && value.standard == editing.standard { return }
+        if pending != nil { return }
+        editing = value
+        title = Self.name(value.percent > 0 ? value.percent : 100)
+        contentTintColor = value.independent != 0 ? .controlAccentColor : nil
+        toolTip = (value.independent != 0 ? "本书独立倍速 " : "默认倍速 ") + title
+        setAccessibilityValue(toolTip ?? title)
+        separate.state = value.independent != 0 ? .on : .off
+        note.stringValue = value.independent != 0 ?
+            "仅调整本书。关闭后恢复默认倍速 " + Self.name(value.standard) :
+            "调整后会更新此账号的默认倍速。已单独设置的书不受影响。"
+        showDraft(value.percent)
+    }
+
+    @objc private func open() {
+        if popup.isShown { dismiss(); return }
+        refresh()
+        guard editing.token != 0 else { return }
+        let row = NSStackView(views:[slower,current,faster])
+        let first = NSStackView(views: Array(shortcuts.prefix(3)))
+        let last = NSStackView(views: Array(shortcuts.suffix(3)))
+        present(popup, from: self, views: [label("播放倍速",heading:true), row, slider, first,last,separate,note])
+    }
+    func dismiss() { popup.close() }
+    func preview() async {
+        popup.animates = false
+        open()
+        await withCheckedContinuation { done in
+            snapshot(popup.contentViewController?.view.window, "rate") { done.resume() }
+        }
+        dismiss()
+    }
+    @objc private func scope() {
+        apply(UInt32(slider.integerValue), mode: separate.state == .on ? 1 : 2)
+    }
+    @objc private func slide() {
+        let value = UInt32((slider.doubleValue / 5).rounded()) * 5
+        apply(value, delay: true)
+    }
+    @objc private func step(_ sender: NSButton) {
+        apply(UInt32(min(300,max(50,slider.integerValue + sender.tag))))
+    }
+    @objc private func selectPreset(_ sender: NSButton) { apply(UInt32(sender.tag)) }
+
+    private func apply(_ value: UInt32, mode: Int32? = nil, delay: Bool = false) {
+        let token = editing.token
+        let action = mode ?? (separate.state == .on ? 1 : (editing.independent == 1 ? 2 : 0))
+        showDraft(value)
+        pending?.cancel()
+        pending = Task { [weak self, player, transport] in
+            do {
+                if delay { try await Task.sleep(nanoseconds: 115_000_000) }
+                try Task.checkCancellation()
+                try await player.applyRate(value, mode: action, transport: transport, token: token)
+                guard let self, !Task.isCancelled else { return }
+                pending = nil
+                editing.percent = 0
+                refresh()
+                changed()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                pending = nil
+                editing.percent = 0
+                refresh()
+                note.stringValue = (error as? ShelfError)?.message ?? "未能保存倍速，请重试"
+                if (error as? ShelfError)?.signedOut == true { player.likeError(error) }
+            }
+        }
+    }
+}

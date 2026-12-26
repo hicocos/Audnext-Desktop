@@ -104,6 +104,8 @@ MainWindow::MainWindow() {
                 }
                 result.sleep = aud_reader_sleep(reader.get());
                 result.volume = aud_reader_volume(reader.get());
+                result.selectionRate=aud_reader_rate(reader.get(),0);
+                result.transportRate=aud_reader_rate(reader.get(),1);
                 result.repeat = aud_reader_repeat(reader.get());
                 result.queue = aud_reader_queue(reader.get());
                 result.jumpSeconds = aud_reader_jump_seconds(reader.get());
@@ -137,6 +139,7 @@ MainWindow::MainWindow() {
         releaseMediaKeys();
         if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
         volumeTask_.Stop();
+        rateTask_.Stop();
         progressTimer_.Stop();
         timer_.Stop();
         scrub_.Stop();
@@ -301,6 +304,9 @@ void MainWindow::showLogin(hstring const& message) {
     timeMode_ = 0;
     closeLibrary();
     volumeTask_.Stop();
+    rateTask_.Stop();
+    RateOptions().Hide();
+    showRates({},{});
     VolumeOptions().Hide();
     RepeatOptions().Hide();
     showMixer({100,0,0},{});
@@ -567,7 +573,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
             return execute(reader, shelf, local);
         }
         if (job.action == Action::Progress && job.operation == "badge") return executePanel(reader, job);
-        if (job.action == Action::Speed && !aud_reader_speed(reader, job.command)) fail();
+        if (job.action == Action::Speed && !aud_reader_apply_rate(reader,job.save,job.proof,
+                static_cast<uint32_t>(job.command),static_cast<int32_t>(job.at))) fail();
         if (job.action == Action::Sync && !aud_reader_sync(reader, job.command, job.proof)) fail();
         return result;
     }
@@ -624,7 +631,10 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         return;
     }
-    if (job.action > Action::Offline && job.action != Action::Logout) substituted_ = result.substituted;
+    if (job.action > Action::Offline && job.action != Action::Logout && !demo_) {
+        substituted_ = result.substituted;
+        showRates(result.selectionRate,result.transportRate);
+    }
     if (job.action > Action::Offline && job.action != Action::Logout && publicMetadata_ != result.publicMetadata) {
         publicMetadata_ = result.publicMetadata;
         mediaChapter_ = -2;
@@ -725,6 +735,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Sync || job.action == Action::Speed) {
         PlaybackSpeed().IsEnabled(true);
+        if (job.action==Action::Speed && !result.error.empty() && RateOptions().IsOpen())
+            RateHint().Text(winrt::to_hstring(result.error));
         if (job.action==Action::Speed && AlbumView().Visibility()==Visibility::Visible)
             renderStatus(follows_ ? audio_ : AudStatus{});
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
@@ -988,6 +1000,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
             if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
             else if (name == L"skip") co_await bitmap.RenderAsync(SkipContent());
+            else if (name == L"rate") co_await bitmap.RenderAsync(RateContent());
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
             else co_await bitmap.RenderAsync(Root());
@@ -1016,12 +1029,17 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"timer") {
         SleepOptions().Hide();
         if (offlineSmoke_) {
-            VolumeOptions().ShowAt(VolumeButton());
-            snapshot(L"volume");
+            RateOptions().ShowAt(PlaybackSpeed());
+            snapshot(L"rate");
             co_return;
         }
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
+    }
+    else if (name == L"rate") {
+        RateOptions().Hide();
+        VolumeOptions().ShowAt(VolumeButton());
+        snapshot(L"volume");
     }
     else if (name == L"volume") {
         VolumeOptions().Hide();

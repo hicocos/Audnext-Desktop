@@ -330,11 +330,13 @@ extension Shelf {
         let queue: AudQueue
         let jump: UInt32
         let substituted: Bool
+        let transportRate, selectionRate: AudRate
     }
     func playerControls() -> Controls {
         Controls(timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
                  segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader),
-                 substituted: aud_reader_substituted(reader) == 1)
+                 substituted: aud_reader_substituted(reader) == 1,
+                 transportRate: aud_reader_rate(reader, 1), selectionRate: aud_reader_rate(reader, 0))
     }
     func heart() -> AudHeart { aud_reader_heart(reader) }
     func like(_ token: UInt64, save: Bool) throws -> AudHeart {
@@ -398,7 +400,9 @@ extension Shelf {
         guard aud_reader_sync(reader, choice, token) == 1 else { throw failure() }
     }
 
-    func setSpeed(_ percent: UInt32) throws {
-        guard aud_reader_speed(reader, percent) == 1 else { throw failure() }
+    func changeRate(transport: Bool, token: UInt64, percent: UInt32, mode: Int32) throws -> Controls {
+        try Task.checkCancellation()
+        guard aud_reader_apply_rate(reader, transport ? 1 : 0, token, percent, mode) == 1 else { throw failure() }
+        return playerControls()
     }
 }

@@ -61,7 +61,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var captions = CaptionView(controller, album: album)
     private lazy var readButton = NSButton(title: "字幕", target: self, action: #selector(readAlong))
     private let slider = NSSlider()
-    private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
+    private lazy var speed = RateButton(controller, transport: false)
     private lazy var syncButton = SyncButton(shelf, global: false)
     private lazy var back = NSButton(title: "返回书架", target: self, action: #selector(closePanel))
     private lazy var play = NSButton(title: "播放", target: self, action: #selector(toggle))
@@ -184,29 +184,27 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             button.imagePosition = .imageOnly
             button.controlSize = .large
         }
-        for percent in stride(from: 50, through: 300, by: 25) {
-            speed.addItem(withTitle: String(format: "%g×", Double(percent) / 100))
-            speed.lastItem?.tag = percent
-        }
-        speed.selectItem(withTag: 100)
-        speed.setAccessibilityLabel("播放倍速")
-        speed.target = self
-        speed.action = #selector(changeSpeed)
+        speed.widthAnchor.constraint(equalToConstant: 78).isActive = true
+        speed.changed = { [weak self] in guard let self else { return }; renderTime(chapter: selected) }
         speed.isEnabled = false
         syncButton.isHidden = offline
         if !offline { syncButton.monitor() }
         Task { [weak self, shelf] in
-            guard let self, let info = try? await shelf.progress(global: false) else { return }
-            controller.setInitialSpeed(info.speed)
+            guard let self else { return }
             await controller.readPreferences()
+            guard !closing else { return }
             controller.renderSkips(rewind,advance)
             level.refresh()
-            speed.selectItem(withTag: Int(info.speed))
+            speed.refresh()
             renderTime(chapter: selected)
-            speed.isEnabled = true
             if verify {
-                speed.selectItem(withTag: 150)
-                changeSpeed()
+                do {
+                    try await controller.applyRate(150, mode: 0, transport: false, token: controller.selectionRate.token)
+                    let result = try await shelf.progress(global: false)
+                    guard result.speed == 150 else { exit(EXIT_FAILURE) }
+                    speed.refresh()
+                    toggle()
+                } catch { exit(EXIT_FAILURE) }
             }
         }
         let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, segment, queue])
@@ -540,7 +538,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let chapter = album.chapters.indices.contains(row) ? album.chapters[row] : nil
         let end = chapter?.end ?? album.duration
         if controller.timeMode == 2 {
-            let rate = Int64(speed.selectedItem?.tag ?? Int(controller.speed))
+            let rate = Int64(controller.selectionRate.percent > 0 ? controller.selectionRate.percent : controller.speed)
             func remaining(_ stop: Int64) -> String {
                 timestamp((max(0,stop-current) * 100 + rate - 1) / max(1,rate))
             }
@@ -557,13 +555,19 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         elapsed.setAccessibilityValue(elapsed.title)
     }
 
+    func refreshRate() {
+        guard !closing else { return }
+        speed.refresh()
+        renderTime(chapter: selected)
+    }
+
     @objc private func moreTools() { controller.tools("album.tools") }
     @objc private func bookmarks() { controller.tools("marks") }
     @objc private func showMini() { controller.showMini() }
 
     func report(_ value: AudStatus) {
         guard follows, !closing else { return }
-        speed.selectItem(withTag: Int(controller.speed))
+        speed.refresh()
         update(value.state, value.position)
         if verify { checkPlayback(value) }
     }
@@ -581,25 +585,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let opening = action == -1 || (action == -2 && !(1...3).contains(state))
         if opening { follows = true }
         controller.command(action, at: at, start: opening ? album : nil, probe: verify)
-    }
-
-    @objc private func changeSpeed() {
-        guard let value = speed.selectedItem?.tag else { return }
-        Task {
-            do {
-                try await controller.setSpeed(UInt32(value))
-                if !closing { renderTime(chapter: selected) }
-                if verify {
-                    let result = try await shelf.progress(global: false)
-                    guard result.speed == 150 else { exit(EXIT_FAILURE) }
-                    toggle()
-                }
-            } catch {
-                if verify { exit(EXIT_FAILURE) }
-                status.stringValue = "未能保存倍速，请重试"
-                if let info = try? await shelf.progress(global: false) { speed.selectItem(withTag: Int(info.speed)) }
-            }
-        }
     }
 
     @objc private func toggle() {
@@ -645,6 +630,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         captions.end()
         skip.reset()
         timer.dismiss()
+        speed.dismiss()
         level.dismiss()
         segment.dismiss()
         syncButton.reset()
@@ -692,6 +678,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 if offline {
                     readAlong()
                     await captions.preview()
+                    await speed.preview()
                     await level.preview()
                     await segment.preview()
                 }

@@ -34,7 +34,7 @@ fn help(offline: bool) -> Panel {
             topic(
                 "正在收听",
                 &format!(
-                    "{alt}← / →  快退或快进    {alt}↑ / ↓  上一章或下一章\n{alt}V  音量与设备    {alt}R  片段复听    {alt}M  迷你播放器"
+                    "{alt}← / →  快退或快进    {alt}↑ / ↓  上一章或下一章\n{alt}V  音量与设备    {alt}R  片段复听    {alt}M  迷你播放器\n{alt}1 / 2  减速或加速 0.05 倍"
                 ),
             ),
             Entry {

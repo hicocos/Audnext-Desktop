@@ -314,10 +314,6 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
 
 void MainWindow::displayProgress(Result const& result) {
     auto info = result.progress;
-    selectingSpeed_ = true;
-    PlaybackSpeed().SelectedIndex(static_cast<int32_t>((info.speed - 50) / 25));
-    NowSpeed().SelectedIndex(PlaybackSpeed().SelectedIndex());
-    selectingSpeed_ = false;
     SyncPanel().Visibility(offline_ || info.state == 0 ? Visibility::Collapsed : Visibility::Visible);
     bool conflict = info.state == 3;
     conflictToken_ = info.token;
@@ -412,11 +408,6 @@ void MainWindow::setupPlayback() {
     RetryProgress().Click([this](auto&&, auto&&) { changeProgress(Action::Sync); });
     UseLocal().Click([this](auto&&, auto&&) { changeProgress(Action::Sync, 1); });
     UseRemote().Click([this](auto&&, auto&&) { changeProgress(Action::Sync, 2); });
-    PlaybackSpeed().SelectionChanged([this](auto&&, auto&&) {
-        if (selectingSpeed_ || AlbumView().Visibility() != Visibility::Visible) return;
-        int32_t index = PlaybackSpeed().SelectedIndex();
-        if (index >= 0) changeProgress(Action::Speed, 50 + index * 25);
-    });
     timer_ = BookList().DispatcherQueue().CreateTimer();
     timer_.Interval(std::chrono::milliseconds(200));
     timer_.Tick([weak = get_weak()](auto&&, auto&&) {
@@ -548,7 +539,7 @@ void MainWindow::displayAlbum(Result const& result) {
         download(1);
     } else if (siteSmoke_ || offlineSmoke_) {
         if (chapterMatches_.size() != 2 || album_.artwork.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
-        PlaybackSpeed().SelectedIndex(4);
+        applyRate(selectionRate_,false,150,0);
     }
 }
 
@@ -633,8 +624,7 @@ void MainWindow::renderStatus(AudStatus status) {
     wchar_t ratio[24]{};
     swprintf_s(ratio,L"%.2f%%",percent);
     if (timeMode_ == 2) {
-        auto speed=PlaybackSpeed().SelectedIndex();
-        auto rate=speed>=0 ? 50+speed*25 : 100;
+        auto rate=selectionRate_.percent ? selectionRate_.percent : 100u;
         auto remaining=[&](int64_t limit){
             return timestamp(((std::max)(int64_t{0},limit-status.position)*100+rate-1)/rate);
         };

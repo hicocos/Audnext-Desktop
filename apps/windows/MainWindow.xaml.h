@@ -68,6 +68,7 @@ private:
         AudSleep sleep{};
         AudHeart heart{};
         AudVolume volume{100,0,0};
+        AudRate selectionRate{}, transportRate{};
         AudRepeat repeat{};
         AudQueue queue{};
         uint32_t jumpSeconds{15};
@@ -193,7 +194,16 @@ private:
     bool playable() const;
     AudDownload download_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer progressTimer_{nullptr};
-    bool selectingSpeed_{};
+    void setupRates();
+    void ratePreview(uint32_t value);
+    void showRates(AudRate selected, AudRate playing);
+    void applyRate(AudRate current, bool transport, uint32_t value, int mode);
+    void stepRate(int step);
+    void fillRates(AudRate rate);
+    bool rateTransport_{}, settingRate_{};
+    AudRate selectionRate_{}, transportRate_{}, editingRate_{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer rateTask_{nullptr};
+    std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> rateButtons_;
     uint64_t conflictToken_{};
     static winrt::fire_and_forget showImage(Microsoft::UI::Xaml::Controls::Image image, std::vector<uint8_t> bytes);
     void openAlbum();
