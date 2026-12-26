@@ -86,8 +86,14 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 12
+        scroll.layer?.masksToBounds = true
         chapters.style = .inset
-        chapters.rowHeight = 36
+        chapters.headerView = nil
+        chapters.rowHeight = 38
+        let heading = NSTextField(labelWithString: "目录  ·  \(album.chapters.count) 章")
+        heading.font = .systemFont(ofSize: 15, weight: .semibold)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("chapter"))
         column.title = "目录 · 共 \(album.chapters.count) 章"
         column.width = 590
@@ -146,6 +152,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         downloadInfo.textColor = .secondaryLabelColor
         downloadInfo.lineBreakMode = .byTruncatingTail
         downloadInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        downloadInfo.setContentHuggingPriority(.defaultLow, for: .horizontal)
         progress.style = .bar
         progress.controlSize = .small
         progress.isIndeterminate = false
@@ -153,9 +160,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         progress.maxValue = 1
         progress.setAccessibilityLabel("专辑下载进度")
         let actions = NSStackView(views: [save, remove])
+        actions.setHuggingPriority(.required, for: .horizontal)
         save.imagePosition = .imageLeading
         let views: [NSView] = [back, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
-                               scroll, slider, elapsed, controls, status, pick]
+                               heading, scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
@@ -184,10 +192,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             progress.leadingAnchor.constraint(equalTo: downloadInfo.leadingAnchor),
             progress.trailingAnchor.constraint(equalTo: downloadInfo.trailingAnchor),
             progress.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 2),
-            scroll.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -8),
+            heading.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
+            heading.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
+            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+            scroll.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -14),
             status.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             status.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -6),
             status.trailingAnchor.constraint(equalTo: title.trailingAnchor),
@@ -218,7 +228,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let prefix = value.local ? (offline ? "离线收听  ·  " : "本机副本  ·  ") : ""
         downloadInfo.stringValue = prefix + (hasFile ? value.text : label)
         downloadInfo.toolTip = downloadInfo.stringValue
-        downloadInfo.textColor = value.state == 4 ? .systemGreen : (value.state > 4 ? .systemOrange : .secondaryLabelColor)
+        downloadInfo.textColor = value.state == 4 ? .labelColor : (value.state > 4 ? .systemOrange : .secondaryLabelColor)
         progress.isHidden = !(value.busy || value.state == 3) || value.total == 0
         progress.doubleValue = Double(value.bytes) / Double(max(1, value.total))
         remove.isHidden = !hasFile || value.busy
@@ -288,10 +298,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard album.chapters.indices.contains(row) else { return nil }
         let chapter = album.chapters[row]
-        let text = NSTextField(labelWithString: "\(timestamp(chapter.offset))     \(chapter.name)")
-        text.lineBreakMode = .byTruncatingTail
-        text.toolTip = chapter.name
-        return text
+        let key = NSUserInterfaceItemIdentifier("chapter")
+        let cell = tableView.makeView(withIdentifier: key, owner: self) as? ChapterCell ?? ChapterCell(key: key)
+        cell.name.stringValue = chapter.name
+        cell.name.toolTip = chapter.name
+        cell.time.stringValue = timestamp(chapter.offset)
+        return cell
     }
 
     private func update(_ newState: Int32, _ position: Int64) {
@@ -330,6 +342,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         status.stringValue = allowed ? (active ? "\(label)  ·  \(name)" : label) :
             (download.local ? "请在下载完成且许可有效时播放" : album.restriction)
+        status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
+        status.textColor = active ? .labelColor : .secondaryLabelColor
         status.toolTip = status.stringValue
     }
 

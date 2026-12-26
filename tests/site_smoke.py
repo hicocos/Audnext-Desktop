@@ -129,6 +129,11 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
         if state.downloads and ("downloads/" in path or path.endswith("/download")):
             return offline.respond(self, path, ITEM, media)
+        if state.downloads and path == f"items/{ITEM}/progress":
+            position = state.synchronized[-1]["position"] if state.synchronized else None
+            if state.fault == "moved":
+                position = {"book_ms": 2600, "track_ms": 2600, "track_id": media.TRACK, "media_version_id": media.V}
+            return self.reply(200, {"item_id": ITEM, "revision": state.base, "position": position})
         if path.startswith("sync/") or path == "me":
             return sync.respond(self, path, body, DEVICE, ITEM, media)
         if path.startswith(("playback/", "media/")) or path == "items/" + ITEM:

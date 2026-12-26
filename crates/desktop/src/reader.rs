@@ -252,6 +252,7 @@ impl Reader {
         if self.active() {
             return Err("请先退出当前账号");
         }
+        self.discard_expired();
         let root = directory()?.with_file_name("offline");
         let (key, device) = downloads::active(&root)?;
         let service =
@@ -266,7 +267,8 @@ impl Reader {
         Ok(())
     }
 
-    pub fn download_state(&self) -> Result<(downloads::Status, String)> {
+    pub fn download_state(&mut self) -> Result<(downloads::Status, String)> {
+        self.discard_expired();
         self.downloads
             .as_ref()
             .ok_or(SIGN_IN)?
@@ -363,7 +365,7 @@ impl Reader {
             if state != downloads::READY {
                 detail.unavailable = if state == downloads::DENIED {
                     "下载授权已失效"
-                } else if state == 7 {
+                } else if state == downloads::EXPIRED {
                     "许可已过期，请联网更新"
                 } else {
                     "请先完成下载或修复本机文件"
@@ -459,16 +461,6 @@ impl Reader {
         self.stop()?;
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
-        let source = if selected.local {
-            Input::Local(Box::new(
-                self.downloads
-                    .as_ref()
-                    .ok_or(SIGN_IN)?
-                    .playable(&selected.album)?,
-            ))
-        } else {
-            Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone())
-        };
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
         let mut log = service.log.clone();
         // The diagnostic sink must never submit progress to a production site.
@@ -485,6 +477,16 @@ impl Reader {
         if log.enabled {
             service.flush();
         }
+        let source = if selected.local {
+            Input::Local(Box::new(
+                self.downloads
+                    .as_ref()
+                    .ok_or(SIGN_IN)?
+                    .playable(&selected.album)?,
+            ))
+        } else {
+            Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone())
+        };
         self.player = Some(Player::start(
             self.rt.handle().clone(),
             source,

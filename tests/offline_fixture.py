@@ -246,6 +246,15 @@ def check_api(lib, folder, server, item, media):
         assert play(client, 0, 1)
         wait(lambda: audio(client).audible > 0)
         assert control(client, 0, 0)
+        wait(lambda: progress(client, 1).state == 0)
+        server.fault = "moved"
+        server.base += 1
+        sessions = server.starts
+        assert play(client, -1, 1)
+        wait(lambda: audio(client).audible > 0)
+        assert 2600 <= audio(client).position < 3600 and server.starts == sessions + 1
+        assert control(client, 0, 0)
+        wait(lambda: progress(client, 1).state == 0)
         server.fault = "denied"
         assert not play(client, 0, 1) and info(client).state == 6
         restart()

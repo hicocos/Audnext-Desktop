@@ -48,13 +48,15 @@ def respond(h, path, body, device, item, media):
     data = json.loads(body)
     key = data["batch_id"]
     assert str(uuid.UUID(key)) == key and key not in state.receipts
-    assert data["branch_id"] == BRANCH and data["base_revision"] == state.base
+    branch = state.branch if state.downloads else BRANCH
+    offset = state.branch_start if state.downloads else 0
+    assert data["branch_id"] == branch and data["base_revision"] == state.base
     events = data["events"]
     assert 1 <= len(events) <= 2
     for event in events:
         assert event["session_id"] == media.SESSION and event["item_id"] == item
         assert event["device_id"] == device and event["media_version_id"] == media.V
-        assert event["sequence"] == len(state.synchronized) + 1
+        assert event["sequence"] == len(state.synchronized) - offset + 1
         assert uuid.UUID(event["event_id"]).version == 4
         assert not any(e["event_id"] == event["event_id"] for e in state.synchronized)
         assert event["client_at"].endswith("Z")
@@ -63,7 +65,7 @@ def respond(h, path, body, device, item, media):
         assert p["track_id"] == (media.TRACK2 if p["book_ms"] >= 8000 else media.TRACK)
         assert p["track_ms"] == p["book_ms"] - (8000 if p["track_id"] == media.TRACK2 else 0)
         if event["action"] == "listen":
-            start = state.synchronized[-1]["position"] if state.synchronized else state.start_position
+            start = state.synchronized[-1]["position"] if len(state.synchronized) > offset else state.start_position
             assert event["interval_start"] == start and start["book_ms"] < p["book_ms"]
             assert 1 <= event["listened_ms"] <= 120000
         else:
@@ -72,7 +74,7 @@ def respond(h, path, body, device, item, media):
         state.synchronized.append(event)
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     assert body == canonical
-    receipt = {"branch_id": BRANCH, "base_revision": state.base, "batch_id": key, "durable": True,
+    receipt = {"branch_id": branch, "base_revision": state.base, "batch_id": key, "durable": True,
                "accepted_through_sequence": events[-1]["sequence"], "event_ids": [e["event_id"] for e in events],
                "request_sha256": hashlib.sha256(canonical).hexdigest()}
     if state.exercise_conflict and not state.conflict:

@@ -31,7 +31,7 @@ const PAUSED: i32 = 3;
 pub const READY: i32 = 4;
 const FAILED: i32 = 5;
 pub const DENIED: i32 = 6;
-const EXPIRED: i32 = 7;
+pub const EXPIRED: i32 = 7;
 const NO_LOCAL: &str = "暂无可打开的本机下载，请先登录并下载专辑";
 const INTERRUPTED: &str = "下载已暂停";
 const DISK: &str = "无法读写下载目录，请检查权限与磁盘空间";
@@ -193,7 +193,9 @@ impl Transfer {
             let mut f = file(&partial)?;
             let mut offset = f.seek(SeekFrom::End(0)).map_err(|_| DISK)?;
             if offset > entry.length_bytes {
-                return Err(CORRUPT);
+                f.set_len(0).map_err(|_| DISK)?;
+                f.rewind().map_err(|_| DISK)?;
+                offset = 0;
             }
             self.catalog.progress(id, saved + offset, i)?;
             while offset < entry.length_bytes {
@@ -224,7 +226,11 @@ impl Transfer {
         self.check(id)?;
         // Like Android, a failed optional online progress reservation must
         // not throw away already verified, independently licensed tracks.
-        let lease = self.link.prepare(id, version).ok();
+        let lease = match self.link.prepare(id, version) {
+            Ok(lease) => Some(lease),
+            Err(e) if download::denied(e) => return Err(e),
+            Err(_) => None,
+        };
         if !self.link.call(async |s| Ok(s.is_active()))? {
             return Err(download::DENIED);
         }
@@ -234,6 +240,7 @@ impl Transfer {
 
 pub(crate) struct Manager {
     pub catalog: Catalog,
+    pub enabled: bool,
     link: Option<SiteLink>,
     current: Arc<std::sync::Mutex<Option<Uuid>>>,
     closing: Arc<AtomicBool>,
@@ -244,6 +251,15 @@ pub(crate) struct Manager {
 impl Manager {
     pub fn new(catalog: Catalog, online: Option<(Handle, Account)>) -> Result<Self> {
         let link = online.map(|(rt, account)| SiteLink { rt, account });
+        let enabled = if let Some(site) = &link {
+            let open = site.call(async |s| Ok(s.download_channel()))?;
+            if !open {
+                catalog.disable_channel()?;
+            }
+            open
+        } else {
+            false
+        };
         let closing = Arc::new(AtomicBool::new(false));
         let current = Arc::new(std::sync::Mutex::new(None));
         let (tx, rx) = mpsc::channel();
@@ -265,6 +281,7 @@ impl Manager {
         };
         Ok(Self {
             catalog,
+            enabled,
             link,
             current,
             closing,
@@ -290,20 +307,23 @@ impl Manager {
         let (mut s, message) = self.catalog.get(selected.album.item_id)?;
         s.pending = pending;
         s.local = i32::from(selected.local);
-        s.allowed = i32::from(selected.allowed && self.link.is_some());
+        s.allowed = i32::from(selected.allowed && self.enabled);
         Ok((s, store::display(s, &message)))
     }
     pub fn action(&self, selection: &Selected, command: i32) -> Result<()> {
         let id = selection.album.item_id;
         let state = self.catalog.get(id)?.0.state;
         match command {
-            1 if selection.allowed && self.link.is_some() => {
+            1 if selection.allowed
+                && self.enabled
+                && !matches!(state, QUEUED | RUNNING | READY) =>
+            {
                 self.catalog
                     .request(&selection.album, selection.cover.as_deref())?;
                 self.tx.send(()).map_err(|_| DISK)
             }
             1 => Err(download::DENIED),
-            2 if matches!(state, QUEUED | RUNNING) => self.catalog.step(id, state, PAUSED, ""),
+            2 => self.catalog.pause(id),
             3 if state != 0 => {
                 let active = self.current.lock().unwrap();
                 if *active == Some(id) || state == RUNNING {
@@ -341,6 +361,7 @@ impl Manager {
         let mut manifest = self.catalog.manifest(id)?.ok_or(CORRUPT)?;
         let layout = book.timeline.as_ref().ok_or(CORRUPT)?;
         manifest.validate(id, layout)?;
+        let mut confirmed = false;
         if let Some(link) = &self.link {
             match link.refresh(book) {
                 Ok(fresh) if fresh.compatible(&manifest) => {
@@ -348,6 +369,7 @@ impl Manager {
                     let bytes = manifest.validate(id, layout)?;
                     self.catalog.save_manifest(id, &manifest, bytes, now())?;
                     status = self.catalog.get(id)?.0;
+                    confirmed = true;
                 }
                 Err(e) if download::unavailable(e) && status.state == READY => {}
                 outcome => {
@@ -359,13 +381,16 @@ impl Manager {
                 }
             }
         }
-        let (lease, position): (Option<String>, i64) =
+        let (lease, mut position, checked): (Option<String>, i64, i64) =
             db(self.catalog.database.lock().unwrap().query_row(
-                "SELECT lease,position FROM downloads WHERE item=?",
+                "SELECT lease,position,checked FROM downloads WHERE item=?",
                 [id.to_string()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             ))?;
-        let lease: Option<Lease> = lease.map(|v| decode(&v)).transpose()?;
+        if status.state != READY || status.until > manifest.expires(checked)? {
+            return Err(download::EXPIRED);
+        }
+        let mut lease: Option<Lease> = lease.map(|v| decode(&v)).transpose()?;
         if lease.as_ref().is_some_and(|v| {
             v.item_id != id
                 || v.device_id != self.catalog.device
@@ -373,8 +398,56 @@ impl Manager {
         }) {
             return Err(CORRUPT);
         }
-        let remaining = status.until - now();
-        if status.state != READY || remaining <= 0 || remaining > 30 * 86400 {
+        let base = match lease.as_ref() {
+            Some(v) if sync_valid(v) => self.catalog.branch_base(v)?,
+            _ => None,
+        };
+        if base.is_none() {
+            lease = None;
+        }
+        // Pending local events must keep their original branch and position.
+        // A phone or browser may have moved the bookmark since this download.
+        if confirmed
+            && let Some(link) = &self.link
+            && !self.catalog.has_unconfirmed(id)?
+        {
+            let current = link.call(async |s| s.download_bookmark(id).await);
+            if let Err(e) = current
+                && download::denied(e)
+            {
+                let _ = self.catalog.step(id, READY, DENIED, e);
+                return Err(e);
+            }
+            if let Ok(bookmark) = current {
+                if Some(bookmark.revision) != base {
+                    lease = None;
+                }
+                if let Some(p) = bookmark.position
+                    && p.media_version_id == layout.media_version_id
+                {
+                    let expected = crate::album::timeline(layout)?.position(p.book_ms);
+                    if expected.book_ms == p.book_ms
+                        && expected.track_id == p.track_id.as_u128()
+                        && expected.track_ms == p.track_ms
+                    {
+                        position = p.book_ms;
+                    }
+                }
+            }
+            if lease.is_none() {
+                lease = match link.prepare(id, layout.media_version_id) {
+                    Ok(value) => Some(value),
+                    Err(e) if download::denied(e) => {
+                        let _ = self.catalog.step(id, READY, DENIED, e);
+                        return Err(e);
+                    }
+                    Err(_) => None,
+                };
+            }
+            self.catalog.set_resume(id, position, lease.as_ref())?;
+        }
+        let remaining = status.until.saturating_sub(now());
+        if remaining <= 0 || remaining > 30 * 86400 {
             return Err(download::EXPIRED);
         }
         Ok(Copy {
@@ -386,6 +459,11 @@ impl Manager {
             deadline: Instant::now() + Duration::from_secs(remaining as u64),
         })
     }
+}
+
+fn sync_valid(lease: &Lease) -> bool {
+    OffsetDateTime::parse(&lease.sync_deadline_at, &Rfc3339)
+        .is_ok_and(|d| d.unix_timestamp() > now())
 }
 
 impl Drop for Manager {
@@ -425,10 +503,7 @@ impl Copy {
         Ok(())
     }
     pub fn sync_allowed(&self) -> bool {
-        self.lease.as_ref().is_some_and(|v| {
-            OffsetDateTime::parse(&v.sync_deadline_at, &Rfc3339)
-                .is_ok_and(|d| d.unix_timestamp() > now())
-        })
+        self.lease.as_ref().is_some_and(sync_valid)
     }
     pub fn bookmark(&self, at: i64) -> Result<()> {
         db(self.catalog.database.lock().unwrap().execute(

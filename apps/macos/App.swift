@@ -53,7 +53,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private var thumbnails: [String: NSImage] = [:]
     private var images: [String: Task<Void, Never>] = [:]
     private lazy var details = NSButton(title: "专辑详情", target: self, action: #selector(openAlbum))
-    private let loginView = NSView()
+    private let loginView = LibraryBackground()
     private let browser = NSView()
     private let site = NSTextField()
     private let user = NSTextField()
@@ -99,7 +99,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 540)
         window.center()
-        guard let content = window.contentView else { return }
+        let content = LibraryBackground(frame: window.contentLayoutRect)
+        window.contentView = content
+        loginView.login = true
         for view in [loginView, browser] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
@@ -201,6 +203,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                                      (user, "账号", "输入用户名"), (password, "密码", "输入密码")] {
             field.placeholderString = hint
             field.controlSize = .large
+            field.bezelStyle = .roundedBezel
+            field.font = .systemFont(ofSize: 15)
             field.setAccessibilityLabel(label)
             let labelView = NSTextField(labelWithString: label)
             labelView.font = .systemFont(ofSize: 13, weight: .medium)
@@ -266,18 +270,20 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         table.style = .inset
-        table.rowHeight = 66
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 12
+        scroll.layer?.masksToBounds = true
+        table.headerView = nil
+        table.rowHeight = 76
         table.target = self
         table.doubleAction = #selector(openAlbum)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.allowsColumnReordering = false
-        for (key, label, width) in [("art", "封面", 58), ("title", "书名", 320), ("info", "作者与收听信息", 340)] {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key))
-            column.title = label
-            column.width = CGFloat(width)
-            column.minWidth = key == "art" ? 52 : 150
-            table.addTableColumn(column)
-        }
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("book"))
+        column.title = "书目"
+        column.width = 680
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
         table.delegate = self
         table.dataSource = self
         scroll.documentView = table
@@ -306,8 +312,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             search.trailingAnchor.constraint(equalTo: exitButton.trailingAnchor),
             search.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 20),
             search.widthAnchor.constraint(equalToConstant: 270),
-            scroll.leadingAnchor.constraint(equalTo: browser.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: browser.trailingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: search.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14),
             scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -14),
             empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
@@ -408,7 +414,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         identity.stringValue = label
         exitButton.title = demo || offline ? "返回登录" : "退出登录"
         exitButton.isEnabled = true
-        table.tableColumns.first?.isHidden = demo
+        table.rowHeight = demo ? 56 : 76
         sections.isHidden = demo || offline
         sections.selectedSegment = offline ? 3 : 0
         sections.setLabel("本机下载", forSegment: 3)
@@ -587,7 +593,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 if section == 3 && page.books.isEmpty && index > 0 { load(index - 1); return }
                 pageIndex = index
                 books = page.books
-                table.tableColumns[2].title = section == 3 ? "下载状态与作者" : "作者与收听信息"
                 table.reloadData()
                 if !books.isEmpty { table.scrollRowToVisible(0) }
                 back.isEnabled = index > 0
@@ -648,7 +653,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                         try Task.checkCancellation()
                         guard page.books.map(\.id) == books.map(\.id) else { return }
                         books = page.books
-                        table.reloadData(forRowIndexes: IndexSet(integersIn: books.indices), columnIndexes: IndexSet(integer: 2))
+                        for row in books.indices {
+                            let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell
+                            cell?.detail.stringValue = books[row].subtitle
+                            cell?.detail.toolTip = books[row].subtitle
+                        }
                     }
                     if count == 0 { return }
                     try await Task.sleep(nanoseconds: 800_000_000)
@@ -674,11 +683,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let key = tableColumn?.identifier, books.indices.contains(row) else { return nil }
-        if key.rawValue == "art" {
-            let id = books[row].id
-            let image = NSImageView()
-            image.imageScaling = .scaleProportionallyUpOrDown
-            image.image = thumbnails[id] ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+        let cell = tableView.makeView(withIdentifier: key, owner: self) as? BookCell ?? BookCell(key: key)
+        let book = books[row]
+        cell.name.stringValue = book.title
+        cell.name.toolTip = book.title
+        cell.detail.stringValue = book.subtitle
+        cell.detail.toolTip = book.subtitle
+        cell.art.isHidden = demo
+        if !demo {
+            let id = book.id
+            cell.art.image = thumbnails[id] ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
             if thumbnails[id] == nil && images[id] == nil && !demo && !transitioning {
                 images[id] = Task {
                     do {
@@ -687,26 +701,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                         guard let data, let cover = NSImage(data: data), books.indices.contains(row),
                               books[row].id == id else { return }
                         thumbnails[id] = cover
-                        if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSImageView {
-                            v.image = cover
+                        if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
+                            v.art.image = cover
                         }
                     } catch {
                         if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }
                     }
                 }
             }
-            return image
         }
-        let field = tableView.makeView(withIdentifier: key, owner: self) as? NSTextField
-            ?? NSTextField(labelWithString: "")
-        let isTitle = key.rawValue == "title"
-        field.identifier = key
-        field.lineBreakMode = .byTruncatingTail
-        field.font = .systemFont(ofSize: isTitle ? 14 : 13, weight: isTitle ? .medium : .regular)
-        field.textColor = isTitle ? .labelColor : .secondaryLabelColor
-        field.stringValue = isTitle ? books[row].title : books[row].subtitle
-        field.toolTip = field.stringValue
-        return field
+        return cell
     }
 
     private func checkDemo(_ query: String) {

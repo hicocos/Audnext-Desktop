@@ -330,7 +330,25 @@ void MainWindow::displayAlbum(Result const& result) {
     if (!result.png.empty()) showImage(Artwork(), result.png);
     auto chapters = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     for (auto const& chapter : album_.chapters) {
-        chapters.Append(winrt::box_value(hstring(timestamp(chapter.offset) + L"     ") + winrt::to_hstring(chapter.name)));
+        Grid line;
+        ColumnDefinition nameColumn, timeColumn;
+        timeColumn.Width({1, Microsoft::UI::Xaml::GridUnitType::Auto});
+        line.ColumnDefinitions().Append(nameColumn);
+        line.ColumnDefinitions().Append(timeColumn);
+        TextBlock name, time;
+        name.Text(winrt::to_hstring(chapter.name));
+        name.TextTrimming(Microsoft::UI::Xaml::TextTrimming::CharacterEllipsis);
+        time.Text(timestamp(chapter.offset));
+        time.Opacity(0.72);
+        time.FontSize(13);
+        time.Margin({12, 0, 0, 0});
+        Grid::SetColumn(time, 1);
+        line.Children().Append(name);
+        line.Children().Append(time);
+        ListViewItem row;
+        row.HorizontalContentAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Stretch);
+        row.Content(line);
+        chapters.Append(row);
     }
     Chapters().ItemsSource(chapters);
     ChapterHeading().Text(L"目录  ·  " + std::to_wstring(chapters.Size()) + L" 章");

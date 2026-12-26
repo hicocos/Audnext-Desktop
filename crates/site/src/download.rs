@@ -1,7 +1,7 @@
 //! Device-scoped offline grants and strictly validated, resumable transfers.
 use super::{
     INVALID_RESPONSE, NEED_LOGIN, NETWORK, Result, Session, StatusCode, bytes,
-    media::{Album, Layout},
+    media::{Album, Layout, Point},
     sync,
 };
 use cookie::time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -53,6 +53,13 @@ pub struct Entry {
     pub length_bytes: u64,
     pub etag: String,
     pub sha256: String,
+}
+
+#[derive(Deserialize)]
+pub struct Bookmark {
+    item_id: Uuid,
+    pub revision: i64,
+    pub position: Option<Point>,
 }
 
 fn hex(tag: &str) -> bool {
@@ -136,6 +143,21 @@ impl Manifest {
 }
 
 impl Session {
+    /// An online check for an already authorized local copy. This does not
+    /// create or alter a playback branch.
+    pub async fn download_bookmark(&mut self, item: Uuid) -> Result<Bookmark> {
+        let path = format!("items/{item}/progress");
+        let response = self
+            .authorized(Method::GET, &path, StatusCode::OK, |r| {
+                r.timeout(Duration::from_secs(2))
+            })
+            .await?;
+        let result: Bookmark = super::read(response).await?;
+        if result.item_id != item || !(0..=9_007_199_254_740_991).contains(&result.revision) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(result)
+    }
     pub fn download_allowed(&self, book: &Album) -> bool {
         self.download_channel()
             && book.permissions.play

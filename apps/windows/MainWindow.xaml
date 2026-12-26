@@ -22,6 +22,13 @@
             </StackPanel>
         </Grid>
         <ScrollViewer Grid.Row="1" x:Name="LoginView" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Offset="0" Color="#1F428FFF"/>
+                    <GradientStop Offset="0.50" Color="#03428FFF"/>
+                    <GradientStop Offset="1" Color="#1A7967EC"/>
+                </LinearGradientBrush>
+            </ScrollViewer.Background>
             <Border MaxWidth="448" Margin="24" Padding="32,28,32,18" CornerRadius="18" BorderThickness="1"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
             <StackPanel x:Name="LoginForm" Spacing="16">
@@ -80,12 +87,12 @@
                            TextTrimming="CharacterEllipsis" />
                 <Button x:Name="SignOut" Content="退出登录" Grid.Column="2" />
             </Grid>
-            <Grid Grid.Row="1" ColumnSpacing="16">
+            <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <ListView x:Name="Sections" SelectedIndex="0" SelectionMode="Single" Height="44"
+                <ListView x:Name="Sections" SelectedIndex="0" SelectionMode="Single" Height="44" Margin="0,0,16,0"
                           AutomationProperties.Name="书架栏目" ScrollViewer.VerticalScrollMode="Disabled"
                           ScrollViewer.VerticalScrollBarVisibility="Disabled">
                     <ListView.ItemsPanel>
@@ -115,13 +122,14 @@
                     </StackPanel>
                 </Grid>
             </Border>
-            <Grid Grid.Row="3" ColumnSpacing="8" RowSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Grid Grid.Row="3" ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" Opacity="0.78"
+                           AutomationProperties.LiveSetting="Polite" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                     <Button x:Name="DetailButton" Content="专辑详情" Visibility="Collapsed"
                             Style="{StaticResource AccentButtonStyle}"/>
                     <Button x:Name="FavoriteButton" Content="加入收藏" Visibility="Collapsed"/>
@@ -159,12 +167,12 @@
                     </ComboBox>
                 </StackPanel>
             </Grid>
-            <Grid Grid.Row="1" ColumnSpacing="20" Height="148">
+            <Grid x:Name="AlbumHeader" Grid.Row="1" ColumnSpacing="20" Height="156">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8">
+                <Border x:Name="CoverFrame" Width="125" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8">
                     <Grid>
                         <FontIcon x:Name="CoverPlaceholder" Glyph="&#xE736;" FontSize="38" Opacity="0.48"/>
                         <Image x:Name="Artwork" Stretch="Uniform" AutomationProperties.Name="专辑封面"/>
@@ -229,7 +237,8 @@
                           Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8"
                           AutomationProperties.Name="章节目录"/>
             </Grid>
-            <TextBlock Grid.Row="3" x:Name="PlayerStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Grid.Row="3" x:Name="PlayerStatus" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                       AutomationProperties.LiveSetting="Polite"/>
             <Grid Grid.Row="4" ColumnSpacing="14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

@@ -89,7 +89,7 @@ def respond(h, path, query, body, item, device):
         state.keys.add(key)
 
     def lease(status="active"):
-        return {"branch_id": state.branch, "initial_base_revision": 7,
+        return {"branch_id": state.branch, "initial_base_revision": state.base if state.downloads else 7,
                 "start_position": state.start_position, "branch_mode": "progress", "sync_deadline_at": "2090-01-02T00:00:00Z",
                 "session_id": SESSION, "device_id": device, "media_version_id": V,
                 "item_id": item, "state": status, "track_selection": True,
@@ -166,6 +166,11 @@ def respond(h, path, query, body, item, device):
         state.starts += 1
         pos = data.get("start_position", {"book_ms": 0, "track_ms": 0, "track_id": TRACK, "media_version_id": V})
         state.branch = sync.BRANCH if state.downloads or state.details == 1 else str(uuid.uuid4())
+        if state.downloads:
+            state.branch = str(uuid.uuid4())
+            state.branch_start = len(state.synchronized)
+            if state.fault == "moved":
+                pos = {**pos, "book_ms": 2600, "track_ms": 2600}
         state.start_position = pos
         if state.downloads or state.details > 2:
             return receipt(201, pos)

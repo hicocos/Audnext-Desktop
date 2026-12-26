@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Windows.Graphics.h>
 #include <filesystem>
 #include <fstream>
 #if __has_include("MainWindow.g.cpp")
@@ -11,6 +13,25 @@ using Microsoft::UI::Xaml::Visibility;
 
 MainWindow::MainWindow() {
     InitializeComponent();
+    // Size to the work area, leaving space for the taskbar at high DPI.
+    using namespace Microsoft::UI::Windowing;
+    auto window = AppWindow();
+    auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
+    auto dpi = GetDpiForSystem();
+    auto width = (std::min)(area.Width, MulDiv(1024, dpi, 96));
+    auto height = (std::min)(area.Height, MulDiv(760, dpi, 96));
+    window.MoveAndResize({area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height});
+    AlbumView().SizeChanged([this](auto&&, auto&& args) {
+        auto h = args.NewSize().Height;
+        if (h < 1) return;
+        bool compact = h < 600;
+        AlbumHeader().Height(compact ? 96 : 156);
+        CoverFrame().Width(compact ? 78 : 125);
+        AlbumView().RowSpacing(compact ? 6 : 10);
+        AlbumView().Padding(compact ? Microsoft::UI::Xaml::Thickness{20, 10, 20, 12} :
+                                      Microsoft::UI::Xaml::Thickness{28, 18, 28, 18});
+        AlbumTitle().FontSize(compact ? 20 : 28);
+    });
     auto command = std::wstring_view(GetCommandLineW());
     smoke_ = command.ends_with(L" --smoke");
     siteSmoke_ = command.ends_with(L" --site-smoke");

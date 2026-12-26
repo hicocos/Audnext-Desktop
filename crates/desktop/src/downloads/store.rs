@@ -258,6 +258,64 @@ impl Catalog {
         }
         Ok(())
     }
+    pub fn pause(&self, id: Uuid) -> Result<()> {
+        // A queued task can start between the user's click and this transaction.
+        let changed = db(self.database.lock().unwrap().execute(
+            "UPDATE downloads SET state=3,message='' WHERE item=? AND state IN(1,2)",
+            [id.to_string()],
+        ))?;
+        if changed == 1 {
+            Ok(())
+        } else {
+            Err("下载状态已变化，请刷新")
+        }
+    }
+
+    pub fn disable_channel(&self) -> Result<()> {
+        db(self.database.lock().unwrap().execute(
+            "UPDATE downloads SET state=6,message=? WHERE state=4",
+            [download::DENIED],
+        ))?;
+        Ok(())
+    }
+
+    pub fn has_unconfirmed(&self, id: Uuid) -> Result<bool> {
+        db(self.database.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM branches b WHERE item=? AND
+             (conflict IS NOT NULL OR body IS NOT NULL OR EXISTS(SELECT 1 FROM events e WHERE e.branch=b.branch)))",
+            [id.to_string()], |row| row.get(0),
+        ))
+    }
+
+    pub fn branch_base(&self, lease: &Lease) -> Result<Option<i64>> {
+        let current: Option<(i64, bool)> = db(self.database.lock().unwrap().query_row(
+            "SELECT base,blocked OR mode='history_only' FROM branches WHERE branch=? AND item=?",
+            params![lease.branch_id.to_string(),lease.item_id.to_string()], |r| Ok((r.get(0)?,r.get(1)?))
+        ).optional())?;
+        Ok(match current {
+            Some((_, true)) => None,
+            Some((base, false)) => Some(base),
+            None => Some(lease.initial_base_revision),
+        })
+    }
+
+    pub fn set_resume(&self, id: Uuid, position: i64, lease: Option<&Lease>) -> Result<()> {
+        let info = if lease.is_some() {
+            ""
+        } else {
+            "进度仅保存在本机"
+        };
+        db(self.database.lock().unwrap().execute(
+            "UPDATE downloads SET lease=?,position=?,message=? WHERE item=? AND state=4",
+            params![
+                lease.map(encode).transpose()?,
+                position,
+                info,
+                id.to_string()
+            ],
+        ))?;
+        Ok(())
+    }
     pub fn request(&self, album: &Album, cover: Option<&[u8]>) -> Result<()> {
         let id = album.item_id;
         let version = album.media_version_id.ok_or(download::DENIED)?;
@@ -272,7 +330,8 @@ impl Catalog {
             .collect::<Vec<_>>()
             .join("、");
         let n=db(self.database.lock().unwrap().execute("INSERT INTO downloads(item,version,title,credits,detail,cover,state,queued) VALUES(?,?,?,?,?,?,1,?)
-            ON CONFLICT(item) DO UPDATE SET detail=excluded.detail,cover=coalesce(excluded.cover,cover),queued=excluded.queued,state=1,message=''
+            ON CONFLICT(item) DO UPDATE SET title=excluded.title,credits=excluded.credits,detail=excluded.detail,
+              cover=coalesce(excluded.cover,cover),queued=excluded.queued,state=1,message=''
             WHERE downloads.state NOT IN(1,2) AND downloads.version=excluded.version",
             params![id.to_string(),version.to_string(),album.title,credits,encode(album)?,cover,now()]))?;
         if n != 1 {
