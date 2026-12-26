@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
 #include <winrt/Microsoft.UI.Windowing.h>
 #include <winrt/Windows.Graphics.h>
 #include <filesystem>
@@ -232,16 +233,18 @@ MainWindow::MainWindow() {
     StartHelp().Click([this](auto&&, auto&&) { requestPanel("about.start"); });
     DemoButton().Click([this](auto&&, auto&&) { openBrowser(true); });
     SignOut().Click([this](auto&&, auto&&) { logout(); });
-    Sections().SelectionChanged([this](auto&&, auto&&) {
-        if (switching_ || busy_ || demo_ || offline_ || currentSection() < 0 ||
-            BrowserView().Visibility() != Visibility::Visible) return;
-        switching_ = true;
-        searchMode_=0;
-        SearchBox().Text(L"");
-        SearchBox().PlaceholderText(currentSection() == AUD_DOWNLOADS ? L"搜索本机书名、作者、演播或系列" : L"搜书名、作者或粘贴书籍链接");
-        switching_ = false;
-        request(0);
-    });
+    auto destination = [this](auto const& button, int section) {
+        button.Click([this,section](auto&&,auto&&) {
+            if (!busy_ && !demo_ && !offline_) selectSection(section);
+        });
+    };
+    destination(NavHome(),AUD_HOME);
+    destination(NavCatalog(),AUD_CATALOG);
+    destination(NavShelf(),AUD_SHELF);
+    destination(NavListening(),AUD_LISTENING);
+    destination(NavDownloads(),AUD_DOWNLOADS);
+    AllNotes().Click([this](auto&&,auto&&){ requestPanel("notebook"); });
+    ListeningLog().Click([this](auto&&,auto&&){ requestPanel(offline_ ? "local.days" : "recent",{},{},offline_ ? 30 : 0); });
     // TextChanged can arrive after a media command has already set busy_.
     // Capture the text synchronously and preserve it across the short command.
     SearchBox().TextChanging([this](auto&&, auto&&) {
@@ -441,9 +444,9 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     BrowserView().Visibility(Visibility::Visible);
     LayoutButton().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     Heading().Text(demo ? L"示例书架" : offline ? L"离线书架" : L"我的书架");
-    if (demo) AccountLabel().Text(L"10 万本模拟书目 · 本地索引");
-    else if (offline) AccountLabel().Text(L"本机下载  ·  重新登录后同步进度");
-    else AccountLabel().Text(AccountBox().Text() + L"  ·  " + SiteBox().Text());
+    AccountLabel().Text(demo || offline ? hstring{} : AccountBox().Text());
+    AllNotes().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
+    ListeningLog().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     PasswordInput().Password(L"");
     AccountBox().Text(L"");
     SignOut().Content(winrt::box_value(hstring(demo || offline ? L"返回登录" : L"退出登录")));
@@ -474,6 +477,10 @@ void MainWindow::clearPage() {
     covers_.clear();
     placeholders_.clear();
     featured_.reset();
+    listening_.clear();
+    arrivals_.clear();
+    series_.clear();
+    HomeHeading().Visibility(Visibility::Collapsed);
     ContinuePanel().Visibility(Visibility::Collapsed);
     showHomeLinks({});
     ContinueCover().Source(nullptr);
@@ -495,12 +502,23 @@ void MainWindow::clearPage() {
     Status().Text(L"");
 }
 
-int MainWindow::currentSection() {
-    int selected = Sections().SelectedIndex();
-    return selected < 0 ? -1 : (selected + 4) % 5;
-}
 void MainWindow::selectSection(int section) {
-    Sections().SelectedIndex((section + 1) % 5);
+    if (section < 0 || section > static_cast<int>(AUD_HOME)) return;
+    section_ = section;
+    const auto ordinary = desk::style(L"NavAction");
+    const auto selected = desk::style(L"NavSelected");
+    int index = 0;
+    for (auto const& button : {NavShelf(), NavListening(), NavCatalog(), NavDownloads(), NavHome()}) {
+        const bool active = index++ == section;
+        button.Style(active ? selected : ordinary);
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetItemStatus(button, active ? L"已选中" : L"");
+    }
+    if (switching_ || busy_ || demo_ || offline_ || BrowserView().Visibility()!=Visibility::Visible) return;
+    switching_ = true;
+    searchMode_ = 0;
+    SearchBox().Text(L"");
+    switching_ = false;
+    request(0);
 }
 
 void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t order, bool preserve) {
@@ -574,7 +592,7 @@ void MainWindow::favorite() {
     job.index = job.section == AUD_SHELF ? 0 : index_;
     job.query = winrt::to_string(SearchBox().Text());
     busy_ = true;
-    Sections().IsEnabled(false);
+    Sections().IsHitTestVisible(false);
     SignOut().IsEnabled(false);
     SearchBox().IsEnabled(false);
     clearPage();
@@ -700,7 +718,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         auto id = aud_page_item_id(page.get(), i);
         result.rows.push_back({id ? id : "", aud_page_title(page.get(), i),
                                aud_page_author(page.get(), i), aud_page_favorite(page.get(), i), aud_page_progress(page.get(),i),
-                               aud_page_quick_play(page.get(),i) != 0});
+                               aud_page_quick_play(page.get(),i) != 0,aud_page_home_group(page.get(),i)});
     }
     return result;
 }
@@ -909,7 +927,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     if (job.action == Action::Favorite) {
-        Sections().IsEnabled(true);
+        Sections().IsHitTestVisible(true);
         SignOut().IsEnabled(true);
         SearchBox().IsEnabled(true);
     }
@@ -1051,6 +1069,9 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         addRows(restore);
     }
+    const auto pagination = index_ > 0 || result.more || job.section == AUD_DOWNLOADS ? Visibility::Visible : Visibility::Collapsed;
+    Previous().Visibility(pagination);
+    Next().Visibility(pagination);
     Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
     if (rows_.empty()) {
@@ -1162,7 +1183,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         PasswordInput().Password(L"fixture-password");
         login();
     }
-    else if (name == L"home") requestPanel("inbox");
+    else if (name == L"home") {
+        changeFeature(1);
+        switchFeed(true,true);
+        if (listening_.size()!=3 || featureIndex_!=1 || rows_.size()!=2 || !seriesPage_) ExitProcess(103);
+        snapshot(L"series");
+    }
+    else if (name == L"series") {
+        changeFeature(-1);
+        switchFeed(false,true);
+        if (featureIndex_!=0 || rows_.size()!=5) ExitProcess(103);
+        requestPanel("inbox");
+    }
     else if (name == L"inbox") requestPanel("tools");
     else if (name == L"tools") {
         ToolFilter().Text(L"封面 缓存");

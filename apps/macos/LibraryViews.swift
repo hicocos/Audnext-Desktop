@@ -28,7 +28,7 @@ final class DownloadMeter: NSView {
 final class LibraryBackground: NSView {
     override func draw(_ dirtyRect: NSRect) {
         Palette.paper.setFill()
-        dirtyRect.fill()
+        bounds.fill()
     }
 }
 

@@ -621,6 +621,7 @@ impl Catalog {
         for r in rows {
             let (key, title, subtitle, resume, quick_play) = db(r)?;
             items.push(Book {
+                home_group: Default::default(),
                 id: key.parse().map_err(|_| DISK)?,
                 title,
                 subtitle,

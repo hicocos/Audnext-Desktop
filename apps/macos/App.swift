@@ -35,9 +35,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let shelf = Shelf()
     private let body = NSView()
     private lazy var libraryTools = LibraryPanel(shelf)
-    private lazy var explore = NSButton(title: "发现", target: self, action: #selector(openDiscover))
-    private lazy var readingTools = NSButton(title: "我的收听", target: self, action: #selector(openLibrary))
-    private lazy var bell = NSButton(title: "消息", target: self, action: #selector(openInbox))
+    private lazy var explore = DeskButton(title: "发现", target: self, action: #selector(openDiscover), kind: .rail, glyph: "compass", height: 37, size: 14)
+    private lazy var readingTools = DeskButton(title: "我的收听", target: self, action: #selector(openLibrary), kind: .rail, glyph: "sliders", height: 37, size: 14)
+    private lazy var bell = DeskButton(title: "消息", target: self, action: #selector(openInbox), kind: .plain, glyph: "bell", height: 34, size: 13)
     private var announcementFirst = false
     private var notifications: Task<Void, Never>?
     private lazy var player = PlaybackController(shelf)
@@ -82,8 +82,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var syncButton = SyncButton(shelf, global: true)
     private var thumbnails: [String: NSImage] = [:]
     private var images: [String: Task<Void, Never>] = [:]
-    private lazy var playSelected = NSButton(title: "继续听", target: self, action: #selector(resumeSelection))
-    private lazy var details = NSButton(title: "专辑详情", target: self, action: #selector(openAlbum))
+    private lazy var playSelected = DeskButton(title: "继续听", target: self, action: #selector(resumeSelection), kind: .primary, glyph: "play-fill", height: 34, size: 13)
+    private lazy var details = DeskButton(title: "专辑详情", target: self, action: #selector(openAlbum), kind: .soft, glyph: nil, height: 34, size: 13)
     private let loginView = LibraryBackground()
     private let browser = NSView()
     private let site = NSTextField()
@@ -92,8 +92,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let lanMonitor = LANMonitor()
     private let saveAccount = NSButton(checkboxWithTitle: "记住账号", target: nil, action: nil)
     private lazy var recentButton = DeskButton(title: "最近使用", target: self, action: #selector(accounts), kind: .link, glyph: "history", height: 24, size: 12)
-    private lazy var profileButton = NSButton(title: "账号中心", target: self, action: #selector(myProfile))
-    private lazy var accountButton = NSButton(title: "账号", target: self, action: #selector(accounts))
+    private lazy var profileButton = DeskButton(title: "账号中心", target: self, action: #selector(myProfile), kind: .rail, glyph: "user-round", height: 37, size: 14)
+    private lazy var accountButton = DeskButton(title: "账号", target: self, action: #selector(accounts), kind: .plain, glyph: nil, height: 27, size: 12)
     private var lanConsent: (String, UInt64)?
     private let remember = NSButton(checkboxWithTitle: "下次自动登录", target: nil, action: nil)
     private lazy var forget = DeskButton(title: "清除自动登录", target: self, action: #selector(forgetLogin), kind: .link, glyph: nil, height: 26, size: 12)
@@ -106,14 +106,26 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let heading = NSTextField(labelWithString: "")
     private let identity = NSTextField(labelWithString: "")
     private let empty = NSTextField(wrappingLabelWithString: "")
-    private let sections = SectionPicker()
-    private lazy var scopes = NSButton(title: "全部书库", target: self, action: #selector(scopePicker))
-    private lazy var lists = NSButton(title: "书单", target: self, action: #selector(openLists))
-    private lazy var favoriteTracks = NSButton(title: "收藏音频", target: self, action: #selector(openTracks))
+    private lazy var sections = SectionPicker(explore: explore)
+    private lazy var allNotes = DeskButton(title: "全部书签", target: self, action: #selector(openNotes), kind: .rail, glyph: "bookmark", height: 37, size: 14)
+    private lazy var listeningLog = DeskButton(title: "收听记录", target: self, action: #selector(openLog), kind: .rail, glyph: "history", height: 37, size: 14)
+    private var listening: [Book] = []
+    private var arrivals: [Book] = []
+    private var seriesBooks: [Book] = []
+    private var featureIndex = 0
+    private var seriesPage = false
+    private let feedHeading = NSStackView()
+    private let feedTitle = NSTextField(labelWithString: "最近上架")
+    private lazy var swapShelf = DeskButton(title: "系列续听", target: self, action: #selector(switchFeed), height: 31, size: 14)
+    private lazy var browseAll = DeskButton(title: "全部书库", target: self, action: #selector(allBooks), height: 31, size: 13)
+    private var feedHeight: NSLayoutConstraint!
+    private lazy var scopes = DeskButton(title: "全部书库", target: self, action: #selector(scopePicker), kind: .soft, glyph: "library", height: 35, size: 13)
+    private lazy var lists = DeskButton(title: "书单", target: self, action: #selector(openLists), kind: .rail, glyph: "playlist", height: 37, size: 14)
+    private lazy var favoriteTracks = DeskButton(title: "收藏音频", target: self, action: #selector(openTracks), kind: .rail, glyph: "audio-lines", height: 37, size: 14)
     private let sortControl = NSSegmentedControl(frame: .zero)
     private lazy var searchModes = NSSegmentedControl(labels: ["书目","作者","演播者","本机"],
         trackingMode: .selectOne, target: self, action: #selector(selectScope))
-    private lazy var recentSearches = NSButton(title: "", target: self, action: #selector(openHistory))
+    private lazy var recentSearches = DeskButton(title: "", target: self, action: #selector(openHistory), kind: .round, glyph: "history", height: 34, size: 13)
     private var searchMode: UInt32 = 0
     private var peopleMode: UInt32 = 0
     private var pageToken: UInt64 = 0
@@ -133,10 +145,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let localStatus = NSPopUpButton(frame: .zero, pullsDown: false)
     private let localOrder = NSPopUpButton(frame: .zero, pullsDown: false)
     private let localOptions = NSStackView()
-    private lazy var transferButton = NSButton(title: "下载管理", target: self, action: #selector(showTransfers))
-    private lazy var filterButton = NSButton(title: "筛选", target: self, action: #selector(filterCatalog))
-    private lazy var exitButton = NSButton(title: "退出登录", target: self, action: #selector(logout))
-    private lazy var favorite = NSButton(title: "加入收藏", target: self, action: #selector(setFavorite))
+    private lazy var transferButton = DeskButton(title: "下载管理", target: self, action: #selector(showTransfers), kind: .soft, glyph: nil, height: 34, size: 13)
+    private lazy var filterButton = DeskButton(title: "筛选", target: self, action: #selector(filterCatalog), kind: .soft, glyph: "filter", height: 34, size: 13)
+    private lazy var exitButton = DeskButton(title: "退出登录", target: self, action: #selector(logout), kind: .plain, glyph: nil, height: 27, size: 12)
+    private lazy var favorite = DeskButton(title: "加入收藏", target: self, action: #selector(setFavorite), kind: .soft, glyph: "heart", height: 34, size: 13)
 
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1080, height: 752),
@@ -149,12 +161,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let wall = CoverGrid()
     private var grid = false
     private var layoutTask: Task<Void, Never>?
-    private lazy var layoutButton = NSButton(title: "", target: self, action: #selector(toggleLayout))
+    private lazy var layoutButton = DeskButton(title: "", target: self, action: #selector(toggleLayout), kind: .round, glyph: "grid", height: 34, size: 13)
     private var selectedBook: Int { grid ? wall.selectedBook : table.selectedRow }
     private let status = NSTextField(labelWithString: "")
-    private lazy var back = NSButton(title: "上一页", target: self, action: #selector(previous))
-    private lazy var forward = NSButton(title: "下一页", target: self, action: #selector(next))
-    private lazy var retry = NSButton(title: "刷新", target: self, action: #selector(reload))
+    private lazy var back = DeskButton(title: "上一页", target: self, action: #selector(previous), kind: .round, glyph: "chevron-left", height: 34, size: 13)
+    private lazy var forward = DeskButton(title: "下一页", target: self, action: #selector(next), kind: .round, glyph: "chevron-right", height: 34, size: 13)
+    private lazy var retry = DeskButton(title: "刷新", target: self, action: #selector(reload), kind: .round, glyph: "rotate-cw", height: 34, size: 13)
 
     // Timing starts at Swift main. These samples exclude dynamic loading,
     // and displayIfNeeded does not wait for the compositor to present a frame.
@@ -273,7 +285,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     func windowDidResize(_ notification: Notification) {
         guard let resized = notification.object as? NSWindow, resized === window else { return }
         let narrow = resized.contentLayoutRect.width < 920
-        syncButton.useCompactIcon(narrow)
+        sizeHome()
         for index in 0..<searchModes.segmentCount {
             searchModes.setWidth(narrow ? (index == 2 ? 64 : 48) : 0, forSegment: index)
         }
@@ -323,6 +335,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if show { dock.render() }
         dock.isHidden = !show
         bottom.constant = show ? -90 : 0
+        if !browser.isHidden { sizeHome() }
         if mini.isVisible || mini.isMiniaturized {
             if player.active { small.render() }
             else { showMain() }
@@ -408,7 +421,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func layoutLogin() {
         let coast = CoastView()
         let form = NSStackView()
-        let pane = NSView()
+        let pane = PaintedView(Palette.paper)
         for view: NSView in [coast, pane, form] {
             view.translatesAutoresizingMaskIntoConstraints = false
             loginView.addSubview(view)
@@ -508,7 +521,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func layoutBrowser() {
-        heading.font = .systemFont(ofSize: 23, weight: .bold)
+        heading.font = .systemFont(ofSize: 25, weight: .bold)
+        heading.textColor = Palette.ink
         identity.textColor = .secondaryLabelColor
         identity.lineBreakMode = .byTruncatingTail
         identity.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -523,7 +537,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let scroll = shelfScroll
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        table.style = .inset
+        table.style = .plain
+        table.backgroundColor = Palette.paper
+        scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 12
         scroll.layer?.masksToBounds = true
@@ -548,6 +564,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard let self, self.grid, !self.transitioning, self.retry.isEnabled, self.panel == nil, self.books.indices.contains(row) else { return }
             self.loadAlbum(self.books[row].id)
         }
+        coverScroll.drawsBackground = false
+        wall.backgroundColors = [Palette.paper]
         coverScroll.hasVerticalScroller = true
         coverScroll.autohidesScrollers = true
         coverScroll.wantsLayer = true
@@ -556,9 +574,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         coverScroll.documentView = wall
         coverScroll.isHidden = true
         layoutButton.imagePosition = .imageOnly
-        layoutButton.bezelStyle = .texturedRounded
         layoutButton.setAccessibilityLabel("切换列表和封面网格")
-        status.textColor = .secondaryLabelColor
+        status.textColor = Palette.secondary
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         playSelected.keyEquivalent = "\r"
@@ -624,40 +641,33 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 self.load(self.pageIndex, preserve: true)
             }
         }
-        bell.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "消息中心")
         bell.imagePosition = .imageLeading
-        let sidebar = NSVisualEffectView()
-        sidebar.material = .sidebar
-        sidebar.blendingMode = .withinWindow
+        bell.inset = 8
+        let sidebar = PaintedView(Palette.rail)
         let wordmark = NSTextField(labelWithString: "Audnext")
-        wordmark.font = .systemFont(ofSize: 19, weight: .semibold)
+        wordmark.font = .systemFont(ofSize: 21, weight: .bold)
+        wordmark.textColor = Palette.ink
         let logo = NSImageView()
-        if let url = Bundle.main.url(forResource: "Brand", withExtension: "png") { logo.image = NSImage(contentsOf: url) }
+        logo.image = Artwork.image("Brand", ext: "png")
         logo.imageScaling = .scaleProportionallyUpOrDown
         let brand = NSStackView(views: [logo, wordmark])
-        brand.spacing = 8
-        let border = NSBox()
-        border.boxType = .separator
-        let separator = NSBox()
-        separator.boxType = .separator
-        sidebarItem(explore, symbol: "safari")
-        sidebarItem(readingTools, symbol: "headphones.circle")
-        sidebarItem(lists, symbol: "text.badge.plus")
-        sidebarItem(favoriteTracks, symbol: "music.note.list")
-        sidebarItem(profileButton, symbol: "person.crop.circle")
-        scopes.controlSize = .large
-        scopes.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
-        scopes.imagePosition = .imageTrailing
-        scopes.cell?.lineBreakMode = .byTruncatingTail
-        let nav = NSStackView(views: [scopes,sections,separator,explore,readingTools,lists,favoriteTracks,profileButton])
+        brand.spacing = 9
+        let border = PaintedView(Palette.rail)
+        let separator = PaintedView(Palette.rule)
+        separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        scopes.toolTip = "选择书库范围"
+        lists.title = "我的书单"
+        profileButton.toolTip = "账号中心"
+        profileButton.iconSize = 21
+        profileButton.setAccessibilityLabel("账号中心")
+        readingTools.toolTip = "偏好、账号与收听工具 (⌘K)"
+        let nav = NSStackView(views: [scopes, sections, lists, favoriteTracks, allNotes, listeningLog])
         nav.orientation = .vertical
-        nav.spacing = 4
+        nav.spacing = 3
         nav.alignment = .leading
-        nav.setCustomSpacing(16, after: scopes)
-        nav.setCustomSpacing(13, after: sections)
-        nav.setCustomSpacing(12, after: separator)
-        for v in [scopes,separator,explore,readingTools,lists,favoriteTracks,profileButton] as [NSView] {
-            v.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        nav.setCustomSpacing(13, after: scopes)
+        for v: NSView in [scopes,separator,explore,readingTools,lists,favoriteTracks,allNotes,listeningLog,profileButton] {
+            v.widthAnchor.constraint(equalToConstant: 170).isActive = true
         }
         let clip = NSScrollView()
         clip.contentView = TopAlignedClip(frame: .zero)
@@ -669,16 +679,42 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         clip.documentView = doc
         nav.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(nav)
+        accountButton.inset = 6
+        exitButton.inset = 6
         let sessionButtons = NSStackView(views: [accountButton, exitButton])
         sessionButtons.spacing = 5
-        identity.font = .systemFont(ofSize: 11)
-        for view in [brand,clip,identity,sessionButtons] as [NSView] {
+        identity.font = .systemFont(ofSize: 12)
+        identity.textColor = Palette.secondary
+        let footer = NSStackView(views: [readingTools, separator, profileButton, identity, sessionButtons])
+        footer.alignment = .centerX
+        footer.orientation = .vertical
+        footer.spacing = 5
+        for view: NSView in [brand,clip,footer] {
             view.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(view)
         }
+        for button in [retry,back,forward] {
+            button.imagePosition = .imageOnly
+            button.toolTip = button.title
+            button.setAccessibilityLabel(button.title)
+            button.iconSize = 15
+        }
+        syncButton.useCompactIcon(true)
+        search.toolTip = "搜索书名、作者或粘贴本站分享链接 (⌘F)"
+        feedHeading.orientation = .horizontal
+        feedHeading.alignment = .centerY
+        feedHeading.spacing = 10
+        feedTitle.font = .systemFont(ofSize: 19, weight: .semibold)
+        feedTitle.textColor = Palette.ink
+        browseAll.title = "全部书库  ›"
+        for view: NSView in [feedTitle,swapShelf,NSView(),browseAll] { feedHeading.addArrangedSubview(view) }
+        feedHeading.isHidden = true
+        feedHeight = feedHeading.heightAnchor.constraint(equalToConstant: 0)
+        featuredCard.next.target = self
+        featuredCard.next.action = #selector(rotateFeature(_:))
+        featuredCard.previous.target = self
+        featuredCard.previous.action = #selector(rotateFeature(_:))
         transferButton.toolTip = "暂停、续传、优先下载和更新离线许可"
-        recentSearches.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "最近搜索")
-        recentSearches.bezelStyle = .texturedRounded
         recentSearches.imagePosition = .imageOnly
         recentSearches.toolTip = "最近搜索"
         recentSearches.setAccessibilityLabel("最近搜索")
@@ -686,7 +722,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchModes.setAccessibilityLabel("搜索范围")
         searchModes.isHidden = true
         let controls = NSStackView(views: [recentSearches,syncButton,filterButton,transferButton,layoutButton,bell])
-        controls.spacing = 8
+        controls.spacing = 5
         sortControl.trackingMode = .selectOne
         sortControl.segmentStyle = .rounded
         sortControl.target = self
@@ -705,7 +741,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             localOptions.addArrangedSubview(box)
         }
         localOptions.isHidden = true
-        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, homeButtons, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
+        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -724,13 +760,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         featuredCard.play.action = #selector(playFeatured)
         featuredCard.more.target = self
         featuredCard.more.action = #selector(showFeaturedDetails)
-        let searchWidth = search.widthAnchor.constraint(equalToConstant: 264)
+        let searchWidth = search.widthAnchor.constraint(equalToConstant: 324)
         searchWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: browser.leadingAnchor),
             sidebar.topAnchor.constraint(equalTo: browser.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: browser.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 184),
+            sidebar.widthAnchor.constraint(equalToConstant: 200),
             border.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             border.topAnchor.constraint(equalTo: sidebar.topAnchor),
             border.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
@@ -739,21 +775,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             brand.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 17),
             logo.widthAnchor.constraint(equalToConstant: 37),
             logo.heightAnchor.constraint(equalToConstant: 37),
-            clip.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 16),
+            clip.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 15),
             clip.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -4),
             clip.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 20),
-            clip.bottomAnchor.constraint(equalTo: identity.topAnchor, constant: -15),
+            clip.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -9),
             doc.leadingAnchor.constraint(equalTo: clip.contentView.leadingAnchor),
             doc.topAnchor.constraint(equalTo: clip.contentView.topAnchor),
-            doc.widthAnchor.constraint(equalToConstant: 152),
+            doc.widthAnchor.constraint(equalToConstant: 170),
             nav.topAnchor.constraint(equalTo: doc.topAnchor),
             nav.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
             nav.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
-            identity.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            identity.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -16),
-            identity.bottomAnchor.constraint(equalTo: sessionButtons.topAnchor, constant: -11),
-            sessionButtons.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
-            sessionButtons.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -17),
+            identity.widthAnchor.constraint(lessThanOrEqualToConstant: 166),
+            footer.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
+            footer.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -13),
             controls.trailingAnchor.constraint(equalTo: browser.trailingAnchor, constant: -22),
             controls.centerYAnchor.constraint(equalTo: search.centerYAnchor),
             heading.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 23),
@@ -762,7 +796,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             search.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -10),
             search.topAnchor.constraint(equalTo: browser.topAnchor, constant: 20),
             searchWidth, search.widthAnchor.constraint(greaterThanOrEqualToConstant: 134),
-            featuredCard.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 7),
+            featuredCard.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14),
             featuredCard.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             featuredCard.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             featuredHeight,
@@ -778,8 +812,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             homeButtons.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             homeButtons.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             homeHeight,
-            scroll.topAnchor.constraint(equalTo: homeButtons.bottomAnchor, constant: 13),
-            scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -14),
+            feedHeight,
+            feedHeading.topAnchor.constraint(equalTo: homeButtons.bottomAnchor),
+            feedHeading.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            feedHeading.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: feedHeading.bottomAnchor, constant: 5),
+            scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -8),
             coverScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             coverScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
             coverScroll.topAnchor.constraint(equalTo: scroll.topAnchor),
@@ -810,6 +848,63 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !transitioning, let item = featured else { return }
         loadAlbum(item.id)
     }
+    @objc private func openNotes() { libraryTools.show(window, action: "notebook") }
+    @objc private func openLog() {
+        libraryTools.show(window, action: offline ? "local.days" : "recent", arg: offline ? 30 : 0)
+    }
+    @objc private func allBooks() {
+        guard !transitioning, !demo, !offline else { return }
+        currentSection = 2
+        changeSection()
+    }
+
+    private func populateHome() {
+        listening = books.filter { $0.group == 1 }
+        seriesBooks = books.filter { $0.group == 3 }
+        arrivals = books.filter { $0.group == 0 || $0.group == 2 }
+        if listening.isEmpty {
+            if !seriesBooks.isEmpty { listening = [seriesBooks.removeFirst()] }
+            else if let first = arrivals.first, first.group != 0 || first.progress >= 0 {
+                listening = [arrivals.removeFirst()]
+            }
+        }
+        featureIndex = 0
+        if let top = listening.first { showFeatured(top) }
+        seriesPage = arrivals.isEmpty && !seriesBooks.isEmpty
+        updateHomeShelf()
+    }
+    private func updateHomeShelf() {
+        feedHeading.isHidden = false
+        feedHeight.constant = 35
+        books = seriesPage ? seriesBooks : arrivals
+        feedTitle.stringValue = seriesPage ? "系列续听" : (books.first?.group == 2 ? "最近上架" : "我的书架")
+        swapShelf.title = seriesPage ? "最近上架" : "系列续听"
+        swapShelf.isHidden = seriesBooks.isEmpty || arrivals.isEmpty
+    }
+    @objc private func switchFeed() {
+        guard !transitioning, retry.isEnabled, currentSection == 4,
+              !seriesBooks.isEmpty, !arrivals.isEmpty else { return }
+        seriesPage.toggle()
+        updateHomeShelf()
+        displayBooks(asGrid: grid, selected: -1)
+    }
+    @objc private func rotateFeature(_ sender: NSButton) {
+        guard !transitioning, retry.isEnabled, currentSection == 4, listening.count > 1 else { return }
+        let step = sender === featuredCard.previous ? -1 : 1
+        featureIndex = (featureIndex + step + listening.count) % listening.count
+        showFeatured(listening[featureIndex])
+    }
+
+    private func sizeHome() {
+        guard let featuredHeight, featured != nil else { return }
+        let height = window.contentLayoutRect.height - (dock.isHidden ? 0 : 90)
+        let small = height < 505 || window.contentLayoutRect.width < 800
+        featuredHeight.constant = small ? 126 : height < 615 ? 154 : 192
+        if !homeButtons.isHidden { homeHeight.constant = small ? 44 : height < 615 ? 48 : 62 }
+        featuredCard.needsLayout = true
+        featuredCard.needsDisplay = true
+    }
+
     private func showHomeLinks(_ links: [PanelCommand]) {
         homeLinks = links
         homeButtons.arrangedSubviews.forEach {
@@ -817,35 +912,32 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             $0.removeFromSuperview()
         }
         homeButtons.isHidden = links.isEmpty
-        homeHeight?.constant = links.isEmpty ? 0 : 43
+        homeHeight?.constant = links.isEmpty ? 0 : 62
+        sizeHome()
         guard !links.isEmpty else { return }
         let symbols = [
-            "favorites": "heart", "lists": "text.badge.plus", "marks": "bookmark", "history": "clock",
-            "journal": "calendar", "downloads": "arrow.down.circle", "inProgress": "headphones",
-            "stats": "chart.bar", "sync": "arrow.triangle.2.circlepath", "discover": "safari", "playback": "play.circle", "messages": "envelope",
-            "servers": "person.crop.circle", "preferences": "gearshape"
+            "favorites": "heart", "lists": "playlist", "marks": "bookmark", "history": "history", "journal": "clock",
+            "downloads": "download", "inProgress": "headphones", "stats": "audio-lines", "sync": "rotate-cw",
+            "discover": "compass", "playback": "play", "messages": "bell", "servers": "user-round", "preferences": "settings"
         ]
         let buttons = NSStackView()
         buttons.orientation = .horizontal
         buttons.distribution = .fillEqually
         buttons.spacing = 8
         for (i, link) in links.enumerated() {
-            let button = NSButton(title: link.label, target: self, action: #selector(followShortcut(_:)))
-            button.image = NSImage(systemSymbolName: symbols[link.key] ?? "arrow.right", accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.controlSize = .large
-            button.bezelStyle = .rounded
+            let button = DeskButton(title: link.label, target: self, action: #selector(followShortcut(_:)),
+                                    kind: .soft, glyph: symbols[link.key], height: 42, size: 14)
+            button.radius = 11
+            button.iconInk = Palette.color(["favorites": 0xDD6575, "lists": 0x697EC8, "marks": 0xCE8C28][link.key] ?? 0x139E8B)
             button.tag = i
             button.setContentHuggingPriority(.defaultLow, for: .horizontal)
             buttons.addArrangedSubview(button)
         }
         buttons.setHuggingPriority(.defaultLow, for: .horizontal)
         homeButtons.addArrangedSubview(buttons)
-        let edit = NSButton(image: NSImage(systemSymbolName: "pencil", accessibilityDescription: "编辑首页快捷入口")!,
-                            target: self, action: #selector(editShortcuts))
+        let edit = DeskButton(title: "", target: self, action: #selector(editShortcuts), kind: .round, glyph: "square-pen")
         edit.toolTip = "编辑首页快捷入口"
-        edit.isBordered = false
-        edit.widthAnchor.constraint(equalToConstant: 29).isActive = true
+        edit.setAccessibilityLabel("编辑首页快捷入口")
         homeButtons.addArrangedSubview(edit)
     }
     @objc private func editShortcuts() {
@@ -864,6 +956,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func hideFeatured() {
         showHomeLinks([])
         featured = nil
+        listening = []
+        seriesBooks = []
+        arrivals = []
+        featureIndex = 0
+        feedHeading.isHidden = true
+        feedHeight?.constant = 0
         featuredHeight?.constant = 0
         featuredCard.isHidden = true
         featuredCard.name.stringValue = ""
@@ -872,19 +970,20 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showFeatured(_ first: Book) {
+        if let previous = featured { images[previous.id]?.cancel() }
         featured = first
-        featuredHeight.constant = 125
+        sizeHome()
         featuredCard.isHidden = false
-        featuredCard.play.isEnabled = first.quickPlay
-        featuredCard.name.stringValue = first.title
-        featuredCard.detail.stringValue = first.subtitle
-        featuredCard.progress.fraction = CGFloat(max(0, first.progress)) / 10000
-        featuredCard.artwork.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+        featuredCard.configure(first, at: featureIndex, count: listening.count)
         let id = first.id
+        if let image = thumbnails[id] { featuredCard.artwork.image = image; return }
+        featuredCard.artwork.image = Artwork.icon("book-open", 30)
         images[id] = Task {
             do {
                 guard let bytes = try await shelf.thumbnail(id), !Task.isCancelled, featured?.id == id else { return }
-                featuredCard.artwork.image = NSImage(data: bytes)
+                let image = NSImage(data: bytes)
+                thumbnails[id] = image
+                featuredCard.artwork.image = image
             } catch {
                 if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }
             }
@@ -896,8 +995,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard ReadingStyle.apply(value) else { return }
         wall.changeDensity()
         table.rowHeight = demo ? 56 : max(76, ReadingStyle.text(47) + 14)
-        featuredCard.name.font = .systemFont(ofSize: min(30, ReadingStyle.text(22)), weight: .bold)
-        featuredCard.detail.font = .systemFont(ofSize: min(17, ReadingStyle.text(12)))
+        sizeHome()
         if refresh {
             if !browser.isHidden && !books.isEmpty { displayBooks(asGrid: grid, selected: selectedBook) }
             panel?.applyDisplay()
@@ -933,6 +1031,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         password.stringValue = ""
         identity.stringValue = ""
         identity.toolTip = nil
+        profileButton.title = "账号中心"
+        profileButton.toolTip = "账号中心"
         scopes.title = "全部书库"
         scopes.toolTip = nil
         forget.isHidden = true
@@ -1098,8 +1198,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         loginView.isHidden = true
         browser.isHidden = false
         heading.stringValue = demo ? "示例书架" : (offline ? "离线书架" : "我的书架")
-        identity.stringValue = label
+        identity.stringValue = offline ? "本机下载 · 离线模式" : "示例书架 · 本地索引"
         identity.toolTip = label
+        identity.isHidden = !demo && !offline
+        profileButton.title = label.components(separatedBy: "  ·  ").first ?? "账号中心"
+        profileButton.toolTip = "账号中心 · " + label
+        allNotes.isHidden = demo
+        listeningLog.isHidden = demo
         exitButton.title = demo || offline ? "返回登录" : "退出登录"
         exitButton.isEnabled = true
         table.rowHeight = demo ? 56 : 76
@@ -1220,7 +1325,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchModes.selectedSegment = local ? 3 : (searchOptions.firstIndex(of: searchMode) ?? 0)
         searchModes.isEnabled = !transitioning
         if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
-        filterButton.isHidden = demo || offline || local || currentSection == 1 || (catalog && searchMode != 0) || link
+        filterButton.isHidden = demo || !catalog || searchMode != 0 || link
         if !demo {
             search.placeholderString = local ? "搜索本机书名、作者、演播或系列" :
                 (catalog && searchMode == 256 ? "搜索作者" :
@@ -1528,15 +1633,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     }
                     updateSelection()
                 } else {
-                    if section == 4, let first = books.first, first.progress >= 0 {
-                        books.removeFirst()
-                        showFeatured(first)
-                    }
+                    if section == 4 { populateHome() }
                     let restore = id.flatMap { chosen in books.firstIndex(where: { $0.id == chosen }) }
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
                 }
                 back.isEnabled = pageIndex > 0
                 forward.isEnabled = page.hasNext
+                back.isHidden = pageIndex == 0 && !page.hasNext && section != 3
+                forward.isHidden = back.isHidden
                 retry.isEnabled = true
                 if books.isEmpty {
                     empty.stringValue = section == 0 ? "还没有收藏，去书库找本书吧" :
@@ -1586,6 +1690,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if verifyDownload && (section == 0 || section == 4) {
                         guard grid, featured != nil, books.count == 5, wall.numberOfItems(inSection: 0) == 5 else { exit(91) }
                         await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
+                        rotateFeature(featuredCard.next)
+                        switchFeed()
+                        guard listening.count == 3, featureIndex == 1, books.count == 2, seriesPage else { exit(103) }
+                        await withCheckedContinuation { done in snapshot(window, "series") { done.resume() } }
+                        rotateFeature(featuredCard.previous)
+                        switchFeed()
+                        guard featureIndex == 0, books.count == 5 else { exit(103) }
                         try await libraryTools.preview(window)
                         _ = try await shelf.panel("appearance.theme",arg: 2)
                         _ = try await shelf.panel("appearance.font",arg: 120)
@@ -1705,7 +1816,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         layoutButton.isHidden = demo || peopleMode != 0
         layoutButton.isEnabled = !books.isEmpty && peopleMode == 0
         layoutButton.toolTip = grid ? "切换到列表" : "切换到封面网格"
-        layoutButton.image = NSImage(systemSymbolName: grid ? "list.bullet" : "square.grid.2x2", accessibilityDescription: layoutButton.toolTip)
+        layoutButton.glyph = grid ? "list" : "grid"
         shelfScroll.isHidden = grid
         coverScroll.isHidden = !grid
         table.reloadData()
@@ -1891,7 +2002,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "series", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

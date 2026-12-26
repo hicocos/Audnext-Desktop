@@ -107,14 +107,7 @@ impl Reader {
         {
             return;
         }
-        let ids: Vec<_> = self
-            .pages
-            .items
-            .iter()
-            .take(5)
-            .filter_map(|(id, cover)| cover.as_ref().map(|_| *id))
-            .collect();
-        for id in ids {
+        for id in self.pages.first_row.clone() {
             let _ = self.enqueue_thumbnail(id, false, None);
         }
     }

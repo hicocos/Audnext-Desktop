@@ -229,7 +229,7 @@ impl Reader {
                 let titles = home
                     .items
                     .iter()
-                    .filter(|book| book.resume.is_none() && book.subtitle.starts_with("最近入库"))
+                    .filter(|book| book.home_group == audnext_site::HomeGroup::New)
                     .take(5)
                     .map(|book| {
                         book.title
@@ -257,6 +257,7 @@ impl Reader {
                         .items
                         .into_iter()
                         .map(|e| audnext_site::Book {
+                            home_group: Default::default(),
                             id: e.entity_id,
                             title: e.name,
                             subtitle: format!("{} 本作品", e.item_count),

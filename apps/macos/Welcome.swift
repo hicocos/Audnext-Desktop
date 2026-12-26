@@ -5,8 +5,9 @@ final class CoastView: NSView {
     private let scene = Artwork.image("Coast")
 
     override func draw(_ dirtyRect: NSRect) {
+        NSBezierPath(rect: bounds).addClip()
         Palette.nightInk.setFill()
-        dirtyRect.fill()
+        bounds.fill()
         guard let scene, bounds.width > 0, bounds.height > 0 else { return }
         let scale = max(bounds.width / scene.size.width, bounds.height / scene.size.height)
         let w = scene.size.width * scale, h = scene.size.height * scale

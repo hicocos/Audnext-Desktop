@@ -70,6 +70,7 @@ class DeskButton: NSButton {
     var kind: Kind = .plain { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var selected = false { didSet { needsDisplay = true } }
     var glyph: String? { didSet { if glyph != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
+    var iconInk: NSColor?
     var iconSize: CGFloat = 17 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var controlHeight: CGFloat = 34 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var inset: CGFloat = 13 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
@@ -166,7 +167,7 @@ class DeskButton: NSButton {
         let baseline = bounds.midY + (pressed ? 1 : 0)
         if let symbol {
             Artwork.draw(symbol, rect: NSRect(x: left, y: floor(baseline - iconSize / 2),
-                         width: iconSize, height: iconSize), color: ink, opacity: alpha)
+                         width: iconSize, height: iconSize), color: iconInk ?? ink, opacity: alpha)
         }
         let start = left + occupied
         if !label.isEmpty {

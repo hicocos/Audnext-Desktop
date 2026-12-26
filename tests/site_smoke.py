@@ -220,9 +220,10 @@ class Fixture(BaseHTTPRequestHandler):
                            "delta": 2, "created_at": "2026-12-26T02:32:00Z"}]})
         if state.native_download and path == "me/library-home":
             assert 1 <= int(query["recent_limit"][0]) <= 13
-            return self.reply(200, {"counts": {"readable_items": 68, "completed_items": 8, "in_progress_items": 1},
+            return self.reply(200, {"counts": {"readable_items": 68, "completed_items": 8, "in_progress_items": 3},
                                     "recently_added": [
-                {"item_id": ITEM, "title": "森林来信", "cover": media.COVER_INFO, "authors": [{"name": "林舟"}]},
+                {"item_id": ITEM, "title": "森林来信", "cover": media.COVER_INFO, "authors": [{"name": "林舟"}],
+                 "availability": "available", "duration_ms": 16000, "media_version_id": media.V},
                 {"item_id": "10000000-0000-4000-8000-000000000045", "title": "山谷手记", "authors": [{"name": "许晴川"}]},
                 {"item_id": "10000000-0000-4000-8000-000000000046", "title": "越过沙丘以后", "authors": [{"name": "罗青"}],
                  "cover": media.artwork(1)},
@@ -230,7 +231,12 @@ class Fixture(BaseHTTPRequestHandler):
                  "cover": media.artwork(2)},
                 {"item_id": "10000000-0000-4000-8000-000000000048", "title": "北岸灯塔", "authors": [{"name": "江风"}],
                  "cover": media.artwork(3)}],
-                "continue_series": []})
+                "continue_series": [
+                    {"item_id": "10000000-0000-4000-8000-000000000052", "title": "远行者的地图", "authors": [{"name": "方洲"}],
+                     "series_name": "群山之间", "series_volume": 2, "cover": media.artwork(1)},
+                    {"item_id": "10000000-0000-4000-8000-000000000053", "title": "灯火与群星", "authors": [{"name": "夏岚"}],
+                     "series_name": "极夜", "series_volume": 3, "cover": media.artwork(2)}
+                ]})
         if state.native_download and path in ("me/notifications", "me/notifications/summary"):
             assert query["include_messages"] == ["true"]
             entries = [
@@ -294,9 +300,15 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "me/continue":
             assert query["preview"] == ["true"]
             state.listening += 1
+            recent = [
+                {"item_id": "10000000-0000-4000-8000-000000000049", "title": "暮色里的驿站",
+                 "position": {"book_ms": 2259000}, "preview": {"duration_ms": 4900000, "cover_url": media.artwork(1)["url"]}},
+                {"item_id": "10000000-0000-4000-8000-000000000050", "title": "星光手札",
+                 "position": {"book_ms": 321000}, "preview": {"duration_ms": 9700000, "cover_url": media.artwork(2)["url"]}}
+            ] if state.native_download else []
             return self.reply(200, {"items": [{"item_id": OTHER, "title": "在山海之间" if state.native_download else "在听示例",
                                                "position": {"book_ms": 3712000}, "preview": {"duration_ms": 14848000,
-                                                "cover_url": media.artwork(3)["url"] if state.native_download else None}}],
+                                                "cover_url": media.artwork(3)["url"] if state.native_download else None}}, *recent],
                                     "next_cursor": None})
         assert query["cards"] == ["true"]
         following = None

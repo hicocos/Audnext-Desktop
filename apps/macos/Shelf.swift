@@ -7,6 +7,7 @@ struct Book: Sendable {
     let favorite: Bool?
     let progress: Int32
     let quickPlay: Bool
+    let group: UInt32
 }
 
 struct BookPage: Sendable {
@@ -178,7 +179,7 @@ actor Shelf {
             let state = aud_page_favorite(page, row)
             return Book(id: id, title: String(cString: title), subtitle: String(cString: author),
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row),
-                        quickPlay: aud_page_quick_play(page, row) == 1)
+                        quickPlay: aud_page_quick_play(page, row) == 1, group: aud_page_home_group(page,row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
         return BookPage(style: aud_reader_display(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),

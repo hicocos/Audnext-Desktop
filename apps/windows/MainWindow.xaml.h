@@ -38,6 +38,7 @@ private:
         int32_t favorite;
         int32_t progress{-1};
         bool quickPlay{};
+        uint32_t group{};
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
@@ -143,13 +144,20 @@ private:
     uint32_t searchMode_{};
     uint32_t people_{};
     uint64_t pageToken_{};
-    int currentSection();
+    int section_{AUD_HOME};
+    int currentSection() const { return section_; }
     void selectSection(int section);
     uint32_t filters_{};
     uint32_t localFilter_{};
     bool showingLocal_{};
     void showOrder(uint32_t order, bool recent, bool searching);
     std::optional<Row> featured_;
+    std::vector<Row> listening_, arrivals_, series_;
+    size_t featureIndex_{};
+    bool seriesPage_{};
+    void changeFeature(int step);
+    void switchFeed(bool series, bool refresh);
+    void sizeHome();
     void openBook(std::string const& item, bool autoplay);
     void presentHome(Result const& data);
     void showHomeLinks(std::vector<PanelCommand> const& links);

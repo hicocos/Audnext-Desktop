@@ -103,6 +103,11 @@
                 <Setter Property="Height" Value="39"/>
                 <Setter Property="Foreground" Value="{ThemeResource DeskInk}"/>
             </Style>
+            <Style x:Key="NavSelected" TargetType="Button" BasedOn="{StaticResource NavAction}">
+                <Setter Property="Background" Value="{ThemeResource DeskSoft}"/>
+                <Setter Property="Foreground" Value="{ThemeResource DeskAccent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
             <Style x:Key="IconAction" TargetType="Button" BasedOn="{StaticResource Quiet}">
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Height" Value="35"/>

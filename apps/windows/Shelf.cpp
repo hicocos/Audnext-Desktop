@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
 
 namespace winrt::Audnext::implementation {
 using Microsoft::UI::Xaml::Visibility;
@@ -26,8 +27,7 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
         CaptionSize().SelectedIndex(static_cast<int32_t>(data.caption));
     if (!sizes) return;
     const bool compact=AlbumView().ActualHeight() > 0 && AlbumView().ActualHeight() < 600;
-    ContinueTitle().FontSize((std::min)(readingSize(22),30.0));
-    ContinueSubtitle().FontSize((std::min)(readingSize(13),17.0));
+    sizeHome();
     AlbumTitle().FontSize((std::min)(readingSize(compact ? 20 : 28), compact ? 25.0 : 36.0));
     Summary().FontSize(readingSize(14));
     Credits().FontSize((std::min)(readingSize(14),18.0));
@@ -38,10 +38,15 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
 }
 
 void MainWindow::setupShelf() {
+    PreviousFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(-1); });
+    NextFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(1); });
+    OpenCatalog().Click([this](auto&&,auto&&) { if (!busy_) selectSection(AUD_CATALOG); });
+    SwapShelf().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) switchFeed(!seriesPage_,true); });
     EditHome().Click([this](auto&&,auto&&) { if (!busy_) requestPanel("home.edit"); });
     SidebarToggle().Click([this](auto&&,auto&&) {
         if (busy_) return;
         Sidebar().Visibility(Sidebar().Visibility()==Visibility::Visible ? Visibility::Collapsed : Visibility::Visible);
+        sizeHome();
     });
     BrowserView().SizeChanged([this](auto&&,auto&& args) {
         auto size=args.NewSize();
@@ -55,19 +60,18 @@ void MainWindow::setupShelf() {
         SidebarToggle().Visibility(folded ? Visibility::Visible : Visibility::Collapsed);
         Heading().Visibility(folded ? Visibility::Collapsed : Visibility::Visible);
         HeadingWidth().Width(folded ? GridLength{42,GridUnitType::Pixel} : GridLength{1,GridUnitType::Star});
-        SearchWidth().MaxWidth(folded ? 910 : 325);
+        SearchWidth().MaxWidth(folded ? 910 : 372);
         Grid::SetColumnSpan(Status(),narrow ? 2 : 1);
         Grid::SetColumnSpan(Pager(),narrow ? 2 : 1);
         Grid::SetColumn(Pager(),narrow ? 0 : 1);
         Grid::SetRow(Pager(),narrow ? 1 : 0);
         Status().Margin(narrow ? Thickness{0,0,0,5} : Thickness{0,0,0,0});
         Pager().Spacing(narrow ? 4 : 7);
-        Sidebar().Width(narrow ? 162 : 190);
+        Sidebar().Width(narrow ? 178 : 200);
         ShelfContent().Padding(narrow ? Microsoft::UI::Xaml::Thickness{14,12,14,12} :
                                      Microsoft::UI::Xaml::Thickness{24,20,24,16});
-        ShelfContent().RowSpacing(size.Height < 540 ? 8 : 14);
-        ContinueCoverFrame().Width(size.Height < 540 ? 63 : 83);
-        ContinueCoverFrame().Height(size.Height < 540 ? 75 : 102);
+        ShelfContent().RowSpacing(size.Height < 615 ? 7 : 12);
+        sizeHome();
     });
     LayoutButton().Click([this](auto&&,auto&&) {
         if (!demo_ && !busy_ && ReloadButton().IsEnabled())
@@ -99,7 +103,7 @@ void MainWindow::setupShelf() {
         if (auto window=weak.get(); window && window->featured_)
             window->ContinuePlaceholder().Visibility(Visibility::Collapsed);
     });
-    ContinuePlay().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,true);});
+    ContinuePlay().Click([this](auto&&,auto&&){if(featured_ && featured_->quickPlay && ReloadButton().IsEnabled())openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
     auto find = [this](uint32_t mode) { changeSearch(mode, SearchBox().Text(), false); };
     FindBooks().Click([find](auto&&,auto&&){find(0);});
@@ -178,7 +182,7 @@ void MainWindow::searchControls() {
     FindLocal().IsChecked(local);
     const bool persons=catalog && searchMode_!=0;
     if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
-    FilterButton().Visibility(demo_ || offline_ || local || currentSection()==AUD_LISTENING || persons || link ? Visibility::Collapsed : Visibility::Visible);
+    FilterButton().Visibility(demo_ || !catalog || persons || link ? Visibility::Collapsed : Visibility::Visible);
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);
     if (!demo_) SearchBox().PlaceholderText(local ? L"搜索本机书名、作者、演播或系列" :
         catalog && searchMode_==256 ? L"搜索作者" : catalog && searchMode_==512 ? L"搜索演播者" :
@@ -215,32 +219,35 @@ void MainWindow::showHomeLinks(std::vector<PanelCommand> const& links) {
     grid.ColumnDefinitions().Clear();
     HomeShortcuts().Visibility(links.empty() ? Visibility::Collapsed : Visibility::Visible);
     auto glyph=[](std::string const& key) {
-        if (key=="favorites") return L"\xEB51";
-        if (key=="lists") return L"\xE8FD";
-        if (key=="marks") return L"\xE8A4";
-        if (key=="history") return L"\xE81C";
-        if (key=="journal") return L"\xE787";
-        if (key=="downloads") return L"\xE896";
-        if (key=="inProgress") return L"\xE7F6";
-        if (key=="sync") return L"\xE895";
-        if (key=="stats") return L"\xE9D9";
-        if (key=="discover") return L"\xE721";
-        if (key=="playback") return L"\xE768";
-        if (key=="messages") return L"\xE715";
-        if (key=="servers") return L"\xE77B";
-        return L"\xE713";
+        if (key=="favorites") return L"heart";
+        if (key=="lists") return L"playlist";
+        if (key=="marks") return L"bookmark";
+        if (key=="history") return L"history";
+        if (key=="journal") return L"clock";
+        if (key=="downloads") return L"download";
+        if (key=="inProgress") return L"headphones";
+        if (key=="sync") return L"rotate-cw";
+        if (key=="stats") return L"audio-lines";
+        if (key=="discover") return L"compass";
+        if (key=="playback") return L"play";
+        if (key=="messages") return L"bell";
+        if (key=="servers") return L"user-round";
+        return L"settings";
     };
     for (auto const& link : links) {
         Button button;
+        button.Style(desk::style(L"SoftAction"));
+        button.Height(42);
+        button.CornerRadius({11,11,11,11});
         button.HorizontalAlignment(HorizontalAlignment::Stretch);
         button.HorizontalContentAlignment(HorizontalAlignment::Center);
         button.Padding(Thickness{4,7,4,7});
         StackPanel content;
         content.Orientation(Orientation::Horizontal);
         content.Spacing(8);
-        FontIcon icon;
-        icon.Glyph(glyph(link.key));
-        icon.FontSize(16);
+        auto icon = desk::icon(glyph(link.key),17);
+        icon.Foreground(desk::color(link.key == "favorites" ? 0xDD6575 : link.key == "lists" ? 0x697EC8 :
+            link.key == "marks" ? 0xCE8C28 : 0x139E8B));
         TextBlock label;
         label.Text(winrt::to_hstring(link.label));
         content.Children().Append(icon);
@@ -257,19 +264,89 @@ void MainWindow::showHomeLinks(std::vector<PanelCommand> const& links) {
     }
 }
 
+void MainWindow::sizeHome() {
+    using Microsoft::UI::Xaml::Thickness;
+    const auto height = BrowserView().ActualHeight();
+    const auto width = BrowserView().ActualWidth() -
+        (Sidebar().Visibility() == Visibility::Visible ? Sidebar().Width() : 0);
+    const bool compact = height > 0 && height < 615;
+    const bool small = (height > 0 && height < 505) || (width > 0 && width < 575);
+    const auto hero = small ? 126.0 : compact ? 154.0 : 192.0;
+    ContinuePanel().Height(hero);
+    BayScene().Width((std::min)(hero * 2.69565, (std::max)(width * 0.63, 230.0)));
+    BayScene().Stretch(Microsoft::UI::Xaml::Media::Stretch::UniformToFill);
+    ContinueCoverFrame().Width(small ? 67 : compact ? 92 : 114);
+    ContinueCoverFrame().Height(small ? 88 : compact ? 116 : 144);
+    FeatureBody().Margin(small ? Thickness{14,0,14,0} : Thickness{24,0,24,0});
+    FeatureBody().ColumnSpacing(small ? 13 : 22);
+    FeatureText().MaxWidth((std::clamp)(width * 0.46 - (small ? 51 : 84), 210.0, 435.0));
+    FeatureText().Spacing(small ? 3 : compact ? 4 : 6);
+    FeatureActions().Margin(small || compact ? Thickness{0,2,0,0} : Thickness{0,6,0,0});
+    FeatureLabel().Visibility(small ? Visibility::Collapsed : Visibility::Visible);
+    ContinueTitle().FontSize((std::min)(readingSize(small ? 19 : compact ? 22 : 26), small ? 21.0 : compact ? 24.0 : 31.0));
+    ContinueSubtitle().FontSize((std::min)(readingSize(13), compact || small ? 14.0 : 16.0));
+    HomeStack().Spacing(compact || small ? 6 : 12);
+}
+
 void MainWindow::presentHome(Result const& data) {
-    if (!demo_ && !offline_) showHomeLinks(data.homeLinks);
-    if (rows_.empty() || rows_.front().progress < 0 || demo_ || offline_) return;
-    featured_=rows_.front();
-    rows_.erase(rows_.begin());
-    ContinuePlay().IsEnabled(featured_->quickPlay);
-    ContinueTitle().Text(winrt::to_hstring(featured_->title));
-    ContinueSubtitle().Text(winrt::to_hstring(featured_->subtitle));
-    ContinueProgress().Value(featured_->progress);
+    if (demo_ || offline_) return;
+    showHomeLinks(data.homeLinks);
+    for (auto const& row : rows_) {
+        if (row.group == 1) listening_.push_back(row);
+        else if (row.group == 3) series_.push_back(row);
+        else arrivals_.push_back(row);
+    }
+    // No listening history yet. Offer a real book, without fabricating progress.
+    if (listening_.empty()) {
+        auto& source = series_.empty() ? arrivals_ : series_;
+        if (!source.empty() && (source.front().group != 0 || source.front().progress >= 0)) {
+            listening_.push_back(source.front());
+            source.erase(source.begin());
+        }
+    }
+    featureIndex_ = 0;
+    changeFeature(0);
+    switchFeed(arrivals_.empty(), false);
+    sizeHome();
+}
+
+void MainWindow::changeFeature(int step) {
+    if (listening_.empty() || currentSection() != AUD_HOME) return;
+    const auto count = listening_.size();
+    featureIndex_ = (featureIndex_ + (step < 0 ? count - 1 : step > 0 ? 1 : 0)) % count;
+    featured_ = listening_[featureIndex_];
+    const auto& book = *featured_;
+    FeatureTag().Text(book.group == 3 ? L"系列续听" : book.group == 2 ? L"最近上架" : L"接着听");
+    FeatureCounter().Text(hstring(std::to_wstring(featureIndex_ + 1) + L" / " + std::to_wstring(count)));
+    FeatureSwitch().Visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed);
+    ContinuePlay().Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
+    ContinuePlayLabel().Text(book.progress > 0 ? L"继续收听" : L"开始收听");
+    desk::tip(ContinuePlay(),ContinuePlayLabel().Text() + L" · " + winrt::to_hstring(book.title));
+    ContinueTitle().Text(winrt::to_hstring(book.title));
+    ContinueSubtitle().Text(winrt::to_hstring(book.subtitle));
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),box_value(ContinueTitle().Text()));
+    ContinueProgress().Visibility(book.progress >= 0 ? Visibility::Visible : Visibility::Collapsed);
+    ContinueProgress().Value((std::max)(0,book.progress));
+    ContinueCover().Source(nullptr);
     ContinuePlaceholder().Visibility(Visibility::Visible);
     ContinuePanel().Visibility(Visibility::Visible);
     loadFeatured();
 }
+
+void MainWindow::switchFeed(bool series, bool refresh) {
+    if (currentSection() != AUD_HOME) return;
+    seriesPage_ = series && !series_.empty();
+    rows_ = seriesPage_ ? series_ : arrivals_;
+    HomeHeading().Visibility(Visibility::Visible);
+    HomeShelfTitle().Text(seriesPage_ ? L"系列续听" : rows_.empty() || !rows_.front().group ? L"我的书架" : L"最近上架");
+    SwapShelf().Visibility(!arrivals_.empty() && !series_.empty() ? Visibility::Visible : Visibility::Collapsed);
+    SwapShelf().Content(winrt::box_value(hstring(seriesPage_ ? L"最近上架" : L"系列续听")));
+    if (refresh) {
+        covers_.clear();
+        addRows();
+    }
+}
+
 void MainWindow::loadFeatured() {
     if (!featured_) return;
     Request job;

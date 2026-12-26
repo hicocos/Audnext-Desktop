@@ -6,6 +6,7 @@ use std::ffi::{CStr, CString, c_char};
 use std::ptr::{null, null_mut};
 
 struct Row {
+    group: u32,
     id: u32,
     title: CString,
     author: CString,
@@ -58,6 +59,7 @@ unsafe extern "C" fn aud_search(
         .into_iter()
         .map(|book| {
             Some(Row {
+                group: 0,
                 id: book.id,
                 title: CString::new(book.title).ok()?,
                 author: CString::new(book.author).ok()?,
@@ -345,6 +347,7 @@ unsafe extern "C" fn aud_reader_browse(
                 .into_iter()
                 .map(|b| {
                     Ok(Row {
+                        group: b.home_group as u32,
                         id: 0,
                         title: CString::new(b.title).map_err(|_| "书名无效")?,
                         author: CString::new(b.subtitle).map_err(|_| "书目信息无效")?,
@@ -907,6 +910,12 @@ extern "C" fn aud_page_recent_sort(p: Option<&Page>) -> i32 {
 extern "C" fn aud_page_grid(p: Option<&Page>) -> i32 {
     i32::from(p.is_some_and(|p| p.5))
 }
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_home_group(p: Option<&Page>, i: u32) -> u32 {
+    p.and_then(|p| p.0.get(i as usize))
+        .map_or(0, |row| row.group)
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_page_quick_play(p: Option<&Page>, i: u32) -> i32 {
     i32::from(

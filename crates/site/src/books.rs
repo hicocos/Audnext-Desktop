@@ -12,8 +12,20 @@ pub enum Section {
     Home,
 }
 
+/// Only the library home feed is grouped. Other pages keep their own order.
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum HomeGroup {
+    #[default]
+    Other = 0,
+    Listening = 1,
+    New = 2,
+    Series = 3,
+}
+
 #[derive(Clone)]
 pub struct Book {
+    pub home_group: HomeGroup,
     pub id: Uuid,
     pub title: String,
     pub subtitle: String,
@@ -123,6 +135,7 @@ impl From<Item> for Book {
             parts.push("作者未标注".into());
         }
         Self {
+            home_group: HomeGroup::Other,
             id: item.item_id,
             title: item.title,
             subtitle: parts.join(" · "),
@@ -151,6 +164,7 @@ impl From<Entry> for Book {
 impl From<Recent> for Book {
     fn from(item: Recent) -> Self {
         Self {
+            home_group: HomeGroup::Other,
             id: item.item_id,
             title: item.title,
             subtitle: progress(
@@ -389,6 +403,9 @@ impl Session {
 #[derive(Deserialize)]
 struct HomeItem {
     item_id: Uuid,
+    availability: Option<String>,
+    duration_ms: Option<u64>,
+    media_version_id: Option<Uuid>,
     series_id: Option<Uuid>,
     series_name: Option<String>,
     series_volume: Option<u32>,
@@ -445,10 +462,10 @@ impl Session {
             .iter()
             .take(5)
             .cloned()
-            .enumerate()
-            .map(|(index, mut item)| {
+            .map(|mut item| {
+                item.home_group = HomeGroup::Listening;
                 item.subtitle = match item.resume {
-                    Some((at, total)) if index == 0 && total > 0 => {
+                    Some((at, total)) if total > 0 => {
                         let clock = |ms: u64| {
                             format!(
                                 "{:02}:{:02}:{:02}",
@@ -464,7 +481,7 @@ impl Session {
                             clock(total)
                         )
                     }
-                    _ => format!("接着听  ·  {}", item.subtitle),
+                    _ => item.subtitle,
                 };
                 item
             })
@@ -487,9 +504,9 @@ impl Session {
                 )
             })
             .unwrap_or_default();
-        for (label, list) in [
-            ("系列续听", home.continue_series),
-            ("最近入库", home.recently_added),
+        for (group, list) in [
+            (HomeGroup::Series, home.continue_series),
+            (HomeGroup::New, home.recently_added),
         ] {
             for entry in list {
                 if items.len() >= 50 {
@@ -507,7 +524,7 @@ impl Session {
                     {
                         format!("{series}  ·  第 {volume} 卷")
                     }
-                    _ => label.into(),
+                    _ => String::new(),
                 };
                 let authors = entry
                     .authors
@@ -515,18 +532,26 @@ impl Session {
                     .map(|v| v.name)
                     .collect::<Vec<_>>()
                     .join("、");
+                let subtitle = match (label.is_empty(), authors.is_empty()) {
+                    (true, true) => "作者未标注".into(),
+                    (true, _) => authors,
+                    (_, true) => label,
+                    _ => format!("{label}  ·  {authors}"),
+                };
+                if subtitle.contains('\0') || entry.title.contains('\0') {
+                    continue;
+                }
                 items.push(Book {
+                    home_group: group,
                     id: entry.item_id,
                     title: entry.title,
-                    subtitle: if authors.is_empty() {
-                        label
-                    } else {
-                        format!("{label}  ·  {authors}")
-                    },
+                    subtitle,
                     favorite: None,
                     completion_revision: None,
                     resume: None,
-                    quick_play: false,
+                    quick_play: entry.availability.as_deref() == Some("available")
+                        && entry.duration_ms.is_some_and(|ms| ms > 0)
+                        && entry.media_version_id.is_some_and(|id| !id.is_nil()),
                     cover: entry.cover,
                 });
             }

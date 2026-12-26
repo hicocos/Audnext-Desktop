@@ -148,6 +148,7 @@ struct Pages {
     cursors: Vec<String>,
     visible: Vec<(Uuid, bool)>,
     items: Vec<(Uuid, Option<Cover>)>,
+    first_row: Vec<Uuid>,
     link: Option<audnext_site::share::BookLink>,
 }
 
@@ -184,6 +185,31 @@ impl Pages {
             .iter()
             .map(|b| (b.id, b.cover.clone()))
             .collect();
+        self.first_row.clear();
+        if section == Section::Home {
+            // The first item is featured. The next visible covers come from
+            // the new arrivals tab, even when the API lists series first.
+            use audnext_site::HomeGroup;
+            let rest = books.items.iter().skip(1);
+            let active = if rest.clone().any(|b| b.home_group == HomeGroup::New) {
+                HomeGroup::New
+            } else {
+                rest.clone()
+                    .find(|b| b.home_group != HomeGroup::Listening)
+                    .map(|b| b.home_group)
+                    .unwrap_or_default()
+            };
+            self.first_row.extend(
+                books
+                    .items
+                    .iter()
+                    .take(1)
+                    .chain(rest.filter(|b| b.home_group == active))
+                    .take(5)
+                    .filter(|b| b.cover.is_some())
+                    .map(|b| b.id),
+            );
+        }
         self.visible = books
             .items
             .iter()
@@ -600,6 +626,7 @@ impl Reader {
                 Ok((
                     link,
                     audnext_site::Book {
+                        home_group: Default::default(),
                         id: a.item_id,
                         title: a.title,
                         subtitle,
