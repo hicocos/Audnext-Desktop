@@ -469,7 +469,8 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     FilterButton().Content(box_value(hstring(filters_ ? L"已筛选" : L"筛选")));
     if (job.section != AUD_CATALOG) OrderBar().Visibility(Visibility::Collapsed);
     OrderBar().IsHitTestVisible(false);
-    LocalOptions().IsEnabled(false);
+    LocalFilter().IsEnabled(false);
+    LocalOrder().IsEnabled(false);
     job.options = (job.section == AUD_CATALOG ? filters_ | order | searchMode_ :
         job.section == AUD_DOWNLOADS ? localFilter_ | order : order & 1024u) | (fresh ? 8 : 0);
     job.index = index;
@@ -906,7 +907,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     EmptyPanel().Visibility(Visibility::Collapsed);
     EmptyText().Text(L"");
     OrderBar().IsHitTestVisible(true);
-    LocalOptions().IsEnabled(true);
+    LocalFilter().IsEnabled(true);
+    LocalOrder().IsEnabled(true);
     if (!result.error.empty()) {
         Status().Text(winrt::to_hstring(result.error));
         return;
