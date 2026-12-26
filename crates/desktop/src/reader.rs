@@ -9,6 +9,7 @@ mod discovery;
 mod feedback;
 mod inbox;
 mod library;
+mod membership;
 mod panels;
 mod preferences;
 pub(crate) mod sequence;
@@ -194,6 +195,7 @@ pub(crate) struct Reader {
     timer_defaults: (bool, u32),
     prefs: preferences::Preferences,
     avatar: avatar::Avatar,
+    offers: membership::Offers,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
     sound: crate::audio::sound::Sound,
@@ -228,6 +230,7 @@ impl Reader {
             timer_defaults: (false, 0),
             prefs: Default::default(),
             avatar: Default::default(),
+            offers: Default::default(),
             captions: None,
             attempt: None,
             sound: Default::default(),
@@ -1023,6 +1026,7 @@ impl Reader {
             self.sequence = Default::default();
             self.prefs = Default::default();
             self.avatar = Default::default();
+            self.offers = Default::default();
             self.cancel_login();
             self.captions = None;
             self.picker = None;
@@ -1044,6 +1048,7 @@ impl Reader {
         self.sequence = Default::default();
         self.prefs = Default::default();
         self.avatar = Default::default();
+        self.offers = Default::default();
         self.cancel_login();
         self.captions = None;
         self.picker = None;

@@ -141,7 +141,8 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
             TextBox input;
             PasswordBox password, code;
             bool binding = command.action=="account.telegram.bind";
-            bool verifying = command.action=="account.email.verify";
+            bool renewal = command.action=="points.preview";
+            bool verifying = command.action=="account.email.verify" || renewal;
             if (!command.prompt.empty()) {
                 StackPanel form;
                 form.Spacing(12);
@@ -156,8 +157,9 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                         form.Children().Append(password);
                         dialog.PrimaryButtonText(L"确认绑定");
                     }
-                    code.Header(box_value(hstring(binding ? L"12 位绑定码" : L"6 位邮箱验证码")));
-                    code.MaxLength(binding ? 32 : 6);
+                    if (renewal) dialog.PrimaryButtonText(L"预览期限");
+                    code.Header(box_value(hstring(renewal ? L"续期码" : (binding ? L"12 位绑定码" : L"6 位邮箱验证码"))));
+                    code.MaxLength(renewal ? 64 : (binding ? 32 : 6));
                     form.Children().Append(code);
                 } else {
                     if (command.action=="feedback.send" || command.action.starts_with("marks.")) {

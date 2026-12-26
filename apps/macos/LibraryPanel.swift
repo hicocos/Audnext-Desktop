@@ -172,9 +172,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             dialog.informativeText = c.prompt
             let feedback = c.action == "feedback.send"
             let binding = c.action == "account.telegram.bind"
-            dialog.addButton(withTitle: feedback ? "提交至站点" : (binding ? "确认绑定" : "确定"))
+            let renewal = c.action == "points.preview"
+            dialog.addButton(withTitle: feedback ? "提交至站点" : (binding ? "确认绑定" : (renewal ? "预览期限" : "确定")))
             dialog.addButton(withTitle: "取消")
-            if binding || c.action == "account.email.verify" {
+            if binding || renewal || c.action == "account.email.verify" {
                 let secret = NSSecureTextField(frame: NSRect(x: 0, y: 40, width: 340, height: 28))
                 let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
                 let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: binding ? 68 : 28))
@@ -183,7 +184,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                     secret.setAccessibilityLabel("当前站点密码")
                     area.addSubview(secret)
                 }
-                code.placeholderString = binding ? "12 位绑定码" : "6 位邮箱验证码"
+                code.placeholderString = renewal ? "续期码" : (binding ? "12 位绑定码" : "6 位邮箱验证码")
                 code.setAccessibilityLabel(code.placeholderString!)
                 area.addSubview(code)
                 dialog.accessoryView = area

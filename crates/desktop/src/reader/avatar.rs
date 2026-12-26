@@ -274,7 +274,11 @@ impl Reader {
             _ => return Err(INVALID_PAGE),
         };
         self.avatar = Default::default();
-        let mut p = self.profile().unwrap_or_else(|_| Panel {
+        let refreshed = self.profile();
+        if !self.active() {
+            return Err(SIGN_IN);
+        }
+        let mut p = refreshed.unwrap_or_else(|_| Panel {
             title: "账号中心".into(),
             actions: vec![Cmd::new("刷新", "account")],
             ..Default::default()

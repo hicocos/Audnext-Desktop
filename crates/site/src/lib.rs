@@ -7,6 +7,7 @@ pub mod inbox;
 pub mod lan;
 pub mod library;
 pub mod media;
+pub mod membership;
 pub mod releases;
 mod session;
 pub mod share;
@@ -237,6 +238,18 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("DOWNLOAD_NOT_READY") => "下载资源尚未就绪，请稍后重试",
         Some("MEDIA_GONE") => "下载文件已失效",
         Some("QUOTA_EXCEEDED") if reason == Some("active_downloads") => "下载名额已满，请稍后重试",
+        Some("REWARD_DAY_CHANGED") => "站点日期已更新，请刷新今日任务",
+        Some("REWARD_UNAVAILABLE") => "这项积分奖励暂不可用",
+        Some("LISTENING_GOAL_NOT_MET") => "今日已同步听时尚未达标，请稍后刷新",
+        Some("INSUFFICIENT_POINTS") => membership::INSUFFICIENT,
+        Some("POINTS_BALANCE_LIMIT") => "积分余额已达站点上限",
+        Some("POINTS_DISABLED") => membership::DISABLED,
+        Some("POINTS_PRICE_CHANGED") => membership::PRICE_CHANGED,
+        Some("RENEWAL_CODE_FORMAT") => "续期码格式不正确",
+        Some("RENEWAL_CODE_INVALID") => "此续期码不可用或不适用于本账号",
+        Some("RENEWAL_USER_LIMIT") => "此账号已达兑换次数上限",
+        Some("RENEWAL_PREVIEW_CHANGED") => membership::EXPIRED_PREVIEW,
+        Some("MEMBERSHIP_PERMANENT") => membership::PERMANENT,
         Some("MEMBERSHIP_EXPIRED") => "账号服务期已满",
         Some("QUOTA_EXCEEDED") if reason == Some("devices") => {
             "设备名额已满，请在站点管理已登记的设备"

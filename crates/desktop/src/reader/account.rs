@@ -103,6 +103,7 @@ impl Reader {
             info: role.into(),
             detail: quota,
             actions: vec![
+                Cmd::new("积分与会员", "points"),
                 Cmd::new("管理设备", "account.devices"),
                 Cmd::new("安全记录", "account.security"),
             ],
