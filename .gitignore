@@ -1,0 +1,17 @@
+/target/
+/build/
+.DS_Store
+/.idea/
+/.vs/
+**/xcuserdata/
+**/*.user
+**/*.pfx
+**/*.key
+**/*.pem
+**/.env
+**/.env.*
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+AGENTS.md
