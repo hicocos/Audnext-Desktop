@@ -58,6 +58,7 @@ private:
         AudVolume volume{100,0,0};
         AudRepeat repeat{};
         AudQueue queue{};
+        uint32_t jumpSeconds{15};
         AudProgress progress{};
         AudDownload download{};
         std::string downloadText;
@@ -127,6 +128,8 @@ private:
     AudVolume volume_{100,0,0};
     AudRepeat repeat_{};
     AudQueue queue_{};
+    uint32_t jumpSeconds_{15};
+    bool settingTimer_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer volumeTask_{nullptr};
     bool adjustingVolume_{};
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);

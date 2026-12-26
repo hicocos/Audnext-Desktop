@@ -67,6 +67,8 @@ struct Flow {
     draining: bool,
     stop: bool,
     paused: bool,
+    paused_at: Option<Instant>,
+    rewind: u32,
     buffering: bool,
     ended: bool,
     seek: Option<i64>,
@@ -135,6 +137,7 @@ pub(crate) struct Player {
 }
 pub(crate) struct Settings {
     pub speed: u32,
+    pub rewind: u32,
     pub sound: sound::Sound,
     pub volume: output::Volume,
     pub device: String,
@@ -167,6 +170,7 @@ impl Player {
             flow.buffering = true;
             flow.position = at.max(0);
             flow.percent = settings.speed;
+            flow.rewind = settings.rewind;
             flow.sound = settings.sound;
             flow.mixer = output::Fader::new(settings.volume);
             flow.selection = settings.selection;
@@ -220,6 +224,9 @@ impl Player {
     pub fn selected(&self) -> Option<(i64, i64)> {
         self.control.flow.lock().unwrap().selection
     }
+    pub fn rewind(&self, seconds: u32) {
+        self.control.flow.lock().unwrap().rewind = seconds;
+    }
     pub fn set_speed(&self, percent: u32) {
         self.control.flow.lock().unwrap().percent = percent;
     }
@@ -233,6 +240,7 @@ impl Player {
             1 => {
                 if !flow.paused {
                     flow.mark(Action::Pause);
+                    flow.paused_at = (!flow.buffering).then(Instant::now);
                 }
                 flow.paused = true;
             }

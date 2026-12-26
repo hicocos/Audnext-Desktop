@@ -722,6 +722,10 @@ extern "C" fn aud_reader_track_support(c: Option<&Client>) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_jump_seconds(c: Option<&Client>) -> u32 {
+    c.map_or(15, |v| v.reader.jump_seconds())
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_volume(c: Option<&Client>) -> crate::audio::output::Volume {
     c.map(|v| v.reader.volume()).unwrap_or_default()
 }

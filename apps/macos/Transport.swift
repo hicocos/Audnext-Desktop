@@ -20,6 +20,7 @@ final class PlaybackController {
     private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
     private(set) var segment = AudRepeat()
     private(set) var queue = AudQueue()
+    private(set) var jump: UInt32 = 15
     private(set) var heart = AudHeart(token: 0, state: -2)
     private var savingHeart: UInt64?
     var likeError: (Error) -> Void = { _ in }
@@ -37,6 +38,7 @@ final class PlaybackController {
         volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
         segment = AudRepeat()
         queue = AudQueue()
+        jump = 15
         heart = AudHeart(token: 0, state: -2)
         savingHeart = nil
         task?.cancel()
@@ -90,16 +92,17 @@ final class PlaybackController {
                         newAlbum = next
                         value = try await shelf.playback()
                     }
-                    let (timer, favorite, visible, level, repeatInfo, order) = await shelf.playerControls()
+                    let controls = await shelf.playerControls()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
-                    sleep = timer
-                    mediaPublic = visible
-                    heart = favorite
-                    volume = level
-                    segment = repeatInfo
-                    queue = order
+                    sleep = controls.timer
+                    mediaPublic = controls.mediaPublic
+                    heart = controls.heart
+                    volume = controls.volume
+                    segment = controls.segment
+                    queue = controls.queue
+                    jump = controls.jump
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
@@ -128,7 +131,21 @@ final class PlaybackController {
     func repeatAudio(_ start: Int64, _ end: Int64, _ count: UInt32) async throws {
         segment = try await shelf.repeatAudio(start, end, count)
     }
-    func readVolume() async { volume = await shelf.volume() }
+    func readPreferences() async {
+        let controls = await shelf.playerControls()
+        volume = controls.volume
+        jump = controls.jump
+    }
+    func renderSkips(_ earlier: NSButton, _ later: NSButton) {
+        for (button, symbol, action) in [(earlier,"gobackward","快退"),(later,"goforward","快进")] {
+            let label = "\(action) \(jump) 秒"
+            guard button.toolTip != label else { continue }
+            button.image = NSImage(systemSymbolName: "\(symbol).\(jump)", accessibilityDescription: label)
+                ?? NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+        }
+    }
 
     func likeCurrent(_ desired: Bool? = nil) {
         let token = heart.token
@@ -172,7 +189,7 @@ final class PlaybackController {
     func resume() { if status.state == 3 { command(2) } }
     func toggle() { if status.state == 3 { resume() } else { pause() } }
     func skipSeconds(_ direction: Int64) {
-        var at = status.position + 15_000 * direction
+        var at = status.position + Int64(jump) * 1000 * direction
         if queue.track != 0, segment.upper > segment.lower {
             at = min(max(at, segment.lower), segment.upper - 1)
         }
@@ -198,6 +215,8 @@ final class TransportView: NSView {
     private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
     private lazy var timer = SleepButton(player, iconOnly: true)
     private lazy var level = VolumeButton(player)
+    private lazy var earlier = button("gobackward.15", "快退 15 秒", #selector(rewind))
+    private lazy var later = button("goforward.15", "快进 15 秒", #selector(advance))
 
     init(_ player: PlaybackController, compact: Bool) {
         self.player = player
@@ -239,8 +258,6 @@ final class TransportView: NSView {
         speed.target = self
         speed.action = #selector(changeSpeed)
         speed.setAccessibilityLabel("播放倍速")
-        let earlier = button("gobackward.15", "快退 15 秒", #selector(rewind))
-        let later = button("goforward.15", "快进 15 秒", #selector(advance))
         let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
         let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
         let mini = button("pip.enter", "迷你播放器", #selector(openMini))
@@ -325,6 +342,7 @@ final class TransportView: NSView {
     @objc private func toggleHeart() { player.likeCurrent() }
 
     func render() {
+        player.renderSkips(earlier,later)
         player.renderHeart(love)
         guard let album = player.album else { return }
         let s = player.status

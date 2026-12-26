@@ -142,6 +142,7 @@ typedef struct AudVolume {
     int32_t muted;
     int32_t disconnected;
 } AudVolume;
+uint32_t aud_reader_jump_seconds(const AudReader *reader);
 AudVolume aud_reader_volume(const AudReader *reader);
 int32_t aud_reader_set_volume(AudReader *reader,uint32_t percent,int32_t muted);
 

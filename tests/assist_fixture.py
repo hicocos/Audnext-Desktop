@@ -107,6 +107,13 @@ def check(method, reader, server, wait, play, audio, control):
     start = time.monotonic()
     wait(lambda: audio(reader).state == 3)
     assert .90 <= time.monotonic() - start < 1.8 and timer(reader).mode == 3
+    send = method("reader_panel", c.c_char_p, ptr, c.c_char_p, c.c_char_p, c.c_char_p, ms)
+    prefs = json.loads(send(reader, b"playback.jump", b"", b"", 30))
+    assert method("reader_jump_seconds", num, ptr)(reader) == 30
+    latest = [v for v in prefs["rows"] if v["title"].startswith("睡前回听")]
+    assert len(latest) == 1 and latest[0]["actions"][0]["action"] == "bedtime.play"
+    cleared = json.loads(send(reader,b"bedtime.enable",b"",b"",0))
+    assert not any(v["title"].startswith("睡前回听") for v in cleared["rows"])
     assert control(reader, 3, 6750) and control(reader, 2, 0)
     wait(lambda: audio(reader).position > 9000)
     assert not segment(reader, 7500, 8500, 2)

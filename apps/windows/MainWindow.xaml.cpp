@@ -89,6 +89,7 @@ MainWindow::MainWindow() {
                 result.volume = aud_reader_volume(reader.get());
                 result.repeat = aud_reader_repeat(reader.get());
                 result.queue = aud_reader_queue(reader.get());
+                result.jumpSeconds = aud_reader_jump_seconds(reader.get());
                 result.heart = aud_reader_heart(reader.get());
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
@@ -572,6 +573,14 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (!result.progressText.empty()) displayProgress(result);
     if (job.action > Action::Offline && job.action != Action::Logout) {
         queue_ = result.queue;
+        if (jumpSeconds_ != result.jumpSeconds) {
+            jumpSeconds_ = result.jumpSeconds;
+            auto step = std::to_wstring(jumpSeconds_) + L" 秒";
+            RewindAudio().Content(winrt::box_value(hstring(L"快退 " + step)));
+            ForwardAudio().Content(winrt::box_value(hstring(L"快进 " + step)));
+            NowRewind().Content(winrt::box_value(hstring(L"−" + step)));
+            NowForward().Content(winrt::box_value(hstring(L"+" + step)));
+        }
         showSleep(result.sleep);
     }
     if (job.action == Action::Progress) {
@@ -662,7 +671,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 if (rule_.state != (offlineSmoke_ ? 1 : 0) || rule_.intro != 1 || rule_.outro != 1)
                     ExitProcess(82);
                 FinishChapter().IsChecked(true);
-                FadeAudio().IsChecked(true);
+                FadeAudio().SelectedIndex(1);
                 schedule(1, 1800);
             } else {
                 if (sleep_.mode != 1 || sleep_.seconds < 1790 || sleep_.seconds > 1800 ||

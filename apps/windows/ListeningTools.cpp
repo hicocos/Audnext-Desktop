@@ -5,6 +5,7 @@
 namespace winrt::Audnext::implementation {
 using Microsoft::UI::Xaml::Visibility;
 namespace {
+constexpr uint32_t fades[] = {0,5,10,30,60,120};
 bool whole(double x, int low, int high) {
     return std::isfinite(x) && x >= low && x <= high && std::floor(x) == x;
 }
@@ -54,7 +55,8 @@ void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
     job.command = mode;
     job.index = value;
     job.save = quick ? sleep_.finish_chapter == 1 : FinishChapter().IsChecked().Value();
-    job.at = quick ? sleep_.fade_seconds : (FadeAudio().IsChecked().Value() ? 5 : 0);
+    int index = FadeAudio().SelectedIndex();
+    job.at = (quick || index < 0 || static_cast<size_t>(index) >= std::size(fades)) ? sleep_.fade_seconds : fades[index];
     busy_ = true;
     enqueue(std::move(job));
 }
@@ -133,12 +135,26 @@ void MainWindow::setupListeningTools() {
         FinishChapter().Content(winrt::box_value(hstring(queue_.track ? L"到时播完本集再停" : L"到时播完本章再停")));
         ApplyChapters().Content(winrt::box_value(hstring(queue_.track ? L"按集定时" : L"按章定时")));
         FinishChapter().IsChecked(sleep_.finish_chapter == 1);
-        FadeAudio().IsChecked(sleep_.fade_seconds != 0);
+        ApplyCount().Content(winrt::box_value(hstring(queue_.track ? L"自定义集数" : L"自定义章数")));
+        settingTimer_ = true;
+        auto at = std::find(std::begin(fades),std::end(fades),sleep_.fade_seconds);
+        FadeAudio().SelectedIndex(at == std::end(fades) ? 0 : static_cast<int32_t>(at-std::begin(fades)));
+        settingTimer_ = false;
         SleepError().Visibility(Visibility::Collapsed);
         showSleep(sleep_);
     });
     FinishChapter().Click([this](auto&&,auto&&) { schedule(5); });
-    FadeAudio().Click([this](auto&&,auto&&) { schedule(5); });
+    FadeAudio().SelectionChanged([this](auto&&,auto&&) {
+        if (!settingTimer_ && SleepOptions().IsOpen()) schedule(5);
+    });
+    ApplyCount().Click([this](auto&&,auto&&) {
+        auto count = CountInput().Value();
+        if (whole(count,1,999)) schedule(2,static_cast<uint32_t>(count));
+        else {
+            SleepError().Text(L"请输入 1 至 999 的整数");
+            SleepError().Visibility(Visibility::Visible);
+        }
+    });
     After15().Click([this](auto&&,auto&&) { schedule(1, 900); });
     After30().Click([this](auto&&,auto&&) { schedule(1, 1800); });
     After60().Click([this](auto&&,auto&&) { schedule(1, 3600); });
@@ -155,7 +171,7 @@ void MainWindow::setupListeningTools() {
         int index = SleepChapters().SelectedIndex();
         if (index >= 0 && index < 5) schedule(2, choices[index]);
     });
-    auto extend = [this](auto&&,auto&&) { schedule(sleep_.mode == 2 ? 4 : 3, 300); };
+    auto extend = [this](auto&&,auto&&) { schedule(sleep_.mode == 2 ? 4 : 3, 300,true); };
     auto cancel = [this](auto&&,auto&&) { schedule(0); };
     ExtendSleep().Click(extend);
     CancelSleep().Click(cancel);

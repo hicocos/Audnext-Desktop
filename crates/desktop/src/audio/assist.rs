@@ -177,8 +177,8 @@ impl Schedule {
         finish: bool,
         fade: u32,
     ) -> Result<()> {
-        if fade > 60 {
-            return Err("淡出时间最多 60 秒");
+        if fade > 120 {
+            return Err("淡出时间最多 120 秒");
         }
         let mut t = Timer {
             finish,
@@ -244,7 +244,12 @@ impl Flow {
             self.schedule.timer.end = self.schedule.limit(at, count as u32);
         }
         let dest = if automatic {
-            self.schedule.intro(at)
+            let from = if self.selection.is_none() {
+                (at - i64::from(self.rewind) * 1000).max(0)
+            } else {
+                at
+            };
+            self.schedule.intro(from)
         } else {
             at
         };
@@ -273,6 +278,7 @@ impl Flow {
             self.schedule.focus(None);
             self.schedule.cancel_chapter_stop();
         }
+        self.paused_at = None;
         self.leave_repeat(at);
         self.schedule.resume_intro = false;
         if self.schedule.timer.end.is_some_and(|end| at >= end) || self.schedule.timer.fired {
@@ -285,6 +291,7 @@ impl Flow {
             self.mark(Action::Pause);
         }
         self.paused = true;
+        self.paused_at = None;
         self.schedule.timer = Timer {
             fired: true,
             ..Timer::default()
@@ -293,6 +300,23 @@ impl Flow {
     pub(super) fn resume(&mut self) {
         if self.paused && !self.disconnected {
             self.mark(Action::Resume);
+            let rewind = self
+                .paused_at
+                .take()
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(30))
+                && self.rewind > 0
+                && !self.schedule.timer.fired;
+            if rewind {
+                let floor = self
+                    .repeat
+                    .map(|s| s.start)
+                    .or_else(|| self.selection.map(|s| s.0))
+                    .unwrap_or(0);
+                let to = (self.position - i64::from(self.rewind) * 1000).max(floor);
+                if to != self.position {
+                    self.jump(to);
+                }
+            }
             if std::mem::take(&mut self.schedule.resume_intro) {
                 let at = self.schedule.intro(self.position);
                 let at = self.selection.map_or(at, |(_, limit)| at.min(limit));
@@ -728,6 +752,23 @@ mod tests {
     }
 
     #[test]
+    fn rewind_applies_to_bookmarks_and_long_pauses_but_not_explicit_seeks() {
+        let mut f = flow();
+        f.rewind = 3;
+        assert_eq!(f.locate(17500, true), 14500);
+        f.seek.take();
+        assert_eq!(f.locate(17500, false), 17500);
+        f.paused = true;
+        f.paused_at = Some(Instant::now() - Duration::from_secs(31));
+        f.resume();
+        assert_eq!(f.seek.take(), Some(14500));
+        f.paused = true;
+        f.paused_at = Some(Instant::now() - Duration::from_secs(34));
+        f.manual(4500);
+        f.resume();
+        assert_eq!(f.seek.take(), Some(4500));
+    }
+    #[test]
     fn invalid_configuration_preserves_previous_deadline_and_cancel_drops_it() {
         let now = Instant::now();
         let mut s = flow().schedule;
@@ -739,7 +780,7 @@ mod tests {
             (2, 0, 0),
             (2, 1000, 0),
             (4, 1, 0),
-            (1, 10, 61),
+            (1, 10, 121),
         ] {
             assert!(s.configure(0, now, mode, value, false, fade).is_err());
         }

@@ -253,8 +253,18 @@ extension Shelf {
         guard aud_reader_set_repeat(reader, start, end, count) == 1 else { throw failure() }
         return segment()
     }
-    func playerControls() -> (AudSleep, AudHeart, Bool, AudVolume, AudRepeat, AudQueue) {
-        (sleepInfo(), heart(), mediaPublic(), volume(), segment(), aud_reader_queue(reader))
+    struct Controls: Sendable {
+        let timer: AudSleep
+        let heart: AudHeart
+        let mediaPublic: Bool
+        let volume: AudVolume
+        let segment: AudRepeat
+        let queue: AudQueue
+        let jump: UInt32
+    }
+    func playerControls() -> Controls {
+        Controls(timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
+                 segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader))
     }
     func heart() -> AudHeart { aud_reader_heart(reader) }
     func like(_ token: UInt64, save: Bool) throws -> AudHeart {

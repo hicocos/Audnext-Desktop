@@ -11,6 +11,7 @@ final class MediaKeys {
     private var previousToken: UUID?
     private var artwork: MPMediaItemArtwork?
     private var previousSpeed: UInt32 = 0
+    private var previousJump: UInt32 = 0
 
     private func on(_ command: MPRemoteCommand, action: @escaping @MainActor () -> Void) {
         command.isEnabled = true
@@ -33,14 +34,19 @@ final class MediaKeys {
             on(center.stopCommand) { [weak player] in player?.command(0) }
             on(center.previousTrackCommand) { [weak player] in player?.command(4) }
             on(center.nextTrackCommand) { [weak player] in player?.command(5) }
-            center.skipForwardCommand.preferredIntervals = [15]
-            center.skipBackwardCommand.preferredIntervals = [15]
+            previousJump = 0
             on(center.skipForwardCommand) { [weak player] in
                 if let player { player.skipSeconds(1) }
             }
             on(center.skipBackwardCommand) { [weak player] in
                 if let player { player.skipSeconds(-1) }
             }
+        }
+        if player.jump != previousJump {
+            let center = MPRemoteCommandCenter.shared()
+            center.skipForwardCommand.preferredIntervals = [NSNumber(value: player.jump)]
+            center.skipBackwardCommand.preferredIntervals = [NSNumber(value: player.jump)]
+            previousJump = player.jump
         }
         let like = MPRemoteCommandCenter.shared().likeCommand
         like.isEnabled = player.heart.token != 0

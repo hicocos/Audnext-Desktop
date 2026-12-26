@@ -298,7 +298,14 @@
                                             <Button x:Name="ApplyMinutes" Content="开始定时" Style="{StaticResource AccentButtonStyle}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="FinishChapter" Content="到时播完本章再停"/>
-                                        <CheckBox x:Name="FadeAudio" Content="最后 5 秒渐弱"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <TextBlock Text="结束时渐弱" VerticalAlignment="Center"/>
+                                            <ComboBox x:Name="FadeAudio" SelectedIndex="0" MinWidth="130" AutomationProperties.Name="定时结束渐弱时长">
+                                                <ComboBoxItem Content="关闭"/><ComboBoxItem Content="5 秒"/>
+                                                <ComboBoxItem Content="10 秒"/><ComboBoxItem Content="30 秒"/>
+                                                <ComboBoxItem Content="60 秒"/><ComboBoxItem Content="120 秒"/>
+                                            </ComboBox>
+                                        </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <ComboBox x:Name="SleepChapters" Width="160" SelectedIndex="0" AutomationProperties.Name="按章定时">
                                                 <ComboBoxItem Content="本章结束"/>
@@ -308,6 +315,11 @@
                                                 <ComboBoxItem Content="听完 10 章"/>
                                             </ComboBox>
                                             <Button x:Name="ApplyChapters" Content="按章定时"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <NumberBox x:Name="CountInput" Minimum="1" Maximum="999" Value="4"
+                                                       SpinButtonPlacementMode="Inline" Width="160" AutomationProperties.Name="自定义章节数"/>
+                                            <Button x:Name="ApplyCount" Content="自定义章数"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <Button x:Name="ExtendSleep" Content="延长 5 分钟"/>

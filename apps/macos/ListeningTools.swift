@@ -46,7 +46,8 @@ final class SleepButton: NSButton {
     private let compact: Bool
     private let minutes = NSTextField(string: "30")
     private let finish = NSButton(checkboxWithTitle: "到时播完本章再停", target: nil, action: nil)
-    private let fade = NSButton(checkboxWithTitle: "最后 5 秒渐弱", target: nil, action: nil)
+    private let fade = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let amount = NSTextField(string: "4")
     private let note = label("")
     private let plan = NSPopUpButton(frame: .zero, pullsDown: false)
     private lazy var extra = NSButton(title: "延长 5 分钟", target: self, action: #selector(extendTimer))
@@ -62,6 +63,13 @@ final class SleepButton: NSButton {
         image = NSImage(systemSymbolName: "timer", accessibilityDescription: "定时关闭")
         imagePosition = iconOnly ? .imageOnly : .imageLeading
         plan.addItems(withTitles: ["本章结束", "听完 2 章", "听完 3 章", "听完 5 章", "听完 10 章"])
+        for seconds in [0,5,10,30,60,120] {
+            fade.addItem(withTitle: seconds == 0 ? "关闭" : "\(seconds) 秒")
+            fade.lastItem?.tag = seconds
+        }
+        amount.widthAnchor.constraint(equalToConstant: 62).isActive = true
+        amount.setAccessibilityLabel("自定义章节数")
+        fade.setAccessibilityLabel("定时结束渐弱时长")
         for toggle in [finish, fade] {
             toggle.target = self
             toggle.action = #selector(changeOptions)
@@ -114,7 +122,7 @@ final class SleepButton: NSButton {
         }
         finish.title = "到时播完本\(unit)再停"
         finish.state = s.finish_chapter == 1 ? .on : .off
-        fade.state = s.fade_seconds > 0 ? .on : .off
+        fade.selectItem(withTag: Int(s.fade_seconds))
         updateNote()
         let presets = [15, 30, 60].map { n -> NSButton in
             let b = NSButton(title: "\(n) 分钟", target: self, action: #selector(preset(_:)))
@@ -123,14 +131,17 @@ final class SleepButton: NSButton {
         }
         let start = NSButton(title: "开始定时", target: self, action: #selector(custom))
         let chapters = NSButton(title: "按\(unit)定时", target: self, action: #selector(byChapter))
+        let customCount = NSButton(title: "自定义\(unit)数", target: self, action: #selector(countChapters))
         present(popup, from: self, views: [label("定时关闭", heading: true), note, NSStackView(views: presets),
-            NSStackView(views: [minutes, label("分钟"), start]), finish, fade,
-            NSStackView(views: [plan, chapters]), NSStackView(views: [extra, cancel])])
+            NSStackView(views: [minutes, label("分钟"), start]), finish,
+            NSStackView(views: [label("结束时渐弱"),fade]),
+            NSStackView(views: [plan, chapters]), NSStackView(views: [amount,label(unit),customCount]),
+            NSStackView(views: [extra, cancel])])
     }
 
     @objc private func changeOptions() {
         let complete = finish.state == .on
-        let seconds: UInt32 = fade.state == .on ? 5 : 0
+        let seconds = UInt32(fade.selectedItem?.tag ?? 0)
         Task {
             do {
                 try await player.schedule(5, finish: complete, fade: seconds)
@@ -148,13 +159,22 @@ final class SleepButton: NSButton {
         }
         submit(1, value * 60)
     }
+    @objc private func countChapters() {
+        guard let count = UInt32(amount.stringValue), (1...999).contains(count) else {
+            amount.selectText(nil)
+            amount.toolTip = "请输入 1–999 的整数"
+            NSSound.beep()
+            return
+        }
+        submit(2,count)
+    }
     @objc private func byChapter() { submit(2, [1, 2, 3, 5, 10][plan.indexOfSelectedItem]) }
     @objc private func extendTimer() { submit(player.sleep.mode == 2 ? 4 : 3, 300) }
     @objc private func cancelTimer() { submit(0, 0) }
 
     private func submit(_ mode: Int32, _ value: UInt32) {
         let complete = finish.state == .on
-        let seconds: UInt32 = fade.state == .on ? 5 : 0
+        let seconds = UInt32(fade.selectedItem?.tag ?? 0)
         Task {
             do {
                 try await player.schedule(mode, value: value, finish: complete, fade: seconds)
@@ -169,7 +189,7 @@ final class SleepButton: NSButton {
         popup.animates = false
         open()
         finish.state = .on
-        fade.state = .on
+        fade.selectItem(withTag: 5)
         custom()
         for _ in 0..<100 where popup.isShown { try? await Task.sleep(nanoseconds: 20_000_000) }
         let t = player.sleep

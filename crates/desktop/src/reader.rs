@@ -7,6 +7,7 @@ mod discovery;
 mod inbox;
 mod library;
 mod panels;
+mod preferences;
 pub(crate) mod sequence;
 use crate::{
     album::{self, Detail, Edition},
@@ -186,6 +187,7 @@ pub(crate) struct Reader {
     picker: Option<collections::Picker>,
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
+    prefs: preferences::Preferences,
     sound: crate::audio::sound::Sound,
     mixer: crate::audio::output::Volume,
     output: String,
@@ -216,6 +218,7 @@ impl Reader {
             picker: None,
             discovery: Default::default(),
             timer_defaults: (false, 0),
+            prefs: Default::default(),
             sound: Default::default(),
             mixer: Default::default(),
             output: String::new(),
@@ -757,6 +760,10 @@ impl Reader {
         // A rejected detail never interrupts the current book. Once the user
         // actually switches, close it and flush its bookmark before consulting
         // the new source (possibly the same book's downloaded edition).
+        self.record_bedtime();
+        if scheduled.is_none() && self.sleep().mode != 1 {
+            self.prefs.cancel_pending();
+        }
         self.stop()?;
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
@@ -789,6 +796,7 @@ impl Reader {
             log,
             crate::audio::Settings {
                 speed,
+                rewind: self.prefs.rewind,
                 sound: self.sound,
                 volume: self.mixer,
                 device: self.output.clone(),
@@ -850,6 +858,8 @@ impl Reader {
         Ok(())
     }
     fn load_preferences(&mut self) {
+        self.prefs =
+            preferences::Preferences::load(&self.preference("listening.prefs").unwrap_or_default());
         self.output.clear();
         self.mixer = Default::default();
         let volume = self.preference("volume").unwrap_or_default();
@@ -873,7 +883,7 @@ impl Reader {
             prefs
                 .split_once(':')
                 .and_then(|(_, v)| v.parse().ok())
-                .filter(|n| *n <= 60)
+                .filter(|n| *n <= 120)
                 .unwrap_or_default(),
         );
         self.media_public = self.preference("media_public").is_ok_and(|v| v == "1");
@@ -890,6 +900,7 @@ impl Reader {
         timer
     }
     pub fn set_sleep(&mut self, mode: i32, value: u32, finish: bool, fade: u32) -> Result<()> {
+        self.record_bedtime();
         if !self.schedule_queue(mode, value, fade)? {
             self.player
                 .as_ref()
@@ -899,6 +910,7 @@ impl Reader {
                 self.sequence.cancel_stop();
             }
         }
+        self.start_bedtime(mode);
         if matches!(mode, 1 | 2 | 5) {
             if mode != 2 {
                 self.timer_defaults.0 = finish;
@@ -940,7 +952,9 @@ impl Reader {
         self.sync.as_ref().ok_or(SIGN_IN)?.action(choice, proof)
     }
     pub fn control(&mut self, action: i32, at: i64) -> Result<()> {
+        self.record_bedtime();
         if action == 0 {
+            self.prefs.cancel_pending();
             return self.stop();
         }
         if action == 4 || action == 5 {
@@ -986,6 +1000,7 @@ impl Reader {
         if !self.active() {
             return Err(SIGN_IN);
         }
+        self.record_bedtime();
         // A retry can discover that another device won a revision conflict.
         // Apply that rule to the playing item even if the user left its view.
         if let (Some(service), Some(book), Some(player)) = (&self.sync, &self.playing, &self.player)
@@ -999,6 +1014,7 @@ impl Reader {
             .map_or(Ok(Status::default()), Player::status)
     }
     fn stop(&mut self) -> Result<()> {
+        self.record_bedtime();
         self.browse.clear_pages();
         self.playing = None;
         self.sequence.clear();
@@ -1026,6 +1042,7 @@ impl Reader {
             self.session = None;
             self.browse = Default::default();
             self.sequence = Default::default();
+            self.prefs = Default::default();
             self.picker = None;
             self.discovery = Default::default();
             self.pages = Pages::default();
@@ -1043,6 +1060,7 @@ impl Reader {
         self.offline = false;
         self.browse = Default::default();
         self.sequence = Default::default();
+        self.prefs = Default::default();
         self.picker = None;
         self.discovery = Default::default();
         self.selected = None;

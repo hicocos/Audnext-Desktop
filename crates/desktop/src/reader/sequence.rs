@@ -439,7 +439,7 @@ impl Reader {
         if std::mem::take(&mut self.sequence.switched) {
             return Ok(true);
         }
-        if !self.player.as_ref().is_some_and(Player::may_advance) {
+        if !self.prefs.continuous || !self.player.as_ref().is_some_and(Player::may_advance) {
             return Ok(false);
         }
         let Some(run) = self.sequence.run.clone() else {

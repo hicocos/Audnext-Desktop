@@ -203,7 +203,7 @@ void MainWindow::seekNow(int64_t at) {
 }
 
 void MainWindow::skipSeconds(int direction) {
-    auto target = audio_.position + int64_t{15000} * direction;
+    auto target = audio_.position + int64_t{1000} * jumpSeconds_ * direction;
     if (queue_.track && repeat_.upper > repeat_.lower)
         target = (std::clamp)(target,repeat_.lower,repeat_.upper-1);
     seekNow(target);

@@ -169,6 +169,9 @@ impl Reader {
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
+            op if op == "playback" || op.starts_with("playback.") || op.starts_with("bedtime.") => {
+                self.playback_preferences(op, key, arg)
+            }
             op if op == "lists" || op.starts_with("list.") => {
                 self.collection_panel(op, key, value, arg)
             }
@@ -276,12 +279,14 @@ impl Reader {
         let mut p = Panel {
             title: "我的收听".into(),
             actions: vec![
+                Cmd::new("播放设置", "playback"),
                 Cmd::new("音效与快节奏", "sound"),
                 Cmd::new("音频输出", "output"),
             ],
             ..Panel::default()
         };
         self.queue_shortcut(&mut p);
+        self.bedtime_shortcut(&mut p);
         p.rows.push(Entry {
             title: "系统播放器".into(),
             info: if self.media_public {
@@ -471,6 +476,7 @@ impl Reader {
         let mut p = Panel {
             title: "专辑与收听".into(),
             actions: vec![
+                Cmd::new("播放设置", "playback"),
                 Cmd::new("音效与快节奏", "sound"),
                 Cmd::new("音频输出", "output"),
             ],

@@ -176,7 +176,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         Task { [weak self, shelf] in
             guard let self, let info = try? await shelf.progress(global: false) else { return }
             controller.setInitialSpeed(info.speed)
-            await controller.readVolume()
+            await controller.readPreferences()
+            controller.renderSkips(rewind,advance)
             level.refresh()
             speed.selectItem(withTag: Int(info.speed))
             speed.isEnabled = true
@@ -402,6 +403,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                              accessibilityDescription: nil)
         play.imagePosition = .imageLeading
         mini.isHidden = !active
+        controller.renderSkips(rewind,advance)
         controller.renderHeart(love)
         if !active { love.isHidden = true }
         level.refresh()
