@@ -306,6 +306,9 @@ impl Reader {
     }
     pub fn status(&mut self) -> Result<Status> {
         self.discard_expired();
+        if self.session.is_none() {
+            return Err(SIGN_IN);
+        }
         self.player
             .as_ref()
             .map_or(Ok(Status::default()), Player::status)

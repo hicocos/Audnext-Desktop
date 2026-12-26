@@ -53,6 +53,7 @@ struct Flow {
     position: i64,
     audible: u64,
     error: Option<&'static str>,
+    source_error: Option<&'static str>,
 }
 #[derive(Default)]
 struct Control {
@@ -61,6 +62,15 @@ struct Control {
 }
 
 impl Control {
+    // Demuxers can translate a failed Read into an apparent EOF or bad
+    // codec. Preserve the transport failure, and silence already queued PCM.
+    fn media_error(&self, error: &'static str) -> std::io::Error {
+        let mut f = self.flow.lock().unwrap();
+        f.source_error = Some(error);
+        f.queue.clear();
+        std::io::Error::other(error)
+    }
+
     fn check(&self) -> Result<()> {
         if self.device_failed.load(Ordering::Relaxed) {
             return Err("音频设备已断开，请重新播放");
@@ -68,6 +78,8 @@ impl Control {
         let f = self.flow.lock().unwrap();
         if f.stop || f.seek.is_some() {
             Err(INTERRUPTED)
+        } else if let Some(e) = f.source_error {
+            Err(e)
         } else {
             Ok(())
         }
@@ -360,6 +372,9 @@ impl Engine {
                 if f.stop {
                     return Err(INTERRUPTED);
                 }
+                if f.seek.is_some() {
+                    f.source_error = None;
+                }
                 f.seek.take()
             };
             let next = if let Some(at) = seek {
@@ -372,9 +387,11 @@ impl Engine {
                 }
             };
             let position = point(self.timeline.position(next));
+            let previous =
+                (seek.is_none() && receipt.session.track_selection).then_some(receipt.target_id);
             receipt = self
                 .c
-                .call(async |s| s.select(self.id, position, false).await)?;
+                .call(async |s| s.select(self.id, position, false, previous).await)?;
             if receipt.position.book_ms != next {
                 return Err(INVALID);
             }
@@ -423,14 +440,19 @@ impl Engine {
                     f.position.max(at).min(end - 1)
                 };
                 let p = point(self.timeline.position(start));
-                *receipt = self.c.call(async |s| s.select(self.id, p, true).await)?;
+                *receipt = self
+                    .c
+                    .call(async |s| s.select(self.id, p, true, None).await)?;
                 retry = true;
                 continue;
             }
             result?;
             // Only a completely read window can be replaced. The last seconds
             // of queued PCM can then play while the next target is prepared.
-            if !receipt.session.track_selection || end == self.edition.layout.duration_ms {
+            if !receipt.session.track_selection
+                || media.kind == "manifests"
+                || end == self.edition.layout.duration_ms
+            {
                 while !self.c.state.flow.lock().unwrap().queue.is_empty() {
                     self.wait(Duration::from_millis(10))?;
                 }

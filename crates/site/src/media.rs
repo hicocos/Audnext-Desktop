@@ -231,11 +231,22 @@ impl Session {
         let response = self
             .command("", Some(key), Some(&body), StatusCode::CREATED)
             .await;
-        let result = match response {
+        let result: Result<Playback> = match response {
             Ok(response) => read(response).await,
             Err(NETWORK) => Err(NETWORK),
             Err(error) => return Err(error),
         };
+        let result = result.and_then(|p| {
+            if p.session.session_id.is_nil()
+                || p.session.device_id != self.device_id()
+                || p.session.item_id != item
+                || p.session.media_version_id != version
+            {
+                Err(INVALID_RESPONSE)
+            } else {
+                Ok(p)
+            }
+        });
         if result.is_err() {
             let _ = self
                 .command(
@@ -249,8 +260,17 @@ impl Session {
         result
     }
 
-    pub async fn select(&mut self, id: Uuid, position: Point, transcode: bool) -> Result<Playback> {
+    pub async fn select(
+        &mut self,
+        id: Uuid,
+        position: Point,
+        transcode: bool,
+        previous: Option<Uuid>,
+    ) -> Result<Playback> {
         let mut body = json!({"position":position});
+        if let Some(target) = previous {
+            body["if_target_id"] = json!(target);
+        }
         if transcode {
             body["force_transcode"] = true.into();
         }
@@ -356,5 +376,27 @@ impl Session {
             )
             .await?;
         bytes(response, 8 * 1024 * 1024).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_exact_same_origin_cover_paths_are_accepted() {
+        let version = Uuid::from_u128(1);
+        let id = Uuid::from_u128(2);
+        let url = format!("/api/v1/media/{version}/covers/{id}");
+        assert_eq!(Cover::parse(&url).unwrap().resource_id, id);
+        for invalid in [
+            format!("https://other.example{url}"),
+            format!("{url}/../extra"),
+            format!("{url}#fragment"),
+            url.replace("covers", "tracks"),
+            format!("{url}?token=wrong"),
+        ] {
+            assert!(Cover::parse(&invalid).is_none());
+        }
+        assert!(path(id, "covers", version, &url).is_err());
     }
 }

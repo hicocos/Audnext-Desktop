@@ -175,3 +175,70 @@ pub(crate) fn png(bytes: Vec<u8>, size: u32) -> Result<Vec<u8>> {
         .map_err(|_| ERR)?;
     Ok(out.into_inner())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audnext_site::media::{Chapter, Track};
+
+    fn book() -> Album {
+        let version = Uuid::from_u128(1);
+        Album {
+            item_id: Uuid::from_u128(2),
+            title: "示例".into(),
+            authors: vec![],
+            narrators: vec![],
+            series: vec![],
+            cover: None,
+            description: Some("<p>文字 &amp; <b>重点</b></p><br>第 2 行".into()),
+            permissions: audnext_site::Permissions {
+                play: true,
+                download: false,
+            },
+            availability: "available".into(),
+            duration_ms: Some(1000),
+            media_version_id: Some(version),
+            timeline: Some(Layout {
+                media_version_id: version,
+                duration_ms: 1000,
+                tracks: vec![Track {
+                    track_id: Uuid::from_u128(3),
+                    offset_ms: 0,
+                    duration_ms: 1000,
+                    label: Some("第一集".into()),
+                }],
+                chapters: vec![],
+            }),
+        }
+    }
+
+    #[test]
+    fn chapter_fallback_and_plain_summary() {
+        let (d, play) = detail(book(), true);
+        assert_eq!(d.description, "文字 & 重点\n第 2 行");
+        assert_eq!(d.tracks, vec![("第一集".into(), 0)]);
+        assert!(play.is_some());
+        let mut a = book();
+        a.timeline.as_mut().unwrap().chapters = vec![Chapter {
+            title: "章节".into(),
+            start_ms: 20,
+            end_ms: 500,
+        }];
+        assert_eq!(detail(a, true).0.tracks[0].1, 20);
+    }
+
+    #[test]
+    fn unavailable_or_unauthorized_albums_cannot_start_a_session() {
+        assert!(detail(book(), false).1.is_none());
+        let mut a = book();
+        a.permissions.play = false;
+        assert!(detail(a, true).1.is_none());
+        let mut a = book();
+        a.availability = "processing".into();
+        assert!(detail(a, true).1.is_none());
+        let mut a = book();
+        a.timeline.as_mut().unwrap().tracks[0].offset_ms = -1;
+        assert!(detail(a, true).1.is_none());
+        assert!(png(b"not a thumbnail".to_vec(), 120).is_err());
+    }
+}

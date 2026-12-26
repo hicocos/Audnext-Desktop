@@ -1,6 +1,7 @@
 """Self-contained synthetic speech-player fixtures, no external media or credentials."""
 import binascii
 import ctypes as c
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import math
@@ -49,6 +50,8 @@ LAYOUT = {"media_version_id": V, "duration_ms": 16000,
 
 def respond(h, path, query, body, item, device):
     state = h.server
+    audio = state.codec["data"] if state.codec else AUDIO
+    mime = state.codec["mime"] if state.codec else "audio/wav"
 
     def binary(content, mime, status=200, headers=None):
         h.send_response(status)
@@ -69,13 +72,21 @@ def respond(h, path, query, body, item, device):
                 "item_id": item, "state": status, "track_selection": True,
                 "active_until": "2090-01-01T00:00:00Z"}
 
-    def receipt(status, pos):
+    def receipt(status, pos, *, same_target=False):
         track = pos["track_id"]
         assert 0 <= pos["track_ms"] < 8000 and pos["book_ms"] == pos["track_ms"] + (8000 if track == TRACK2 else 0)
         resource = {"track_id": track, "kind": "tracks", "resource_id": track, "url": MEDIA + "tracks/" + track,
-                    "time_origin_ms": pos["book_ms"] - pos["track_ms"], "content_type": "audio/wav",
-                    "length_bytes": len(AUDIO), "etag": '"sample"'}
-        return h.reply(status, {"target_id": str(uuid.uuid4()), "session": lease(), "timeline": LAYOUT,
+                    "time_origin_ms": pos["book_ms"] - pos["track_ms"], "content_type": mime,
+                    "length_bytes": len(audio), "etag": '"sample"'}
+        if state.codec and "manifest" in state.codec:
+            resource.update({"kind": "manifests", "track_id": None, "length_bytes": None, "etag": None,
+                             "resource_id": SESSION, "url": MEDIA + "manifests/" + SESSION,
+                             "window_end_ms": resource["time_origin_ms"] + 8000})
+        elif mime == "audio/mp4":
+            resource.update({"kind": "artifacts", "url": MEDIA + "artifacts/" + track})
+        if not same_target:
+            state.target = str(uuid.uuid4())
+        return h.reply(status, {"target_id": state.target, "session": lease(), "timeline": LAYOUT,
                                 "position": pos, "state": "ready", "mode": "direct", "resources": [resource]})
 
     if path == "items/" + item:
@@ -84,7 +95,7 @@ def respond(h, path, query, body, item, device):
         return h.reply(200, {"item_id": item, "title": "森林来信", "authors": [{"name": "林舟"}],
                              "narrators": [{"name": "闻溪"}], "series": [], "cover": COVER_INFO,
                              "description": "<p>森林 &amp; 海岸</p>", "availability": "available",
-                             "permissions": {"play": True, "download": False}, "duration_ms": 16000,
+                             "permissions": {"play": state.details != 2, "download": False}, "duration_ms": 16000,
                              "media_version_id": V, "timeline": LAYOUT})
     if path.startswith("media/" + V + "/covers/"):
         assert h.command == "GET" and path.split("/")[-2] == COVER
@@ -92,15 +103,36 @@ def respond(h, path, query, body, item, device):
         assert size in (120, 480)
         state.images.add(size)
         return binary(png(), "image/png")
-    if path.startswith("media/" + V + "/tracks/"):
+    if path == "media/" + V + "/manifests/" + SESSION:
+        assert h.command == "GET" and "Range" not in h.headers
+        return binary(state.codec["manifest"], mime)
+    if path.startswith("media/" + V + "/segments/"):
+        assert h.command == "GET"
+        state.ranges += 1
+        return binary(state.codec["segments"]["/api/v1/" + path], "audio/mp4")
+    if path.startswith(("media/" + V + "/tracks/", "media/" + V + "/artifacts/")):
         assert h.command == "GET" and path.split("/")[-1] in [TRACK, TRACK2]
         match = re.fullmatch(r"bytes=(\d+)-(\d+)", h.headers["Range"])
         a, b = map(int, match.groups())
-        assert 0 <= a <= b < len(AUDIO) and b - a < 512 * 1024
+        assert 0 <= a <= b < len(audio) and b - a < 512 * 1024
         state.ranges += 1
-        return binary(AUDIO[a:b+1], "audio/wav", 206, {
-            "Content-Range": f"bytes {a}-{b}/{len(AUDIO)}", "ETag": '"sample"'})
+        if state.details == 4:
+            return h.reply(403, {"code": "FORBIDDEN", "message": "do not display"})
+        etag = '"changed"' if state.details == 3 else '"sample"'
+        return binary(audio[a:b+1], mime, 206, {
+            "Content-Range": f"bytes {a}-{b}/{len(audio)}", "ETag": etag})
+    if path == "playback/sessions/" + SESSION + "/playback" and h.command == "GET":
+        assert query.get("target_id") == [state.target]
+        assert state.renewed and state.pending_position
+        pos = state.pending_position
+        state.pending_position = None
+        return receipt(200, pos, same_target=True)
     assert h.command == "POST"
+    if path == "playback/sessions/" + SESSION + "/renew":
+        key()
+        assert not body
+        state.renewed = True
+        return h.reply(200, lease())
     if path == "playback/sessions":
         key()
         data = json.loads(body)
@@ -108,11 +140,24 @@ def respond(h, path, query, body, item, device):
         assert data["preference"] == "auto"
         state.starts += 1
         pos = data.get("start_position", {"book_ms": 0, "track_ms": 0, "track_id": TRACK, "media_version_id": V})
-        return receipt(201, pos)
+        if state.details > 2:
+            return receipt(201, pos)
+        state.pending_position = pos
+        state.target = str(uuid.uuid4())
+        state.renewed = False
+        short = lease()
+        short["active_until"] = (datetime.now(timezone.utc) + timedelta(seconds=2.8)).isoformat().replace("+00:00", "Z")
+        return h.reply(201, {"target_id": state.target, "session": short, "timeline": LAYOUT,
+                             "position": pos, "state": "preparing", "retry_after_seconds": 2})
     if path == "playback/sessions/" + SESSION + "/playback":
         key()
+        data = json.loads(body)
+        assert not data.get("force_transcode"), "transport errors must never trigger a transcode"
+        if "if_target_id" in data:
+            assert data["if_target_id"] == state.target
+            state.conditional += 1
         state.seeks += 1
-        return receipt(200, json.loads(body)["position"])
+        return receipt(200, data["position"])
     if path == "playback/sessions/" + SESSION + "/close":
         assert not body
         state.closes += 1
@@ -120,7 +165,7 @@ def respond(h, path, query, body, item, device):
     raise AssertionError("unexpected media request")
 
 
-def check(method, reader, item):
+def check(method, reader, item, negative):
     ptr, text, num, ms = c.c_void_p, c.c_char_p, c.c_int32, c.c_int64
 
     class Status(c.Structure):
@@ -164,3 +209,23 @@ def check(method, reader, item):
     wait_for(lambda s: s.state == 4)
     assert control(reader, 0, 0)
     assert status(reader).state == 0
+    if negative:
+        for expected in ["暂无播放权限", "音频范围或版本不匹配", "站点拒绝访问"]:
+            album = method("reader_album", ptr, ptr, text)(reader, item)
+            assert album
+            restriction = method("album_text", text, ptr, num)(album, 3).decode()
+            method("album_free", None, ptr)(album)
+            if restriction:
+                assert restriction == expected and not play(reader, -1, 1)
+                continue
+            assert play(reader, -1, 1)
+            for _ in range(150):
+                failed = status(reader)
+                assert failed.audible == 0
+                if failed.state < 0:
+                    assert expected in method("reader_error", text, ptr)(reader).decode()
+                    break
+                time.sleep(.02)
+            else:
+                raise AssertionError("invalid media was accepted")
+            assert control(reader, 0, 0)

@@ -131,3 +131,61 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_callback_never_advances_time_on_pause_or_underrun() {
+        let state = Control::default();
+        let mut samples = [1f32; 4];
+        {
+            let mut f = state.flow.lock().unwrap();
+            f.queue.push_back(Frame {
+                samples: [0.25, -0.5],
+                at: 1234,
+            });
+            f.paused = true;
+        }
+        render(&state, &mut samples, 2, |v| v);
+        assert_eq!(samples, [0.0; 4]);
+        {
+            let mut f = state.flow.lock().unwrap();
+            assert_eq!(f.position, 0);
+            f.paused = false;
+        }
+        render(&state, &mut samples, 2, |v| v);
+        assert_eq!(samples, [0.25, -0.5, 0.0, 0.0]);
+        assert_eq!(state.flow.lock().unwrap().position, 1234);
+        render(&state, &mut samples, 2, |v| v);
+        assert_eq!(samples, [0.0; 4]);
+        assert_eq!(state.flow.lock().unwrap().position, 1234);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn native_device_callback() {
+        if cpal::default_host().default_output_device().is_none() {
+            println!("No default audio endpoint on this runner. Hardware callback not tested.");
+            return;
+        }
+        let control = Arc::new(Control::default());
+        control.flow.lock().unwrap().queue.push_back(Frame {
+            samples: [0.0, 0.0],
+            at: 123,
+        });
+        let output = Output::open(&control, false).expect("open default audio endpoint");
+        for _ in 0..100 {
+            if control.flow.lock().unwrap().position == 123 {
+                println!(
+                    "Native output callback consumed a silent test frame at {} Hz",
+                    output.rate
+                );
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        panic!("audio callback did not consume the test frame");
+    }
+}

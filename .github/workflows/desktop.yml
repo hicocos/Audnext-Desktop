@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: apps/macos/build.sh
+      - run: cargo test --locked --release -p audnext-desktop --lib audio::output::tests -- --nocapture
       - run: cargo run --locked --release -p audnext-desktop --example shelf_bench
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
@@ -43,6 +44,7 @@ jobs:
       - uses: microsoft/setup-msbuild@v3
       - run: ./apps/windows/build.ps1 -Smoke
       - run: python tests/site_smoke.py build/windows/Audnext.exe
+      - run: cargo test --locked --release -p audnext-desktop --lib audio::output::tests -- --nocapture
       - run: cargo run --locked --release -p audnext-desktop --example shelf_bench
       - uses: actions/upload-artifact@v4
         with:

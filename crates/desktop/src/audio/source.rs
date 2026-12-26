@@ -65,12 +65,13 @@ impl Read for Ranges {
         }
         self.c.state.check().map_err(io::Error::other)?;
         if self.pos < self.start || self.pos >= self.start + self.data.len() as u64 {
-            self.start = self.pos;
-            let end = (self.start + CHUNK).min(self.size) - 1;
-            self.data = self
+            let end = (self.pos + CHUNK).min(self.size) - 1;
+            let chunk = self
                 .c
-                .call(async |s| s.range(self.version, &self.media, self.start, end).await)
-                .map_err(io::Error::other)?;
+                .call(async |s| s.range(self.version, &self.media, self.pos, end).await)
+                .map_err(|e| self.c.state.media_error(e))?;
+            self.start = self.pos;
+            self.data = chunk;
         }
         let n = (&self.data[(self.pos - self.start) as usize..]).read(buf)?;
         self.pos += n as u64;
@@ -230,10 +231,44 @@ impl Read for Hls {
         self.c.state.check().map_err(io::Error::other)?;
         if self.data.position() == self.data.get_ref().len() as u64
             && !buf.is_empty()
-            && !self.advance().map_err(io::Error::other)?
+            && !self.advance().map_err(|e| self.c.state.media_error(e))?
         {
             return Ok(0);
         }
         self.data.read(buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const V: &str = "10000000-0000-4000-8000-000000000001";
+    const SEG: &str = "10000000-0000-4000-8000-000000000002";
+    #[test]
+    fn manifests_must_stay_on_the_current_media_version() {
+        let version = V.parse().unwrap();
+        let fragment = format!("/api/v1/media/{V}/segments/{SEG}");
+        let raw = format!(
+            "#EXTM3U\n#EXT-X-MAP:URI=\"{fragment}\"\n#EXTINF:3.25,\n{fragment}\n#EXT-X-ENDLIST"
+        );
+        let parsed = playlist(version, &raw).unwrap();
+        assert!(parsed.final_list);
+        assert_eq!(parsed.parts[0].1, 3_250_000);
+        assert!(
+            !playlist(version, raw.trim_end_matches("#EXT-X-ENDLIST"))
+                .unwrap()
+                .final_list
+        );
+        for invalid in [
+            raw.replace(V, SEG),
+            raw.replace("3.25", "NaN"),
+            raw.replace("3.25", "12.0"),
+            raw.replace(&fragment, "https://untrusted.invalid/segment"),
+            raw.replace(&fragment, &format!("{fragment}?credential=other")),
+            raw.replace("segments", "tracks"),
+            raw.replace("#EXTINF:", "#EXT-X-KEY:URI=\"invalid\"\n#EXTINF:"),
+        ] {
+            assert!(playlist(version, &invalid).is_err());
+        }
     }
 }

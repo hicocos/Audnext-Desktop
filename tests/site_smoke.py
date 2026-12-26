@@ -225,7 +225,7 @@ def smoke_library(library, origin):
             assert not page(reader, 0, b"", 1)
             assert load(2, "森林")[1] == "森林来信"
             if attempt == 0:
-                media.check(method, reader, ITEM.encode())
+                media.check(method, reader, ITEM.encode(), os.environ.get("AUDNEXT_FORMAT_TEST") != "1")
             assert logout(reader) and not active(reader)
             assert not page(reader, 2, b"", 0)
         finally:
@@ -255,7 +255,7 @@ def smoke_library(library, origin):
         free(reader)
 
 
-def main(folder, program):
+def main(folder, program, codec=None):
     tls = certificate(folder)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -263,13 +263,16 @@ def main(folder, program):
     server.logins = server.rotations = server.logouts = 0
     server.shelves = server.listening = server.deep = server.added = 0
     server.saved = server.failed = False
+    server.codec = codec
     server.keys, server.images = set(), set()
+    server.conditional = 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     env = dict(os.environ, AUDNEXT_SMOKE_PORT=str(server.server_port), SSL_CERT_FILE=str(folder / "ca.pem"),
                NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", XDG_DATA_HOME=str(folder))
     env.pop("SSL_CERT_DIR", None)
+    env["AUDNEXT_FORMAT_TEST"] = "1" if codec else "0"
     try:
         if program.endswith(".so"):
             subprocess.run([sys.executable, __file__, program, server.origin], env=env, check=True, timeout=45)
@@ -284,8 +287,10 @@ def main(folder, program):
         assert not server.failed and server.logins == server.rotations == expected
         assert server.logouts == expected_logouts
         assert server.shelves and server.listening and server.deep and server.added
-        assert server.details and server.ranges and server.starts == server.closes == 1 and server.seeks
-        assert 480 in server.images
+        assert server.details and server.ranges and server.starts == server.closes == (3 if expected == 7 and not codec else 1) and server.seeks
+        assert 480 in server.images and server.renewed
+        if program.endswith(".so"):
+            assert server.conditional and 120 in server.images
         print("Album, artwork, PCM, seek and playback session cleanup passed")
         print("HTTPS login, rotation, favorites, listening, Unicode search, cursor paging and logout passed")
     finally:
