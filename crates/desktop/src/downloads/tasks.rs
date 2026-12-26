@@ -12,6 +12,11 @@ pub(crate) struct Task {
     pub info: String,
     pub status: Status,
 }
+pub(crate) struct Candidate {
+    pub task: Task,
+    pub due: bool,
+    identity: (i64, i64),
+}
 pub(crate) struct Tasks {
     pub rows: Vec<Task>,
     pub paused: u32,
@@ -101,11 +106,12 @@ impl Manager {
             }),
         )? {
             let (item, version, title, status, reason) = db(row)?;
+            let id = item.parse().map_err(|_| CORRUPT)?;
             rows.push(Task {
-                id: item.parse().map_err(|_| CORRUPT)?,
+                id,
                 version: version.parse().map_err(|_| CORRUPT)?,
                 title,
-                info: store::display_wait(status, &reason, self.network.reason()),
+                info: self.task_label(id, status, &reason),
                 status,
             });
         }
@@ -117,6 +123,69 @@ impl Manager {
             total,
             page,
         })
+    }
+    // These rows cannot be touched by the transfer worker. Capture their
+    // identities once so a refresh, requeue or replacement invalidates review.
+    pub fn candidates(&self, renew: bool, excluded: Option<Uuid>) -> Result<Vec<Candidate>> {
+        if renew && !self.enabled {
+            return Err(download::DENIED);
+        }
+        let (condition, order) = if renew {
+            ("state=4", "until,rowid")
+        } else {
+            ("state IN(3,4,5,6)", "bytes DESC,rowid")
+        };
+        let conn = self.catalog.database.lock().unwrap();
+        let mut stmt=db(conn.prepare(&format!(
+            "SELECT {},item,version,substr(title,1,320),rowid,queued FROM downloads WHERE {condition} AND item<>? ORDER BY {order}",store::FIELDS)))?;
+        let mut rows = db(stmt.query([excluded.map(|v| v.to_string()).unwrap_or_default()]))?;
+        let mut result = vec![];
+        let deadline = now() + 3 * 86400;
+        while let Some(r) = db(rows.next())? {
+            let (status, reason) = db(store::status(r))?;
+            let uuid = |column| {
+                db(r.get::<_, String>(column))?
+                    .parse::<Uuid>()
+                    .map_err(|_| CORRUPT)
+            };
+            result.push(Candidate {
+                task: Task {
+                    id: uuid(9)?,
+                    version: uuid(10)?,
+                    title: db(r.get(11))?,
+                    info: store::display(status, &reason),
+                    status,
+                },
+                due: renew && (status.state == EXPIRED || status.until <= deadline),
+                identity: (db(r.get(12))?, db(r.get(13))?),
+            });
+        }
+        Ok(result)
+    }
+
+    pub fn apply_candidate(&self, c: &Candidate, renew: bool) -> Result<()> {
+        let t = &c.task;
+        let stored = if t.status.state == EXPIRED {
+            READY
+        } else {
+            t.status.state
+        };
+        let same:bool=db(self.catalog.database.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM downloads WHERE item=? AND version=? AND rowid=? AND queued=?
+             AND state=? AND bytes=? AND until=? AND state IN(3,4,5,6))",
+            params![t.id.to_string(),t.version.to_string(),c.identity.0,c.identity.1,stored,t.status.bytes,t.status.until],|r|r.get(0)))?;
+        if !same {
+            return Err(CHANGED);
+        }
+        self.edit(
+            if renew {
+                "transfers.renew"
+            } else {
+                "transfers.remove"
+            },
+            t.id,
+            t.version,
+        )
     }
     fn wake(&self) -> Result<()> {
         self.tx.send(()).map_err(|_| DISK)

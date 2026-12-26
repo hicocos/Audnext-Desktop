@@ -6,6 +6,7 @@ pub(crate) mod appearance;
 mod artwork;
 mod audio_settings;
 pub(crate) mod avatar;
+mod batch;
 mod bookmarks;
 mod browse;
 mod collections;
@@ -219,6 +220,7 @@ pub(crate) struct Reader {
     review: Option<crate::notes::Comparison>,
     records: Option<records::Records>,
     notebook: Option<notebook::Notebook>,
+    batch: Option<batch::Batch>,
     export: Option<export::Pending>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
@@ -264,6 +266,7 @@ impl Reader {
             review: None,
             records: None,
             notebook: None,
+            batch: None,
             export: None,
             captions: None,
             attempt: None,
@@ -556,10 +559,7 @@ impl Reader {
             };
             let view = filter | (order << 4);
             let manager = self.downloads.as_ref().ok_or(SIGN_IN)?;
-            let books =
-                manager
-                    .catalog
-                    .list(query, index, PAGE_SIZE, view, manager.network.reason())?;
+            let books = manager.books(query, index, PAGE_SIZE, view)?;
             self.browse.options = view;
             self.pages.loaded(section, query, index, &books)?;
             if options & search::SUBMIT != 0 {
@@ -1224,6 +1224,7 @@ impl Reader {
             self.review = None;
             self.records = None;
             self.notebook = None;
+            self.batch = None;
             self.export = None;
             self.cancel_login();
             self.captions = None;
@@ -1255,6 +1256,7 @@ impl Reader {
         self.review = None;
         self.records = None;
         self.notebook = None;
+        self.batch = None;
         self.export = None;
         self.cancel_login();
         self.captions = None;

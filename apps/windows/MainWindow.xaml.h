@@ -323,6 +323,7 @@ private:
     bool offlineSmoke_{};
     bool switching_{};
     bool busy_{};
+    bool batchActive_{}, stopBatch_{};
     bool smoke_{};
     bool siteSmoke_{};
     bool rememberTest_{};

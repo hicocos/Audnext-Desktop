@@ -31,6 +31,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private let list = NSStackView()
     private var task: Task<Void,Never>?
     private var running = false
+    private var batchActive = false
+    private var stopBatch = false
+    private lazy var close = NSButton(title: "完成", target: self, action: #selector(closeRequested))
     private var changingPassword = false
     private(set) var downloadsEdited = false
     private(set) var recordsEdited = false
@@ -49,7 +52,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         header.lineBreakMode = .byTruncatingTail
         note.textColor = .secondaryLabelColor
         note.maximumNumberOfLines = 2
-        let close = NSButton(title: "完成", target: self, action: #selector(closeRequested))
         close.keyEquivalent = "\u{1b}"
         back.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "返回上一页")
         back.bezelStyle = .texturedRounded
@@ -145,8 +147,15 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         for v in list.arrangedSubviews { list.removeArrangedSubview(v); v.removeFromSuperview() }
     }
 
+    private func endBatch() {
+        batchActive = false
+        stopBatch = false
+        close.title = "完成"
+    }
+
     @objc func dismiss() {
         task?.cancel()
+        endBatch()
         running = false
         guard let parent = sheet.sheetParent else { return }
         if accessTicket != 0 {
@@ -165,6 +174,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     }
 
     @objc private func closeRequested() {
+        if batchActive {
+            stopBatch = true
+            close.title = "正在停止…"
+            return
+        }
         if !running || !changingPassword { dismiss() }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { closeRequested(); return false }
@@ -188,6 +202,20 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
+                if data.navigate == "batch" {
+                    batchActive = true
+                    downloadsEdited = true
+                    close.title = "停止后续"
+                    clear()
+                    while data.navigate == "batch" {
+                        header.stringValue = data.title
+                        note.stringValue = data.note
+                        data = try await shelf.panel(stopBatch ? "batch.stop" : "batch.next",
+                                                     key: data.next, scroll: 0)
+                        try Task.checkCancellation()
+                    }
+                    endBatch()
+                }
                 if action.hasPrefix("home.") {
                     let links = try await shelf.panel("home.links")
                     try Task.checkCancellation()
@@ -230,6 +258,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 } else { render(data) }
             } catch {
                 guard let self, !Task.isCancelled else { return }
+                endBatch()
                 running = false
                 if (error as? ShelfError)?.signedOut == true { dismiss(); failed(error); return }
                 note.textColor = .systemRed

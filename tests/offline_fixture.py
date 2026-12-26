@@ -294,6 +294,19 @@ def check_api(lib, folder, server, item, media):
         renewal = next(a for a in first["actions"] if a["action"] == "transfers.renew")
         blocks = len(server.parts)
         assert panel("transfers.renew", renewal["key"])["rows"] and len(server.parts) == blocks
+        def batch_step(view, op, row=None):
+            source = view if row is None else view["rows"][row]
+            command = next(a for a in source["actions"] if a["action"] == "batch." + op)
+            return panel(command["action"], command["key"], command["arg"])
+
+        chosen = batch_step(panel("batch.renew"), "pick")
+        planned = batch_step(chosen, "review")
+        assert "许可" in next(c for c in planned["actions"] if c["action"] == "batch.start")["confirm"]
+        started = batch_step(planned, "start")
+        assert started["navigate"] == "batch"
+        assert "已更新 1 本许可" in panel("batch.next", started["next"])["note"]
+        assert server.parts and len(server.parts) == blocks
+        assert not send_panel(client, b"batch.next", started["next"].encode(), b"", 0)
         assert read(3) == item
         assert info(client).count == info(client).done == 1
         assert info(client).bytes == 2 * len(server.download_data)
@@ -305,8 +318,36 @@ def check_api(lib, folder, server, item, media):
         wait(lambda: progress(client, 1).state == 0)
         assert server.ranges == 0
         restart()
+        database = next(folder.glob("Audnext/Desktop/progress/*.sqlite3"))
+        with sqlite3.connect(database) as db:
+            for i in range(17):
+                db.execute("INSERT INTO downloads(item,version,title,credits,detail,state,queued) VALUES (?,?,?,'','',3,1)",
+                           (f"bbbbbbbb-bbbb-4bbb-bbbb-{i:012d}", "00000000-0000-0000-0000-000000000000", f"已暂停 {i}"))
+        db.close()
         before = server.requests
         assert offline(client)
+        view = panel("batch.remove")
+        assert "已选 0 本" in view["note"] and len(view["rows"]) == 16
+        view = batch_step(view, "page")
+        view = batch_step(view, "pick")
+        view = batch_step(view, "review")
+        assert len(view["rows"]) == 2
+        started = batch_step(view, "start")
+        assert "剩余 2 本" in panel("batch.stop", started["next"])["note"]
+        view = batch_step(batch_step(panel("batch.remove"), "page"), "pick")
+        started = batch_step(batch_step(view, "review"), "start")
+        progress_view = panel("batch.next", started["next"])
+        assert progress_view["navigate"] == "batch"
+        summary = panel("batch.next", progress_view["next"])
+        assert "已移除 2 本" in summary["note"]
+        chosen = batch_step(panel("batch.remove"), "pick")
+        assert "已暂停" not in chosen["rows"][0]["title"]
+        remaining = batch_step(chosen, "toggle", 0)
+        started = batch_step(batch_step(remaining, "review"), "start")
+        while started["navigate"] == "batch":
+            started = panel("batch.next", started["next"])
+        assert "已移除 15 本" in started["note"] and len(panel("batch.remove")["rows"]) == 1
+        print("Verified batch license refresh, paging, cancellation and selected offline removal")
         assert not page(client, 2, b"", 0)
         assert not read(3, "missing") and read(3, "林舟") == item
         select()
@@ -527,7 +568,11 @@ def check_api(lib, folder, server, item, media):
         select()
         assert info(client).allowed and download(client, 1)
         finish()
+        view = batch_step(panel("batch.remove"), "pick")
+        started = batch_step(batch_step(view, "review"), "start")
         wait(lambda: download(client, 3))
+        stale = panel("batch.next", started["next"])
+        assert "1 本未完成" in stale["note"] and "已变化" in stale["rows"][0]["info"]
         assert not read(3) and not list(folder.rglob("*.audio"))
         assert logout(client)
         print("Validated ranges, resume, restart, offline progress, grant expiry, denial, repair, logout and removal")

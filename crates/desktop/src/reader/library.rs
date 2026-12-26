@@ -176,6 +176,7 @@ impl Reader {
             v if v == "appearance" || v.starts_with("appearance.") => {
                 self.appearance_panel(v, key, arg)
             }
+            v if v.starts_with("batch.") => self.download_batch(v, key, arg),
             v if v == "transfers" || v.starts_with("transfers.") => self.transfers(v, key, arg),
             "storage" | "storage.clear" | "storage.artwork" => self.storage_panel(op, arg),
             v if v == "points" || v.starts_with("points.") => self.points_panel(v, key, value),

@@ -21,15 +21,25 @@ void MainWindow::setupLibrary() {
         if (!busy_ && LibraryOverlay().Visibility()==Visibility::Visible &&
             LibraryBack().Visibility()==Visibility::Visible) requestPanel("panel.back");
     });
-    LibraryClose().Click([this](auto&&,auto&&) { if (!busy_) closeLibrary(); });
+    LibraryClose().Click([this](auto&&,auto&&) {
+        if (batchActive_) {
+            stopBatch_=true;
+            LibraryClose().Content(box_value(hstring(L"正在停止…")));
+        } else if (!busy_) closeLibrary();
+    });
     LibraryOverlay().KeyDown([this](auto&&, auto&& args) {
-        if (args.Key() == Windows::System::VirtualKey::Escape && !busy_) {
+        if (args.Key() == Windows::System::VirtualKey::Escape && (!busy_ || batchActive_)) {
             args.Handled(true);
-            closeLibrary();
+            if (batchActive_) {
+                stopBatch_=true;
+                LibraryClose().Content(box_value(hstring(L"正在停止…")));
+            } else closeLibrary();
         }
     });
 }
 void MainWindow::closeLibrary() {
+    batchActive_=stopBatch_=false;
+    LibraryClose().Content(box_value(hstring(L"完成")));
     if (accessTicket_) {
         Request cancel;
         cancel.action=Action::Panel;

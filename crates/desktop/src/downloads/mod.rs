@@ -1,5 +1,6 @@
 //! A single transfer queue per device profile. The network lock covers just one
 //! bounded request, so downloads release it between chunks for playback and sync.
+mod meter;
 pub(crate) mod network;
 mod store;
 pub(crate) mod tasks;
@@ -141,6 +142,7 @@ impl SiteLink {
 }
 
 struct Transfer {
+    meter: Arc<meter::Meter>,
     network: Arc<network::Gate>,
     catalog: Catalog,
     link: SiteLink,
@@ -184,6 +186,7 @@ impl Transfer {
                     let message = if state == QUEUED { "" } else { e };
                     let _ = self.catalog.step(id, RUNNING, state, message);
                 }
+                self.meter.clear();
                 *self.current.lock().unwrap() = None;
             }
         }
@@ -264,7 +267,9 @@ impl Transfer {
         self.catalog.save_manifest(id, &manifest, total, checked)?;
         let dir = self.catalog.root.join(version.to_string());
         private_dir(&dir)?;
-        ensure_space(&dir, remaining(&dir, &manifest.files))?;
+        let missing = remaining(&dir, &manifest.files);
+        ensure_space(&dir, missing)?;
+        self.meter.begin(id, missing);
         let mut saved = 0u64;
         for (i, entry) in manifest.files.iter().enumerate() {
             self.check(id)?;
@@ -298,6 +303,7 @@ impl Transfer {
                 if now() >= expiry {
                     return Err(download::EXPIRED);
                 }
+                let start = Instant::now();
                 let data = self.chunk(id, version, entry, offset)?;
                 self.check(id)?;
                 f.write_all(&data).map_err(|e| {
@@ -307,6 +313,7 @@ impl Transfer {
                         DISK
                     }
                 })?;
+                self.meter.record(start, data.len());
                 offset += data.len() as u64;
                 self.catalog.progress(id, saved + offset, i)?;
             }
@@ -339,6 +346,7 @@ impl Transfer {
 }
 
 pub(crate) struct Manager {
+    meter: Arc<meter::Meter>,
     pub network: Arc<network::Gate>,
     pub catalog: Catalog,
     pub enabled: bool,
@@ -362,11 +370,13 @@ impl Manager {
             false
         };
         let closing = Arc::new(AtomicBool::new(false));
+        let meter = Arc::new(meter::Meter::default());
         let current = Arc::new(std::sync::Mutex::new(None));
         let (tx, rx) = mpsc::channel();
         let network = network::Gate::new(tx.clone());
         let task = if let Some(link) = link.clone() {
             let t = Transfer {
+                meter: meter.clone(),
                 network: network.clone(),
                 catalog: catalog.clone(),
                 link,
@@ -383,6 +393,7 @@ impl Manager {
             None
         };
         Ok(Self {
+            meter,
             network,
             catalog,
             enabled,
@@ -394,7 +405,15 @@ impl Manager {
         })
     }
     pub fn overview(&self) -> Result<(Status, String)> {
-        self.catalog.overview(self.network.reason())
+        let waiting = self.network.reason();
+        let (value, mut text) = self.catalog.overview(waiting)?;
+        if waiting.is_none()
+            && value.pending > 0
+            && let Some((_, rate)) = self.meter.description()
+        {
+            text.push_str(&format!("  ·  {rate}"));
+        }
+        Ok((value, text))
     }
     pub fn status(&self, selection: Option<&Selected>) -> Result<(Status, String)> {
         let Some(selected) = selection else {
@@ -411,7 +430,32 @@ impl Manager {
             s.allowed = 0;
             return Ok((s, "已保存其他音频版本，可在「本机下载」中查看".into()));
         }
-        Ok((s, store::display_wait(s, &message, self.network.reason())))
+        Ok((s, self.task_label(selected.album.item_id, s, &message)))
+    }
+    fn task_label(&self, id: Uuid, status: Status, message: &str) -> String {
+        let waiting = self.network.reason();
+        let mut info = store::display_wait(status, message, waiting);
+        if status.state == RUNNING
+            && waiting.is_none()
+            && message.is_empty()
+            && let Some((active, rate)) = self.meter.description()
+            && id == active
+        {
+            info.push_str(&format!(" · {rate}"));
+        }
+        info
+    }
+    pub fn books(&self, query: &str, index: usize, limit: usize, options: u32) -> Result<Books> {
+        let waiting = self.network.reason();
+        let mut books = self.catalog.list(query, index, limit, options, waiting)?;
+        if waiting.is_none()
+            && let Some((id, rate)) = self.meter.description()
+            && let Some(book) = books.items.iter_mut().find(|b| b.id == id)
+            && self.catalog.get(id)?.0.state == RUNNING
+        {
+            book.subtitle = format!("{rate} · {}", book.subtitle);
+        }
+        Ok(books)
     }
     pub fn action(&self, selection: &Selected, command: i32) -> Result<()> {
         let id = selection.album.item_id;

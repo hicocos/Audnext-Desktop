@@ -213,6 +213,20 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     auto const& p = result.panel;
     LibraryWait().IsActive(false);
     LibraryRows().IsHitTestVisible(true);
+    if (p.navigate=="batch" && result.error.empty()) {
+        downloadsEdited_=true;
+        batchActive_=true;
+        LibraryClose().Content(winrt::box_value(hstring(stopBatch_ ? L"正在停止…" : L"停止后续")));
+        LibraryTitle().Text(winrt::to_hstring(p.title));
+        LibraryNote().Text(winrt::to_hstring(p.note));
+        LibraryRows().Children().Clear();
+        requestPanel(stopBatch_ ? "batch.stop" : "batch.next",p.next);
+        return;
+    }
+    if (batchActive_) {
+        batchActive_=stopBatch_=false;
+        LibraryClose().Content(winrt::box_value(hstring(L"完成")));
+    }
     auto message = LibraryOverlay().Visibility() == Visibility::Visible ? LibraryNote() :
         LoginView().Visibility() == Visibility::Visible ? LoginStatus() :
         AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();

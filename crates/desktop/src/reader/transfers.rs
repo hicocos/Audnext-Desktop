@@ -118,6 +118,10 @@ impl Reader {
                 p.actions.push(view(label, i, 0));
             }
         }
+        if manager.enabled {
+            p.actions.push(Cmd::new("批量更新许可", "batch.renew"));
+        }
+        p.actions.push(Cmd::new("整理下载空间", "batch.remove"));
         if list.pending > 0 {
             p.actions.push(
                 Cmd::new(
