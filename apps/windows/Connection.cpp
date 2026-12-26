@@ -54,6 +54,7 @@ ContentDialog prompt(UIElement const& root, hstring const& title) {
 }
 
 void MainWindow::setupAccount() {
+    AccountAccess().Click([this](auto&&,auto&&) { openAccess(); });
     RecentLogin().Click([this](auto&&,auto&&) { requestPanel("accounts"); });
     ProfileButton().Click([this](auto&&,auto&&) { requestPanel("account"); });
     AccountButton().Click([this](auto&&,auto&&) { requestPanel("accounts"); });
@@ -76,7 +77,29 @@ void MainWindow::setupAccount() {
     } catch (hresult_error const&) { aud_network_changed(""); }
 }
 
-winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect) {
+void MainWindow::openAccess() {
+    if (busy_ || LoginView().Visibility()!=Visibility::Visible) return;
+    auto site = winrt::to_string(SiteBox().Text());
+    auto name = winrt::to_string(AccountBox().Text());
+    if (site.empty() || name.empty()) {
+        LoginStatus().Text(L"请先填写站点地址和账号");
+        (site.empty() ? SiteBox() : AccountBox()).Focus(FocusState::Programmatic);
+        return;
+    }
+    uint64_t grant{};
+    if (site.starts_with("http://")) {
+        if (!lanGrant_ || site!=lanSite_ || lanGrant_ != aud_network_generation()) {
+            confirmLAN(false,true);
+            return;
+        }
+        grant = lanGrant_;
+    }
+    PasswordInput().Password(L"");
+    LoginStatus().Text(L"正在连接账号服务…");
+    requestPanel("access.open",std::move(site),std::move(name),static_cast<int64_t>(grant));
+}
+
+winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect, bool accountAccess) {
     auto lifetime = get_strong();
     auto generation = aud_network_generation();
     auto site = SiteBox().Text();
@@ -92,6 +115,7 @@ winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect) {
         lanSite_ = winrt::to_string(site);
         lanGrant_ = generation;
         if (reconnect) requestPanel("network", {}, {}, static_cast<int64_t>(generation));
+        else if (accountAccess) openAccess();
         else connect(generation);
     } catch (hresult_error const&) { LoginStatus().Text(L"无法打开风险确认，请稍后重试"); }
 }
@@ -139,7 +163,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
     }
     if (!data) {
         result.error = aud_reader_error(reader);
-        result.signedOut = !aud_reader_active(reader) && !job.operation.starts_with("accounts");
+        result.signedOut = !aud_reader_active(reader) && !job.operation.starts_with("accounts") && !job.operation.starts_with("access.");
         return result;
     }
     try {
@@ -197,6 +221,10 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         message.Text(winrt::to_hstring(result.error));
         if (job.operation == "network") lanGrant_ = 0;
         return;
+    }
+    if (p.flags == 41) {
+        accessTicket_ = p.value;
+        LoginStatus().Text(L"请使用当前密码登录");
     }
     if (job.operation == "accounts") chooseAccount(p);
     else if (job.operation == "accounts.remove") {
@@ -293,7 +321,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 requestPanel("transfers");
                 return;
             }
-            snapshot(winrt::to_hstring(job.operation).c_str());
+            if (job.operation == "access.open") snapshot(L"access");
+            else snapshot(winrt::to_hstring(job.operation).c_str());
         }
     }
 }

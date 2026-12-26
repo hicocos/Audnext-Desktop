@@ -28,6 +28,14 @@ void MainWindow::setupLibrary() {
     });
 }
 void MainWindow::closeLibrary() {
+    if (accessTicket_) {
+        Request cancel;
+        cancel.action=Action::Panel;
+        cancel.operation="access.cancel";
+        cancel.at=accessTicket_;
+        accessTicket_=0;
+        enqueue(std::move(cancel));
+    }
     LibraryOverlay().Visibility(Visibility::Collapsed);
     LibraryBack().Visibility(Visibility::Collapsed);
     LibraryRows().Children().Clear();
@@ -212,10 +220,13 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
             dialog.PrimaryButtonText(L"确认");
             TextBox input;
             PasswordBox password, code, confirmation;
-            bool changing = command.action=="account.password";
-            bool binding = command.action=="account.telegram.bind";
-            bool renewal = command.action=="points.preview";
-            bool verifying = command.action=="account.email.verify" || renewal;
+            bool reset = command.action=="access.recover";
+            bool wallet = command.action=="access.wallet";
+            bool publicCode = command.action=="access.preview";
+            bool changing = command.action=="account.password" || reset;
+            bool binding = command.action=="account.telegram.bind" || publicCode;
+            bool renewal = command.action=="points.preview" || publicCode;
+            bool verifying = command.action=="account.email.verify" || renewal || wallet;
             if (!command.prompt.empty()) {
                 StackPanel form;
                 form.Spacing(12);
@@ -224,13 +235,17 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                 instructions.TextWrapping(TextWrapping::Wrap);
                 form.Children().Append(instructions);
                 if (changing) {
-                    password.Header(box_value(hstring(L"当前密码")));
+                    password.Header(box_value(hstring(reset ? L"43 位一次性恢复码" : L"当前密码")));
+                    password.MaxLength(reset ? 96 : 1024);
+                    code.MaxLength(1024);
+                    confirmation.MaxLength(1024);
                     code.Header(box_value(hstring(L"新密码")));
                     confirmation.Header(box_value(hstring(L"确认新密码")));
                     form.Children().Append(password);
                     form.Children().Append(code);
                     form.Children().Append(confirmation);
-                    dialog.PrimaryButtonText(L"保存新密码");
+                    dialog.PrimaryButtonText(reset ? L"确认重置密码" : L"保存新密码");
+                    if (reset) dialog.DefaultButton(ContentDialogButton::Close);
                 } else if (binding || verifying) {
                     if (binding) {
                         password.Header(box_value(hstring(L"当前站点密码")));
@@ -239,8 +254,9 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                         dialog.PrimaryButtonText(L"确认绑定");
                     }
                     if (renewal) dialog.PrimaryButtonText(L"预览期限");
-                    code.Header(box_value(hstring(renewal ? L"续期码" : (binding ? L"12 位绑定码" : L"6 位邮箱验证码"))));
-                    code.MaxLength(renewal ? 64 : (binding ? 32 : 6));
+                    if (wallet) dialog.PrimaryButtonText(L"查询积分");
+                    code.Header(box_value(hstring(wallet ? L"当前站点密码" : renewal ? L"续期码" : (binding ? L"12 位绑定码" : L"6 位邮箱验证码"))));
+                    code.MaxLength(wallet ? 1024 : renewal ? 64 : (binding ? 32 : 6));
                     form.Children().Append(code);
                 } else {
                     if (command.action=="feedback.send" || command.action.starts_with("marks.")) {

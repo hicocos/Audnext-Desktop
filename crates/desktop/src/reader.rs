@@ -1,5 +1,6 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 mod about;
+mod access;
 mod account;
 mod artwork;
 mod audio_settings;
@@ -214,6 +215,7 @@ pub(crate) struct Reader {
     export: Option<export::Pending>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
+    access: Option<access::Access>,
     sound: crate::audio::sound::Sound,
     mixer: crate::audio::output::Volume,
     output: String,
@@ -255,6 +257,7 @@ impl Reader {
             export: None,
             captions: None,
             attempt: None,
+            access: None,
             sound: Default::default(),
             mixer: Default::default(),
             output: String::new(),

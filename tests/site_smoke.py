@@ -86,15 +86,28 @@ class Fixture(BaseHTTPRequestHandler):
                                     "recent_item_sort": not state.logins, "telegram_service": "fixture_bot",
                                     **({"geetest": {"language": "zho", "timeout_ms": 7500,
                                        "hide_success": False, "outside_close": True,
-                                       "scenes": {"login": {"mode": "slide", "captcha_id": "a"*32, "after": 1}}}}
+                                       "scenes": {s: {"mode": "slide", "captcha_id": "a"*32, "after": 1}
+                                                  for s in ("login", "recover")}}}
                                        if getattr(state,"mode","") == "challenge" else {}),
                                     **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
                                         "site_messages": True, "track_favorites": True, "collection_tracks": True}
                                        if state.native_download else {}),
                                     "web_download": state.downloads and state.fault != "disabled"})
         if path == "geetest/challenge":
-            assert not cookies and self.command == "POST" and json.loads(body) == {"scene": "login"}
+            assert not cookies and self.command == "POST"
+            assert json.loads(body) == {"scene": getattr(state, "scene", "login")}
             return self.reply(200, {"mode": "slide", "captcha_id": "a"*32, "risk_type": "synthetic</script>"})
+        if path == "auth/recover":
+            assert not cookies and self.command == "POST"
+            fields = json.loads(body)
+            assert fields["code"] == "X" * 43 and fields["username"] == "challenge"
+            assert fields["password"] == "test-reset-only"
+            if "geetest" not in fields:
+                state.scene = "recover"
+                return self.reply(403, {"code": "GEETEST_REQUIRED"})
+            assert fields["geetest"]["pass_token"] == "fixture"
+            state.scene = "login"
+            return self.reply(204)
         if path == "auth/login":
             assert self.command == "POST" and not cookies
             data = json.loads(body)
@@ -415,6 +428,19 @@ def smoke_library(library, origin):
         assert not verify(reader, 3, answer) and "验证失败" in error(reader).decode()
         assert not active(reader) and not prompt(reader) and not verify(reader, 3, answer)
         print("Telegram, isolated verification setup, cancellation and rejected proof handled")
+        opened = json.loads(panel(reader, b"access.open", origin.encode(), b"challenge", 0))
+        ticket = opened["value"]
+        proof = panel(reader, b"access.recover", b"X"*43, b"test-reset-only", ticket)
+        assert b"test-reset-only" not in proof and b"X"*43 not in proof
+        verify_step = json.loads(proof)
+        assert verify_step["navigate"] == "verify"
+        token = verify_step["actions"][0]["key"].encode()
+        assert not panel(reader, b"access.verified", token, answer, ticket+1)
+        done = json.loads(panel(reader, b"access.verified", token, answer, ticket))
+        assert done["title"] == "密码已重置" and not active(reader)
+        assert not panel(reader, b"access.verified", token, answer, ticket)
+        assert panel(reader, b"access.cancel", b"", b"", ticket)
+        print("Isolated recovery challenge, one-use prompt and account boundaries passed")
         for mode, message in [("bad-login", "核对账号和密码"), ("full", "设备名额"), ("redirect", "重定向")]:
             assert not login(reader, origin.encode(), mode.encode(), b"fixture-password")
             assert not active(reader) and message in error(reader).decode()

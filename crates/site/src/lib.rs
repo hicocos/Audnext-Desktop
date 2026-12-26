@@ -1,4 +1,5 @@
 //! HTTPS site sessions shared by both native clients and the diagnostic CLI.
+pub mod access;
 pub mod account;
 mod books;
 pub mod collections;

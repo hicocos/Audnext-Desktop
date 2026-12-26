@@ -25,6 +25,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private let header = NSTextField(labelWithString: "")
     private let back = NSButton()
     private var rootRequest = true
+    private var accessTicket: Int64 = 0
     private let note = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
     private let list = NSStackView()
@@ -92,7 +93,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         ])
     }
 
-    func show(_ parent: NSWindow, action: String, key: String = "", arg: Int64 = 0) {
+    func show(_ parent: NSWindow, action: String, key: String = "", value: String = "", arg: Int64 = 0) {
         guard sheet.sheetParent == nil, parent.attachedSheet == nil else { return }
         downloadsEdited = false
         rootRequest = true
@@ -102,7 +103,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         let h = min(570, max(340, parent.contentLayoutRect.height - 76))
         sheet.setContentSize(NSSize(width: 672, height: h))
         parent.beginSheet(sheet, completionHandler: nil)
-        request(action, key: key, value: "", arg: arg)
+        request(action, key: key, value: value, arg: arg)
+    }
+
+    func previewAccess(_ parent: NSWindow, address: String, username: String) async throws {
+        guard CommandLine.arguments.contains("--download-smoke") else { return }
+        let panel = try await shelf.panel("access.open", key: address, value: username, scroll: -1)
+        guard panel.flags == 41, panel.rows.count == 2 else { exit(96) }
+        sheet.setContentSize(NSSize(width: 672, height: 430))
+        parent.beginSheet(sheet, completionHandler: nil)
+        render(panel)
+        await withCheckedContinuation { done in snapshot(sheet, "access") { done.resume() } }
+        dismiss()
     }
 
     func preview(_ parent: NSWindow) async throws {
@@ -133,6 +145,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         task?.cancel()
         running = false
         guard let parent = sheet.sheetParent else { return }
+        if accessTicket != 0 {
+            let key = accessTicket
+            accessTicket = 0
+            Task { [shelf] in _ = try? await shelf.panel("access.cancel", arg: key) }
+        }
         parent.endSheet(sheet)
         clear()
         dismissed()
@@ -152,10 +169,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
         running = true
-        changingPassword = action == "account.password"
+        changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
         note.textColor = .secondaryLabelColor
-        note.stringValue = changingPassword ? "正在修改密码，请稍候…" : "正在读取…"
+        note.stringValue = changingPassword ? "正在提交，请稍候…" : "正在读取…"
         task = Task { [weak self, shelf] in
             do {
                 var data = try await shelf.panel(action, key: key, value: value, arg: arg, image: image, scroll: position)
@@ -228,11 +245,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             dialog.messageText = c.label
             dialog.informativeText = c.prompt
             let feedback = c.action == "feedback.send"
-            let binding = c.action == "account.telegram.bind"
-            let renewal = c.action == "points.preview"
-            let changing = c.action == "account.password"
-            let submit = feedback ? "提交至站点" : (binding ? "确认绑定" : (renewal ? "预览期限" : "确定"))
-            dialog.addButton(withTitle: changing ? "保存新密码" : submit)
+            let recovery = c.action == "access.recover"
+            let wallet = c.action == "access.wallet"
+            let binding = c.action == "account.telegram.bind" || c.action == "access.preview"
+            let renewal = c.action == "points.preview" || c.action == "access.preview"
+            let changing = c.action == "account.password" || recovery
+            let submit = feedback ? "提交至站点" : (renewal ? "预览期限" : (binding ? "确认绑定" : "确定"))
+            dialog.addButton(withTitle: recovery ? "确认重置密码" : (changing ? "保存新密码" : submit))
             dialog.addButton(withTitle: "取消")
             if changing {
                 let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 108))
@@ -243,7 +262,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                     area.addSubview(entry)
                     return entry
                 }
-                let current = field("当前密码", 80)
+                let current = field(recovery ? "43 位一次性恢复码" : "当前密码", 80)
                 let next = field("新密码", 40)
                 let confirmation = field("确认新密码", 0)
                 dialog.accessoryView = area
@@ -257,7 +276,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 }
                 key = current.stringValue
                 input = next.stringValue
-            } else if binding || renewal || c.action == "account.email.verify" {
+            } else if binding || renewal || wallet || c.action == "account.email.verify" {
                 let secret = NSSecureTextField(frame: NSRect(x: 0, y: 40, width: 340, height: 28))
                 let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
                 let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: binding ? 68 : 28))
@@ -266,7 +285,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                     secret.setAccessibilityLabel("当前站点密码")
                     area.addSubview(secret)
                 }
-                code.placeholderString = renewal ? "续期码" : (binding ? "12 位绑定码" : "6 位邮箱验证码")
+                code.placeholderString = wallet ? "当前站点密码" : (renewal ? "续期码" : (binding ? "12 位绑定码" : "6 位邮箱验证码"))
                 code.setAccessibilityLabel(code.placeholderString!)
                 area.addSubview(code)
                 dialog.accessoryView = area
@@ -384,6 +403,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
 
     private func render(_ data: PanelData) {
         rootRequest = false
+        if data.flags == 41 { accessTicket = data.value }
         let parent = data.previous ?? ""
         back.isHidden = parent.isEmpty
         back.toolTip = "返回" + parent + "  (⌘[)"

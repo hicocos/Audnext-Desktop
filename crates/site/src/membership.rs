@@ -117,6 +117,28 @@ fn valid_expiry(days: Option<u32>, end: Option<&str>) -> bool {
         _ => false,
     }
 }
+impl Preview {
+    pub(crate) fn validated(self) -> Result<Self> {
+        if self.preview_id.is_nil()
+            || !valid_expiry(self.days, self.membership_expires_at.as_deref())
+            || OffsetDateTime::parse(&self.valid_until, &Rfc3339).is_err()
+            || OffsetDateTime::parse(&self.previous_expiry, &Rfc3339).is_err()
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(self)
+    }
+}
+impl Redeemed {
+    pub(crate) fn validated(self) -> Result<Self> {
+        if !valid_expiry(self.days, self.membership_expires_at.as_deref())
+            || OffsetDateTime::parse(&self.redeemed_at, &Rfc3339).is_err()
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(self)
+    }
+}
 impl Session {
     pub async fn wallet(&mut self) -> Result<Wallet> {
         self.get("me/membership-points", &[]).await
@@ -193,14 +215,7 @@ impl Session {
             .await?,
         )
         .await?;
-        if data.preview_id.is_nil()
-            || !valid_expiry(data.days, data.membership_expires_at.as_deref())
-            || OffsetDateTime::parse(&data.valid_until, &Rfc3339).is_err()
-            || OffsetDateTime::parse(&data.previous_expiry, &Rfc3339).is_err()
-        {
-            return Err(INVALID_RESPONSE);
-        }
-        Ok(data)
+        data.validated()
     }
     pub async fn confirm_code(&mut self, preview: Uuid) -> Result<Redeemed> {
         let body = serde_json::json!({"preview_id":preview});
@@ -214,12 +229,7 @@ impl Session {
             .await?,
         )
         .await?;
-        if !valid_expiry(data.days, data.membership_expires_at.as_deref())
-            || OffsetDateTime::parse(&data.redeemed_at, &Rfc3339).is_err()
-        {
-            return Err(INVALID_RESPONSE);
-        }
-        Ok(data)
+        data.validated()
     }
 }
 #[cfg(test)]

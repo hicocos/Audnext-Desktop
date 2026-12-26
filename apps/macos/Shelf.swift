@@ -67,7 +67,7 @@ actor Shelf {
         guard ![action, key, value].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入含有无效字符")
         }
-        if reader == nil && (action == "accounts" || action == "about.start") { reader = aud_reader_new() }
+        if reader == nil && (action == "accounts" || action == "about.start" || action == "access.open") { reader = aud_reader_new() }
         let raw: UnsafePointer<CChar>?
         if let image, action == "avatar.choose" {
             guard image.isFileURL, let input = try? FileHandle(forReadingFrom: image) else {
@@ -86,7 +86,11 @@ actor Shelf {
                 raw = aud_reader_panel(reader, action, key, value, arg)
             }
         }
-        guard let data = raw else { throw failure() }
+        guard let data = raw else {
+            let problem = failure()
+            if action.hasPrefix("access.") { throw ShelfError(message: problem.message) }
+            throw problem
+        }
         var panel = try JSONDecoder().decode(PanelData.self, from: Data(String(cString: data).utf8))
         if (panel.flags == 21 || panel.flags == 22), let photo = aud_reader_avatar(reader) {
             panel.picture = copyImage(photo)

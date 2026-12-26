@@ -98,6 +98,7 @@ MainWindow::MainWindow() {
             if (reader && job.action == Action::Thumbnail && !job.proof)
                 job.proof = aud_reader_request_thumbnail(reader.get(),job.item.c_str());
             auto result = execute(reader.get(), shelf.get(), job);
+            if (job.action == Action::Panel && job.operation == "access.cancel") continue;
             if (result.imagePending) {
                 // Yield to transport and navigation while the authorized GET
                 // is in flight. A newer page supersedes all its thumbnails.
@@ -231,7 +232,8 @@ MainWindow::MainWindow() {
         AccountBox().Text(L"fixture-reader");
         PasswordInput().Password(L"fixture-password");
         RememberLogin().IsChecked(rememberTest_);
-        login();
+        if (downloadSmoke_) openAccess();
+        else login();
     } else {
         busy_ = true;
         showLogin(L"正在检查自动登录…");
@@ -300,6 +302,7 @@ void MainWindow::connect(uint64_t grant) {
     OfflineButton().IsEnabled(false);
     DemoButton().IsEnabled(false);
     StartHelp().IsEnabled(false);
+    AccountAccess().IsEnabled(false);
     LoginStatus().Text(L"正在连接站点…");
     enqueue(std::move(job));
 }
@@ -350,6 +353,7 @@ void MainWindow::showLogin(hstring const& message) {
     OfflineButton().IsEnabled(!busy_);
     DemoButton().IsEnabled(!busy_);
     StartHelp().IsEnabled(!busy_);
+    AccountAccess().IsEnabled(!busy_);
     switching_ = false;
 }
 
@@ -533,7 +537,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (job.item.find('\0')!=std::string::npos || job.query.find('\0')!=std::string::npos)
             result.error="输入包含无效字符";
         else result = executePanel(reader, job);
-        if (job.operation=="account.password" || job.operation=="account.telegram.bind" || job.operation=="account.email.verify" || job.operation=="points.preview" || job.operation=="export.save" || job.operation.ends_with(".verified")) {
+        if (job.operation.starts_with("access.") || job.operation=="account.password" || job.operation=="account.telegram.bind" || job.operation=="account.email.verify" || job.operation=="points.preview" || job.operation=="export.save" || job.operation.ends_with(".verified")) {
             SecureZeroMemory(job.item.data(),job.item.size());
             SecureZeroMemory(job.query.data(),job.query.size());
             job.item.clear();
@@ -1052,6 +1056,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         }
     }
     if (name == L"login") openOffline();
+    else if (name == L"access") {
+        closeLibrary();
+        PasswordInput().Password(L"fixture-password");
+        login();
+    }
     else if (name == L"home") requestPanel("inbox");
     else if (name == L"inbox") requestPanel("tools");
     else if (name == L"tools") requestPanel("account");

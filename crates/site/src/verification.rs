@@ -94,7 +94,7 @@ impl Site {
     }
 
     pub async fn verification(&self, scene: &str) -> Result<Value> {
-        if !matches!(scene, "login" | "avatar" | "checkin") {
+        if !matches!(scene, "login" | "avatar" | "checkin" | "recover") {
             return Err(CONFIG);
         }
         let site: Rules = read(

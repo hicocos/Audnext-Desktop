@@ -115,7 +115,9 @@ private:
     void requestPanel(std::string operation, std::string key={}, std::string value={}, int64_t arg=0);
     void displayPanel(Request const& job, Result const& result);
     static Result executePanel(AudReader* reader, Request const& job);
-    winrt::fire_and_forget confirmLAN(bool reconnect);
+    winrt::fire_and_forget confirmLAN(bool reconnect, bool accountAccess = false);
+    void openAccess();
+    int64_t accessTicket_{};
     winrt::fire_and_forget chooseAccount(PanelData data);
     winrt::event_token networkToken_{};
     uint64_t lanGrant_{};

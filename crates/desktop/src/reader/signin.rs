@@ -33,6 +33,7 @@ pub(crate) fn widget(config: serde_json::Value) -> Result<CString> {
 }
 impl Reader {
     pub fn cancel_login(&mut self) {
+        self.access = None;
         self.attempt = None;
     }
     pub fn prompt(&self) -> Option<&std::ffi::CStr> {
@@ -127,6 +128,9 @@ impl Reader {
                 a.prompt = widget(options)?;
                 self.attempt = Some(a);
                 return Ok(3);
+            }
+            Err("账号服务期已满") => {
+                return Err("账号已到期。请点「续期与找回」，使用积分或续期码续期。");
             }
             Err(e) => return Err(e),
             Ok(s) => s,

@@ -99,6 +99,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let notice = NSTextField(wrappingLabelWithString: "")
     private lazy var signIn = NSButton(title: "登录站点", target: self, action: #selector(login))
     private lazy var local = NSButton(title: "离线书架", target: self, action: #selector(openOffline))
+    private lazy var accountAccess = NSButton(title: "续期与找回", target: self, action: #selector(recoverAccount))
     private lazy var startHelp = NSButton(title: "使用帮助", target: self, action: #selector(openGuide))
     private lazy var sample = NSButton(title: "浏览示例书架", target: self, action: #selector(openDemo))
     private let heading = NSTextField(labelWithString: "")
@@ -248,7 +249,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             user.stringValue = "fixture-reader"
             password.stringValue = "fixture-password"
             if rememberTest { remember.state = .on }
-            signIn.performClick(nil)
+            if verifyDownload {
+                password.stringValue = ""
+                Task {
+                    do {
+                        try await libraryTools.previewAccess(window, address: site.stringValue, username: user.stringValue)
+                        password.stringValue = "fixture-password"
+                        signIn.performClick(nil)
+                    } catch { exit(96) }
+                }
+            } else { signIn.performClick(nil) }
         } else if !demo {
             restoreLogin()
         }
@@ -442,7 +452,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sample.contentTintColor = .controlAccentColor
         startHelp.isBordered = false
         startHelp.contentTintColor = .controlAccentColor
-        let more = NSStackView(views: [sample, startHelp, forget])
+        accountAccess.isBordered = false
+        accountAccess.contentTintColor = .controlAccentColor
+        accountAccess.toolTip = "填写站点和账号后，可用积分或续期码续期，也可用恢复码重置密码"
+        let more = NSStackView(views: [sample, accountAccess, startHelp, forget])
         form.addArrangedSubview(more)
         saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
         let card = NSBox()
@@ -765,7 +778,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func busyLogin(_ value: Bool) {
         transitioning = value
-        for control: NSControl in [signIn, local, sample, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
+        for control: NSControl in [signIn, local, sample, accountAccess, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
@@ -841,6 +854,28 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 forget.isHidden = false
             }
         }
+    }
+
+    @objc private func recoverAccount() {
+        guard !transitioning, !loginView.isHidden, window.attachedSheet == nil else { return }
+        let address = site.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let username = user.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, !username.isEmpty else {
+            notice.stringValue = "请先填写站点地址和账号"
+            window.makeFirstResponder(address.isEmpty ? site : user)
+            return
+        }
+        var network: UInt64 = 0
+        if address.hasPrefix("http://") {
+            if let saved = lanConsent, saved.0 == address, saved.1 == aud_network_generation() { network = saved.1 }
+            else { network = confirmLAN(address) }
+            guard network > 0 else { return }
+            lanConsent = (address, network)
+            remember.state = .off
+        }
+        password.stringValue = ""
+        notice.stringValue = "请使用当前密码登录"
+        libraryTools.show(window, action: "access.open", key: address, value: username, arg: Int64(network))
     }
 
     @objc private func login() {

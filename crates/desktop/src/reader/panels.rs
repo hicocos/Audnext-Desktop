@@ -186,6 +186,7 @@ impl Reader {
             return Err("输入过长");
         }
         let p = match action {
+            op if op.starts_with("access.") => self.access_panel(op, key, value, arg)?,
             op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,
             "order.start" => self.start_order(key, arg)?,
             "order.current" | "order.page" | "order.select" => {
