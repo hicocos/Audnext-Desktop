@@ -1,9 +1,10 @@
 import Foundation
 
 struct Book: Sendable {
-    let id: UInt32
+    let id: String
     let title: String
-    let author: String
+    let subtitle: String
+    let favorite: Bool?
 }
 
 struct BookPage: Sendable {
@@ -11,54 +12,100 @@ struct BookPage: Sendable {
     let hasNext: Bool
 }
 
-enum ShelfError: Error {
-    case unavailable, searchFailed, invalidRecord, unexpectedPage
+struct ShelfError: Error {
+    let message: String
+    var signedOut = false
 }
 
-// The Rust handle never leaves this actor. Copy borrowed UTF-8 strings before
-// releasing each page so the window can outlive any individual query.
+// Both Rust handles stay on this actor. Copy every borrowed string before
+// releasing the page or starting the next network operation.
 actor Shelf {
     static let pageSize: UInt32 = 100
     static let bookCount: UInt32 = 100_000
-    private var handle: OpaquePointer?
+    private var demo: OpaquePointer?
+    private var reader: OpaquePointer?
 
     deinit {
-        if let handle { aud_shelf_free(handle) }
+        aud_shelf_free(demo)
+        aud_reader_free(reader)
     }
 
-    func page(_ query: String, offset: UInt32 = 0) throws -> BookPage {
-        try Task.checkCancellation()
-        if handle == nil { handle = aud_shelf_demo(Self.bookCount) }
-        guard let handle else { throw ShelfError.unavailable }
-        try Task.checkCancellation()
-        // One extra result determines whether another page exists, without COUNT(*).
-        guard let page = query.withCString({ aud_search(handle, $0, offset, Self.pageSize + 1) })
-        else { throw ShelfError.searchFailed }
-        defer { aud_page_free(page) }
+    private func failure() -> ShelfError {
+        ShelfError(message: String(cString: aud_reader_error(reader)), signedOut: aud_reader_active(reader) == 0)
+    }
 
-        let count = aud_page_len(page)
-        let books = try (0..<min(count, Self.pageSize)).map { index -> Book in
-            guard let title = aud_page_title(page, index),
-                  let author = aud_page_author(page, index) else { throw ShelfError.invalidRecord }
-            return Book(id: aud_page_id(page, index), title: String(cString: title), author: String(cString: author))
+    func login(_ site: String, _ user: String, _ password: String) throws {
+        guard ![site, user, password].contains(where: { $0.utf8.contains(0) }) else {
+            throw ShelfError(message: "输入包含无效字符", signedOut: true)
         }
-        return BookPage(books: books, hasNext: count > Self.pageSize)
+        if reader == nil { reader = aud_reader_new() }
+        guard let reader, aud_reader_login(reader, site, user, password) == 1 else { throw failure() }
+    }
+
+    func logout() throws {
+        aud_shelf_free(demo)
+        demo = nil
+        guard let client = reader else { return }
+        defer {
+            aud_reader_free(client)
+            reader = nil
+        }
+        if aud_reader_logout(client) == 0 { throw failure() }
+    }
+
+    func favorite(_ id: String, enabled: Bool) throws {
+        guard aud_reader_favorite(reader, id, enabled ? 1 : 0) == 1 else { throw failure() }
+    }
+
+    func page(_ query: String, index: UInt32 = 0, section: UInt32? = nil) throws -> BookPage {
+        try Task.checkCancellation()
+        guard !query.utf8.contains(0) else { throw ShelfError(message: "搜索文字包含无效字符") }
+        let page: OpaquePointer
+        if let section {
+            guard let result = aud_reader_page(reader, section, query, index) else { throw failure() }
+            page = result
+        } else {
+            if demo == nil { demo = aud_shelf_demo(Self.bookCount) }
+            try Task.checkCancellation()
+            guard let demo, let result = aud_search(demo, query, index * Self.pageSize, Self.pageSize + 1)
+            else { throw ShelfError(message: "无法读取示例书架") }
+            page = result
+        }
+        defer { aud_page_free(page) }
+        let count = aud_page_len(page)
+        let books = try (0..<min(count, Self.pageSize)).map { row -> Book in
+            guard let title = aud_page_title(page, row), let author = aud_page_author(page, row)
+            else { throw ShelfError(message: "书目信息不完整") }
+            let id: String
+            if let uuid = aud_page_item_id(page, row) {
+                id = String(cString: uuid)
+            } else {
+                guard section == nil else { throw ShelfError(message: "书目编号无效") }
+                id = String(aud_page_id(page, row))
+            }
+            let state = aud_page_favorite(page, row)
+            return Book(id: id, title: String(cString: title), subtitle: String(cString: author),
+                        favorite: state < 0 ? nil : state == 1)
+        }
+        let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
+        return BookPage(books: books, hasNext: more)
     }
 }
 
 func smokeTest() async throws {
     let shelf = Shelf()
     let first = try await shelf.page("")
-    let second = try await shelf.page("", offset: Shelf.pageSize)
-    let last = try await shelf.page("", offset: Shelf.bookCount - Shelf.pageSize)
+    let second = try await shelf.page("", index: 1)
+    let last = try await shelf.page("", index: Shelf.bookCount / Shelf.pageSize - 1)
     let missing = try await shelf.page("zzzznevermatcheszzzz")
+    let found = try await shelf.page("森林")
     guard first.hasNext, first.books.count == Int(Shelf.pageSize),
-          let book = first.books.first, !book.title.isEmpty, !book.author.isEmpty,
+          let book = first.books.first, !book.title.isEmpty, !book.subtitle.isEmpty,
           let next = second.books.first, next.id != book.id,
           !last.hasNext, last.books.count == Int(Shelf.pageSize),
-          missing.books.isEmpty, !missing.hasNext else { throw ShelfError.unexpectedPage }
-
-    let found = try await shelf.page("森林")
-    guard found.books.contains(where: { $0.id == book.id }) else { throw ShelfError.unexpectedPage }
+          missing.books.isEmpty, !missing.hasNext,
+          found.books.contains(where: { $0.id == book.id }) else {
+        throw ShelfError(message: "示例分页或检索失败")
+    }
     print("Swift → Rust shelf smoke passed (100,000 records)")
 }

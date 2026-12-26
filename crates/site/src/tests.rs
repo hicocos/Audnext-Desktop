@@ -148,7 +148,9 @@ async fn probe(fail_items: bool) -> Result<Report> {
                 );
                 (
                     "200 OK",
-                    format!(r#"{{"transport":"web","device":{{"device_id":"{DEVICE}"}}}}"#),
+                    format!(
+                        r#"{{"transport":"web","user_id":"10000000-0000-4000-8000-000000000063","access_expires_at":"2090-01-01T00:00:00Z","refresh_expires_at":"2090-01-15T00:00:00Z","device":{{"device_id":"{DEVICE}"}}}}"#
+                    ),
                 )
             } else {
                 assert!(body.is_empty());

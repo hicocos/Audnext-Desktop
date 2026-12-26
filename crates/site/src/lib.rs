@@ -1,10 +1,14 @@
-//! Short-lived HTTPS probe of the same Web session used by Audnext for Android.
+//! HTTPS site sessions shared by both native clients and the diagnostic CLI.
+mod books;
+mod session;
+pub use books::{Book, Books, Section};
 use cookie::{Cookie, time::OffsetDateTime};
 use reqwest::{
     Client, Response, StatusCode, Url,
     header::{COOKIE, HeaderMap, HeaderValue, ORIGIN, SET_COOKIE},
 };
 use serde::{Deserialize, de::DeserializeOwned};
+pub use session::Session;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -14,25 +18,14 @@ const BAD_SESSION: &str = "站点返回的会话不匹配";
 const NETWORK: &str = "HTTPS 请求失败，请检查站点地址、证书和网络";
 const INVALID_RESPONSE: &str = "站点返回的数据不符合协议";
 const INVALID_ORIGIN: &str = "请输入 HTTPS 站点源地址，仅含协议、主机和可选端口";
-type Result<T> = std::result::Result<T, &'static str>;
+pub type Result<T> = std::result::Result<T, &'static str>;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Rules {
     pub setup_required: bool,
     pub maintenance: bool,
     pub web_playback: bool,
     pub web_download: Option<bool>,
-}
-
-#[derive(Deserialize)]
-struct Identity {
-    transport: String,
-    device: Device,
-}
-
-#[derive(Deserialize)]
-struct Device {
-    device_id: Uuid,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +56,7 @@ pub struct Report {
     pub first_book: Option<Permissions>,
 }
 
+#[derive(Clone)]
 pub struct Site {
     origin: String,
     http: Client,
@@ -133,37 +127,53 @@ async fn read<T: DeserializeOwned>(mut response: Response) -> Result<T> {
     serde_json::from_slice(&data).map_err(|_| INVALID_RESPONSE)
 }
 
-async fn send(request: reqwest::RequestBuilder) -> Result<Response> {
+const NEED_LOGIN: &str = "登录已失效，请重新登录";
+pub const DEVICE_CONFLICT: &str = "已登记的设备不可用，请再次登录以登记新设备";
+const LOGOUT_FAILED: &str = "未能确认站点退出，已清除本机登录信息，请检查站点会话";
+
+async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
     #[derive(Deserialize)]
     struct Problem {
         code: String,
+        details: Option<Details>,
     }
-    let response = request.send().await.map_err(|_| NETWORK)?;
+    #[derive(Deserialize)]
+    struct Details {
+        reason: Option<String>,
+    }
     let status = response.status();
-    if status == StatusCode::OK {
+    if status == expected {
         return Ok(response);
     }
     if status.is_redirection() {
         return Err("站点要求重定向，请直接使用最终的 HTTPS 源地址");
     }
-    Err(
-        match read::<Problem>(response)
-            .await
-            .ok()
-            .as_ref()
-            .map(|p| p.code.as_str())
-        {
-            Some("GEETEST_REQUIRED") => "站点要求完成极验，当前探测工具不支持",
-            Some("TELEGRAM_BINDING_REQUIRED" | "TELEGRAM_COMMUNITY_REQUIRED") => {
-                "请先在网页完成 Telegram 验证"
-            }
-            Some("MEMBERSHIP_EXPIRED") => "账号服务期已满",
-            _ if status == StatusCode::UNAUTHORIZED => "凭据无效或已过期",
-            _ if status == StatusCode::FORBIDDEN => "站点拒绝访问",
-            _ if status == StatusCode::TOO_MANY_REQUESTS => "请求过于频繁，请稍后再试",
-            _ => "站点请求未成功，请核对站点和设备信息",
-        },
-    )
+    let problem = read::<Problem>(response).await.ok();
+    let reason = problem
+        .as_ref()
+        .and_then(|p| p.details.as_ref())
+        .and_then(|d| d.reason.as_deref());
+    Err(match problem.as_ref().map(|p| p.code.as_str()) {
+        Some("GEETEST_REQUIRED" | "GEETEST_FAILED") => "站点要求极验，桌面端暂不支持该验证",
+        Some("TELEGRAM_BINDING_REQUIRED" | "TELEGRAM_COMMUNITY_REQUIRED") => {
+            "请先在网页完成 Telegram 验证"
+        }
+        Some("MEMBERSHIP_EXPIRED") => "账号服务期已满",
+        Some("QUOTA_EXCEEDED") if reason == Some("devices") => {
+            "设备名额已满，请在站点管理已登记的设备"
+        }
+        Some("STATE_CONFLICT") if status == StatusCode::CONFLICT => DEVICE_CONFLICT,
+        _ if status == StatusCode::UNAUTHORIZED => NEED_LOGIN,
+        _ if status == StatusCode::FORBIDDEN => "站点拒绝访问",
+        _ if status == StatusCode::TOO_MANY_REQUESTS => "请求过于频繁，请稍后再试",
+        _ if status == StatusCode::BAD_REQUEST => "查询无效或分页已变更，请从首页重试",
+        _ if status.is_server_error() => "站点暂时不可用，请稍后重试",
+        _ => "站点请求未成功，请核对站点和设备信息",
+    })
+}
+
+async fn send(request: reqwest::RequestBuilder) -> Result<Response> {
+    checked(request.send().await.map_err(|_| NETWORK)?, StatusCode::OK).await
 }
 
 impl Site {
@@ -184,72 +194,24 @@ impl Site {
         })
     }
 
-    /// Reuses an existing device. A valid access cookie is used to attempt
-    /// logout even if the remaining login response or a later read fails.
-    pub async fn inspect(&self, username: &str, password: &str, device_id: Uuid) -> Result<Report> {
-        if self.rules.setup_required || self.rules.maintenance {
-            return Err("站点正在初始化或维护");
-        }
-        let response = send(
-            self.http
-                .post(format!("{}/api/v1/auth/login", self.origin))
-                .header(ORIGIN, &self.origin)
-                .json(&serde_json::json!({
-                    "transport": "web",
-                    "device_name": "Audnext Desktop",
-                    "device_id": device_id,
-                    "username": username,
-                    "password": password
-                })),
-        )
-        .await?;
-        let access = credential(response.headers(), ACCESS, "/api/v1")?;
-        let result = self.books(response, device_id, &access).await;
-        let logout = self
-            .http
-            .post(format!("{}/api/v1/auth/logout", self.origin))
-            .header(ORIGIN, &self.origin)
-            .header(COOKIE, access)
-            .send()
-            .await;
-        if !logout.is_ok_and(|r| r.status() == StatusCode::NO_CONTENT) {
-            return Err("未能确认退出，请在站点检查测试设备会话");
-        }
-        result
+    pub fn origin(&self) -> &str {
+        &self.origin
     }
 
-    async fn books(
-        &self,
-        response: Response,
-        device_id: Uuid,
-        access: &HeaderValue,
-    ) -> Result<Report> {
-        // There is no cookie jar or automatic refresh in this one-shot client.
-        credential(response.headers(), REFRESH, "/api/v1/auth/refresh")?;
-        let identity: Identity = read(response).await?;
-        if identity.transport != "web" || identity.device.device_id != device_id {
-            return Err(BAD_SESSION);
-        }
-        let items = format!("{}/api/v1/items", self.origin);
-        let page: Page = read(
-            send(
-                self.http
-                    .get(format!("{items}?limit=20&has_audio=true"))
-                    .header(COOKIE, access),
-            )
-            .await?,
-        )
-        .await?;
+    /// The original one-shot CLI keeps requiring an explicitly registered device.
+    pub async fn inspect(&self, username: &str, password: &str, device_id: Uuid) -> Result<Report> {
+        let mut session = self.login(username, password, Some(device_id)).await?;
+        let result = session.inspect().await;
+        session.logout().await?;
+        result
+    }
+}
+
+impl Session {
+    async fn inspect(&mut self) -> Result<Report> {
+        let page: Page = self.get("items?limit=20&has_audio=true", &[]).await?;
         let first_book = if let Some(first) = page.items.first() {
-            let detail: Detail = read(
-                send(
-                    self.http
-                        .get(format!("{items}/{}", first.item_id))
-                        .header(COOKIE, access),
-                )
-                .await?,
-            )
-            .await?;
+            let detail: Detail = self.get(&format!("items/{}", first.item_id), &[]).await?;
             if detail.item_id != first.item_id {
                 return Err(INVALID_RESPONSE);
             }

@@ -5,42 +5,94 @@
 #endif
 
 namespace winrt::Audnext::implementation {
+using Microsoft::UI::Xaml::Visibility;
+
 MainWindow::MainWindow() {
     InitializeComponent();
-    smoke_ = std::wstring_view(GetCommandLineW()).ends_with(L" --smoke");
+    auto command = std::wstring_view(GetCommandLineW());
+    smoke_ = command.ends_with(L" --smoke");
+    siteSmoke_ = command.ends_with(L" --site-smoke");
 
-    // Coalesce typing while the in-memory shelf is being indexed. Only this
-    // worker owns Rust handles, including all page and shelf destruction.
+    // One worker owns the reader, its refresh state, and every Rust page.
+    // Only searches can supersede a queued search. Writes lock the controls.
     worker_ = std::jthread([this, weak = get_weak(), ui = BookList().DispatcherQueue()](std::stop_token stop) {
         winrt::init_apartment();
-        std::unique_ptr<AudShelf, decltype(&aud_shelf_free)> shelf{aud_shelf_demo(100000), aud_shelf_free};
+        std::unique_ptr<AudShelf, decltype(&aud_shelf_free)> shelf{nullptr, aud_shelf_free};
+        std::unique_ptr<AudReader, decltype(&aud_reader_free)> reader{nullptr, aud_reader_free};
         while (!stop.stop_requested()) {
             std::unique_lock lock{mutex_};
             if (!changed_.wait(lock, stop, [this] { return pending_.has_value(); })) break;
             auto job = std::move(*pending_);
             pending_.reset();
+            if (job.editing && !job.demo &&
+                changed_.wait_for(lock, stop, std::chrono::milliseconds(300),
+                                  [this] { return pending_.has_value(); })) continue;
             lock.unlock();
-
-            auto result = search(shelf.get(), job);
+            if (stop.stop_requested()) break;
+            if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
+            if (job.action == Action::Login && !reader) reader.reset(aud_reader_new());
+            auto result = execute(reader.get(), shelf.get(), job);
+            if (job.action == Action::Logout || result.signedOut) {
+                shelf.reset();
+                reader.reset();
+            }
             if (!ui.TryEnqueue([weak, job = std::move(job), result = std::move(result)] {
                 if (auto window = weak.get()) window->display(job, result);
             })) break;
         }
+        reader.reset();
+        shelf.reset();
         winrt::uninit_apartment();
     });
 
-    SearchBox().TextChanged([this](auto&&, auto&&) { request(0); });
-    Previous().Click([this](auto&&, auto&&) { if (offset_ >= pageSize) request(offset_ - pageSize); });
-    Next().Click([this](auto&&, auto&&) { request(offset_ + pageSize); });
-    if (smoke_) SearchBox().Text(L"森林");
-    request(0);
+    SignIn().Click([this](auto&&, auto&&) { login(); });
+    PasswordInput().KeyDown([this](auto&&, auto&& args) {
+        if (args.Key() == Windows::System::VirtualKey::Enter) {
+            args.Handled(true);
+            login();
+        }
+    });
+    DemoButton().Click([this](auto&&, auto&&) { openBrowser(true); });
+    SignOut().Click([this](auto&&, auto&&) { logout(); });
+    Sections().SelectionChanged([this](auto&&, auto&&) {
+        if (switching_ || busy_ || demo_ || BrowserView().Visibility() != Visibility::Visible) return;
+        switching_ = true;
+        SearchBox().Text(L"");
+        switching_ = false;
+        request(0);
+    });
+    SearchBox().TextChanged([this](auto&&, auto&&) {
+        if (switching_ || busy_ || BrowserView().Visibility() != Visibility::Visible) return;
+        if (!demo_ && Sections().SelectedIndex() != AUD_CATALOG) {
+            if (SearchBox().Text().empty()) return;
+            switching_ = true;
+            Sections().SelectedIndex(AUD_CATALOG);
+            switching_ = false;
+        }
+        request(0, true);
+    });
+    BookList().SelectionChanged([this](auto&&, auto&&) { selectionChanged(); });
+    FavoriteButton().Click([this](auto&&, auto&&) { favorite(); });
+    Previous().Click([this](auto&&, auto&&) { if (index_ > 0) request(index_ - 1); });
+    Next().Click([this](auto&&, auto&&) { request(index_ + 1); });
+    ReloadButton().Click([this](auto&&, auto&&) { request(0); });
+    if (smoke_) {
+        openBrowser(true);
+    } else if (siteSmoke_) {
+        wchar_t port[6]{};
+        auto length = GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", port, 6);
+        if (!length || length > 5 || std::wstring_view(port).find_first_not_of(L"0123456789") != std::wstring_view::npos) {
+            ExitProcess(2);
+        }
+        SiteBox().Text(std::wstring(L"https://127.0.0.1:") + port);
+        AccountBox().Text(L"fixture-reader");
+        PasswordInput().Password(L"fixture-password");
+        login();
+    }
 }
 
-void MainWindow::request(uint32_t offset) {
-    Previous().IsEnabled(false);
-    Next().IsEnabled(false);
-    if (serial_ != 0) Status().Text(L"正在检索…");
-    Request job{++serial_, winrt::to_string(SearchBox().Text()), offset};
+void MainWindow::enqueue(Request job) {
+    job.serial = ++serial_;
     {
         std::lock_guard lock{mutex_};
         pending_ = std::move(job);
@@ -48,47 +100,259 @@ void MainWindow::request(uint32_t offset) {
     changed_.notify_one();
 }
 
-MainWindow::Result MainWindow::search(AudShelf* shelf, Request const& job) {
+void MainWindow::login() {
+    if (busy_) return;
+    Request job;
+    job.action = Action::Login;
+    job.site = winrt::to_string(SiteBox().Text());
+    job.user = winrt::to_string(AccountBox().Text());
+    job.password = winrt::to_string(PasswordInput().Password());
+    PasswordInput().Password(L"");
+    if (job.site.empty() || job.user.empty() || job.password.empty() ||
+        job.site.find('\0') != std::string::npos || job.user.find('\0') != std::string::npos || job.password.find('\0') != std::string::npos) {
+        showLogin(L"请填写有效的站点地址、账号和密码");
+        return;
+    }
+    busy_ = true;
+    SiteBox().IsEnabled(false);
+    AccountBox().IsEnabled(false);
+    PasswordInput().IsEnabled(false);
+    SignIn().IsEnabled(false);
+    DemoButton().IsEnabled(false);
+    LoginStatus().Text(L"正在连接站点…");
+    enqueue(std::move(job));
+}
+
+void MainWindow::showLogin(hstring const& message) {
+    switching_ = true;
+    BrowserView().Visibility(Visibility::Collapsed);
+    LoginView().Visibility(Visibility::Visible);
+    clearPage();
+    AccountLabel().Text(L"");
+    SearchBox().Text(L"");
+    PasswordInput().Password(L"");
+    LoginStatus().Text(message);
+    SiteBox().IsEnabled(!busy_);
+    AccountBox().IsEnabled(!busy_);
+    PasswordInput().IsEnabled(!busy_);
+    SignIn().IsEnabled(!busy_);
+    DemoButton().IsEnabled(!busy_);
+    switching_ = false;
+}
+
+void MainWindow::logout() {
+    if (busy_) return;
+    busy_ = true;
+    showLogin(L"正在退出…");
+    Request job;
+    job.action = Action::Logout;
+    enqueue(std::move(job));
+}
+
+void MainWindow::openBrowser(bool demo) {
+    switching_ = true;
+    demo_ = demo;
+    busy_ = false;
+    LoginView().Visibility(Visibility::Collapsed);
+    BrowserView().Visibility(Visibility::Visible);
+    Heading().Text(demo ? L"示例书架" : L"我的书架");
+    if (demo) AccountLabel().Text(L"10 万本模拟书目 · 本地索引");
+    else AccountLabel().Text(AccountBox().Text() + L"  ·  " + SiteBox().Text());
+    PasswordInput().Password(L"");
+    AccountBox().Text(L"");
+    SignOut().Content(winrt::box_value(hstring(demo ? L"返回登录" : L"退出登录")));
+    Sections().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
+    Sections().SelectedIndex(0);
+    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : L"搜索全站书库");
+    SearchBox().Text(smoke_ ? L"森林" : L"");
+    switching_ = false;
+    request(0);
+}
+
+void MainWindow::clearPage() {
+    rows_.clear();
+    BookList().ItemsSource(nullptr);
+    Previous().IsEnabled(false);
+    Next().IsEnabled(false);
+    FavoriteButton().Visibility(Visibility::Collapsed);
+    ReloadButton().IsEnabled(false);
+    Status().Text(L"");
+}
+
+void MainWindow::request(uint32_t index, bool editing) {
+    if (busy_) return;
+    clearPage();
+    Request job;
+    job.demo = demo_;
+    job.section = static_cast<uint32_t>(Sections().SelectedIndex());
+    job.index = index;
+    job.query = winrt::to_string(SearchBox().Text());
+    job.editing = editing;
+    Status().Text(L"正在读取书架…");
+    enqueue(std::move(job));
+}
+
+void MainWindow::selectionChanged() {
+    auto i = BookList().SelectedIndex();
+    if (i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) {
+        FavoriteButton().Visibility(Visibility::Collapsed);
+        return;
+    }
+    FavoriteButton().Content(winrt::box_value(hstring(rows_[i].favorite ? L"取消收藏" : L"加入收藏")));
+    FavoriteButton().Visibility(Visibility::Visible);
+}
+
+void MainWindow::favorite() {
+    auto i = BookList().SelectedIndex();
+    if (busy_ || i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) return;
+    Request job;
+    job.action = Action::Favorite;
+    job.item = rows_[i].id;
+    job.save = !rows_[i].favorite;
+    job.section = static_cast<uint32_t>(Sections().SelectedIndex());
+    job.index = job.section == AUD_SHELF ? 0 : index_;
+    job.query = winrt::to_string(SearchBox().Text());
+    busy_ = true;
+    Sections().IsEnabled(false);
+    SignOut().IsEnabled(false);
+    SearchBox().IsEnabled(false);
+    clearPage();
+    Status().Text(L"正在更新收藏…");
+    enqueue(std::move(job));
+}
+
+MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Request& job) {
     Result result;
+    auto fail = [&]() {
+        result.error = aud_reader_error(reader);
+        result.signedOut = !aud_reader_active(reader);
+    };
+    if (job.action == Action::Login) {
+        auto ok = aud_reader_login(reader, job.site.c_str(), job.user.c_str(), job.password.c_str());
+        SecureZeroMemory(job.password.data(), job.password.size());
+        job.password.clear();
+        job.user.clear();
+        job.site.clear();
+        if (!ok) fail();
+        return result;
+    }
+    if (job.action == Action::Logout) {
+        if (reader && !aud_reader_logout(reader)) fail();
+        return result;
+    }
+    if (job.action == Action::Favorite && !aud_reader_favorite(reader, job.item.c_str(), job.save)) {
+        fail();
+        return result;
+    }
     std::unique_ptr<AudPage, decltype(&aud_page_free)> page{
-        shelf ? aud_search(shelf, job.query.c_str(), job.offset, pageSize + 1) : nullptr,
+        job.demo ? aud_search(shelf, job.query.c_str(), job.index * pageSize, pageSize + 1)
+                 : aud_reader_page(reader, job.section, job.query.c_str(), job.index),
         aud_page_free};
     if (!page) {
-        result.failed = true;
+        if (job.demo) result.error = "无法读取示例书架";
+        else fail();
         return result;
     }
     auto count = aud_page_len(page.get());
-    result.more = count > pageSize;
+    result.more = job.demo ? count > pageSize : aud_page_has_next(page.get()) != 0;
     for (uint32_t i = 0; i < count && i < pageSize; ++i) {
-        result.rows.push_back(std::string(aud_page_title(page.get(), i)) + "\n" +
-                              aud_page_author(page.get(), i));
+        auto id = aud_page_item_id(page.get(), i);
+        result.rows.push_back({id ? id : "", aud_page_title(page.get(), i),
+                               aud_page_author(page.get(), i), aud_page_favorite(page.get(), i)});
     }
     return result;
 }
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
-
-    offset_ = job.offset;
+    busy_ = false;
+    if (job.action == Action::Favorite) {
+        Sections().IsEnabled(true);
+        SignOut().IsEnabled(true);
+        SearchBox().IsEnabled(true);
+    }
+    if ((smoke_ || siteSmoke_) && !result.error.empty()) ExitProcess(10 + checkStep_);
+    if (job.action == Action::Logout) {
+        showLogin(result.error.empty() ? hstring(L"已退出登录") : winrt::to_hstring(result.error));
+        if (siteSmoke_) {
+            if (checkStep_ != 7 || !rows_.empty() || !PasswordInput().Password().empty() ||
+                BrowserView().Visibility() != Visibility::Collapsed) ExitProcess(20);
+            Close();
+        }
+        return;
+    }
+    if (result.signedOut) {
+        showLogin(winrt::to_hstring(result.error));
+        return;
+    }
+    if (job.action == Action::Login) {
+        openBrowser(false);
+        return;
+    }
+    ReloadButton().IsEnabled(true);
+    if (!result.error.empty()) {
+        Status().Text(winrt::to_hstring(result.error));
+        return;
+    }
+    rows_ = result.rows;
+    index_ = job.index;
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
-    for (auto const& row : result.rows) items.Append(winrt::box_value(winrt::to_hstring(row)));
+    for (auto const& row : rows_) {
+        items.Append(winrt::box_value(winrt::to_hstring(row.title + "\n" + row.subtitle)));
+    }
     BookList().ItemsSource(items);
-    if (!result.rows.empty()) BookList().ScrollIntoView(items.GetAt(0));
-    Previous().IsEnabled(offset_ > 0);
+    if (!rows_.empty()) BookList().ScrollIntoView(items.GetAt(0));
+    Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
-
-    if (result.failed) {
-        Status().Text(L"无法读取演示书架");
-    } else if (result.rows.empty()) {
-        Status().Text(L"未找到匹配的书目");
+    if (rows_.empty()) {
+        Status().Text(!demo_ && job.section == AUD_SHELF ? L"暂无收藏，去书库找本书吧" :
+                      !demo_ && job.section == AUD_LISTENING ? L"暂无在听记录" : L"未找到符合条件的书目");
     } else {
-        Status().Text(L"第 " + std::to_wstring(offset_ + 1) + L" – " +
-                      std::to_wstring(offset_ + result.rows.size()) + L" 本");
+        Status().Text(L"第 " + std::to_wstring(index_ + 1) + L" 页 · 本页 " +
+                      std::to_wstring(rows_.size()) + L" 本");
     }
     if (smoke_) {
-        bool ok = !result.failed && BookList().Items().Size() > 0 && job.query == "森林";
-        if (!ok) ExitProcess(2);
+        if (BookList().Items().Size() != pageSize || job.query != "森林" ||
+            rows_.front().title.find("森林") == std::string::npos) ExitProcess(2);
         Close();
+    } else if (siteSmoke_) {
+        checkOnline();
+    }
+}
+
+void MainWindow::checkOnline() {
+    if (BookList().Items().Size() != 1 || rows_.size() != 1) ExitProcess(30 + checkStep_);
+    switch (checkStep_++) {
+    case 0:
+        if (rows_[0].favorite != 1) ExitProcess(40);
+        Sections().SelectedIndex(AUD_LISTENING);
+        break;
+    case 1:
+        if (rows_[0].subtitle != "已听 25%") ExitProcess(41);
+        Sections().SelectedIndex(AUD_CATALOG);
+        break;
+    case 2:
+        if (rows_[0].favorite != 0) ExitProcess(42);
+        BookList().SelectedIndex(0);
+        favorite();
+        break;
+    case 3:
+        if (rows_[0].favorite != 1) ExitProcess(43);
+        SearchBox().Text(L"森林");
+        break;
+    case 4:
+        if (!Next().IsEnabled() || rows_[0].title != "森林来信") ExitProcess(44);
+        request(1);
+        break;
+    case 5:
+        if (!Previous().IsEnabled() || Next().IsEnabled() || rows_[0].title != "森林回声") ExitProcess(45);
+        request(0);
+        break;
+    case 6:
+        if (Previous().IsEnabled() || rows_[0].title != "森林来信") ExitProcess(46);
+        logout();
+        break;
+    default: ExitProcess(47);
     }
 }
 }

@@ -28,3 +28,6 @@
 #include <thread>
 #include <vector>
 #include <audnext.h>
+#include <chrono>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Windows.System.h>

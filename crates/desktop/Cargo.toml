@@ -10,3 +10,7 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+audnext-site = { path = "../site" }
+tokio = { version = "1", features = ["rt", "time"] }
+ring = "0.17"
+uuid = "1"

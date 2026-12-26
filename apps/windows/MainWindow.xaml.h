@@ -6,24 +6,57 @@ struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
+    enum class Action { Login, Page, Favorite, Logout };
     struct Request {
-        uint64_t serial;
+        Action action{Action::Page};
+        uint64_t serial{};
+        bool demo{};
+        uint32_t section{};
+        uint32_t index{};
         std::string query;
-        uint32_t offset;
+        std::string site;
+        std::string user;
+        std::string password;
+        std::string item;
+        bool save{};
+        bool editing{};
+    };
+    struct Row {
+        std::string id;
+        std::string title;
+        std::string subtitle;
+        int32_t favorite;
     };
     struct Result {
-        std::vector<std::string> rows;
+        std::vector<Row> rows;
+        std::string error;
         bool more{};
-        bool failed{};
+        bool signedOut{};
     };
+
     static constexpr uint32_t pageSize = 100;
-    static Result search(AudShelf* shelf, Request const& request);
-    void request(uint32_t offset);
-    void display(Request const& request, Result const& result);
+    static Result execute(AudReader* reader, AudShelf* shelf, Request& job);
+    void enqueue(Request job);
+    void login();
+    void logout();
+    void showLogin(hstring const& message);
+    void openBrowser(bool demo);
+    void request(uint32_t index, bool editing = false);
+    void clearPage();
+    void selectionChanged();
+    void favorite();
+    void display(Request const& job, Result const& result);
+    void checkOnline();
 
     uint64_t serial_{};
-    uint32_t offset_{};
+    uint32_t index_{};
+    bool demo_{};
+    bool switching_{};
+    bool busy_{};
     bool smoke_{};
+    bool siteSmoke_{};
+    int checkStep_{};
+    std::vector<Row> rows_;
     std::mutex mutex_;
     std::condition_variable_any changed_;
     std::optional<Request> pending_;

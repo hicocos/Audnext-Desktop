@@ -1,0 +1,226 @@
+//! Reader endpoints. Keep server cursors opaque and scope them to one query.
+use super::*;
+use reqwest::Method;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Shelf,
+    Listening,
+    Catalog,
+}
+
+pub struct Book {
+    pub id: Uuid,
+    pub title: String,
+    pub subtitle: String,
+    // The continue endpoint does not describe whether a book is a favorite.
+    pub favorite: Option<bool>,
+}
+
+pub struct Books {
+    pub items: Vec<Book>,
+    pub next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Entries<T> {
+    items: Vec<T>,
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    item: Item,
+}
+
+#[derive(Deserialize)]
+struct Item {
+    item_id: Uuid,
+    title: String,
+    card: Card,
+    duration_ms: Option<u64>,
+    availability: String,
+}
+
+#[derive(Deserialize)]
+struct Card {
+    authors: Vec<String>,
+    narrators: Vec<String>,
+    favorite: bool,
+    has_audio: bool,
+    completed: bool,
+    progress_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Recent {
+    item_id: Uuid,
+    title: String,
+    position: Position,
+    preview: Option<Preview>,
+}
+
+#[derive(Deserialize)]
+struct Position {
+    book_ms: u64,
+}
+#[derive(Deserialize)]
+struct Preview {
+    duration_ms: Option<u64>,
+}
+
+fn progress(ms: u64, duration: Option<u64>) -> String {
+    if let Some(total) = duration.filter(|&d| d > 0) {
+        format!("已听 {}%", ms.min(total).saturating_mul(100) / total)
+    } else {
+        format!("已听 {} 分钟", ms / 60_000)
+    }
+}
+
+impl From<Item> for Book {
+    fn from(item: Item) -> Self {
+        let card = item.card;
+        let mut parts = Vec::new();
+        if !card.authors.is_empty() {
+            parts.push(card.authors.join("、"));
+        }
+        if !card.narrators.is_empty() {
+            parts.push(format!("演播 {}", card.narrators.join("、")));
+        }
+        if card.completed {
+            parts.push("已听完".into());
+        } else if let Some(ms) = card.progress_ms {
+            parts.push(progress(ms, item.duration_ms));
+        }
+        match item.availability.as_str() {
+            "processing" => parts.push("处理中".into()),
+            "available" if card.has_audio => {}
+            "available" => parts.push("暂无音频".into()),
+            _ => parts.push("暂不可用".into()),
+        }
+        if parts.is_empty() {
+            parts.push("作者未标注".into());
+        }
+        Self {
+            id: item.item_id,
+            title: item.title,
+            subtitle: parts.join(" · "),
+            favorite: Some(card.favorite),
+        }
+    }
+}
+
+impl From<Entry> for Book {
+    fn from(entry: Entry) -> Self {
+        entry.item.into()
+    }
+}
+
+impl From<Recent> for Book {
+    fn from(item: Recent) -> Self {
+        Self {
+            id: item.item_id,
+            title: item.title,
+            subtitle: progress(
+                item.position.book_ms,
+                item.preview.and_then(|v| v.duration_ms),
+            ),
+            favorite: None,
+        }
+    }
+}
+
+impl<T: Into<Book>> Entries<T> {
+    fn books(self, cursor: Option<&str>, limit: usize) -> Result<Books> {
+        if self.items.len() > limit
+            || self.next_cursor.as_deref().is_some_and(|next| {
+                next.is_empty()
+                    || next.len() > 1024
+                    || next.contains('\0')
+                    || Some(next) == cursor
+                    || self.items.is_empty()
+            })
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        let items: Vec<Book> = self.items.into_iter().map(Into::into).collect();
+        if items.iter().any(|book| {
+            book.id.is_nil()
+                || book.title.trim().is_empty()
+                || book.title.contains('\0')
+                || book.subtitle.contains('\0')
+        }) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(Books {
+            items,
+            next: self.next_cursor,
+        })
+    }
+}
+
+impl Session {
+    pub async fn books(
+        &mut self,
+        section: Section,
+        search: &str,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<Books> {
+        let search = search.trim();
+        if !(1..=100).contains(&limit)
+            || search.chars().count() > 128
+            || (!search.is_empty() && section != Section::Catalog)
+        {
+            return Err("请在书库搜索，最多输入 128 个字符");
+        }
+        let size = limit.to_string();
+        let mut query = vec![("limit", size.as_str())];
+        if let Some(token) = cursor {
+            query.push(("cursor", token));
+        }
+        match section {
+            Section::Shelf => {
+                query.extend([("cards", "true"), ("recent", "true")]);
+                self.get::<Entries<Entry>>("me/shelf", &query)
+                    .await?
+                    .books(cursor, limit)
+            }
+            Section::Listening => {
+                query.push(("preview", "true"));
+                self.get::<Entries<Recent>>("me/continue", &query)
+                    .await?
+                    .books(cursor, limit)
+            }
+            Section::Catalog => {
+                query.extend([("cards", "true"), ("has_audio", "true")]);
+                if search.is_empty() {
+                    query.push(("sort", "title"));
+                } else {
+                    query.extend([("sort", "relevance"), ("q", search)]);
+                }
+                self.get::<Entries<Item>>("items", &query)
+                    .await?
+                    .books(cursor, limit)
+            }
+        }
+    }
+
+    pub async fn set_favorite(&mut self, id: Uuid, favorite: bool) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Added {
+            item: Summary,
+        }
+        let path = format!("me/shelf/{id}");
+        if favorite {
+            let added: Added = read(self.change(Method::PUT, &path, StatusCode::OK).await?).await?;
+            if added.item.item_id != id {
+                return Err(INVALID_RESPONSE);
+            }
+        } else {
+            self.change(Method::DELETE, &path, StatusCode::NO_CONTENT)
+                .await?;
+        }
+        Ok(())
+    }
+}

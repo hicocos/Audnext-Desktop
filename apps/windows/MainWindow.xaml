@@ -3,51 +3,97 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Audnext">
-    <Grid Padding="28,24" RowSpacing="18" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <StackPanel Spacing="4">
-            <TextBlock Text="演示书架" Style="{StaticResource TitleTextBlockStyle}" />
-            <TextBlock Text="100,000 本模拟书目  ·  本地检索" Opacity="0.72" />
-        </StackPanel>
-        <TextBox x:Name="SearchBox" Grid.Row="1" MaxLength="100"
-                 PlaceholderText="搜索书名或作者" AutomationProperties.Name="搜索书名或作者" />
-        <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
-            <ListView x:Name="BookList" SelectionMode="None" Padding="4" AutomationProperties.Name="书目">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Grid ColumnSpacing="14" Padding="0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Background="{ThemeResource AccentFillColorDefaultBrush}"
-                                    Width="32" Height="42" CornerRadius="3,6,6,3">
-                                <FontIcon Glyph="&#xE736;" FontSize="18"
-                                          Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
-                            </Border>
-                            <TextBlock Text="{Binding}" Grid.Column="1" VerticalAlignment="Center"
-                                       LineHeight="21" TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
-        </Border>
-        <Grid Grid.Row="3" ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                       Text="正在建立索引…" AutomationProperties.LiveSetting="Polite" />
-            <Button x:Name="Previous" Content="上一页" Grid.Column="1" IsEnabled="False" />
-            <Button x:Name="Next" Content="下一页" Grid.Column="2" IsEnabled="False" />
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <ScrollViewer x:Name="LoginView" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="LoginForm" MaxWidth="400" Margin="32" Spacing="16">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="登录 Audnext" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="连接你的站点，查看收藏和在听的有声书。" TextWrapping="Wrap" Opacity="0.75" />
+                </StackPanel>
+                <TextBox x:Name="SiteBox" Header="站点地址" PlaceholderText="https://books.example.org"
+                         IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
+                <TextBox x:Name="AccountBox" Header="账号" PlaceholderText="输入用户名" MaxLength="128"
+                         IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
+                <PasswordBox x:Name="PasswordInput" Header="密码" PlaceholderText="输入密码" MaxLength="1024" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SignIn" Content="登录" Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch" />
+                    <Button x:Name="DemoButton" Content="打开示例书架" HorizontalAlignment="Stretch" Grid.Column="1" />
+                </Grid>
+                <TextBlock x:Name="LoginStatus" Opacity="0.8" TextWrapping="Wrap"
+                           Text="登录仅在本次使用期间有效，密码不会保存。" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </ScrollViewer>
+        <Grid x:Name="BrowserView" Padding="28,24" RowSpacing="16" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Heading" Text="我的书架" Style="{StaticResource TitleTextBlockStyle}"/>
+                <TextBlock x:Name="AccountLabel" Grid.Column="1" Opacity="0.75" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+                <Button x:Name="SignOut" Content="退出登录" Grid.Column="2" />
+            </Grid>
+            <Grid Grid.Row="1" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="Sections" SelectedIndex="0" Width="128" AutomationProperties.Name="书架栏目">
+                    <ComboBoxItem Content="收藏" />
+                    <ComboBoxItem Content="在听" />
+                    <ComboBoxItem Content="书库" />
+                </ComboBox>
+                <TextBox x:Name="SearchBox" Grid.Column="1" MaxLength="128" PlaceholderText="搜索全站书库"
+                         AutomationProperties.Name="搜索书名、作者或演播者" />
+            </Grid>
+            <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                <ListView x:Name="BookList" SelectionMode="Single" Padding="4" AutomationProperties.Name="书目">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnSpacing="14" Padding="0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                        Width="32" Height="42" CornerRadius="3,6,6,3">
+                                    <FontIcon Glyph="&#xE736;" FontSize="18"
+                                              Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                </Border>
+                                <TextBlock Text="{Binding}" Grid.Column="1" VerticalAlignment="Center"
+                                           LineHeight="21" TextTrimming="CharacterEllipsis" MaxLines="2" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Border>
+            <Grid Grid.Row="3" ColumnSpacing="8" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="FavoriteButton" Content="加入收藏" Visibility="Collapsed"/>
+                    <Button x:Name="ReloadButton" Content="刷新"/>
+                    <Button x:Name="Previous" Content="上一页" IsEnabled="False"/>
+                    <Button x:Name="Next" Content="下一页" IsEnabled="False"/>
+                </StackPanel>
+            </Grid>
         </Grid>
     </Grid>
 </Window>
