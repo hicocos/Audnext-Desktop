@@ -198,7 +198,8 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
             dialog.CloseButtonText(L"取消");
             dialog.PrimaryButtonText(L"确认");
             TextBox input;
-            PasswordBox password, code;
+            PasswordBox password, code, confirmation;
+            bool changing = command.action=="account.password";
             bool binding = command.action=="account.telegram.bind";
             bool renewal = command.action=="points.preview";
             bool verifying = command.action=="account.email.verify" || renewal;
@@ -209,7 +210,15 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                 instructions.Text(winrt::to_hstring(command.prompt));
                 instructions.TextWrapping(TextWrapping::Wrap);
                 form.Children().Append(instructions);
-                if (binding || verifying) {
+                if (changing) {
+                    password.Header(box_value(hstring(L"当前密码")));
+                    code.Header(box_value(hstring(L"新密码")));
+                    confirmation.Header(box_value(hstring(L"确认新密码")));
+                    form.Children().Append(password);
+                    form.Children().Append(code);
+                    form.Children().Append(confirmation);
+                    dialog.PrimaryButtonText(L"保存新密码");
+                } else if (binding || verifying) {
                     if (binding) {
                         password.Header(box_value(hstring(L"当前站点密码")));
                         password.MaxLength(1024);
@@ -239,7 +248,20 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                 dialog.DefaultButton(ContentDialogButton::Close);
             }
             auto accepted = co_await dialog.ShowAsync()==ContentDialogResult::Primary;
-            if (binding || verifying) {
+            if (changing) {
+                bool mismatch = accepted && code.Password()!=confirmation.Password();
+                if (accepted && !mismatch) {
+                    command.key=winrt::to_string(password.Password());
+                    command.value=winrt::to_string(code.Password());
+                }
+                password.Password(L"");
+                code.Password(L"");
+                confirmation.Password(L"");
+                if (mismatch) {
+                    LibraryNote().Text(L"两次输入的新密码不一致，请重新填写");
+                    co_return;
+                }
+            } else if (binding || verifying) {
                 if (accepted) {
                     if (binding) command.key=winrt::to_string(code.Password());
                     command.value=winrt::to_string(binding ? password.Password() : code.Password());

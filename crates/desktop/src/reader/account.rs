@@ -48,6 +48,19 @@ impl Reader {
     ) -> Result<Panel> {
         match op {
             "account" => self.profile(),
+            "account.password" => {
+                let request = audnext_site::PasswordChange::new(key, value)?;
+                if self.offline {
+                    return Err("请联网登录站点后再修改密码");
+                }
+                self.stop()?;
+                self.online(async |s| s.change_password(&request).await)?;
+                Ok(Panel {
+                    navigate: "reauth".into(),
+                    note: "密码已更新，请使用新密码重新登录".into(),
+                    ..Default::default()
+                })
+            }
             "account.devices" | "account.revoked" | "account.revoke" | "account.others" => {
                 self.device_panel(op, key)
             }
@@ -106,6 +119,13 @@ impl Reader {
                 Cmd::new("积分与会员", "points"),
                 Cmd::new("管理设备", "account.devices"),
                 Cmd::new("安全记录", "account.security"),
+                Cmd::new("修改密码", "account.password").prompt(
+                    if origin.starts_with("http://") {
+                        "当前连接未加密，建议先换用 HTTPS。新密码为 12 至 1024 个字符，不能包含汉字或换行。提交将停止播放，修改后所有设备都需要重新登录。"
+                    } else {
+                        "新密码为 12 至 1024 个字符，不能包含汉字或换行。提交将停止播放，修改后所有设备都需要重新登录。"
+                    }, "",
+                ),
                 Cmd::new("导出个人记录", "export"),
             ],
             ..Default::default()

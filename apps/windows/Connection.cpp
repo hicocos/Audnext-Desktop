@@ -190,6 +190,9 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
+    } else if (p.navigate == "reauth") {
+        RememberLogin().IsChecked(false);
+        showLogin(winrt::to_hstring(p.note));
     } else if (p.navigate == "save") {
         busy_=true;
         std::string destination;

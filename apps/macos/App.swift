@@ -502,6 +502,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
         libraryTools.navigate = { [weak self] data in
             guard let self else { return }
+            if data.navigate == "reauth" {
+                self.remember.state = .off
+                self.showLogin(data.note)
+                return
+            }
             if data.navigate == "releases", let url = URL(string: "https://github.com/hicocos/Audnext-Desktop/releases") {
                 NSWorkspace.shared.open(url)
             }

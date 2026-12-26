@@ -22,7 +22,7 @@ use reqwest::{
     header::{COOKIE, HeaderMap, HeaderValue, ORIGIN, SET_COOKIE},
 };
 use serde::{Deserialize, de::DeserializeOwned};
-pub use session::{LoginStore, Session};
+pub use session::{LoginStore, PasswordChange, Session};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -245,6 +245,7 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("TELEGRAM_COMMUNITY_UNAVAILABLE") => "暂时无法确认社群状态，请稍后再试",
         Some("TELEGRAM_ALREADY_BOUND") => "账号已绑定，请刷新状态",
         Some("TELEGRAM_CONFLICT") => "这个 Telegram 账号已有其他绑定",
+        Some("HAN_CHARACTERS_NOT_ALLOWED") => "用户名和密码不能包含汉字",
         Some("CURRENT_PASSWORD_INCORRECT") => "当前密码不正确",
         Some("EMAIL_VERIFICATION_INVALID" | "EMAIL_CODE_INVALID") => "邮箱验证码无效或已过期",
         Some("EMAIL_RESTRICTED") => "站点不接受这个邮箱地址",

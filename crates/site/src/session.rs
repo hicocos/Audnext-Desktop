@@ -55,6 +55,40 @@ pub struct Session {
     store: Option<Box<dyn LoginStore>>,
 }
 
+/// Keep the form borrowed and validate before interrupting playback.
+#[derive(serde::Serialize)]
+pub struct PasswordChange<'a> {
+    current_password: &'a str,
+    new_password: &'a str,
+}
+
+impl<'a> PasswordChange<'a> {
+    pub fn new(current_password: &'a str, new_password: &'a str) -> Result<Self> {
+        use icu_properties::{CodePointMapData, props::Script};
+        if !(1..=1024).contains(&current_password.chars().count())
+            || current_password.contains('\0')
+        {
+            return Err("请输入当前密码");
+        }
+        if !(12..=1024).contains(&new_password.chars().count()) {
+            return Err("新密码应为 12 至 1024 个字符");
+        }
+        if new_password == current_password {
+            return Err("请使用与当前密码不同的新密码");
+        }
+        let scripts = CodePointMapData::<Script>::new();
+        if new_password.contains(['\r', '\n', '\0'])
+            || new_password.chars().any(|c| scripts.get(c) == Script::Han)
+        {
+            return Err("新密码不能包含汉字、换行或空字符");
+        }
+        Ok(Self {
+            current_password,
+            new_password,
+        })
+    }
+}
+
 impl Site {
     pub async fn login(
         &self,
@@ -439,6 +473,28 @@ impl Session {
         self.authorized(method, path, status, |r| r).await
     }
 
+    /// A successful change invalidates every session on the server. Do not
+    /// attempt a second logout or remove the device registration.
+    pub async fn change_password(&mut self, change: &PasswordChange<'_>) -> Result<()> {
+        self.authorized(Method::POST, "me/password", StatusCode::NO_CONTENT, |r| {
+            r.json(change)
+        })
+        .await
+        .map_err(|e| match e {
+            NETWORK | TRANSPORT | TEMPORARY => {
+                "无法确认密码是否已修改，请先检查网络并尝试用新密码登录"
+            }
+            _ => e,
+        })?;
+        self.live = false;
+        if let Some(store) = self.store.take() {
+            store
+                .clear()
+                .map_err(|_| "密码已修改，但本机自动登录凭据清除失败，请使用新密码重新登录")?;
+        }
+        Ok(())
+    }
+
     /// Consumes both cookies even when the site is unreachable.
     pub async fn logout(mut self) -> Result<()> {
         let cleared = self.store.take().map(|s| s.clear()).transpose();
@@ -474,5 +530,27 @@ impl Site {
             return Err(BAD_SESSION);
         }
         Ok(tokens)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_change_checks_code_points_without_altering_input() {
+        let current = "a".repeat(12);
+        let valid = "🎧".repeat(12);
+        assert!(PasswordChange::new(&current, &valid).is_ok());
+        assert!(PasswordChange::new(&current, &"🎧".repeat(11)).is_err());
+        assert!(PasswordChange::new(&current, &current).is_err());
+        assert!(PasswordChange::new("", &valid).is_err());
+        assert!(PasswordChange::new(&current, &"b".repeat(1025)).is_err());
+        for bad in ["\0", "\r", "\n", "中", "𠀀"] {
+            assert!(PasswordChange::new(&current, &format!("{valid}{bad}")).is_err());
+        }
+        let spaced = format!(" {valid} ");
+        let request = PasswordChange::new(&current, &spaced).unwrap();
+        assert_eq!(request.new_password, spaced);
     }
 }

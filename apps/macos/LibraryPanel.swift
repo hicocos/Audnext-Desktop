@@ -28,6 +28,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private let list = NSStackView()
     private var task: Task<Void,Never>?
     private var running = false
+    private var changingPassword = false
     private(set) var downloadsEdited = false
     var dismissed: () -> Void = {}
     var navigate: (PanelData) -> Void = { _ in }
@@ -42,7 +43,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         header.lineBreakMode = .byTruncatingTail
         note.textColor = .secondaryLabelColor
         note.maximumNumberOfLines = 2
-        let close = NSButton(title: "完成", target: self, action: #selector(dismiss))
+        let close = NSButton(title: "完成", target: self, action: #selector(closeRequested))
         close.keyEquivalent = "\u{1b}"
         let content = sheet.contentView!
         for view in [header, close, note, scroll] as [NSView] {
@@ -114,14 +115,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         clear()
         dismissed()
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { dismiss(); return false }
+    @objc private func closeRequested() {
+        if !running || !changingPassword { dismiss() }
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { closeRequested(); return false }
 
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         running = true
+        changingPassword = action == "account.password"
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
         note.textColor = .secondaryLabelColor
-        note.stringValue = "正在读取…"
+        note.stringValue = changingPassword ? "正在修改密码，请稍候…" : "正在读取…"
         task = Task { [weak self, shelf] in
             do {
                 var data = try await shelf.panel(action, key: key, value: value, arg: arg, image: image)
@@ -196,9 +201,34 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             let feedback = c.action == "feedback.send"
             let binding = c.action == "account.telegram.bind"
             let renewal = c.action == "points.preview"
-            dialog.addButton(withTitle: feedback ? "提交至站点" : (binding ? "确认绑定" : (renewal ? "预览期限" : "确定")))
+            let changing = c.action == "account.password"
+            let submit = feedback ? "提交至站点" : (binding ? "确认绑定" : (renewal ? "预览期限" : "确定"))
+            dialog.addButton(withTitle: changing ? "保存新密码" : submit)
             dialog.addButton(withTitle: "取消")
-            if binding || renewal || c.action == "account.email.verify" {
+            if changing {
+                let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 108))
+                func field(_ label: String, _ y: CGFloat) -> NSSecureTextField {
+                    let entry = NSSecureTextField(frame: NSRect(x: 0, y: y, width: 340, height: 28))
+                    entry.placeholderString = label
+                    entry.setAccessibilityLabel(label)
+                    area.addSubview(entry)
+                    return entry
+                }
+                let current = field("当前密码", 80)
+                let next = field("新密码", 40)
+                let confirmation = field("确认新密码", 0)
+                dialog.accessoryView = area
+                dialog.window.initialFirstResponder = current
+                defer { current.stringValue = ""; next.stringValue = ""; confirmation.stringValue = "" }
+                guard dialog.runModal() == .alertFirstButtonReturn else { return }
+                guard next.stringValue.utf8.elementsEqual(confirmation.stringValue.utf8) else {
+                    note.textColor = .systemRed
+                    note.stringValue = "两次输入的新密码不一致，请重新填写"
+                    return
+                }
+                key = current.stringValue
+                input = next.stringValue
+            } else if binding || renewal || c.action == "account.email.verify" {
                 let secret = NSSecureTextField(frame: NSRect(x: 0, y: 40, width: 340, height: 28))
                 let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
                 let area = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: binding ? 68 : 28))

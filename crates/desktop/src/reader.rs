@@ -258,15 +258,21 @@ impl Reader {
             .session
             .as_ref()
             .ok_or("请联网并登录站点后再使用此功能")?;
-        let (result, recent, tracks) = self.rt.block_on(async {
+        let (result, recent, tracks, live) = self.rt.block_on(async {
             let mut s = session.lock().await;
             let result = op(&mut s).await;
             (
                 result,
                 s.rules().recent_item_sort,
                 s.rules().track_favorites,
+                s.is_active(),
             )
         });
+        // A worker may already be waiting for the lock. Preserve the result
+        // observed under that lock when a command invalidated the session.
+        if !live {
+            self.session = None;
+        }
         self.browse.recent = recent;
         self.supports_tracks = tracks;
         self.discard_expired();
