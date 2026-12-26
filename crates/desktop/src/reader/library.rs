@@ -230,6 +230,7 @@ impl Reader {
             op if op == "notebook" || op.starts_with("notebook.") => {
                 self.notebook_panel(op, key, value, arg)
             }
+            "instant.add" => self.instant_bookmark(key, arg),
             op if op == "marks" || op.starts_with("marks.") => self.marks(op, key, value, arg),
             "chapter.tools" | "chapter.play" | "chapter.loop" => self.chapter_tools(op, key, arg),
             "history" => self.history(key),

@@ -672,6 +672,9 @@
                             </Flyout>
                         </Button.Flyout>
                     </Button>
+                    <Button x:Name="AddInstant" AutomationProperties.Name="在播放处添加书签" ToolTipService.ToolTip="在当前播放位置加书签 (Ctrl+Alt+B)">
+                        <Path Width="16" Height="16" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round" Data="M 3,1 L 13,1 L 13,15 L 8,11 L 3,15 Z M 5,6 L 11,6 M 8,3 L 8,9"/>
+                    </Button>
                     <Button x:Name="RepeatButton" AutomationProperties.Name="片段复听" ToolTipService.ToolTip="片段复听">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE8EE;" FontSize="16"/>
@@ -774,7 +777,10 @@
                     <Button x:Name="NowLike" Padding="7,6" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
                         <FontIcon x:Name="NowLikeIcon" FontSize="15" Glyph="&#xEB51;"/>
                     </Button>
-                    <Button x:Name="NowSpeed" Width="76" Content="1×" Padding="6,4" AutomationProperties.Name="当前播放倍速"/>
+                    <Button x:Name="NowMark" Padding="6,5" AutomationProperties.Name="在播放处添加书签" ToolTipService.ToolTip="在当前播放位置加书签 (Ctrl+Alt+B)">
+                        <Path Width="16" Height="16" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round" Data="M 3,1 L 13,1 L 13,15 L 8,11 L 3,15 Z M 5,6 L 11,6 M 8,3 L 8,9"/>
+                    </Button>
+                    <Button x:Name="NowSpeed" Width="72" Content="1×" Padding="6,4" AutomationProperties.Name="当前播放倍速"/>
                     <Button x:Name="NowVolume" ToolTipService.ToolTip="应用音量与输出设备" AutomationProperties.Name="应用音量与输出设备" Padding="8,6">
                         <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
                     </Button>

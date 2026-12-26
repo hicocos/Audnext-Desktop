@@ -156,7 +156,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
             data=aud_reader_avatar_preview(reader,job.item.c_str(),bytes.data(),static_cast<uint32_t>(bytes.size()));
         } catch (std::exception const&) { result.error="无法打开图片"; return result; }
     } else if (job.action != Action::Panel || job.operation == "network" || job.operation.starts_with("accounts") ||
-               job.operation == "layout" || job.operation == "home.preview" || job.operation == "badge") {
+               job.operation == "layout" || job.operation == "instant.add" || job.operation == "home.preview" || job.operation == "badge") {
         data = aud_reader_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at);
     } else {
         data = aud_reader_visit_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at, job.panelOffset);
@@ -213,6 +213,31 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     auto const& p = result.panel;
     LibraryWait().IsActive(false);
     LibraryRows().IsHitTestVisible(true);
+    if (offlineSmoke_ && job.operation=="marks.add") {
+        if (!result.error.empty()) ExitProcess(98);
+        requestPanel("notebook");
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="notebook") {
+        if (!result.error.empty() || p.rows.size()!=2) ExitProcess(98);
+        renderLibrary(p);
+        snapshot(L"notebook");
+        return;
+    }
+    if (job.operation=="instant.add") {
+        if (offlineSmoke_) {
+            if (!result.error.empty() || p.navigate!="marked") ExitProcess(98);
+            requestPanel("marks.add",playing_.key,"记下海边的这段对话，明天再听一遍。",9600);
+            return;
+        }
+        if (playing_.key==job.item && activePlayer()) {
+            markResult_=winrt::to_hstring(result.error.empty() ? p.note : result.error);
+            markUntil_=GetTickCount64()+2700;
+            if (follows_) renderStatus(audio_);
+            renderTransport();
+        }
+        return;
+    }
     if (p.navigate=="batch" && result.error.empty()) {
         downloadsEdited_=true;
         batchActive_=true;

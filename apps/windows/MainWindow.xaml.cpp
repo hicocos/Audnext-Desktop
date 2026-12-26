@@ -42,7 +42,7 @@ MainWindow::MainWindow() {
         PlayChapter().Content(winrt::box_value(hstring(narrow ? L"播放选章" : L"播放选中章节")));
         ToggleAudio().MinWidth(narrow ? 66 : 86);
         for (const auto& button : {PreviousChapter(), RewindAudio(), ToggleAudio(), ForwardAudio(),
-                                   NextChapter(), StopAudio(), VolumeButton(), RepeatButton(),
+                                   NextChapter(), StopAudio(), VolumeButton(), AddInstant(), RepeatButton(),
                                    ViewQueue(), PlayChapter(), ChapterActions()}) {
             button.Padding(narrow ? Microsoft::UI::Xaml::Thickness{7,5,7,6} :
                                     Microsoft::UI::Xaml::Thickness{11,5,11,6});
@@ -1129,12 +1129,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"timer") {
         SleepOptions().Hide();
         if (offlineSmoke_) {
-            RateOptions().ShowAt(PlaybackSpeed());
-            snapshot(L"rate");
+            if (!playing_.key.starts_with("10000000-0000-4000-8000-000000000043/") || !addInstant()) ExitProcess(98);
             co_return;
         }
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
+    }
+    else if (name == L"notebook") {
+        closeLibrary();
+        RateOptions().ShowAt(PlaybackSpeed());
+        snapshot(L"rate");
     }
     else if (name == L"rate") {
         RateOptions().Hide();

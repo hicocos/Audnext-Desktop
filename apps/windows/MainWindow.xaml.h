@@ -294,6 +294,9 @@ private:
     int captionTest_{};
     void setupChapters();
     void setupShortcuts();
+    bool addInstant();
+    hstring markResult_;
+    uint64_t markUntil_{};
     bool shortcut(Windows::System::VirtualKey key);
     void findChapters(bool reset = false);
     void renderChapters(size_t group, int32_t select = -1);

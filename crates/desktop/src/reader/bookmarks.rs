@@ -33,6 +33,58 @@ fn keys(s: &str) -> Result<(Uuid, Uuid)> {
     Ok((id(a)?, id(b)?))
 }
 impl Reader {
+    // The playing album may differ from the selected detail. Bind to the key
+    // and timestamp captured by the native transport when the user clicked.
+    pub(super) fn instant_bookmark(&mut self, key: &str, at: i64) -> Result<Panel> {
+        let status = self.status()?;
+        if !matches!(status.state, 1..=3) || status.audible == 0 {
+            return Err("请先开始收听");
+        }
+        let playing = &self.playing.as_ref().ok_or(STALE)?.album;
+        let item = playing.item_id;
+        let layout = playing.timeline.as_ref().ok_or(STALE)?;
+        let (start, end) = self
+            .player
+            .as_ref()
+            .and_then(Player::selected)
+            .unwrap_or((0, layout.duration_ms));
+        if key != format!("{item}/{}", layout.media_version_id)
+            || !(start..=end).contains(&at)
+            || at.abs_diff(status.position) > 5000
+        {
+            return Err("当前音频或位置已切换，请重新添加书签");
+        }
+        let at = at.min(end - 1);
+        let chapter = album::chapters(layout)
+            .into_iter()
+            .find(|(_, a, b)| (*a..*b).contains(&at))
+            .map(|v| v.0)
+            .unwrap_or_else(|| "书签".into());
+        let text = format!(
+            "{} · {}",
+            chapter.chars().take(1900).collect::<String>(),
+            clock(at)
+        );
+        let note = Note::new(item, point(layout, at)?, text)?;
+        let service = self.sync.as_ref().ok_or(SIGN_IN)?;
+        let added = Store(service.database()).add_instant(&note, &playing.title, &chapter)?;
+        if added && !self.offline {
+            let _ = service.action(0, 0);
+        }
+        Ok(Panel {
+            navigate: "marked".into(),
+            note: format!(
+                "{}  ·  {}",
+                if added {
+                    "已添加书签"
+                } else {
+                    "此处已有书签"
+                },
+                clock(at)
+            ),
+            ..Default::default()
+        })
+    }
     fn compare_note(
         &mut self,
         store: &Store,

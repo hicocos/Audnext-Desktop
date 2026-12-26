@@ -595,6 +595,7 @@ void MainWindow::renderStatus(AudStatus status) {
     RewindAudio().IsEnabled(active);
     ForwardAudio().IsEnabled(active);
     StopAudio().IsEnabled(active);
+    AddInstant().IsEnabled(active);
     ToggleAudio().IsEnabled(allowed);
     refreshChapterAction();
     SharedPoint().IsEnabled(allowed && album_.target>=0);
@@ -685,6 +686,7 @@ void MainWindow::renderStatus(AudStatus status) {
         }
     }
     if (active && substituted_) label = L"网络中断，已转本机  ·  " + label;
+    if (active && GetTickCount64()<markUntil_) label=markResult_.c_str();
     if (active && volume_.disconnected) label = L"音频设备已断开，已暂停。点音量按钮选择输出设备。";
     PlayerStatus().Text(label);
     auto tip = active ? L"已解码约 " + std::to_wstring(delivery_.buffered_ms / 1000) + L" 秒的音频" : label;

@@ -24,6 +24,15 @@ bool MainWindow::activePlayer() const {
 void MainWindow::setupShortcuts() {
     using Key = Windows::System::VirtualKey;
     using Mod = Windows::System::VirtualKeyModifiers;
+    Microsoft::UI::Xaml::Input::KeyboardAccelerator mark;
+    mark.Key(Key::B);
+    mark.Modifiers(Mod::Control | Mod::Menu);
+    mark.Invoked([weak=get_weak()](auto&&,auto&& args) {
+        if (auto self=weak.get(); self && self->addInstant()) args.Handled(true);
+    });
+    Root().KeyboardAccelerators().Append(mark);
+    AddInstant().Click([this](auto&&,auto&&) { addInstant(); });
+    NowMark().Click([this](auto&&,auto&&) { addInstant(); });
     for (Key key : {Key::F1,Key::F,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
                     Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
@@ -35,6 +44,13 @@ void MainWindow::setupShortcuts() {
         });
         Root().KeyboardAccelerators().Append(binding);
     }
+}
+
+bool MainWindow::addInstant() {
+    if (busy_ || demo_ || !activePlayer() || playing_.key.empty() ||
+        LibraryOverlay().Visibility()==Visibility::Visible) return false;
+    requestPanel("instant.add",playing_.key,{},audio_.position);
+    return true;
 }
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
@@ -60,8 +76,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         stepRate(key==Key::Number1 ? -5 : 5);
         return true;
     case Key::B:
-        if (!album || Bookmarks().Visibility()!=Visibility::Visible) return false;
-        requestPanel("marks");
+        if (compact_ || demo_) return false;
+        requestPanel(album && Bookmarks().Visibility()==Visibility::Visible ? "marks" : "notebook");
         return true;
     case Key::J:
         if (!album || !JumpTime().IsEnabled()) return false;
@@ -147,6 +163,7 @@ void MainWindow::layoutTransport() {
     Grid::SetRow(TransportActions(),stacked ? 2 : 0);
     Grid::SetColumnSpan(TransportActions(),stacked ? 2 : 1);
     Grid::SetColumnSpan(NowDetails(),stacked ? 2 : 1);
+    TransportActions().Spacing(compact_ ? 3 : 5);
     TransportGrid().ColumnSpacing(stacked ? 0 : 14);
     TransportGrid().RowSpacing(compact_ ? 8 : 0);
     TransportBar().Padding(compact_ ? Thickness{15,12,15,12} : Thickness{14,6,14,6});
@@ -242,6 +259,8 @@ void MainWindow::clearTransport() {
     updateHeart();
     releaseMediaKeys();
     playing_ = {};
+    markUntil_=0;
+    markResult_=L"";
     follows_ = false;
     NowCover().Source(nullptr);
     NowTitle().Text(L"");
@@ -271,6 +290,7 @@ void MainWindow::renderTransport() {
     if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
     if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
     if (substituted_) NowChapter().Text(hstring(L"已转本机  ·  ")+NowChapter().Text());
+    if (GetTickCount64()<markUntil_) NowChapter().Text(markResult_);
     if (volume_.disconnected) NowChapter().Text(L"音频设备已断开，请选择输出设备");
     const bool single = queue_.track != 0;
     NowNext().IsEnabled(single ? queue_.number < queue_.total : next != playing_.chapters.end());

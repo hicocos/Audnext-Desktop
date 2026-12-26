@@ -17,7 +17,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -366,7 +366,17 @@ def check_api(lib, folder, server, item, media):
         view = notebook_action(view, "group")
         assert not send_panel(client, b"notebook.delete", old, b"", 0)
         assert "00:00:00" in view["rows"][0]["info"]
+        view = notebook_action(view, "select")
+        view = notebook_action(view, "toggle", row=5)
         view = notebook_action(view, "page")
+        view = notebook_action(view, "pick")
+        assert "已选 2 条" in view["note"]
+        saved = notebook_action(view, "export")
+        target = folder / "picked.txt"
+        panel("export.save", saved["next"], value=str(target.resolve()))
+        content = target.read_text(encoding="utf8")
+        assert "片段 5\n" in content and "片段 24\n" in content and "片段 9\n" not in content
+        view = notebook_action(view, "cancel")
         assert len(view["rows"]) == 1 and view["rows"][0]["detail"] == "片段 24"
         view = notebook_action(view, "edit", "笔记 AbC\n第二行", 0)
         view = notebook_action(view, "pending")
@@ -386,9 +396,13 @@ def check_api(lib, folder, server, item, media):
         wait(lambda: audio(client).audible > 0)
         assert notebook_action(view, "play", row=0)["navigate"] == "playing"
         wait(lambda: audio(client).position >= 12000)
+        assert control(client, 1, 0)
+        assert not send_panel(client, b"instant.add", b"old", b"", 12000)
+        assert panel("instant.add", token, 12000)["navigate"] == "marked"
+        assert "已有" in panel("instant.add", token, 12000)["note"]
         assert control(client, 0, 0)
         view = notebook_action(view, "reset")
-        for _ in range(25):
+        for _ in range(26):
             view = notebook_action(view, "delete", row=0)
         assert not view["rows"] and server.requests == before
         print("Verified offline notebook paging, stale actions, editing, selection export and replay")

@@ -24,6 +24,36 @@ final class PlaybackController {
     private(set) var jump: UInt32 = 15
     private(set) var heart = AudHeart(token: 0, state: -2)
     private var savingHeart: UInt64?
+    private var marking: Task<Void,Never>?
+    private var lastMark: (key: String, until: TimeInterval, text: String)?
+    var markNotice: String? {
+        guard let mark = lastMark, album?.key == mark.key, mark.until > ProcessInfo.processInfo.systemUptime else { return nil }
+        return mark.text
+    }
+    func addInstant() {
+        guard active, let key = album?.key, !key.isEmpty, marking == nil else { return }
+        let at = status.position
+        marking = Task { [weak self, shelf] in
+            let text: String
+            do {
+                let saved = try await shelf.panel("instant.add", key: key, arg: at)
+                text = saved.note
+            } catch {
+                guard !Task.isCancelled else { return }
+                if (error as? ShelfError)?.signedOut == true {
+                    self?.marking = nil
+                    self?.likeError(error)
+                    return
+                }
+                text = (error as? ShelfError)?.message ?? "书签保存失败，请稍后重试"
+            }
+            guard !Task.isCancelled, let self else { return }
+            marking = nil
+            guard album?.key == key else { return }
+            lastMark = (key, ProcessInfo.processInfo.systemUptime + 2.7, text)
+            display(status)
+        }
+    }
     var likeError: (Error) -> Void = { _ in }
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
@@ -57,6 +87,9 @@ final class PlaybackController {
         jump = 15
         heart = AudHeart(token: 0, state: -2)
         savingHeart = nil
+        marking?.cancel()
+        marking = nil
+        lastMark = nil
         task?.cancel()
         task = nil
         album = nil
@@ -315,18 +348,19 @@ final class TransportView: NSView {
         position.setAccessibilityLabel("收听位置")
         speed.widthAnchor.constraint(equalToConstant: 76).isActive = true
         let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
+        let instant = button("bookmark.fill", "在播放处加书签 (⌘⌥B)", #selector(markNow))
         let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
         let mini = button("pip.enter", "迷你播放器", #selector(openMini))
-        for button in [previous, earlier, later, next, stop, full, mini, pin, level, love] {
+        for button in [previous, earlier, later, next, stop, full, mini, pin, level, love, instant] {
             button.widthAnchor.constraint(equalToConstant: compact ? 35 : 34).isActive = true
         }
         play.bezelColor = .controlAccentColor
         play.keyEquivalent = compact ? " " : ""
         play.widthAnchor.constraint(equalToConstant: 54).isActive = true
         timer.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
-        let buttons: [NSView] = [previous, earlier, play, later, next, stop, speed, timer, level, love]
+        let buttons: [NSView] = [previous, earlier, play, later, next, stop, speed, timer, level, instant, love]
         let controls = NSStackView(views: compact ? buttons : buttons + [mini, full])
-        controls.spacing = compact ? 7 : 5
+        controls.spacing = compact ? 4 : 5
         controls.setHuggingPriority(.required, for: .horizontal)
         let tools = NSStackView(views: compact ? [pin, full] : [])
         tools.spacing = 5
@@ -425,6 +459,7 @@ final class TransportView: NSView {
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
         chapter.stringValue = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        if let note = player.markNotice { chapter.stringValue = note }
         chapter.toolTip = chapter.stringValue + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
         if player.timeMode == 2 {
             clock.title = "预计剩余 " + timestamp((end-pos) * 100 / Int64(max(50, player.speed)))
@@ -451,6 +486,7 @@ final class TransportView: NSView {
     @objc private func rewind() { player.skipSeconds(-1) }
     @objc private func advance() { player.skipSeconds(1) }
     @objc private func stopPlaying() { player.command(0) }
+    @objc private func markNow() { player.addInstant() }
     @objc private func previousChapter() { player.command(4) }
     @objc private func nextChapter() { player.command(5) }
     @objc private func switchTime() {

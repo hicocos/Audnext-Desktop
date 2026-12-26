@@ -378,7 +378,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             ("播放或暂停", "p"), ("跳到指定时间", "j"), ("定位当前章节", "l"), ("本书书签", "b"),
             ("快退", "\u{f702}"), ("快进", "\u{f703}"), ("上一章或上一集", "\u{f700}"), ("下一章或下一集", "\u{f701}"),
             ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m"),
-            ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2")
+            ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2"), ("在播放处加书签", "b")
         ]
         for (index,pair) in actions.enumerated() {
             if index == 4 || index == 8 { playback.addItem(.separator()) }
@@ -1134,7 +1134,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else { panel?.shortcut("play") }
         case 1 where window.isKeyWindow: panel?.shortcut("time")
         case 2 where window.isKeyWindow: panel?.shortcut("locate")
-        case 3 where window.isKeyWindow: panel?.shortcut("marks")
+        case 3 where window.isKeyWindow && !demo && loginView.isHidden:
+            if let panel { panel.shortcut("marks") }
+            else { libraryTools.show(window, action: "notebook") }
+        case 13: player.addInstant()
         case 4: player.skipSeconds(-1)
         case 5: player.skipSeconds(1)
         case 6: player.command(4)

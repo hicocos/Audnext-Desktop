@@ -16,6 +16,7 @@ pub(super) struct Notebook {
     filter: Filter,
     ticket: Uuid,
     visible: Vec<(Uuid, Uuid, Uuid)>,
+    selectable: Vec<Uuid>,
     signature: [u8; 32],
 }
 
@@ -83,6 +84,35 @@ impl Reader {
             f.page = 0;
             match op {
                 "notebook.refresh" => f.page = page,
+                "notebook.select" => {
+                    f.picked = Some(Default::default());
+                    f.page = page
+                }
+                "notebook.cancel" => {
+                    f.picked = None;
+                    f.page = page
+                }
+                "notebook.toggle" | "notebook.pick" | "notebook.clear" => {
+                    f.page = page;
+                    let picks = f.picked.as_mut().ok_or(CHANGED)?;
+                    match op {
+                        "notebook.pick" => picks.extend(view.selectable.iter().copied()),
+                        "notebook.clear" => picks.clear(),
+                        _ => {
+                            let i = usize::try_from(arg).map_err(|_| CHANGED)?;
+                            let token = view.visible.get(i).ok_or(CHANGED)?.2;
+                            if !view.selectable.contains(&token) {
+                                return Err(CHANGED);
+                            }
+                            if !picks.remove(&token) {
+                                picks.insert(token);
+                            }
+                        }
+                    }
+                }
+                _ if f.picked.is_some() && !matches!(op, "notebook.page" | "notebook.export") => {
+                    return Err(CHANGED);
+                }
                 "notebook.search" => {
                     if value.trim().chars().count() > 120 {
                         return Err("搜索内容最多 120 个字符");
@@ -159,10 +189,18 @@ impl Reader {
             f.page = pages - 1;
             result = store.index(&f, false)?;
         }
+        if f.picked
+            .as_ref()
+            .is_some_and(|p| p.len() != result.retained.len())
+        {
+            notice = "有笔记已变化，请重新勾选".into();
+            f.picked = Some(std::mem::take(&mut result.retained));
+        }
         let mut view = Notebook {
             filter: f.clone(),
             ticket: Uuid::new_v4(),
             visible: vec![],
+            selectable: vec![],
             signature: result.signature,
         };
         let cmd = |label: &str, action: &str| Cmd::new(label, action).key(view.ticket);
@@ -212,9 +250,27 @@ impl Reader {
         if f.book.is_some() || !f.query.is_empty() || f.pending {
             p.actions.push(cmd("清除筛选", "notebook.reset"));
         }
+        if let Some(picked) = &f.picked {
+            hints.push(format!("已选 {} 条", picked.len()));
+            p.actions = vec![
+                cmd("选中本页", "notebook.pick"),
+                cmd("清空选择", "notebook.clear"),
+                cmd("退出多选", "notebook.cancel"),
+            ];
+        } else if result.text_count > 0 {
+            p.actions.push(cmd("多选导出", "notebook.select"))
+        }
         if result.text_count > 0 {
-            p.actions.push(cmd("导出笔记","notebook.export").confirm(&format!(
-                "按当前排列导出符合筛选的全部 {} 条笔记，包含未同步的本机编辑。请妥善保管明文 TXT 文件。",result.text_count)));
+            let (label, scope) = if f.picked.is_some() {
+                ("导出所选", "勾选的")
+            } else {
+                ("导出笔记", "符合筛选的全部")
+            };
+            p.actions
+                .push(cmd(label, "notebook.export").confirm(&format!(
+                "按当前排列导出{scope} {} 条笔记，包含未同步的本机编辑。请妥善保管明文 TXT 文件。",
+                result.text_count
+            )));
         }
         hints.push(
             if f.grouped {
@@ -268,9 +324,25 @@ impl Reader {
                     clock(n.point.book_ms)
                 )));
             }
+            let checked = f.picked.as_ref().is_some_and(|p| p.contains(&n.token));
+            if f.picked.is_some() {
+                actions.clear();
+                if n.text.is_some() {
+                    view.selectable.push(n.token);
+                    actions.push(action(
+                        if checked { "取消选择" } else { "选择" },
+                        "notebook.toggle",
+                    ));
+                }
+            }
             view.visible.push((n.item, n.id, n.token));
             p.rows.push(Entry {
-                title: row.title,
+                title: if checked {
+                    format!("✓  {}", row.title)
+                } else {
+                    row.title
+                },
+                flags: i32::from(checked),
                 info: info.join("  ·  "),
                 detail: n.text.unwrap_or_else(|| "本机已删除".into()),
                 actions,

@@ -12,6 +12,7 @@ pub(crate) struct Filter {
     pub grouped: bool,
     pub pending: bool,
     pub page: usize,
+    pub picked: Option<HashSet<Uuid>>,
 }
 pub(crate) struct Row {
     pub note: Note,
@@ -22,9 +23,36 @@ pub(crate) struct Results {
     pub total: usize,
     pub text_count: usize,
     pub rows: Vec<Row>,
+    pub retained: HashSet<Uuid>,
     pub signature: [u8; 32],
 }
 impl Store {
+    pub fn add_instant(&self, n: &Note, title: &str, chapter: &str) -> Result<bool> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction().map_err(|_| DISK)?;
+        let exists:bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM reader_notes WHERE item=?1 AND
+             json_extract(body,'$.point.media_version_id')=?2 AND json_extract(body,'$.point.book_ms')/1000=?3
+             AND json_extract(body,'$.text')=?4)",
+            params![n.item.to_string(),n.point.media_version_id.to_string(),n.point.book_ms/1000,n.text],|r|r.get(0)).map_err(|_|DISK)?;
+        if exists {
+            return Ok(false);
+        }
+        n.save(&tx)?;
+        tx.execute(
+            "INSERT INTO note_labels(item,id,version,title,chapter) VALUES(?,?,?,?,?)",
+            params![
+                n.item.to_string(),
+                n.id.to_string(),
+                n.point.media_version_id.to_string(),
+                title.chars().take(320).collect::<String>(),
+                chapter.chars().take(320).collect::<String>()
+            ],
+        )
+        .map_err(|_| DISK)?;
+        tx.commit().map_err(|_| DISK)?;
+        Ok(true)
+    }
     pub fn label_notes(&self, item: Uuid, title: &str, layout: &Layout) -> Result<()> {
         let notes = self.list(item)?;
         if notes.is_empty() {
@@ -99,6 +127,7 @@ impl Store {
             total: 0,
             text_count: 0,
             rows: vec![],
+            retained: HashSet::new(),
             signature: [0; 32],
         };
         let mut signature = Context::new(&SHA256);
@@ -107,14 +136,18 @@ impl Store {
             let text: bool = row.get(5).map_err(|_| DISK)?;
             let token: String = row.get(4).map_err(|_| DISK)?;
             let token: Uuid = token.parse().map_err(|_| DISK)?;
-            if text {
+            let include = text && f.picked.as_ref().is_none_or(|p| p.contains(&token));
+            if include {
+                if f.picked.is_some() {
+                    result.retained.insert(token);
+                }
                 result.text_count += 1;
                 signature.update(token.as_bytes());
             }
             let index = result.total;
             result.total += 1;
             if !(if export {
-                text
+                include
             } else {
                 (start..stop).contains(&index)
             }) {

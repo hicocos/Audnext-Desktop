@@ -33,6 +33,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var love = NSButton(title: "", target: self, action: #selector(likeCurrent))
     private lazy var effects = NSButton(title: "音效", target: self, action: #selector(chooseSound))
     private lazy var more = NSButton(title: "更多", target: self, action: #selector(moreTools))
+    private lazy var instant = NSButton(title: "在播放处加书签", target: self, action: #selector(markNow))
     private lazy var marks = NSButton(title: "书签", target: self, action: #selector(bookmarks))
     private lazy var queue = NSButton(title: "队列", target: self, action: #selector(openQueue))
     private lazy var level = VolumeButton(controller)
@@ -253,7 +254,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 } catch { exit(EXIT_FAILURE) }
             }
         }
-        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, segment, queue])
+        instant.image = NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: "在播放处加书签")
+        instant.imagePosition = .imageOnly
+        instant.toolTip = "在播放处加书签 (⌘⌥B)"
+        instant.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, instant, segment, queue])
         controls.spacing = 5
         play.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
         level.widthAnchor.constraint(equalToConstant: 40).isActive = true
@@ -542,6 +547,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             status.stringValue = "网络中断，已转本机  ·  " + status.stringValue
             if !download.local && !changingDownload { changeDownload(0) }
         }
+        instant.isEnabled = active
+        if active, let result = controller.markNotice { status.stringValue = result }
         if active && controller.volume.disconnected == 1 {
             status.stringValue = "设备已断开，播放已暂停。点击音量按钮重新选择输出。"
         }
@@ -621,6 +628,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     @objc private func moreTools() { controller.tools("album.tools") }
     @objc private func bookmarks() { controller.tools("marks") }
+    @objc private func markNow() { if follows && controller.active { controller.addInstant() } }
     @objc private func showMini() { controller.showMini() }
 
     func report(_ value: AudStatus) {
@@ -734,6 +742,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 await skip.checkRule()
                 await timer.checkTimer()
                 if offline {
+                    guard let window else { exit(98) }
+                    do { try await LibraryPanel(shelf).previewNotebook(window, key: album.key, position: value.position) }
+                    catch { exit(98) }
                     readAlong()
                     await captions.preview()
                     await speed.preview()

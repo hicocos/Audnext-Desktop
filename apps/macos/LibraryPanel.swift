@@ -126,6 +126,21 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         dismiss()
     }
 
+    func previewNotebook(_ parent: NSWindow, key: String, position: Int64) async throws {
+        guard CommandLine.arguments.contains("--offline-smoke"),
+              key.hasPrefix("10000000-0000-4000-8000-000000000043/") else { exit(98) }
+        let marked = try await shelf.panel("instant.add", key: key, arg: position)
+        guard marked.navigate == "marked" else { exit(98) }
+        _ = try await shelf.panel("marks.add", key: key, value: "记下海边的这段对话，明天再听一遍。", arg: 9600)
+        let data = try await shelf.panel("notebook", scroll: -1)
+        guard data.rows.count == 2 else { exit(98) }
+        sheet.setContentSize(NSSize(width: 672, height: 530))
+        parent.beginSheet(sheet, completionHandler: nil)
+        render(data)
+        await withCheckedContinuation { done in snapshot(sheet, "notebook") { done.resume() } }
+        dismiss()
+    }
+
     func preview(_ parent: NSWindow) async throws {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
