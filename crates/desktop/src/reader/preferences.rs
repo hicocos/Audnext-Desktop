@@ -295,9 +295,9 @@ impl Reader {
                 .collect::<Vec<_>>()
         };
         let next = if v.continuous {
-            "关闭自动切集"
+            "关闭自动连播"
         } else {
-            "开启自动切集"
+            "开启自动连播"
         };
         let remember = if v.enabled {
             Cmd::new("关闭并清除记录", "bedtime.enable")
@@ -328,8 +328,8 @@ impl Reader {
                     ..Default::default()
                 },
                 Entry {
-                    title: "书单与收藏自动连播".into(),
-                    info: "关闭后在当前队列项结束时停止，整本专辑内仍连续播放。".into(),
+                    title: "书单、收藏与同系列自动连播".into(),
+                    info: "书单与收藏按队列播放。独立收听整本专辑时，按站点的系列推荐接着播，离线只播放唯一可用的相邻下一卷。关闭后仍会连续播放本书各章。".into(),
                     actions: vec![Cmd::new(next, "playback.next").arg(i64::from(!v.continuous))],
                     ..Default::default()
                 },

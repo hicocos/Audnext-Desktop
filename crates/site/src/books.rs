@@ -62,6 +62,7 @@ struct Card {
     has_audio: bool,
     completed: bool,
     completion_revision: Option<i64>,
+    series_volume: Option<u32>,
     progress_ms: Option<u64>,
 }
 
@@ -96,6 +97,9 @@ impl From<Item> for Book {
     fn from(item: Item) -> Self {
         let card = item.card;
         let mut parts = Vec::new();
+        if let Some(volume) = card.series_volume.filter(|n| (1..=1_000_000).contains(n)) {
+            parts.push(format!("第 {volume} 卷"));
+        }
         if !card.authors.is_empty() {
             parts.push(card.authors.join("、"));
         }
@@ -372,6 +376,9 @@ impl Session {
 #[derive(Deserialize)]
 struct HomeItem {
     item_id: Uuid,
+    series_id: Option<Uuid>,
+    series_name: Option<String>,
+    series_volume: Option<u32>,
     title: String,
     cover: Option<Cover>,
     authors: Vec<media::Person>,
@@ -385,6 +392,40 @@ struct Home {
 }
 
 impl Session {
+    /// Scope this request to the playing item's library even if the user
+    /// browsed to a different collection while listening in the background.
+    pub async fn next_volume(
+        &mut self,
+        library: Uuid,
+        series: Uuid,
+        volume: u32,
+        item: Uuid,
+    ) -> Result<Option<(Uuid, u32)>> {
+        if library.is_nil() || series.is_nil() || volume == 0 {
+            return Ok(None);
+        }
+        let filter = library.to_string();
+        let home: Home = self
+            .get(
+                "me/library-home",
+                &[("library_id", &filter), ("recent_limit", "1")],
+            )
+            .await?;
+        if home.library_id != Some(library) {
+            return Err(INVALID_RESPONSE);
+        }
+        let mut matches = home.continue_series.into_iter().filter_map(|b| {
+            let next = b.series_volume?;
+            (b.series_id == Some(series)
+                && next > volume
+                && next <= 1_000_000
+                && !b.item_id.is_nil()
+                && b.item_id != item)
+                .then_some((b.item_id, next))
+        });
+        let next = matches.next();
+        Ok(next.filter(|_| matches.next().is_none()))
+    }
     pub async fn home(&mut self, listening: &Books) -> Result<(Books, String)> {
         let mut items: Vec<_> = listening
             .items
@@ -447,6 +488,14 @@ impl Session {
                 {
                     continue;
                 }
+                let label = match (entry.series_name.as_deref(), entry.series_volume) {
+                    (Some(series), Some(volume))
+                        if !series.trim().is_empty() && (1..=1_000_000).contains(&volume) =>
+                    {
+                        format!("{series}  ·  第 {volume} 卷")
+                    }
+                    _ => label.into(),
+                };
                 let authors = entry
                     .authors
                     .into_iter()
@@ -457,7 +506,7 @@ impl Session {
                     id: entry.item_id,
                     title: entry.title,
                     subtitle: if authors.is_empty() {
-                        label.into()
+                        label
                     } else {
                         format!("{label}  ·  {authors}")
                     },

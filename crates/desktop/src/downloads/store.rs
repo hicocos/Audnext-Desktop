@@ -518,6 +518,41 @@ impl Catalog {
         }
         Ok(album)
     }
+    /// A downloaded volume is only a safe successor if the adjacent volume
+    /// is unique in this library. Older cached details can lack these fields.
+    pub fn next_volume(
+        &self,
+        library: Uuid,
+        series: Uuid,
+        volume: u32,
+        item: Uuid,
+    ) -> Result<Option<(Uuid, u32)>> {
+        if library.is_nil() || series.is_nil() || !(1..1_000_000).contains(&volume) {
+            return Ok(None);
+        }
+        let next = volume + 1;
+        let guard = self.database.lock().unwrap();
+        let mut stmt=db(guard.prepare(
+            "SELECT item FROM downloads d WHERE d.state=4 AND d.until>?1 AND d.checked<=?1+300 AND item<>?2
+                AND json_extract(d.detail,'$.library_id')=?3
+                AND EXISTS(SELECT 1 FROM json_each(d.detail,'$.series') s WHERE
+                    json_extract(s.value,'$.id')=?4 AND json_extract(s.value,'$.volume')=?5)
+             LIMIT 2"))?;
+        let mut rows = db(stmt.query(params![
+            now(),
+            item.to_string(),
+            library.to_string(),
+            series.to_string(),
+            next
+        ]))?;
+        let Some(first) = db(rows.next())? else {
+            return Ok(None);
+        };
+        let id = db(first.get::<_, String>(0))?
+            .parse()
+            .map_err(|_| CORRUPT)?;
+        Ok(db(rows.next())?.is_none().then_some((id, next)))
+    }
     pub fn artwork(&self, id: Uuid) -> Result<Option<Vec<u8>>> {
         db(self.database.lock().unwrap().query_row(
             "SELECT cover FROM downloads WHERE item=?",
@@ -610,6 +645,7 @@ mod tests {
     fn sample_album() -> Album {
         Album {
             favorite: None,
+            library_id: None,
             item_id: Uuid::new_v4(),
             media_version_id: Some(Uuid::new_v4()),
             title: "临时测试专辑".into(),
@@ -675,6 +711,45 @@ mod tests {
         assert!(active(&root.0).is_err());
         drop(a);
         assert!(open(key).is_ok());
+    }
+
+    #[test]
+    fn local_series_only_follows_a_unique_adjacent_volume_with_a_valid_license() {
+        let root = folder();
+        let device = Uuid::new_v4();
+        let key = owner("https://books.example", Uuid::new_v4(), device);
+        let conn = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        let catalog = Catalog::open(conn.clone(), &root.0, key, device).unwrap();
+        let library = Uuid::new_v4();
+        let series = Uuid::new_v4();
+        let current = Uuid::new_v4();
+        let add = |lib, volume, until| {
+            let mut album = sample_album();
+            album.library_id = Some(lib);
+            album.series = vec![audnext_site::media::Person {
+                id: Some(series),
+                name: "远方".into(),
+                volume: Some(volume),
+            }];
+            catalog.request(&album, None).unwrap();
+            conn.lock()
+                .unwrap()
+                .execute(
+                    "UPDATE downloads SET state=4,until=? WHERE item=?",
+                    params![until, album.item_id.to_string()],
+                )
+                .unwrap();
+            album.item_id
+        };
+        let next = || catalog.next_volume(library, series, 1, current).unwrap();
+        add(library, 3, now() + 300);
+        add(Uuid::new_v4(), 2, now() + 300);
+        add(library, 2, now() - 300);
+        assert_eq!(next(), None);
+        let second = add(library, 2, now() + 300);
+        assert_eq!(next(), Some((second, 2)));
+        add(library, 2, now() + 300);
+        assert_eq!(next(), None);
     }
 
     #[test]

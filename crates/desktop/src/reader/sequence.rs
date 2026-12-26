@@ -83,6 +83,7 @@ pub(super) struct Sequence {
     draft: Option<(Uuid, Order)>,
     run: Option<Run>,
     switched: bool,
+    checked_series: bool,
 }
 impl Sequence {
     pub(super) fn prepare(&mut self, order: Order) -> Uuid {
@@ -93,6 +94,7 @@ impl Sequence {
     pub(super) fn clear(&mut self) {
         self.run = None;
         self.switched = false;
+        self.checked_series = false;
     }
     pub(super) fn cancel_stop(&mut self) {
         if let Some(run) = &mut self.run {
@@ -435,6 +437,88 @@ impl Reader {
         }
         Ok(true)
     }
+    fn advance_series(&mut self) -> Result<bool> {
+        if std::mem::replace(&mut self.sequence.checked_series, true)
+            || self.player.as_ref().is_some_and(|p| p.selected().is_some())
+        {
+            return Ok(false);
+        }
+        let Some(book) = self.playing.as_ref().map(|s| &s.album) else {
+            return Ok(false);
+        };
+        let Some(library) = book.library_id.filter(|v| !v.is_nil()) else {
+            return Ok(false);
+        };
+        let Some((series, volume)) = book.series.iter().find_map(|s| {
+            s.id.zip(s.volume)
+                .filter(|(id, n)| !id.is_nil() && (1..1_000_000).contains(n))
+        }) else {
+            return Ok(false);
+        };
+        let item = book.item_id;
+        let next = if self.offline {
+            self.downloads
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .catalog
+                .next_volume(library, series, volume, item)?
+        } else {
+            // Give the final receipt and completion a chance to update the
+            // library's continuation list. Never guess from titles or names.
+            self.sync.as_ref().ok_or(SIGN_IN)?.flush();
+            match self.online(async |s| s.next_volume(library, series, volume, item).await) {
+                Ok(next) => next,
+                Err(_) if self.active() => None,
+                Err(e) => return Err(e),
+            }
+        };
+        let Some((id, next_volume)) = next else {
+            return Ok(false);
+        };
+        let follow = self.current_selected();
+        let previous = (self.selected.take(), self.edition.take());
+        let switch = (|| {
+            if self.offline {
+                self.local_album(id)?;
+                if self
+                    .downloads
+                    .as_ref()
+                    .ok_or(SIGN_IN)?
+                    .catalog
+                    .get(id)?
+                    .0
+                    .state
+                    != downloads::READY
+                {
+                    return Ok(false);
+                }
+            } else {
+                self.online_album(id)?;
+            }
+            let Some(candidate) = self.selected.as_ref() else {
+                return Ok(false);
+            };
+            if candidate.album.library_id != Some(library)
+                || candidate.album.item_id != id
+                || self.edition.is_none()
+                || !candidate
+                    .album
+                    .series
+                    .iter()
+                    .any(|s| s.id == Some(series) && s.volume == Some(next_volume))
+            {
+                return Ok(false);
+            }
+            let clock = self.player.as_ref().map(Player::clock).unwrap_or_default();
+            let probe = self.player.as_ref().is_some_and(Player::probing);
+            self.start_selection(-1, probe, None, Some(clock))?;
+            Ok(true)
+        })();
+        if (!follow || switch != Ok(true)) && self.active() {
+            (self.selected, self.edition) = previous;
+        }
+        switch
+    }
     pub fn advance(&mut self) -> Result<bool> {
         if std::mem::take(&mut self.sequence.switched) {
             return Ok(true);
@@ -443,7 +527,7 @@ impl Reader {
             return Ok(false);
         }
         let Some(run) = self.sequence.run.clone() else {
-            return Ok(false);
+            return self.advance_series();
         };
         let next = run.index + 1;
         if next >= run.order.targets.len() {

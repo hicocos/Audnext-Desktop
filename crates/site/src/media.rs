@@ -57,12 +57,14 @@ fn path(version: Uuid, kind: &str, id: Uuid, url: &str) -> Result<String> {
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Person {
     pub id: Option<Uuid>,
+    pub volume: Option<u32>,
     pub name: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Album {
     pub favorite: Option<bool>,
+    pub library_id: Option<Uuid>,
     pub item_id: Uuid,
     pub title: String,
     pub authors: Vec<Person>,

@@ -165,7 +165,10 @@ pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {
     fn names(people: &[Person]) -> String {
         people
             .iter()
-            .map(|p| p.name.as_str())
+            .map(|p| match p.volume.filter(|n| (1..=1_000_000).contains(n)) {
+                Some(n) => format!("{}  ·  第 {n} 卷", p.name),
+                None => p.name.clone(),
+            })
             .collect::<Vec<_>>()
             .join("、")
     }
@@ -284,6 +287,7 @@ mod tests {
         let version = Uuid::from_u128(1);
         Album {
             favorite: None,
+            library_id: None,
             item_id: Uuid::from_u128(2),
             title: "示例".into(),
             authors: vec![],
