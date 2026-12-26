@@ -33,12 +33,20 @@ final class LANMonitor {
     deinit { monitor.cancel() }
 }
 
+struct PanelCommand: Decodable, Sendable {
+    let label, action, key, confirm, prompt, value: String
+    let arg: Int64
+}
+
 struct PanelEntry: Decodable, Sendable {
+    let actions: [PanelCommand]
     let key, title, info, detail: String
     let at: Int64
     let flags: Int
 }
 struct PanelData: Decodable, Sendable {
+    let actions: [PanelCommand]
+    let navigate: String
     let title, note, next: String
     let value: Int64
     let flags: Int

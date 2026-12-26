@@ -76,6 +76,7 @@ async fn probe(fail_items: bool) -> Result<Report> {
             setup_required: false,
             web_playback: true,
             web_download: None,
+            ..Rules::default()
         },
     };
     listener.set_nonblocking(true).unwrap();

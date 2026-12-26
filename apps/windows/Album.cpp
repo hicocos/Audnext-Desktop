@@ -147,6 +147,11 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
         }
         std::lock_guard lock{mutex_};
         if (pending_ || !transportPending_.empty() || polling_) return;
+        if (!offline_ && job.section != AUD_DOWNLOADS && badgeDelay_-- <= 0) {
+            job.operation = "badge";
+            job.at = InboxBadge().Tag() ? 1 : 0;
+            badgeDelay_ = 119;
+        }
         job.serial = serial_;
         pending_ = std::move(job);
         changed_.notify_one();

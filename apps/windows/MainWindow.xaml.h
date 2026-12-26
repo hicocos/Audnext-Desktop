@@ -41,8 +41,9 @@ private:
         int64_t duration{};
         std::vector<Chapter> chapters;
     };
-    struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; };
-    struct PanelData { std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; };
+    struct PanelCommand {std::string label,action,key,confirm,prompt,value; int64_t arg{};};
+    struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; std::vector<PanelCommand> actions; };
+    struct PanelData { std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
     struct Result {
         PanelData panel;
         Album album;
@@ -68,6 +69,13 @@ private:
     void login();
     void connect(uint64_t grant);
     void setupAccount();
+    void setupLibrary();
+    void renderLibrary(PanelData const& data);
+    winrt::fire_and_forget performPanel(PanelCommand command);
+    void closeLibrary();
+    void updateBadge(PanelData const& data);
+    int badgeDelay_{};
+    bool announcementFirst_{};
     void requestPanel(std::string operation, std::string key={}, std::string value={}, int64_t arg=0);
     void displayPanel(Request const& job, Result const& result);
     static Result executePanel(AudReader* reader, Request const& job);

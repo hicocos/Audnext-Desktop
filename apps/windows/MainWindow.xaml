@@ -99,6 +99,13 @@
                 <TextBlock x:Name="AccountLabel" Grid.Column="1" Opacity="0.75" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" x:Name="HeaderTools">
+                    <Button x:Name="InboxButton" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="消息和站点公告">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xEA8F;" FontSize="16"/>
+                            <TextBlock x:Name="InboxBadge" Text="消息"/>
+                            <Ellipse x:Name="NoticeDot" Width="7" Height="7" Fill="#E5484D" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="AccountButton" Content="账号"/>
                     <Button x:Name="LanButton" Content="未加密 · 暂停" Visibility="Collapsed"/>
                     <Button x:Name="SignOut" Content="退出登录"/>
@@ -407,5 +414,26 @@
                 </StackPanel>
             </Grid>
         </Border>
+        <Grid x:Name="LibraryOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#68000000" Padding="26">
+            <Border HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" MaxWidth="740" MaxHeight="740" CornerRadius="16" Padding="24,18">
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LibraryTitle" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                        <ProgressRing x:Name="LibraryWait" Grid.Column="1" Width="22" Height="22" IsActive="False"/>
+                        <Button Grid.Column="2" x:Name="LibraryClose" Content="完成"/>
+                    </Grid>
+                    <TextBlock Grid.Row="1" x:Name="LibraryNote" TextWrapping="Wrap" Opacity="0.8" AutomationProperties.LiveSetting="Polite"/>
+                    <ScrollViewer Grid.Row="2" x:Name="LibraryScroll" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="LibraryRows" Spacing="12" Padding="0,0,15,10"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

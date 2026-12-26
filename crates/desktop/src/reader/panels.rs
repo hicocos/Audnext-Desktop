@@ -12,16 +12,51 @@ pub(super) struct Panel {
     pub value: i64,
     pub flags: i32,
     pub rows: Vec<Entry>,
+    pub actions: Vec<Command>,
+    pub navigate: String,
 }
 
 #[derive(Default, Serialize)]
 pub(super) struct Entry {
+    pub actions: Vec<Command>,
     pub key: String,
     pub title: String,
     pub info: String,
     pub detail: String,
     pub at: i64,
     pub flags: i32,
+}
+
+#[derive(Default, Serialize)]
+pub(super) struct Command {
+    pub label: String,
+    pub action: String,
+    pub key: String,
+    pub arg: i64,
+    pub confirm: String,
+    pub prompt: String,
+    pub value: String,
+}
+impl Command {
+    pub fn new(label: &str, action: &str) -> Self {
+        Self {
+            label: label.into(),
+            action: action.into(),
+            ..Self::default()
+        }
+    }
+    pub fn key(mut self, k: impl ToString) -> Self {
+        self.key = k.to_string();
+        self
+    }
+    pub fn arg(mut self, a: i64) -> Self {
+        self.arg = a;
+        self
+    }
+    pub fn confirm(mut self, c: &str) -> Self {
+        self.confirm = c.into();
+        self
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -136,6 +171,7 @@ impl Reader {
             return Err("输入过长");
         }
         let p = match action {
+            op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,
             "accounts" => self.accounts(None)?,
             "accounts.remove" => self.accounts(Some(key))?,
             "network" => {

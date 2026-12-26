@@ -1,0 +1,202 @@
+import AppKit
+
+@MainActor
+private final class CommandButton: NSButton {
+    let command: PanelCommand
+    init(_ command: PanelCommand, _ receiver: AnyObject, _ selector: Selector) {
+        self.command = command
+        super.init(frame: .zero)
+        title = command.label
+        bezelStyle = .rounded
+        controlSize = .regular
+        target = receiver
+        action = selector
+        if !command.confirm.isEmpty { toolTip = command.confirm }
+    }
+    required init?(coder: NSCoder) { return nil }
+}
+
+@MainActor
+final class LibraryPanel: NSObject, NSWindowDelegate {
+    private let shelf: Shelf
+    private let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 672, height: 480),
+                                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    private let header = NSTextField(labelWithString: "")
+    private let note = NSTextField(wrappingLabelWithString: "")
+    private let scroll = NSScrollView()
+    private let list = NSStackView()
+    private var task: Task<Void,Never>?
+    private var running = false
+    var dismissed: () -> Void = {}
+    var navigate: (PanelData) -> Void = { _ in }
+    var failed: (Error) -> Void = { _ in }
+
+    init(_ shelf: Shelf) {
+        self.shelf = shelf
+        super.init()
+        sheet.delegate = self
+        sheet.isReleasedWhenClosed = false
+        header.font = .systemFont(ofSize: 21, weight: .bold)
+        header.lineBreakMode = .byTruncatingTail
+        note.textColor = .secondaryLabelColor
+        note.maximumNumberOfLines = 2
+        let close = NSButton(title: "完成", target: self, action: #selector(dismiss))
+        close.keyEquivalent = "\u{1b}"
+        let content = sheet.contentView!
+        for view in [header, close, note, scroll] as [NSView] {
+            content.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 11
+        list.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 12, right: 0)
+        list.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = list
+        NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            close.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            close.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -22),
+            header.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -14),
+            note.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            note.trailingAnchor.constraint(equalTo: close.trailingAnchor),
+            note.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 7),
+            scroll.topAnchor.constraint(equalTo: note.bottomAnchor, constant: 6),
+            scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -15),
+            scroll.leadingAnchor.constraint(equalTo: note.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: note.trailingAnchor),
+            list.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            list.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            list.widthAnchor.constraint(equalToConstant: 604)
+        ])
+    }
+
+    func show(_ parent: NSWindow, action: String, key: String = "", arg: Int64 = 0) {
+        guard sheet.sheetParent == nil, parent.attachedSheet == nil else { return }
+        header.stringValue = "Audnext"
+        clear()
+        let h = min(570, max(340, parent.contentLayoutRect.height - 76))
+        sheet.setContentSize(NSSize(width: 672, height: h))
+        parent.beginSheet(sheet)
+        request(action, key: key, value: "", arg: arg)
+    }
+
+    private func clear() {
+        for v in list.arrangedSubviews { list.removeArrangedSubview(v); v.removeFromSuperview() }
+    }
+
+    @objc func dismiss() {
+        task?.cancel()
+        running = false
+        guard let parent = sheet.sheetParent else { return }
+        parent.endSheet(sheet)
+        clear()
+        dismissed()
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { dismiss(); return false }
+
+    private func request(_ action: String, key: String, value: String, arg: Int64) {
+        guard !running else { return }
+        running = true
+        note.textColor = .secondaryLabelColor
+        note.stringValue = "正在读取…"
+        task = Task { [weak self, shelf] in
+            do {
+                let data = try await shelf.panel(action, key: key, value: value, arg: arg)
+                try Task.checkCancellation()
+                guard let self else { return }
+                running = false
+                if !data.navigate.isEmpty {
+                    dismiss()
+                    navigate(data)
+                } else { render(data) }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                running = false
+                if (error as? ShelfError)?.signedOut == true { dismiss(); failed(error); return }
+                note.textColor = .systemRed
+                note.stringValue = (error as? ShelfError)?.message ?? "读取失败，请重试"
+            }
+        }
+    }
+
+    @objc private func performCommand(_ button: CommandButton) {
+        guard !running, button.window === sheet else { return }
+        let c = button.command
+        if !c.confirm.isEmpty && !confirmChoice(c.label, c.confirm, c.label, destructive: true) { return }
+        var input = c.value
+        if !c.prompt.isEmpty {
+            let dialog = NSAlert()
+            dialog.messageText = c.label
+            dialog.informativeText = c.prompt
+            dialog.addButton(withTitle: "确定")
+            dialog.addButton(withTitle: "取消")
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 28))
+            field.stringValue = c.value
+            dialog.accessoryView = field
+            dialog.window.initialFirstResponder = field
+            guard dialog.runModal() == .alertFirstButtonReturn else { return }
+            input = field.stringValue
+        }
+        request(c.action, key: c.key, value: input, arg: c.arg)
+    }
+
+    private func line(_ text: String, width: CGFloat, size: CGFloat, bold: Bool = false) -> NSTextField {
+        let v = NSTextField(wrappingLabelWithString: text)
+        v.preferredMaxLayoutWidth = width
+        v.widthAnchor.constraint(equalToConstant: width).isActive = true
+        v.font = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        v.isSelectable = true
+        return v
+    }
+
+    private func actions(_ commands: [PanelCommand], in stack: NSStackView, width: CGFloat) {
+        var row = NSStackView()
+        var used: CGFloat = 0
+        for command in commands {
+            let b = CommandButton(command, self, #selector(performCommand(_:)))
+            let w = b.fittingSize.width + 10
+            if used + w > width { row = NSStackView(); used = 0 }
+            if used == 0 { stack.addArrangedSubview(row); row.spacing = 7 }
+            row.addArrangedSubview(b)
+            used += w
+        }
+    }
+
+    private func render(_ data: PanelData) {
+        header.stringValue = data.title
+        note.stringValue = data.note
+        note.textColor = .secondaryLabelColor
+        clear()
+        actions(data.actions, in: list, width: 604)
+        for item in data.rows {
+            let box = NSStackView()
+            box.wantsLayer = true
+            box.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            box.layer?.cornerRadius = 11
+            box.orientation = .vertical
+            box.alignment = .leading
+            box.spacing = 7
+            box.edgeInsets = NSEdgeInsets(top: 13, left: 16, bottom: 13, right: 16)
+            if !item.title.isEmpty {
+                let title = line(item.title, width: 572, size: 15, bold: true)
+                if item.flags == 1 { title.textColor = .controlAccentColor }
+                box.addArrangedSubview(title)
+            }
+            if !item.info.isEmpty {
+                let info = line(item.info, width: 572, size: 12)
+                info.textColor = .secondaryLabelColor
+                box.addArrangedSubview(info)
+            }
+            if !item.detail.isEmpty { box.addArrangedSubview(line(item.detail, width: 572, size: 14)) }
+            actions(item.actions, in: box, width: 572)
+            list.addArrangedSubview(box)
+        }
+        list.layoutSubtreeIfNeeded()
+        list.scrollToVisible(NSRect(x: 0, y: list.isFlipped ? 0 : max(0,list.bounds.height-1), width: 1, height: 1))
+    }
+}

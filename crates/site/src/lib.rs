@@ -1,6 +1,7 @@
 //! HTTPS site sessions shared by both native clients and the diagnostic CLI.
 mod books;
 pub mod download;
+pub mod inbox;
 pub mod lan;
 pub mod media;
 mod session;
@@ -25,8 +26,17 @@ const INVALID_RESPONSE: &str = "站点返回的数据不符合协议";
 const INVALID_ORIGIN: &str = "请输入 HTTPS 站点源地址，仅含协议、主机和可选端口";
 pub type Result<T> = std::result::Result<T, &'static str>;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 pub struct Rules {
+    #[serde(default)]
+    pub announcement: String,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub site_messages: bool,
+    #[serde(default)]
+    pub track_favorites: bool,
+    #[serde(default)]
+    pub collection_tracks: bool,
     pub setup_required: bool,
     pub maintenance: bool,
     pub web_playback: bool,

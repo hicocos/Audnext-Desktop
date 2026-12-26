@@ -122,6 +122,7 @@ impl Store {
             PRAGMA synchronous=FULL;
             PRAGMA foreign_keys=ON;
             PRAGMA busy_timeout=2000;
+            CREATE TABLE IF NOT EXISTS desktop_preferences(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS skip_rules(
                 item TEXT PRIMARY KEY, revision INTEGER NOT NULL,
                 intro INTEGER NOT NULL, outro INTEGER NOT NULL, state INTEGER NOT NULL,

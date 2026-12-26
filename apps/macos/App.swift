@@ -34,6 +34,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     var launchTime: DispatchTime?
     private let shelf = Shelf()
     private let body = NSView()
+    private lazy var libraryTools = LibraryPanel(shelf)
+    private lazy var bell = NSButton(title: "消息", target: self, action: #selector(openInbox))
+    private var announcementFirst = false
+    private var notifications: Task<Void, Never>?
     private lazy var player = PlaybackController(shelf)
     private lazy var dock = TransportView(player, compact: false)
     private lazy var small = TransportView(player, compact: true)
@@ -418,7 +422,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
-        let headerTools = NSStackView(views: [syncButton, accountButton])
+        libraryTools.failed = { [weak self] error in self?.handleError(error) }
+        libraryTools.dismissed = { [weak self] in self?.monitorBadge() }
+        bell.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "消息中心")
+        bell.imagePosition = .imageLeading
+        let headerTools = NSStackView(views: [syncButton, bell, accountButton])
         let views: [NSView] = [heading, identity, sections, search, headerTools, exitButton, scroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -461,6 +469,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showLogin(_ message: String = "") {
+        libraryTools.dismiss()
+        notifications?.cancel()
         player.reset()
         dock.clear()
         small.clear()
@@ -587,6 +597,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
         self.demo = demo
         self.offline = offline
+        bell.isHidden = demo || offline
+        bell.title = "消息"
+        announcementFirst = false
         accountButton.isHidden = demo || offline
         accountButton.title = site.stringValue.hasPrefix("http://") ? "未加密 · 账号" : "账号"
         syncButton.isHidden = demo || offline
@@ -609,6 +622,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         search.isEnabled = true
         sections.isEnabled = true
         load(0)
+        monitorBadge()
         window.makeFirstResponder(search)
     }
 
@@ -1111,6 +1125,30 @@ extension ShelfWindow {
                     if loginView.isHidden { status.stringValue = "账号记录已移除" }
                     else { user.stringValue = ""; site.stringValue = ""; password.stringValue = ""; notice.stringValue = "账号记录已移除" }
                 } catch { accountNotice(error) }
+            }
+        }
+    }
+}
+
+extension ShelfWindow {
+    @objc private func openInbox() {
+        libraryTools.show(window, action: announcementFirst ? "inbox.announcement" : "inbox")
+    }
+    private func monitorBadge() {
+        notifications?.cancel()
+        guard !demo, !offline, loginView.isHidden else { return }
+        notifications = Task { [weak self, shelf] in
+            var reload: Int64 = 0
+            while !Task.isCancelled {
+                if let data = try? await shelf.panel("badge", arg: reload),
+                   !Task.isCancelled, let self {
+                    bell.title = data.value > 0 ? data.title : (data.flags != 0 ? "新公告" : "消息")
+                    bell.contentTintColor = (data.value > 0 || data.flags != 0) ? .systemRed : nil
+                    bell.image = NSImage(systemSymbolName: (data.value > 0 || data.flags != 0) ? "bell.badge.fill" : "bell", accessibilityDescription: "消息中心")
+                    announcementFirst = data.flags != 0 && data.value == 0
+                }
+                reload = 1
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
             }
         }
     }

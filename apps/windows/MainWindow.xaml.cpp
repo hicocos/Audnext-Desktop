@@ -115,6 +115,7 @@ MainWindow::MainWindow() {
     setupTransport();
     setupListeningTools();
     setupAccount();
+    setupLibrary();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {
@@ -254,6 +255,7 @@ void MainWindow::openOffline() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
+    closeLibrary();
     clearTransport();
     resetAlbum();
     progressTimer_.Stop();
@@ -296,6 +298,11 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     searchPending_ = false;
     demo_ = demo;
     offline_ = offline;
+    InboxButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
+    InboxBadge().Text(L"消息");
+    NoticeDot().Visibility(Visibility::Collapsed);
+    badgeDelay_ = 0;
+    announcementFirst_ = false;
     AccountButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     LanButton().Visibility(!demo && !offline && winrt::to_string(SiteBox().Text()).starts_with("http://") ? Visibility::Visible : Visibility::Collapsed);
     LanButton().Content(winrt::box_value(hstring(L"未加密 · 暂停")));
@@ -422,6 +429,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
             local.action = Action::Page;
             return execute(reader, shelf, local);
         }
+        if (job.action == Action::Progress && job.operation == "badge") return executePanel(reader, job);
         if (job.action == Action::Speed && !aud_reader_speed(reader, job.command)) fail();
         if (job.action == Action::Sync && !aud_reader_sync(reader, job.command, job.proof)) fail();
         return result;
@@ -471,6 +479,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
     if (job.action == Action::Progress) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+        if (job.operation == "badge" && result.error.empty()) updateBadge(result.panel);
         if (rule_.state == 1 && result.rule.state >= 0 && result.rule.state != 1 &&
             AlbumView().Visibility() == Visibility::Visible && !SkipOptions().IsOpen())
             showRule(result.rule);

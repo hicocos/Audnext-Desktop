@@ -81,6 +81,10 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     if (busy_) return;
     Request job;
     job.action = Action::Panel;
+    if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
+        LibraryWait().IsActive(true);
+        LibraryRows().IsHitTestVisible(false);
+    }
     job.operation = std::move(operation);
     job.item = std::move(key);
     job.query = std::move(value);
@@ -99,7 +103,19 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
     }
     try {
         auto root = Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(data));
+        auto buttons = [](auto const& object) {
+            std::vector<PanelCommand> list;
+            for (auto const& item : object.GetNamedArray(L"actions")) {
+                auto command = item.GetObject();
+                auto text = [&](wchar_t const* name) { return winrt::to_string(command.GetNamedString(name)); };
+                list.push_back({text(L"label"), text(L"action"), text(L"key"), text(L"confirm"),
+                    text(L"prompt"), text(L"value"), static_cast<int64_t>(command.GetNamedNumber(L"arg"))});
+            }
+            return list;
+        };
         auto& p = result.panel;
+        p.actions = buttons(root);
+        p.navigate = winrt::to_string(root.GetNamedString(L"navigate"));
         p.title = winrt::to_string(root.GetNamedString(L"title"));
         p.note = winrt::to_string(root.GetNamedString(L"note"));
         p.next = winrt::to_string(root.GetNamedString(L"next"));
@@ -110,7 +126,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
             p.rows.push_back({winrt::to_string(r.GetNamedString(L"key")),
                 winrt::to_string(r.GetNamedString(L"title")), winrt::to_string(r.GetNamedString(L"info")),
                 winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
-                static_cast<int>(r.GetNamedNumber(L"flags"))});
+                static_cast<int>(r.GetNamedNumber(L"flags")), buttons(r)});
         }
     } catch (hresult_error const&) { result.error = "无法读取内容"; }
     return result;
@@ -118,7 +134,10 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
 
 void MainWindow::displayPanel(Request const& job, Result const& result) {
     auto const& p = result.panel;
-    auto message = LoginView().Visibility() == Visibility::Visible ? LoginStatus() :
+    LibraryWait().IsActive(false);
+    LibraryRows().IsHitTestVisible(true);
+    auto message = LibraryOverlay().Visibility() == Visibility::Visible ? LibraryNote() :
+        LoginView().Visibility() == Visibility::Visible ? LoginStatus() :
         AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();
     if (!result.error.empty()) {
         message.Text(winrt::to_hstring(result.error));
@@ -143,7 +162,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
-    }
+    } else renderLibrary(p);
 }
 
 winrt::fire_and_forget MainWindow::chooseAccount(PanelData data) {

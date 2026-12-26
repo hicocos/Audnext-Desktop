@@ -1,4 +1,5 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
+mod inbox;
 mod panels;
 use crate::{
     album::{self, Detail, Edition},
@@ -195,6 +196,40 @@ impl Reader {
         })
     }
 
+    fn online<T>(&mut self, op: impl AsyncFnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        self.discard_expired();
+        let session = self
+            .session
+            .as_ref()
+            .ok_or("请联网并登录站点后再使用此功能")?;
+        let result = self.rt.block_on(async {
+            let mut s = session.lock().await;
+            op(&mut s).await
+        });
+        self.discard_expired();
+        result
+    }
+
+    fn preference(&self, name: &str) -> Result<String> {
+        use rusqlite::OptionalExtension;
+        let conn = self.sync.as_ref().ok_or(SIGN_IN)?.database();
+        let value = conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT value FROM desktop_preferences WHERE name=?",
+                [name],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| STORAGE)?;
+        Ok(value.unwrap_or_default())
+    }
+    fn prefer(&self, name: &str, value: &str) -> Result<()> {
+        let conn = self.sync.as_ref().ok_or(SIGN_IN)?.database();
+        conn.lock().unwrap().execute("INSERT INTO desktop_preferences(name,value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",[name,value]).map_err(|_|STORAGE)?;
+        Ok(())
+    }
     pub fn active(&self) -> bool {
         self.offline
             || self
