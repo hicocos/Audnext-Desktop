@@ -128,6 +128,7 @@ MainWindow::MainWindow() {
     setupTransport();
     setupListeningTools();
     setupMixer();
+    setupShortcuts();
     setupAccount();
     setupLibrary();
     setupShelf();

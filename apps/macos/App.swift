@@ -176,6 +176,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             if self.mini.isVisible { self.showMain() }
             self.libraryTools.show(self.window, action: action)
         }
+        player.detailTools = { [weak self] action,key,at in
+            guard let self else { return }
+            if self.mini.isVisible { self.showMain() }
+            self.libraryTools.show(self.window, action: action, key: key, arg: at)
+        }
         player.changed = { [weak self] fromTools in
             guard let self, fromTools || self.panel?.follows == true else { return }
             self.panel?.cancelTasks()
@@ -322,7 +327,21 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "搜索书架", action: #selector(find), keyEquivalent: "f").target = self
+        edit.addItem(withTitle: "搜索书架或目录", action: #selector(find), keyEquivalent: "f").target = self
+        let playback = NSMenu(title: "播放")
+        bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = playback
+        let actions = [
+            ("播放或暂停", "p"), ("跳到指定时间", "j"), ("定位当前章节", "l"), ("本书书签", "b"),
+            ("快退", "\u{f702}"), ("快进", "\u{f703}"), ("上一章或上一集", "\u{f700}"), ("下一章或下一集", "\u{f701}"),
+            ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m")
+        ]
+        for (index,pair) in actions.enumerated() {
+            if index == 4 || index == 8 { playback.addItem(.separator()) }
+            let item = playback.addItem(withTitle: pair.0, action: #selector(playbackShortcut(_:)), keyEquivalent: pair.1)
+            item.tag = index
+            item.target = self
+            item.keyEquivalentModifierMask = index < 4 ? [.command] : [.command, .option]
+        }
         let windowMenu = NSMenu(title: "窗口")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windowMenu
         windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -842,7 +861,32 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func find() {
-        if !browser.isHidden { window.makeFirstResponder(search) }
+        guard window.isKeyWindow, window.attachedSheet == nil, !transitioning else { return }
+        if let panel { panel.shortcut("find") }
+        else if !browser.isHidden { window.makeFirstResponder(search); search.selectText(nil) }
+    }
+    @objc private func playbackShortcut(_ item: NSMenuItem) {
+        guard !transitioning, window.attachedSheet == nil, window.isKeyWindow || mini.isKeyWindow else { return }
+        switch item.tag {
+        case 0:
+            if player.active { player.toggle() }
+            else { panel?.shortcut("play") }
+        case 1 where window.isKeyWindow: panel?.shortcut("time")
+        case 2 where window.isKeyWindow: panel?.shortcut("locate")
+        case 3 where window.isKeyWindow: panel?.shortcut("marks")
+        case 4: player.skipSeconds(-1)
+        case 5: player.skipSeconds(1)
+        case 6: player.command(4)
+        case 7: player.command(5)
+        case 8:
+            if mini.isKeyWindow { small.volumePopup() }
+            else if let panel { panel.shortcut("volume") }
+            else if player.active { dock.volumePopup() }
+        case 9 where window.isKeyWindow: panel?.shortcut("repeat")
+        case 10 where player.active:
+            if mini.isKeyWindow { showMain() } else { openMini() }
+        default: break
+        }
     }
     @objc private func previous() { if back.isEnabled && pageIndex > 0 { load(pageIndex - 1) } }
     @objc private func next() { if forward.isEnabled { load(pageIndex + 1) } }

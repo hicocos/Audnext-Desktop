@@ -103,11 +103,14 @@ int32_t aud_reader_advance(AudReader *reader);
 AudAlbum *aud_reader_playing(AudReader *reader); // copy without changing the browsing selection
 AudAlbum *aud_reader_reopen(AudReader *reader);
 int32_t aud_reader_is_current(const AudReader *reader);
-const char *aud_album_text(const AudAlbum *album, uint32_t field); // 0 title, 1 credits, 2 summary, 3 play restriction
+const char *aud_album_text(const AudAlbum *album, uint32_t field); // 0 title, 1 credits, 2 summary, 3 play restriction, 4 album/version key
 int64_t aud_album_duration(const AudAlbum *album);
 uint32_t aud_album_count(const AudAlbum *album);
 const char *aud_album_chapter(const AudAlbum *album, uint32_t index);
 int64_t aud_album_offset(const AudAlbum *album, uint32_t index);
+int64_t aud_album_chapter_end(const AudAlbum *album, uint32_t index);
+// Stateless. Pass the original one-based chapter number, even when sorting in reverse.
+int32_t aud_chapter_matches(uint32_t number, const char *label, const char *query);
 const AudImage *aud_album_cover(const AudAlbum *album);
 void aud_album_free(AudAlbum *album);
 AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);

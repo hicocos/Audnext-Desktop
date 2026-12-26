@@ -20,6 +20,73 @@ bool MainWindow::activePlayer() const {
     return audio_.state >= 1 && audio_.state <= 3;
 }
 
+void MainWindow::setupShortcuts() {
+    using Key = Windows::System::VirtualKey;
+    using Mod = Windows::System::VirtualKeyModifiers;
+    for (Key key : {Key::F,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
+                    Key::Left,Key::Right,Key::Up,Key::Down}) {
+        Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
+        binding.Key(key);
+        auto simple = key==Key::F || key==Key::J || key==Key::L || key==Key::B || key==Key::P;
+        binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
+        binding.Invoked([weak=get_weak(), key](auto&&,auto&& args){
+            if (auto self = weak.get(); self && self->shortcut(key)) args.Handled(true);
+        });
+        Root().KeyboardAccelerators().Append(binding);
+    }
+}
+
+bool MainWindow::shortcut(Windows::System::VirtualKey key) {
+    if (busy_ || LoginView().Visibility()==Visibility::Visible ||
+        LibraryOverlay().Visibility()==Visibility::Visible) return false;
+    using Key = Windows::System::VirtualKey;
+    const bool album = !compact_ && AlbumView().Visibility()==Visibility::Visible;
+    switch (key) {
+    case Key::F:
+        if (compact_) return false;
+        if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
+        else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
+        return true;
+    case Key::B:
+        if (!album || Bookmarks().Visibility()!=Visibility::Visible) return false;
+        requestPanel("marks");
+        return true;
+    case Key::J:
+        if (!album || !JumpTime().IsEnabled()) return false;
+        JumpOptions().ShowAt(JumpTime());
+        return true;
+    case Key::V:
+        if (album) VolumeOptions().ShowAt(VolumeButton());
+        else if (activePlayer()) VolumeOptions().ShowAt(NowVolume());
+        else return false;
+        return true;
+    case Key::P:
+        if (activePlayer()) audio(Action::Control,audio_.state==3 ? 2 : 1);
+        else if (album && playable()) audio(Action::Play,0,-1);
+        else return false;
+        return true;
+    default: break;
+    }
+    if (!activePlayer()) return false;
+    switch (key) {
+    case Key::Left: skipSeconds(-1); break;
+    case Key::Right: skipSeconds(1); break;
+    case Key::Up: audio(Action::Control,4); break;
+    case Key::Down: audio(Action::Control,5); break;
+    case Key::M: setCompact(!compact_); break;
+    case Key::L:
+        if (!album || !follows_) return false;
+        showChapter(highlighted_,true);
+        break;
+    case Key::R:
+        if (!album || !follows_) return false;
+        RepeatOptions().ShowAt(RepeatButton());
+        break;
+    default: return false;
+    }
+    return true;
+}
+
 void MainWindow::setupTransport() {
     for (auto label : {L"0.5×", L"0.75×", L"1×", L"1.25×", L"1.5×", L"1.75×", L"2×", L"2.25×", L"2.5×", L"2.75×", L"3×"}) {
         NowSpeed().Items().Append(winrt::box_value(hstring(label)));

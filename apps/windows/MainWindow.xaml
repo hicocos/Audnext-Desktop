@@ -432,7 +432,31 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-                <TextBlock x:Name="ChapterHeading" Grid.Row="1" FontSize="16" FontWeight="SemiBold"/>
+                <Grid Grid.Row="1" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ChapterHeading" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <TextBox x:Name="ChapterQuery" Width="220" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
+                            ToolTipService.ToolTip="输入标题、序号或范围，如 1,5-12"/>
+                        <ComboBox x:Name="ChapterGroup" MinWidth="105" MaxWidth="142" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
+                        <ToggleButton x:Name="ChapterReverse" Content="倒序" ToolTipService.ToolTip="切换目录顺序"/>
+                        <Button x:Name="LocateChapter" Content="定位" ToolTipService.ToolTip="定位到正在播放的章节"/>
+                        <Button x:Name="JumpTime" Content="跳转" ToolTipService.ToolTip="跳到指定时间">
+                            <Button.Flyout>
+                                <Flyout x:Name="JumpOptions">
+                                    <StackPanel Width="286" Spacing="12">
+                                        <TextBlock Text="跳到指定时间" FontWeight="SemiBold" FontSize="17"/>
+                                        <TextBox x:Name="JumpTarget" PlaceholderText="时:分:秒" FontFamily="Consolas" MaxLength="24" AutomationProperties.Name="整书时间"/>
+                                        <TextBlock x:Name="JumpHint" TextWrapping="Wrap" Opacity="0.8"/>
+                                        <Button x:Name="ApplyJump" Style="{StaticResource AccentButtonStyle}" Content="跳转"/>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                </Grid>
                 <ListView x:Name="Chapters" Grid.Row="2" SelectionMode="Single"
                           Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8"
                           AutomationProperties.Name="章节目录"/>
@@ -516,6 +540,7 @@
                     </Button>
                     <Button x:Name="ViewQueue" Visibility="Collapsed" AutomationProperties.Name="当前播放队列" Content="队列"/>
                     <Button x:Name="PlayChapter" Content="播放选中章节"/>
+                    <Button x:Name="ChapterActions" Content="章节操作" ToolTipService.ToolTip="循环本章、在章首加书签或分享章节"/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

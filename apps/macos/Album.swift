@@ -38,6 +38,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     private let artwork = NSImageView()
     private let chapters = NSTableView()
+    private lazy var directory = ChapterBrowser(album.chapters)
+    private lazy var actionsButton = NSButton(title: "章节操作", target: self, action: #selector(chapterActions))
     private let elapsed = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let downloadInfo = NSTextField(labelWithString: "")
@@ -109,8 +111,20 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         chapters.style = .inset
         chapters.headerView = nil
         chapters.rowHeight = 38
-        let heading = NSTextField(labelWithString: "目录  ·  \(album.chapters.count) 章")
-        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        let heading = directory.heading
+        directory.jump.target = self
+        directory.jump.action = #selector(jumpTime)
+        directory.locate.isEnabled = false
+        directory.changed = { [weak self] selection in
+            guard let self else { return }
+            chapters.deselectAll(nil)
+            chapters.reloadData()
+            if let i = selection {
+                chapters.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+                chapters.scrollRowToVisible(i)
+            } else if !directory.visible.isEmpty { chapters.scrollRowToVisible(0) }
+            refreshSelection()
+        }
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("chapter"))
         column.title = "目录 · 共 \(album.chapters.count) 章"
         column.width = 590
@@ -191,8 +205,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         let tools = NSStackView(views: [back, mini, timer, skip, love, marks, effects, more])
         tools.spacing = 6
+        let choice = NSStackView(views: [pick,actionsButton])
         let views: [NSView] = [tools, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
-                               heading, scroll, slider, elapsed, controls, status, pick]
+                               heading, directory.tools, scroll, slider, elapsed, controls, status, choice]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
@@ -224,7 +239,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             progress.heightAnchor.constraint(equalToConstant: 5),
             heading.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
             heading.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
-            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+            directory.tools.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
+            directory.tools.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: directory.tools.leadingAnchor, constant: -12),
+            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
             scroll.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: title.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -14),
@@ -238,8 +256,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             elapsed.trailingAnchor.constraint(equalTo: title.trailingAnchor),
             controls.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
-            pick.trailingAnchor.constraint(equalTo: title.trailingAnchor),
-            pick.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
+            choice.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            choice.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
         ])
         renderDownload(download)
         if download.busy { changeDownload(0) }
@@ -334,17 +352,24 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { album.chapters.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { directory.visible.count }
+    func tableViewSelectionDidChange(_ notification: Notification) { refreshSelection() }
+    private func refreshSelection() {
+        pick.isEnabled = canPlay && directory.visible.indices.contains(chapters.selectedRow)
+        actionsButton.isEnabled = pick.isEnabled && !album.key.isEmpty
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard album.chapters.indices.contains(row) else { return nil }
-        let chapter = album.chapters[row]
+        guard directory.visible.indices.contains(row) else { return nil }
+        let index = directory.visible[row]
+        let chapter = album.chapters[index]
         let key = NSUserInterfaceItemIdentifier("chapter")
         let cell = tableView.makeView(withIdentifier: key, owner: self) as? ChapterCell ?? ChapterCell(key: key)
-        cell.name.stringValue = (row == playingRow ? "▶  " : "\(row + 1)   ") + chapter.name
-        cell.name.textColor = row == playingRow ? .controlAccentColor : .labelColor
+        cell.name.stringValue = (index == playingRow ? "▶  " : "\(index + 1)   ") + chapter.name
+        cell.name.textColor = index == playingRow ? .controlAccentColor : .labelColor
         cell.name.toolTip = chapter.name
-        cell.time.stringValue = timestamp(chapter.offset)
+        cell.time.stringValue = timestamp(chapter.offset) + "   ·   " + timestamp(chapter.end-chapter.offset)
+        cell.time.toolTip = "章节起点  ·  时长"
         return cell
     }
 
@@ -364,7 +389,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         advance.isEnabled = active
         stop.isEnabled = active
         play.isEnabled = allowed
-        pick.isEnabled = allowed && !album.chapters.isEmpty
+        refreshSelection()
+        directory.jump.isEnabled = allowed && album.duration > 0
         let start = download.local ? "本机播放" : (download.state == 4 ? "在线播放" : "播放")
         play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : start))
         play.image = NSImage(systemSymbolName: active && state != 3 ? "pause.fill" : "play.fill",
@@ -379,10 +405,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         timer.isEnabled = active
         timer.refresh()
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
-        let row = album.chapters.lastIndex(where: { $0.offset <= current }) ?? -1
+        let anchor = active && controller.queue.track != 0 && controller.segment.upper > 0 ?
+            min(current, controller.segment.upper-1) : current
+        let row = album.chapters.lastIndex(where: { $0.offset <= anchor }) ?? -1
         let sound = state == 2 ? row : -1
         if sound != playingRow {
-            let rows = [playingRow, sound].filter { $0 >= 0 }
+            let rows = [playingRow, sound].compactMap { directory.visible.firstIndex(of: $0) }
             playingRow = sound
             chapters.reloadData(forRowIndexes: IndexSet(rows), columnIndexes: IndexSet(integer: 0))
         }
@@ -394,14 +422,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         previousChapter.toolTip = tracks ? "队列上一项" : "上一章"
         nextChapter.toolTip = tracks ? "队列下一项" : "下一章"
         nextChapter.isEnabled = active && (tracks ? order.number < order.total : row + 1 < album.chapters.count)
-        if !active {
-            selected = -1
-            if chapters.selectedRow >= 0 { chapters.deselectAll(nil) }
-        }
-        if active && row != selected, row >= 0 {
-            selected = row
-            chapters.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            chapters.scrollRowToVisible(row)
+        let focus = active ? row : -1
+        if selected != focus {
+            selected = focus
+            directory.update(focus)
         }
         let name = row >= 0 ? album.chapters[row].name : ""
         let label: String
@@ -424,6 +448,19 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
         status.textColor = active ? .labelColor : .secondaryLabelColor
         status.toolTip = status.stringValue
+    }
+
+    func shortcut(_ action: String) {
+        switch action {
+        case "find": window?.makeFirstResponder(directory.search); directory.search.selectText(nil)
+        case "play" where play.isEnabled: toggle()
+        case "time" where directory.jump.isEnabled: jumpTime()
+        case "locate" where directory.locate.isEnabled: directory.locateCurrent()
+        case "marks" where !marks.isHidden: bookmarks()
+        case "volume": level.open()
+        case "repeat" where segment.isEnabled: segment.performClick(nil)
+        default: NSSound.beep()
+        }
     }
 
     func showMessage(_ text: String) { status.stringValue = text; status.toolTip = text }
@@ -496,7 +533,20 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func stopPlaying() { command(0) }
     @objc private func chapter() {
         let row = chapters.selectedRow
-        if album.chapters.indices.contains(row) { command(-2, at: album.chapters[row].offset) }
+        guard directory.visible.indices.contains(row) else { return }
+        directory.choose()
+        command(-2, at: album.chapters[directory.visible[row]].offset)
+    }
+    @objc private func chapterActions() {
+        let row = chapters.selectedRow
+        guard directory.visible.indices.contains(row) else { return }
+        controller.detailTools("chapter.tools",album.key,album.chapters[directory.visible[row]].offset)
+    }
+    @objc private func jumpTime() {
+        guard canPlay, let at = requestTime(current,duration:album.duration), !closing, window != nil else { return }
+        directory.locateCurrent()
+        selected = -1
+        go(at)
     }
 
     func cancelTasks() {

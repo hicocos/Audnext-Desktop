@@ -17,7 +17,8 @@ pub(crate) struct Detail {
     pub title: String,
     pub credits: String,
     pub description: String,
-    pub tracks: Vec<(String, i64)>,
+    pub tracks: Vec<(String, i64, i64)>,
+    pub key: String,
     pub duration: i64,
     pub unavailable: &'static str,
 }
@@ -78,6 +79,64 @@ fn plain(input: &str) -> String {
     out.trim().to_string()
 }
 
+pub(crate) fn matches(n: usize, name: &str, query: &str) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    query
+        .split([',', '，', ' '])
+        .filter(|v| !v.is_empty())
+        .any(|q| {
+            if let Ok(i) = q.parse::<usize>() {
+                return i == n;
+            }
+            if let Some((a, b)) = q.split_once('-')
+                && let (Ok(start), Ok(end)) = (a.parse::<usize>(), b.parse::<usize>())
+            {
+                return (start..=end).contains(&n);
+            }
+            name.to_lowercase().contains(&q.to_lowercase())
+        })
+}
+
+pub(crate) fn chapters(layout: &Layout) -> Vec<(String, i64, i64)> {
+    let duration = layout.duration_ms;
+    let mut tracks = vec![];
+    for chapter in &layout.chapters {
+        if chapter.start_ms >= 0
+            && chapter.end_ms > chapter.start_ms
+            && chapter.end_ms <= duration
+            && tracks
+                .last()
+                .is_none_or(|(_, _, end)| *end <= chapter.start_ms)
+        {
+            let title = if chapter.title.trim().is_empty() {
+                format!("第 {} 章", tracks.len() + 1)
+            } else {
+                chapter.title.clone()
+            };
+            tracks.push((title, chapter.start_ms, chapter.end_ms));
+        }
+    }
+    if tracks.is_empty() {
+        tracks = layout
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let label = t
+                    .label
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("第 {} 集", i + 1));
+                (label, t.offset_ms, t.offset_ms + t.duration_ms)
+            })
+            .collect();
+    }
+    tracks
+}
 pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {
     fn names(people: &[Person]) -> String {
         people
@@ -109,33 +168,7 @@ pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {
     };
     let mut edition = None;
     if let Some(layout) = album.timeline.filter(|layout| timeline(layout).is_ok()) {
-        for chapter in &layout.chapters {
-            if chapter.start_ms >= 0
-                && chapter.end_ms > chapter.start_ms
-                && chapter.end_ms <= duration
-                && tracks
-                    .last()
-                    .is_none_or(|(_, prev)| *prev < chapter.start_ms)
-            {
-                tracks.push((chapter.title.clone(), chapter.start_ms));
-            }
-        }
-        if tracks.is_empty() {
-            tracks = layout
-                .tracks
-                .iter()
-                .enumerate()
-                .map(|(i, t)| {
-                    let label = t
-                        .label
-                        .as_deref()
-                        .filter(|s| !s.trim().is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("第 {} 集", i + 1));
-                    (label, t.offset_ms)
-                })
-                .collect();
-        }
+        tracks = chapters(&layout);
         if reason.is_empty() {
             edition = Some(Edition {
                 item: album.item_id,
@@ -147,6 +180,10 @@ pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {
     }
     (
         Detail {
+            key: edition
+                .as_ref()
+                .map(|e| format!("{}/{}", e.item, e.layout.media_version_id))
+                .unwrap_or_default(),
             title: album.title,
             credits,
             description: plain(album.description.as_deref().unwrap_or_default()),
@@ -224,7 +261,7 @@ mod tests {
     fn chapter_fallback_and_plain_summary() {
         let (d, play) = detail(book(), true);
         assert_eq!(d.description, "文字 & 重点\n第 2 行");
-        assert_eq!(d.tracks, vec![("第一集".into(), 0)]);
+        assert_eq!(d.tracks, vec![("第一集".into(), 0, 1000)]);
         assert!(play.is_some());
         let mut a = book();
         a.timeline.as_mut().unwrap().chapters = vec![Chapter {

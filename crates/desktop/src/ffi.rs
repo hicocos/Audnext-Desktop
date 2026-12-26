@@ -345,7 +345,8 @@ struct Album {
     description: CString,
     reason: CString,
     duration: i64,
-    chapters: Vec<(CString, i64)>,
+    chapters: Vec<(CString, i64, i64)>,
+    key: CString,
     cover: Option<Image>,
 }
 
@@ -381,11 +382,12 @@ fn export_album((a, cover): (crate::album::Detail, Option<Vec<u8>>)) -> *mut Alb
         credits: text(&a.credits),
         description: text(&a.description),
         reason: text(a.unavailable),
+        key: text(&a.key),
         duration: a.duration,
         chapters: a
             .tracks
             .into_iter()
-            .map(|(label, offset)| (text(&label), offset))
+            .map(|(label, offset, end)| (text(&label), offset, end))
             .collect(),
         cover: cover.map(Image),
     }))
@@ -404,6 +406,7 @@ extern "C" fn aud_album_text(a: Option<&Album>, field: u32) -> *const c_char {
         1 => a.credits.as_ptr(),
         2 => a.description.as_ptr(),
         3 => a.reason.as_ptr(),
+        4 => a.key.as_ptr(),
         _ => null(),
     }
 }
@@ -425,6 +428,24 @@ extern "C" fn aud_album_offset(a: Option<&Album>, index: u32) -> i64 {
     a.and_then(|a| a.chapters.get(index as usize))
         .map_or(-1, |v| v.1)
 }
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_chapter_end(a: Option<&Album>, index: u32) -> i64 {
+    a.and_then(|a| a.chapters.get(index as usize))
+        .map_or(-1, |v| v.2)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_chapter_matches(
+    number: u32,
+    label: *const c_char,
+    query: *const c_char,
+) -> i32 {
+    let (Ok(title), Ok(filter)) = (unsafe { input(label) }, unsafe { input(query) }) else {
+        return 0;
+    };
+    i32::from(crate::album::matches(number as usize, title, filter))
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_album_cover(a: Option<&Album>) -> *const Image {
     a.and_then(|a| a.cover.as_ref())

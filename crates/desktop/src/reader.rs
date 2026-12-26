@@ -903,17 +903,10 @@ impl Reader {
             let pos = self.status()?.position;
             let book = self.playing.as_ref().ok_or("没有正在收听的专辑")?;
             let layout = book.album.timeline.as_ref().ok_or(INVALID_PAGE)?;
-            let mut offsets = layout
-                .chapters
-                .iter()
-                .filter(|v| {
-                    v.start_ms >= 0 && v.start_ms < v.end_ms && v.end_ms <= layout.duration_ms
-                })
-                .map(|v| v.start_ms)
+            let offsets = album::chapters(layout)
+                .into_iter()
+                .map(|v| v.1)
                 .collect::<Vec<_>>();
-            if offsets.is_empty() {
-                offsets.extend(layout.tracks.iter().map(|t| t.offset_ms));
-            }
             let idx = offsets.partition_point(|v| *v <= pos);
             let Some(offset) = offsets.get(if action == 4 {
                 idx.saturating_sub(2)

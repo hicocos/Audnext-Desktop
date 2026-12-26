@@ -10,6 +10,7 @@ final class PlaybackController {
     var showMini: () -> Void = {}
     var showFull: () -> Void = {}
     var tools: (String) -> Void = { _ in }
+    var detailTools: (String, String, Int64) -> Void = { _,_,_ in }
     var changed: (Bool) -> Void = { _ in }
     private var task: Task<Void, Never>?
     private let mediaKeys = MediaKeys()
@@ -348,6 +349,7 @@ final class TransportView: NSView {
         speed.selectItem(withTag: Int(player.speed))
     }
 
+    func volumePopup() { level.open() }
     @objc func toggle() { player.toggle() }
     @objc private func rewind() { player.skipSeconds(-1) }
     @objc private func advance() { player.skipSeconds(1) }

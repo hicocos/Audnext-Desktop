@@ -161,6 +161,7 @@ func smokeTest() async throws {
 struct Chapter: Sendable {
     let name: String
     let offset: Int64
+    let end: Int64
 }
 
 struct DownloadSnapshot: Sendable {
@@ -176,6 +177,7 @@ struct DownloadSnapshot: Sendable {
 
 struct Album: Sendable {
     let token: UUID
+    let key: String
     let title: String
     let credits: String
     let summary: String
@@ -222,9 +224,9 @@ extension Shelf {
         guard let a = value else { throw failure() }
         defer { aud_album_free(a) }
         let chapters = (0..<aud_album_count(a)).map { index in
-            Chapter(name: String(cString: aud_album_chapter(a, index)), offset: aud_album_offset(a, index))
+            Chapter(name: String(cString: aud_album_chapter(a, index)), offset: aud_album_offset(a, index), end: aud_album_chapter_end(a,index))
         }
-        return Album(token: token, title: String(cString: aud_album_text(a, 0)),
+        return Album(token: token, key: String(cString: aud_album_text(a,4)), title: String(cString: aud_album_text(a, 0)),
                      credits: String(cString: aud_album_text(a, 1)),
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),

@@ -36,9 +36,9 @@ private:
         int32_t favorite;
         int32_t progress{-1};
     };
-    struct Chapter { std::string name; int64_t offset; };
+    struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
-        std::string title, credits, summary, restriction;
+        std::string title, credits, summary, restriction, key;
         std::vector<uint8_t> artwork;
         int64_t duration{};
         std::vector<Chapter> chapters;
@@ -198,6 +198,21 @@ private:
     bool leavingTest_{};
     bool backgroundQuery_{};
     bool searchPending_{};
+    static constexpr size_t chapterGroupSize = 100;
+    void setupChapters();
+    void setupShortcuts();
+    bool shortcut(Windows::System::VirtualKey key);
+    void findChapters(bool reset = false);
+    void renderChapters(size_t group, int32_t select = -1);
+    void showChapter(int32_t original, bool force);
+    void markChapter(int32_t original, bool playing);
+    void jumpToTime();
+    int32_t chosenChapter();
+    void refreshChapterAction();
+    std::vector<int32_t> chapterMatches_;
+    size_t chapterPage_{};
+    bool arrangingChapters_{};
+    bool followChapter_{true};
     std::vector<Microsoft::UI::Xaml::Controls::TextBlock> chapterLabels_;
     int32_t sounding_{-1};
     int32_t highlighted_{-1};

@@ -78,6 +78,7 @@
       <SubType>Code</SubType>
     </ClInclude>
     <ClCompile Include="Album.cpp" />
+    <ClCompile Include="Chapters.cpp" />
     <ClCompile Include="Transport.cpp" />
     <ClCompile Include="ListeningTools.cpp" />
     <ClCompile Include="Mixer.cpp" />

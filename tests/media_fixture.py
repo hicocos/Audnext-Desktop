@@ -223,6 +223,10 @@ def check(method, reader, item, negative):
     try:
         assert method("album_count", num, ptr)(album) == 2
         assert method("album_offset", ms, ptr, num)(album, 1) == 8000
+        assert method("album_chapter_end", ms, ptr, num)(album, 1) == 16000
+        matches = method("chapter_matches", num, num, text, text)
+        assert matches(107, b"Quiet Shore", b"2,104-110")
+        assert matches(107, b"Quiet Shore", b"shore") and not matches(110, b"Shore", b"10")
         assert method("album_text", text, ptr, num)(album, 2).decode() == "森林 & 海岸"
         assert size(method("album_cover", ptr, ptr)(album)) > 0
     finally:

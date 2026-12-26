@@ -118,8 +118,9 @@ void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
     result.album.summary = aud_album_text(album, 2);
     result.album.restriction = aud_album_text(album, 3);
     result.album.duration = aud_album_duration(album);
+    result.album.key = aud_album_text(album, 4);
     for (uint32_t i = 0; i < aud_album_count(album); ++i) {
-        result.album.chapters.push_back({aud_album_chapter(album, i), aud_album_offset(album, i)});
+        result.album.chapters.push_back({aud_album_chapter(album, i), aud_album_offset(album, i), aud_album_chapter_end(album,i)});
     }
     result.album.artwork = copyImage(aud_album_cover(album));
     result.current = aud_reader_is_current(reader) != 0;
@@ -340,13 +341,7 @@ void MainWindow::setupPlayback() {
     RewindAudio().Click([this](auto&&, auto&&) { skipSeconds(-1); });
     ForwardAudio().Click([this](auto&&, auto&&) { skipSeconds(1); });
     StopAudio().Click([this](auto&&, auto&&) { audio(Action::Control, 0); });
-    auto playSelection = [this](auto&&, auto&&) {
-        auto index = Chapters().SelectedIndex();
-        if (playable() && index >= 0 && static_cast<size_t>(index) < album_.chapters.size())
-            audio(Action::Chapter, 0, album_.chapters[index].offset);
-    };
-    PlayChapter().Click(playSelection);
-    Chapters().DoubleTapped(playSelection);
+    setupChapters();
 }
 
 void MainWindow::openAlbum() {
@@ -364,6 +359,7 @@ void MainWindow::resetAlbum() {
     Summary().Text(L"");
     Chapters().ItemsSource(nullptr);
     chapterLabels_.clear();
+    chapterMatches_.clear();
     sounding_ = -1;
     PlayerStatus().Text(L"");
     DownloadInfo().Text(L"");
@@ -397,33 +393,8 @@ void MainWindow::displayAlbum(Result const& result) {
     CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
     Artwork().Source(nullptr);
     if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);
-    chapterLabels_.clear();
     highlighted_ = sounding_ = -1;
-    auto chapters = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
-    for (auto const& chapter : album_.chapters) {
-        Grid line;
-        ColumnDefinition nameColumn, timeColumn;
-        timeColumn.Width({1, Microsoft::UI::Xaml::GridUnitType::Auto});
-        line.ColumnDefinitions().Append(nameColumn);
-        line.ColumnDefinitions().Append(timeColumn);
-        TextBlock name, time;
-        name.Text(hstring(std::to_wstring(chapterLabels_.size()+1) + L"   ") + winrt::to_hstring(chapter.name));
-        chapterLabels_.push_back(name);
-        name.TextTrimming(Microsoft::UI::Xaml::TextTrimming::CharacterEllipsis);
-        time.Text(timestamp(chapter.offset));
-        time.Opacity(0.72);
-        time.FontSize(13);
-        time.Margin({12, 0, 0, 0});
-        Grid::SetColumn(time, 1);
-        line.Children().Append(name);
-        line.Children().Append(time);
-        ListViewItem row;
-        row.HorizontalContentAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Stretch);
-        row.Content(line);
-        chapters.Append(row);
-    }
-    Chapters().ItemsSource(chapters);
-    ChapterHeading().Text(L"目录  ·  " + std::to_wstring(chapters.Size()) + L" 章");
+    findChapters(true);
     moving_ = true;
     SeekBar().Maximum(static_cast<double>(album_.duration > 0 ? album_.duration : 1));
     moving_ = false;
@@ -441,7 +412,7 @@ void MainWindow::displayAlbum(Result const& result) {
         if (!download_.allowed || download_.state != 0 || DownloadButton().Visibility() != Visibility::Visible) ExitProcess(62);
         download(1);
     } else if (siteSmoke_ || offlineSmoke_) {
-        if (chapters.Size() != 2 || album_.artwork.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
+        if (chapterMatches_.size() != 2 || album_.artwork.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
         PlaybackSpeed().SelectedIndex(4);
     }
 }
@@ -485,7 +456,9 @@ void MainWindow::renderStatus(AudStatus status) {
     ForwardAudio().IsEnabled(active);
     StopAudio().IsEnabled(active);
     ToggleAudio().IsEnabled(allowed);
-    PlayChapter().IsEnabled(allowed && !album_.chapters.empty());
+    refreshChapterAction();
+    JumpTime().IsEnabled(allowed && album_.duration > 0);
+    LocateChapter().IsEnabled(active);
     SeekBar().IsEnabled(allowed);
     auto start = download_.local ? L"本机播放" : download_.state == 4 ? L"在线播放" : L"播放";
     ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
@@ -512,11 +485,11 @@ void MainWindow::renderStatus(AudStatus status) {
     default: label = L"双击章节可从指定位置播放"; break;
     }
     if (!allowed) label = download_.local ? L"请在下载完成且许可有效时播放" : winrt::to_hstring(album_.restriction).c_str();
-    int32_t row = -1;
-    for (auto const& chapter : album_.chapters) {
-        if (chapter.offset > status.position) break;
-        ++row;
-    }
+    auto at = active && queue_.track && repeat_.upper>0 ?
+        (std::min)(status.position,repeat_.upper-1) : status.position;
+    auto found = std::upper_bound(album_.chapters.begin(), album_.chapters.end(), at,
+        [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
+    int32_t row = static_cast<int32_t>(found - album_.chapters.begin()) - 1;
     PreviousChapter().IsEnabled(active);
     NextChapter().IsEnabled(active && (queue_.track ? queue_.number < queue_.total :
                                         static_cast<size_t>(row+1)<album_.chapters.size()));
@@ -525,18 +498,13 @@ void MainWindow::renderStatus(AudStatus status) {
         ViewQueue().Content(winrt::box_value(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total))));
     auto sound = status.state == 2 ? row : -1;
     if (sound != sounding_) {
-        auto mark = [this](int i, bool playing) {
-            if (i < 0 || static_cast<size_t>(i) >= chapterLabels_.size()) return;
-            auto prefix = playing ? std::wstring(L"▶  ") : std::to_wstring(i+1) + L"   ";
-            chapterLabels_[i].Text(hstring(prefix) + winrt::to_hstring(album_.chapters[i].name));
-        };
-        mark(sounding_,false);
-        mark(sound,true);
+        markChapter(sounding_,false);
+        markChapter(sound,true);
         sounding_ = sound;
     }
     if (!active) {
         highlighted_=-1;
-        Chapters().SelectedIndex(-1);
+        if (status.state == 4) Chapters().SelectedIndex(-1);
     }
     if (active && row >= 0) {
         if (active) {
@@ -545,8 +513,7 @@ void MainWindow::renderStatus(AudStatus status) {
         }
         if (highlighted_ != row) {
             highlighted_ = row;
-            Chapters().SelectedIndex(row);
-            Chapters().ScrollIntoView(Chapters().Items().GetAt(row));
+            if (followChapter_) showChapter(row,false);
         }
     }
     if (active && sleep_.mode == 3) label = L"定时结束，已暂停";

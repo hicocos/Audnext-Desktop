@@ -19,25 +19,6 @@ pub(super) struct Picker {
     chosen: BTreeSet<usize>,
     whole: bool,
 }
-fn matches(n: usize, name: &str, query: &str) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    query
-        .split([',', '，', ' '])
-        .filter(|v| !v.is_empty())
-        .any(|q| {
-            if let Ok(i) = q.parse::<usize>() {
-                return i == n;
-            }
-            if let Some((a, b)) = q.split_once('-')
-                && let (Ok(start), Ok(end)) = (a.parse::<usize>(), b.parse::<usize>())
-            {
-                return (start..=end).contains(&n);
-            }
-            name.to_lowercase().contains(&q.to_lowercase())
-        })
-}
 fn nav(p: &mut Panel, op: &str, key: &str, start: usize, total: usize) {
     if start >= PAGE {
         p.actions
@@ -256,7 +237,7 @@ impl Reader {
         let indexes: Vec<_> = tracks
             .iter()
             .enumerate()
-            .filter(|(i, t)| matches(i + 1, t.label.as_deref().unwrap_or(""), &pick.query))
+            .filter(|(i, t)| album::matches(i + 1, t.label.as_deref().unwrap_or(""), &pick.query))
             .map(|(i, _)| i)
             .collect();
         if action == "list.toggle" {
