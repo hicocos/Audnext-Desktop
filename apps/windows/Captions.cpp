@@ -104,6 +104,24 @@ std::wstring MainWindow::chooseLocalFile(bool photo) {
     return GetOpenFileNameW(&picker) ? std::wstring(path.data()) : std::wstring{};
 }
 
+std::wstring MainWindow::chooseExport(int64_t page) {
+    HWND owner{};
+    if (FAILED(get_strong().as<::IWindowNative>()->get_WindowHandle(&owner))) return {};
+    std::vector<wchar_t> path(32768);
+    std::wstring name = page>0 ? L"Audnext-个人记录-"+std::to_wstring(page)+L".json" : L"Audnext-听书笔记.txt";
+    std::copy(name.begin(),name.end(),path.begin());
+    OPENFILENAMEW picker{};
+    picker.lStructSize=sizeof(picker);
+    picker.hwndOwner=owner;
+    picker.lpstrTitle=L"导出的内容未加密，请选择安全的位置保存";
+    picker.lpstrFilter=page>0 ? L"个人记录 (*.json)\0*.json\0" : L"听书笔记 (*.txt)\0*.txt\0";
+    picker.lpstrDefExt=page>0 ? L"json" : L"txt";
+    picker.lpstrFile=path.data();
+    picker.nMaxFile=static_cast<DWORD>(path.size());
+    picker.Flags=OFN_DONTADDTORECENT|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_EXPLORER;
+    return GetSaveFileNameW(&picker) ? std::wstring(path.data()) : std::wstring{};
+}
+
 void MainWindow::pickCaptions() {
     if (!captions_ || busy_) return;
     const auto token=captions_->token;

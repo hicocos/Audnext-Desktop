@@ -148,8 +148,12 @@ impl Reader {
                 self.online(async |s| store.resolve(s, &shown, op).await)?;
                 notice = "已按选择处理书签".into();
             }
-            "marks.search" | "marks.page" => {
-                self.verify_album(key)?;
+            "marks.search" | "marks.page" | "marks.export" => {
+                self.verify_album(if op == "marks.export" {
+                    key.split_once(':').ok_or(CHANGED)?.0
+                } else {
+                    key
+                })?;
                 query = value.trim();
                 if query.chars().count() > 120 {
                     return Err("搜索内容最多 120 个字符");
@@ -161,7 +165,7 @@ impl Reader {
             _ => return Err(INVALID_PAGE),
         }
         let mut local = self.offline;
-        if !local && !matches!(op, "marks.search" | "marks.page") {
+        if !local && !matches!(op, "marks.search" | "marks.page" | "marks.export") {
             match self.online(async |s| store.refresh(s, item).await) {
                 Ok(()) => {}
                 Err(e)
@@ -236,6 +240,65 @@ impl Reader {
             {
                 matches.push((m, chapter, available));
             }
+        }
+        let mut selection = ring::digest::Context::new(&SHA256);
+        let mut n = 0;
+        for &(note, _, _) in &matches {
+            if note.text.is_some() {
+                selection.update(note.token.as_bytes());
+                n += 1;
+            }
+        }
+        let signature: String = selection
+            .finish()
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let export = format!("{token}:{signature}");
+        if op == "marks.export" {
+            if n == 0 || key != export {
+                return Err(CHANGED);
+            }
+            use std::fmt::Write as _;
+            let title = &self.selected.as_ref().ok_or(STALE)?.album.title;
+            let mut content =
+                zeroize::Zeroizing::new(format!("《{title}》  ·  听书笔记\n共 {n} 条\n"));
+            matches.sort_by_key(|v| v.0.point.book_ms);
+            for &(entry, chapter, available) in &matches {
+                let Some(text) = &entry.text else {
+                    continue;
+                };
+                let chapter = chapter.map_or("", |i| chapters[i].0.as_str());
+                let version = if available { "" } else { "  ·  旧版音频" };
+                let _ = writeln!(
+                    &mut *content,
+                    "\n[{}] {chapter}{version}\n{}\n{text}",
+                    clock(entry.point.book_ms),
+                    stamp(entry)
+                );
+                if content.len() > 16 * 1024 * 1024 {
+                    return Err("笔记过多，请用搜索缩小范围后再导出");
+                }
+            }
+            let bytes = zeroize::Zeroizing::new(std::mem::take(&mut *content).into_bytes());
+            return Ok(self.choose_export(bytes, 0, format!("已导出 {n} 条笔记")));
+        }
+        if n > 0 {
+            let mut cmd = Cmd::new(
+                if query.is_empty() {
+                    "导出本书笔记"
+                } else {
+                    "导出搜索结果"
+                },
+                "marks.export",
+            )
+            .key(export)
+            .confirm(&format!(
+                "按书中时间顺序导出 {n} 条笔记，包含本机尚未同步的编辑。请妥善保管明文 TXT 文件。"
+            ));
+            cmd.value = query.into();
+            p.actions.push(cmd);
         }
         let pages = matches.len().div_ceil(PAGE).max(1);
         page = page.min(pages - 1);

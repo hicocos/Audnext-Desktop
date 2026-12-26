@@ -235,6 +235,7 @@ private:
     void followCues();
     void pickCaptions();
     std::wstring chooseLocalFile(bool photo);
+    std::wstring chooseExport(int64_t page);
     winrt::fire_and_forget verifyPanel(PanelCommand command, std::string html);
     void seekCue();
     Cue const* selectedCue();

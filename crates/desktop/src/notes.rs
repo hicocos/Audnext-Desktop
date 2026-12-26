@@ -397,3 +397,40 @@ pub struct Comparison {
     pub remote: Option<Mark>,
     pub key: Uuid,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_later_offline_edit_keeps_the_pending_submission_immutable() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE reader_notes(item TEXT,id TEXT,body TEXT,pending INTEGER,PRIMARY KEY(item,id));").unwrap();
+        let store = Store(Arc::new(Mutex::new(db)));
+        let item = Uuid::new_v4();
+        let point = Point {
+            media_version_id: Uuid::new_v4(),
+            track_id: Uuid::new_v4(),
+            book_ms: 2000,
+            track_ms: 1000,
+        };
+        let mut n = Note::new(item, point, "original".into()).unwrap();
+        let key = Uuid::new_v4();
+        n.sent = Some(Submission {
+            id: key,
+            text: n.text.clone(),
+        });
+        store.add(&n).unwrap();
+        store
+            .change(item, n.id, n.token, Some("later".into()))
+            .unwrap();
+        assert!(store.change(item, n.id, n.token, None).is_err());
+        let edited = store.get(item, n.id).unwrap();
+        assert_eq!(edited.text.as_deref(), Some("later"));
+        let sent = edited.sent.unwrap();
+        assert_eq!(sent.id, key);
+        assert_eq!(sent.text.as_deref(), Some("original"));
+        store.change(item, n.id, edited.token, None).unwrap();
+        assert_eq!(store.pending(Some(item)).unwrap(), vec![(item, n.id)]);
+        assert!(store.get(item, n.id).unwrap().text.is_none());
+    }
+}

@@ -3,6 +3,7 @@ pub mod account;
 mod books;
 pub mod collections;
 pub mod download;
+pub mod export;
 pub mod inbox;
 pub mod lan;
 pub mod library;
@@ -238,6 +239,7 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         _ if status == StatusCode::NOT_FOUND => sync::MISSING,
         Some("DOWNLOAD_NOT_READY") => "下载资源尚未就绪，请稍后重试",
         Some("MEDIA_GONE") => "下载文件已失效",
+        Some("QUOTA_EXCEEDED") if reason == Some("export_queue") => "站点导出队列已满，请稍后再试",
         Some("QUOTA_EXCEEDED") if reason == Some("active_downloads") => "下载名额已满，请稍后重试",
         Some("REWARD_DAY_CHANGED") => "站点日期已更新，请刷新今日任务",
         Some("REWARD_UNAVAILABLE") => "这项积分奖励暂不可用",

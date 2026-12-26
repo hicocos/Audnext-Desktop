@@ -133,8 +133,24 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
+                if data.navigate == "save" {
+                    let picker = NSSavePanel()
+                    let records = data.value > 0
+                    picker.nameFieldStringValue = records ? "Audnext-个人记录-\(data.value).json" : "Audnext-听书笔记.txt"
+                    picker.allowedContentTypes = records ? [.json] : [.plainText]
+                    picker.canCreateDirectories = true
+                    picker.isExtensionHidden = false
+                    picker.message = "导出的内容未加密，请选择安全的位置保存"
+                    let answer = await picker.beginSheetModal(for: sheet)
+                    try Task.checkCancellation()
+                    let output = answer == .OK && picker.url?.isFileURL == true ? picker.url?.path : nil
+                    data = try await shelf.panel("export.save", key: data.next, value: output ?? "")
+                    try Task.checkCancellation()
+                }
                 running = false
-                if data.navigate == "copy" {
+                if data.navigate == "saved" {
+                    note.stringValue = data.note
+                } else if data.navigate == "copy" {
                     NSPasteboard.general.clearContents()
                     note.stringValue = NSPasteboard.general.setString(data.note, forType: .string) ? "链接已复制" : "无法写入剪贴板"
                 } else if !data.navigate.isEmpty {

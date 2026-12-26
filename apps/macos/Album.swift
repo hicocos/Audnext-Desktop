@@ -106,6 +106,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         summary.isSelectable = true
         summary.font = .systemFont(ofSize: 13)
         summary.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        fullInfo.setContentHuggingPriority(.required, for: .horizontal)
         fullInfo.isBordered = false
         fullInfo.contentTintColor = .controlAccentColor
         fullInfo.toolTip = "查看完整书名、演职人员和简介"

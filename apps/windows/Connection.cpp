@@ -190,6 +190,16 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
+    } else if (p.navigate == "save") {
+        busy_=true;
+        std::string destination;
+        try { destination=winrt::to_string(chooseExport(p.value)); }
+        catch (...) { destination.clear(); }
+        busy_=false;
+        if (!worker_.get_stop_token().stop_requested() && LibraryOverlay().Visibility()==Visibility::Visible)
+            requestPanel("export.save",p.next,std::move(destination));
+    } else if (p.navigate == "saved") {
+        LibraryNote().Text(winrt::to_hstring(p.note));
     } else if (p.navigate == "layout") {
         if (p.value == currentSection() && !demo_) {
             int selection = selectedBook();

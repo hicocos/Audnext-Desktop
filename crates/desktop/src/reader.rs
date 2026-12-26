@@ -8,6 +8,7 @@ mod bookmarks;
 mod browse;
 mod collections;
 mod discovery;
+mod export;
 mod feedback;
 mod inbox;
 mod journal;
@@ -202,6 +203,7 @@ pub(crate) struct Reader {
     avatar: avatar::Avatar,
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
+    export: Option<export::Pending>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
     sound: crate::audio::sound::Sound,
@@ -239,6 +241,7 @@ impl Reader {
             avatar: Default::default(),
             offers: Default::default(),
             review: None,
+            export: None,
             captions: None,
             attempt: None,
             sound: Default::default(),
@@ -1038,6 +1041,7 @@ impl Reader {
             self.avatar = Default::default();
             self.offers = Default::default();
             self.review = None;
+            self.export = None;
             self.cancel_login();
             self.captions = None;
             self.picker = None;
@@ -1062,6 +1066,7 @@ impl Reader {
         self.avatar = Default::default();
         self.offers = Default::default();
         self.review = None;
+        self.export = None;
         self.cancel_login();
         self.captions = None;
         self.picker = None;

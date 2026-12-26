@@ -106,6 +106,7 @@ impl Reader {
                 Cmd::new("积分与会员", "points"),
                 Cmd::new("管理设备", "account.devices"),
                 Cmd::new("安全记录", "account.security"),
+                Cmd::new("导出个人记录", "export"),
             ],
             ..Default::default()
         });
