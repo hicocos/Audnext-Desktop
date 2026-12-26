@@ -77,6 +77,7 @@ async fn probe(fail_items: bool) -> Result<Report> {
             web_download: None,
         },
     };
+    listener.set_nonblocking(true).unwrap();
     let server = thread::spawn(move || {
         let mut paths = vec!["auth/login", "items?limit=20&has_audio=true"];
         if !fail_items {
@@ -84,7 +85,21 @@ async fn probe(fail_items: bool) -> Result<Report> {
         }
         paths.push("auth/logout");
         for path in paths {
-            let (mut stream, _) = listener.accept().unwrap();
+            let start = std::time::Instant::now();
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            start.elapsed() < Duration::from_secs(5),
+                            "missing request to {path}"
+                        );
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(e) => panic!("fixture connection failed: {e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
