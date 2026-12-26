@@ -135,6 +135,11 @@ impl Store {
                 name TEXT NOT NULL, shift INTEGER NOT NULL, cues BLOB NOT NULL,
                 PRIMARY KEY(item,version,slot)
             ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS reader_notes(
+                item TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, pending INTEGER NOT NULL,
+                PRIMARY KEY(item,id)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS reader_note_queue ON reader_notes(pending,item,id);
             CREATE TABLE IF NOT EXISTS desktop_preferences(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS skip_rules(
                 item TEXT PRIMARY KEY, revision INTEGER NOT NULL,

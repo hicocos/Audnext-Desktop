@@ -125,6 +125,19 @@ impl Worker {
                 self.store.report(&b.key, e);
             }
         }
+        let notes = crate::notes::Store(self.store.0.clone());
+        if let Ok(batch) = notes.pending(None) {
+            for (item, id) in batch {
+                if self.closing.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Err(e) = self.call(async |s| notes.send(s, item, id).await)
+                    && (audnext_site::download::unavailable(e) || e == audnext_site::lan::PAUSED)
+                {
+                    break;
+                }
+            }
+        }
     }
 
     fn transfer(&mut self, b: &Branch) -> Result<()> {

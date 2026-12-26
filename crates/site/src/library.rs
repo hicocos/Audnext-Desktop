@@ -14,7 +14,7 @@ pub struct Page<T> {
     pub items: Vec<T>,
     pub next_cursor: Option<String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 pub struct Mark {
     pub item_id: Uuid,
     pub bookmark_id: Uuid,
@@ -150,7 +150,12 @@ impl Session {
             .reader_page(&format!("items/{id}/bookmarks"), cursor, None)
             .await?;
         if list.items.iter().any(|m| {
-            m.item_id != id || m.revision < 0 || m.bookmark_id.is_nil() || m.position.book_ms < 0
+            m.item_id != id
+                || m.revision < 0
+                || m.bookmark_id.is_nil()
+                || m.position.book_ms < 0
+                || m.note.chars().count() > 2048
+                || m.note.contains('\0')
         }) {
             return Err(INVALID_RESPONSE);
         }
@@ -176,19 +181,32 @@ impl Session {
         )
         .await
     }
-    pub async fn add_mark(&mut self, id: Uuid, point: Point, note: &str) -> Result<()> {
+    pub async fn add_mark(
+        &mut self,
+        id: Uuid,
+        point: Point,
+        note: &str,
+        key: Uuid,
+    ) -> Result<Mark> {
         validate_note(note)?;
-        let m: Mark = self
-            .write_json(
-                Method::POST,
-                &format!("items/{id}/bookmarks"),
-                json!({"position":point,"note":note}),
-            )
-            .await?;
-        if m.item_id != id || m.position != point || m.bookmark_id.is_nil() {
+        let path = format!("items/{id}/bookmarks");
+        let body = json!({"position":point,"note":note});
+        let mark: Mark = read(
+            self.authorized(Method::POST, &path, StatusCode::CREATED, |r| {
+                r.header("Idempotency-Key", key.to_string()).json(&body)
+            })
+            .await?,
+        )
+        .await?;
+        if mark.item_id != id
+            || mark.position != point
+            || mark.note != note
+            || mark.bookmark_id.is_nil()
+            || mark.revision < 0
+        {
             return Err(INVALID_RESPONSE);
         }
-        Ok(())
+        Ok(mark)
     }
     pub async fn edit_mark(
         &mut self,
@@ -196,32 +214,42 @@ impl Session {
         mark: Uuid,
         revision: i64,
         note: Option<&str>,
-    ) -> Result<()> {
+        key: Uuid,
+    ) -> Result<Option<Mark>> {
         let path = format!("items/{id}/bookmarks/{mark}");
+        if !(0..9_007_199_254_740_991).contains(&revision) {
+            return Err(INVALID_RESPONSE);
+        }
         if let Some(note) = note {
             validate_note(note)?;
-            let m: Mark = self
-                .write_json(
-                    Method::PATCH,
-                    &path,
-                    json!({"expected_revision":revision,"note":note}),
-                )
-                .await?;
-            if m.item_id != id || m.bookmark_id != mark {
+            let body = json!({"expected_revision":revision,"note":note});
+            let result: Mark = read(
+                self.authorized(Method::PATCH, &path, StatusCode::OK, |r| {
+                    r.header("Idempotency-Key", key.to_string()).json(&body)
+                })
+                .await?,
+            )
+            .await?;
+            if result.item_id != id
+                || result.bookmark_id != mark
+                || result.note != note
+                || result.revision != revision + 1
+            {
                 return Err(INVALID_RESPONSE);
             }
+            Ok(Some(result))
         } else {
-            let key = Uuid::new_v4().to_string();
             self.authorized(
                 Method::DELETE,
                 &format!("{path}?expected_revision={revision}"),
                 StatusCode::NO_CONTENT,
-                |r| r.header("Idempotency-Key", &key),
+                |r| r.header("Idempotency-Key", key.to_string()),
             )
             .await?;
+            Ok(None)
         }
-        Ok(())
     }
+
     pub async fn listening(&mut self, days: u32, zone: &str) -> Result<Listening> {
         if ![1, 7, 30].contains(&days) || zone.len() > 96 {
             return Err(INVALID_RESPONSE);
@@ -257,7 +285,10 @@ impl Session {
         Ok(result)
     }
 }
-fn validate_note(note: &str) -> Result<()> {
+pub fn validate_note(note: &str) -> Result<()> {
+    if note.trim().is_empty() {
+        return Err("请填写书签备注");
+    }
     if note.chars().count() > 2048 || note.contains('\0') {
         return Err("书签备注最多 2048 个字符");
     }

@@ -4,6 +4,7 @@ mod account;
 mod artwork;
 mod audio_settings;
 pub(crate) mod avatar;
+mod bookmarks;
 mod browse;
 mod collections;
 mod discovery;
@@ -200,6 +201,7 @@ pub(crate) struct Reader {
     prefs: preferences::Preferences,
     avatar: avatar::Avatar,
     offers: membership::Offers,
+    review: Option<crate::notes::Comparison>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
     sound: crate::audio::sound::Sound,
@@ -236,6 +238,7 @@ impl Reader {
             prefs: Default::default(),
             avatar: Default::default(),
             offers: Default::default(),
+            review: None,
             captions: None,
             attempt: None,
             sound: Default::default(),
@@ -1034,6 +1037,7 @@ impl Reader {
             self.prefs = Default::default();
             self.avatar = Default::default();
             self.offers = Default::default();
+            self.review = None;
             self.cancel_login();
             self.captions = None;
             self.picker = None;
@@ -1057,6 +1061,7 @@ impl Reader {
         self.prefs = Default::default();
         self.avatar = Default::default();
         self.offers = Default::default();
+        self.review = None;
         self.cancel_login();
         self.captions = None;
         self.picker = None;

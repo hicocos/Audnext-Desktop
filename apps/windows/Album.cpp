@@ -487,7 +487,7 @@ void MainWindow::displayAlbum(Result const& result) {
     closeCaptions();
     album_ = result.album;
     showRule(result.rule);
-    Bookmarks().Visibility(!offline_ && result.rule.state >= 0 ? Visibility::Visible : Visibility::Collapsed);
+    Bookmarks().Visibility(!album_.key.empty() ? Visibility::Visible : Visibility::Collapsed);
     follows_ = result.current && activePlayer();
     updateHeart();
     BrowserView().Visibility(Visibility::Collapsed);

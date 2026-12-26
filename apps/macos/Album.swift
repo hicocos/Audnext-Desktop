@@ -225,7 +225,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         actions.setHuggingPriority(.required, for: .horizontal)
         save.imagePosition = .imageLeading
         more.toolTip = "收藏音频、分享与本书收听明细"
-        marks.isHidden = offline || album.rule.state < 0
+        marks.isHidden = album.key.isEmpty
         for (button, symbol) in [(effects, "slider.horizontal.3"), (marks, "bookmark"), (more, "ellipsis.circle")] {
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.title)
             button.toolTip = button.title

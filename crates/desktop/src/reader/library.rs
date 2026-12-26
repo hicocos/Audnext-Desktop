@@ -31,7 +31,7 @@ pub(super) fn duration(ms: i64) -> String {
         format!("{} 小时 {} 分", s / 3600, s / 60 % 60)
     }
 }
-fn point(layout: &Layout, at: i64) -> Result<Point> {
+pub(super) fn point(layout: &Layout, at: i64) -> Result<Point> {
     let p = album::timeline(layout)?.position(at);
     Ok(Point {
         media_version_id: layout.media_version_id,
@@ -216,8 +216,7 @@ impl Reader {
             "album.tools" | "album.save" | "album.done" | "track.save" => {
                 self.album_tools(op, key, arg)
             }
-            "marks" | "marks.search" | "marks.page" | "marks.add" | "marks.edit"
-            | "marks.delete" => self.marks(op, key, value, arg),
+            op if op == "marks" || op.starts_with("marks.") => self.marks(op, key, value, arg),
             "chapter.tools" | "chapter.play" | "chapter.loop" => self.chapter_tools(op, key, arg),
             "history" => self.history(key),
             "listen" | "local.days" | "goal" | "goal.set" => self.journal(op, key, arg),
@@ -524,7 +523,8 @@ impl Reader {
         };
         self.queue_shortcut(&mut p);
         if self.offline {
-            p.note = "当前为离线模式，联网后可使用同步书签和音频收藏。".into();
+            p.note = "离线书签和笔记会保存在本机，登录原账号后自动补传。".into();
+            p.actions.push(Cmd::new("书签与笔记", "marks"));
             return Ok(p);
         }
         p.actions
@@ -722,13 +722,13 @@ impl Reader {
         {
             commands.push(Cmd::new("循环本章", "chapter.loop").key(key).arg(start));
         }
+        commands.push(
+            Cmd::new("在章首加书签", "marks.add")
+                .key(key)
+                .arg(start)
+                .prompt(&format!("在 {} 处添加备注，可留空", clock(start)), ""),
+        );
         if !self.offline {
-            commands.push(
-                Cmd::new("在章首加书签", "marks.add")
-                    .key(key)
-                    .arg(start)
-                    .prompt(&format!("在 {} 处添加备注，可留空", clock(start)), ""),
-            );
             commands.push(Cmd::new("复制章节链接", "share").key(key).arg(start));
         }
         Ok(Panel {
@@ -752,151 +752,6 @@ impl Reader {
             ..Default::default()
         })
     }
-    fn marks(&mut self, op: &str, key: &str, value: &str, arg: i64) -> Result<Panel> {
-        let (item, version) = self.album_context()?;
-        let token = format!("{item}/{version}");
-        let mut p = Panel {
-            title: "本书书签".into(),
-            actions: vec![Cmd::new("刷新", "marks")],
-            ..Panel::default()
-        };
-        if op == "marks.add" {
-            self.verify_album(key)?;
-            let layout = &self.edition.as_ref().ok_or(STALE)?.layout;
-            if !(0..layout.duration_ms).contains(&arg) {
-                return Err(STALE);
-            }
-            let point = point(layout, arg)?;
-            self.online(async |s| s.add_mark(item, point, value.trim()).await)?;
-            p.note = format!("书签已保存至 {}", clock(arg));
-        } else if op == "marks.edit" || op == "marks.delete" {
-            let (album, mark) = key.split_once(':').ok_or(STALE)?;
-            self.verify_album(album)?;
-            self.online(async |s| {
-                s.edit_mark(
-                    item,
-                    id(mark)?,
-                    arg,
-                    (op == "marks.edit").then_some(value.trim()),
-                )
-                .await
-            })
-            .map_err(revision)?;
-            p.note = "书签已更新".into();
-        }
-        if let Ok(at) = self.current_at() {
-            p.actions.push(
-                Cmd::new("添加书签", "marks.add")
-                    .key(&token)
-                    .arg(at)
-                    .prompt(&format!("在 {} 处添加备注，可留空", clock(at)), ""),
-            );
-        }
-        let query = if matches!(op, "marks.search" | "marks.page") {
-            value.trim()
-        } else {
-            ""
-        };
-        if query.chars().count() > 120 {
-            return Err("搜索内容最多 120 个字符");
-        }
-        let mut cursor = String::new();
-        if op == "marks.search" {
-            self.verify_album(key)?;
-        }
-        if op == "marks.page" {
-            let (album, next) = key.split_once(':').ok_or(STALE)?;
-            self.verify_album(album)?;
-            cursor = next.into();
-        }
-        let layout = &self.edition.as_ref().ok_or(STALE)?.layout;
-        let chapters = album::chapters(layout);
-        let timeline = album::timeline(layout)?;
-        let duration = layout.duration_ms;
-        p.actions.push(
-            Cmd::new("搜索笔记", "marks.search")
-                .key(&token)
-                .prompt("章节名、序号或书签备注", query),
-        );
-        if !query.is_empty() {
-            p.note = format!("搜索「{query}」");
-        }
-        let words = query.to_lowercase();
-        let mut seen = std::collections::HashSet::new();
-        loop {
-            if !seen.insert(cursor.clone()) || seen.len() > 256 {
-                return Err("书签分页已变化，请刷新");
-            }
-            let marks = self.online(async |s| s.bookmarks(item, &cursor).await)?;
-            for m in marks.items {
-                let target = format!("{token}:{}", m.bookmark_id);
-                let at = m.position.book_ms;
-                let mut actions = vec![];
-                let sample = timeline.position(at);
-                let available = (0..duration).contains(&at)
-                    && m.position.media_version_id == version
-                    && sample.track_id == m.position.track_id.as_u128()
-                    && sample.track_ms == m.position.track_ms;
-                let chapter = chapters
-                    .partition_point(|c| c.1 <= at)
-                    .checked_sub(1)
-                    .filter(|&i| available && at < chapters[i].2);
-                if !words.is_empty()
-                    && !m.note.to_lowercase().contains(&words)
-                    && !chapter.is_some_and(|i| album::matches(i + 1, &chapters[i].0, query))
-                {
-                    continue;
-                }
-                if available {
-                    actions.push(Cmd::new("定位到这里", "exact").key(&token).arg(at));
-                }
-                actions.push(
-                    Cmd::new("编辑备注", "marks.edit")
-                        .key(&target)
-                        .arg(m.revision)
-                        .prompt("最多 2048 个字符", &m.note),
-                );
-                actions.push(
-                    Cmd::new("删除", "marks.delete")
-                        .key(target)
-                        .arg(m.revision)
-                        .confirm("从当前账号永久删除这条书签？"),
-                );
-                p.rows.push(Entry {
-                    title: chapter.map_or_else(
-                        || clock(at),
-                        |i| format!("{}  ·  {}", clock(at), chapters[i].0),
-                    ),
-                    info: when(&m.updated_at)
-                        + if available {
-                            ""
-                        } else {
-                            " · 媒体版本已变更"
-                        },
-                    detail: m.note,
-                    actions,
-                    ..Entry::default()
-                })
-            }
-            let Some(next) = marks.next_cursor else { break };
-            if !p.rows.is_empty() || words.is_empty() {
-                let mut more = Cmd::new("下一页", "marks.page").key(format!("{token}:{next}"));
-                more.value = query.into();
-                p.actions.push(more);
-                break;
-            }
-            cursor = next;
-        }
-        if p.rows.is_empty() {
-            if p.note.is_empty() {
-                p.note = "本书暂无书签".into();
-            } else if !words.is_empty() {
-                p.note.push_str("  ·  没有匹配的书签");
-            }
-        }
-        Ok(p)
-    }
-
     fn history(&mut self, cursor: &str) -> Result<Panel> {
         let (item, version) = self.album_context()?;
         let list = self.online(async |s| s.history(item, cursor).await)?;

@@ -180,14 +180,12 @@ impl Reader {
         if end - at >= 2000 {
             choices.push(Cmd::new("复听这句 3 遍", "cue.repeat").key(key).arg(arg));
         }
-        if !self.offline {
-            choices.push(
-                Cmd::new("在句首加书签", "marks.add")
-                    .key(format!("{}/{}", doc.scope.item, doc.scope.version))
-                    .arg(at)
-                    .prompt("输入笔记，可留空。不会自动填写字幕内容。", ""),
-            );
-        }
+        choices.push(
+            Cmd::new("在句首加书签", "marks.add")
+                .key(format!("{}/{}", doc.scope.item, doc.scope.version))
+                .arg(at)
+                .prompt("输入笔记，可留空。不会自动填写字幕内容。", ""),
+        );
         p.rows.push(Entry {
             title: doc.cues[i].text.clone(),
             actions: choices,
