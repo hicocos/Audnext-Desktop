@@ -223,7 +223,7 @@ MainWindow::MainWindow() {
         switching_ = true;
         searchMode_=0;
         SearchBox().Text(L"");
-        SearchBox().PlaceholderText(currentSection() == AUD_DOWNLOADS ? L"搜索本机下载" : L"搜书名、作者或粘贴书籍链接");
+        SearchBox().PlaceholderText(currentSection() == AUD_DOWNLOADS ? L"搜索本机书名、作者、演播或系列" : L"搜书名、作者或粘贴书籍链接");
         switching_ = false;
         request(0);
     });
@@ -435,7 +435,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     ReadingLabel().Text(L"我的收听");
     selectSection(offline ? AUD_DOWNLOADS : demo ? AUD_SHELF : AUD_HOME);
     DownloadTab().Text(L"本机下载");
-    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机下载" : L"搜书名、作者或粘贴书籍链接");
+    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机书名、作者、演播或系列" : L"搜书名、作者或粘贴书籍链接");
     SearchBox().Text(smoke_ ? L"森林" : L"");
     switching_ = false;
     request(0);
@@ -459,6 +459,7 @@ void MainWindow::clearPage() {
     EmptyPanel().Visibility(Visibility::Collapsed);
     EmptyText().Text(L"");
     DetailButton().Visibility(Visibility::Collapsed);
+    PlaySelected().Visibility(Visibility::Collapsed);
     LayoutButton().IsEnabled(false);
     BookList().ItemsSource(nullptr);
     BookGrid().ItemsSource(nullptr);
@@ -487,6 +488,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
         BookList().IsHitTestVisible(false);
         BookGrid().IsHitTestVisible(false);
         DetailButton().Visibility(Visibility::Collapsed);
+        PlaySelected().Visibility(Visibility::Collapsed);
         FavoriteButton().Visibility(Visibility::Collapsed);
         ReloadButton().IsEnabled(false);
         Previous().IsEnabled(false);
@@ -520,6 +522,9 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
 
 void MainWindow::selectionChanged() {
     auto i = selectedBook();
+    const bool resume=!demo_ && !people_ && i>=0 && static_cast<size_t>(i)<rows_.size() &&
+                      rows_[i].progress>=0 && rows_[i].progress<10000;
+    PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
     DetailButton().Content(winrt::box_value(hstring(people_ ? L"查看作品" : L"专辑详情")));
     DetailButton().Visibility(!demo_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
                               Visibility::Visible : Visibility::Collapsed);

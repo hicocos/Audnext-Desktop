@@ -93,9 +93,11 @@ int32_t aud_reader_download(AudReader *reader, int32_t action);
 // For other callers omitting both flags preserves explicit ordering.
 // 256 authors or 512 narrators instead of books. 1024 records an intentional
 // search submission in the local history when the owner has enabled it.
-// Downloads only: low 3 bits = all, ready, tasks, issues, expires in 3 days.
+// Downloads only: low 3 bits = all, ready, tasks, issues, expires in 3 days,
+// resumable, unstarted, played to the end. The last three use local positions.
 // On page zero, 64 saves (options >> 4) & 3 as the local order returned by
 // aud_page_order: 0 newest, 1 largest, 2 earliest expiry, 3 natural title.
+// Pass 64 | 128 to save order 4 (recently played).
 AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 // Snapshot metadata remains valid until this page is freed.

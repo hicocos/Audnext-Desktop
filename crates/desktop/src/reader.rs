@@ -547,18 +547,19 @@ impl Reader {
         }
         if section == Section::Downloads {
             let filter = options & 7;
-            if filter > 4 {
-                return Err(INVALID_PAGE);
-            }
             let order = if options & 64 != 0 && index == 0 {
-                let order = (options >> 4) & 3;
+                let order = if options & 128 != 0 {
+                    4
+                } else {
+                    (options >> 4) & 3
+                };
                 self.prefer("downloads.order", &order.to_string())?;
                 order
             } else {
                 self.preference("downloads.order")?
                     .parse::<u32>()
                     .unwrap_or(0)
-                    .min(3)
+                    .min(4)
             };
             let view = filter | (order << 4);
             let manager = self.downloads.as_ref().ok_or(SIGN_IN)?;
@@ -661,7 +662,7 @@ impl Reader {
     }
     pub fn catalog_order(&self) -> u32 {
         if matches!(self.pages.scope, Some((Section::Downloads, _))) {
-            (self.browse.options >> 4) & 3
+            (self.browse.options >> 4) & 7
         } else {
             self.browse.options & 20
         }

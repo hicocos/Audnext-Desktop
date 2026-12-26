@@ -90,6 +90,13 @@ void MainWindow::setupShelf() {
         if (auto window=weak.get(); window && window->featured_)
             window->ContinuePlaceholder().Visibility(Visibility::Collapsed);
     });
+    PlaySelected().Click([this](auto&&,auto&&) {
+        auto row=selectedBook();
+        if (!busy_ && !demo_ && !people_ && ReloadButton().IsEnabled() &&
+            BrowserView().Visibility()==Visibility::Visible && LibraryOverlay().Visibility()!=Visibility::Visible &&
+            row>=0 && static_cast<size_t>(row)<rows_.size() && rows_[row].progress>=0 && rows_[row].progress<10000)
+            openBook(rows_[row].id,true);
+    });
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
     auto find = [this](uint32_t mode) { changeSearch(mode, SearchBox().Text(), false); };
@@ -114,7 +121,7 @@ void MainWindow::setupShelf() {
     LocalOrder().SelectionChanged([this](auto&&, auto&&) {
         auto selected = LocalOrder().SelectedIndex();
         if (showingLocal_ || busy_ || currentSection()!=AUD_DOWNLOADS || selected<0) return;
-        request(0,false,false,64u | (static_cast<uint32_t>(selected)<<4));
+        request(0,false,false,64u | (selected==4 ? 128u : static_cast<uint32_t>(selected)<<4));
     });
     CatalogFilters().Opening([this](auto&&,auto&&) {
         FilterProgress().SelectedIndex(static_cast<int>(filters_&3));
@@ -171,7 +178,7 @@ void MainWindow::searchControls() {
     if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
     FilterButton().Visibility(demo_ || offline_ || local || currentSection()==AUD_LISTENING || persons || link ? Visibility::Collapsed : Visibility::Visible);
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);
-    if (!demo_) SearchBox().PlaceholderText(local ? L"搜索本机下载" :
+    if (!demo_) SearchBox().PlaceholderText(local ? L"搜索本机书名、作者、演播或系列" :
         catalog && searchMode_==256 ? L"搜索作者" : catalog && searchMode_==512 ? L"搜索演播者" :
         L"搜书名、作者或粘贴书籍链接");
 }

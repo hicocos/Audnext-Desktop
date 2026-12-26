@@ -82,6 +82,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var syncButton = SyncButton(shelf, global: true)
     private var thumbnails: [String: NSImage] = [:]
     private var images: [String: Task<Void, Never>] = [:]
+    private lazy var playSelected = NSButton(title: "继续听", target: self, action: #selector(resumeSelection))
     private lazy var details = NSButton(title: "专辑详情", target: self, action: #selector(openAlbum))
     private let loginView = LibraryBackground()
     private let browser = NSView()
@@ -544,7 +545,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [details, favorite, retry, back, forward])
+        playSelected.keyEquivalent = "\r"
+        playSelected.keyEquivalentModifierMask = .command
+        playSelected.toolTip = "继续收听选中的专辑 (⌘↩)"
+        playSelected.isHidden = true
+        let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, forward])
         libraryTools.navigate = { [weak self] data in
             guard let self else { return }
             if data.navigate == "reauth" {
@@ -669,8 +674,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sortControl.action = #selector(orderBooks)
         sortControl.setAccessibilityLabel("书目排序")
         sortControl.isHidden = true
-        localStatus.addItems(withTitles: ["全部下载", "可离线收听", "下载任务", "需处理", "3 天内到期"])
-        localOrder.addItems(withTitles: ["最近添加", "占用空间", "许可到期", "书名"])
+        localStatus.addItems(withTitles: ["全部下载", "可离线收听", "下载任务", "需处理", "3 天内到期", "本机可接着听", "本机未开始", "本机已播至结尾"])
+        localOrder.addItems(withTitles: ["最近添加", "占用空间", "许可到期", "书名", "最近收听"])
         localStatus.setAccessibilityLabel("下载状态筛选")
         localOrder.setAccessibilityLabel("本机下载排序")
         localOptions.orientation = .horizontal
@@ -1087,7 +1092,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         recentSearches.isHidden = demo
         currentSection = offline ? 3 : (demo ? 0 : 4)
         sections.setLabel("本机下载", forSegment: 4)
-        search.placeholderString = demo ? "搜索书名或作者" : (offline ? "搜索本机下载" : "搜书名、作者或粘贴书籍链接")
+        search.placeholderString = demo ? "搜索书名或作者" : (offline ? "搜索本机书名、作者、演播或系列" : "搜书名、作者或粘贴书籍链接")
         search.stringValue = ""
         search.isEnabled = true
         sections.isEnabled = true
@@ -1195,7 +1200,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
         filterButton.isHidden = demo || offline || local || currentSection == 1 || (catalog && searchMode != 0) || link
         if !demo {
-            search.placeholderString = local ? "搜索本机下载" :
+            search.placeholderString = local ? "搜索本机书名、作者、演播或系列" :
                 (catalog && searchMode == 256 ? "搜索作者" :
                     (catalog && searchMode == 512 ? "搜索演播者" : "搜书名、作者或粘贴书籍链接"))
         }
@@ -1206,7 +1211,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard currentSection == 3, !demo, !transitioning, sender.indexOfSelectedItem >= 0 else { return }
         let selected = UInt32(sender.indexOfSelectedItem)
         if sender === localOrder {
-            load(0, order: 64 | (selected << 4))
+            load(0, order: 64 | (selected == 4 ? 128 : selected << 4))
         } else {
             localFilter = selected
             load(0)
@@ -1255,7 +1260,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     @objc private func changeSection() {
         searchMode = 0
         search.stringValue = ""
-        search.placeholderString = currentSection == 3 ? "搜索本机下载" : "搜书名、作者或粘贴书籍链接"
+        search.placeholderString = currentSection == 3 ? "搜索本机书名、作者、演播或系列" : "搜书名、作者或粘贴书籍链接"
         load(0)
     }
 
@@ -1270,6 +1275,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         for job in images.values { job.cancel() }
         images.removeAll()
         thumbnails.removeAll()
+    }
+
+    @objc private func resumeSelection() {
+        let row = selectedBook
+        guard !demo, !transitioning, !browser.isHidden, retry.isEnabled, panel == nil,
+              peopleMode == 0, books.indices.contains(row), (0..<10000).contains(books[row].progress) else { return }
+        loadAlbum(books[row].id, autoplay: true)
     }
 
     @objc private func openAlbum() {
@@ -1291,7 +1303,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         images.removeAll()
         layoutTask?.cancel()
         status.stringValue = "正在读取专辑…"
-        for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
+        for control: NSControl in [search, sections, retry, favorite, details, playSelected, back, forward, exitButton, table] {
             control.isEnabled = false
         }
         request = Task {
@@ -1332,7 +1344,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         browser.isHidden = false
         updateTransport()
         transitioning = false
-        for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
+        for control: NSControl in [search, sections, retry, favorite, details, playSelected, back, forward, exitButton, table] {
             control.isEnabled = true
         }
         if let error { handleError(error) }
@@ -1357,6 +1369,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         empty.stringValue = ""
         cancelImages()
         details.isHidden = true
+        playSelected.isHidden = true
         back.isEnabled = false
         forward.isEnabled = false
         retry.isEnabled = false
@@ -1423,6 +1436,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             back.isEnabled = false
             forward.isEnabled = false
             details.isHidden = true
+            playSelected.isHidden = true
             favorite.isHidden = true
         }
         configureSearch(query)
@@ -1722,6 +1736,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let row = selectedBook
         details.title = peopleMode == 0 ? "专辑详情" : "查看作品"
         details.isHidden = demo || !books.indices.contains(row)
+        playSelected.isHidden = details.isHidden || peopleMode != 0 || !(0..<10000).contains(books[row].progress)
         guard books.indices.contains(row), let saved = books[row].favorite else {
             favorite.isHidden = true
             return

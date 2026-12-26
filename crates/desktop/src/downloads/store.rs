@@ -237,6 +237,7 @@ impl Catalog {
             count INTEGER NOT NULL DEFAULT 0,until INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0,
             message TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT -1, queued INTEGER NOT NULL);
             UPDATE downloads SET state=3,message='上次下载中断，可继续' WHERE state IN(1,2);"))?;
+        activity::prepare(&mut database.lock().unwrap())?;
         Ok(Self {
             database,
             root,
@@ -419,14 +420,9 @@ impl Catalog {
         ))
     }
     pub fn resolve(&self, album: &Album, version: Uuid, cover: Option<&[u8]>) -> Result<()> {
-        let credits = album
-            .authors
-            .iter()
-            .map(|a| a.name.as_str())
-            .collect::<Vec<_>>()
-            .join("、");
+        let credits = activity::credits(album);
         let n = db(self.database.lock().unwrap().execute(
-            "UPDATE downloads SET version=?1,title=?2,credits=?3,detail=?4,cover=?5
+            "UPDATE downloads SET version=?1,title=?2,credits=?3,detail=?4,cover=?5,duration=?8
             WHERE item=?6 AND state=2 AND detail='' AND version IN(?1,?7)",
             params![
                 version.to_string(),
@@ -435,7 +431,8 @@ impl Catalog {
                 encode(album)?,
                 cover,
                 album.item_id.to_string(),
-                Uuid::nil().to_string()
+                Uuid::nil().to_string(),
+                album.duration_ms.unwrap_or(0)
             ],
         ))?;
         if n != 1 {
@@ -450,17 +447,12 @@ impl Catalog {
         if current.state != 0 && self.version(id)? != version {
             return Err(download::CHANGED);
         }
-        let credits = album
-            .authors
-            .iter()
-            .map(|a| a.name.as_str())
-            .collect::<Vec<_>>()
-            .join("、");
-        let n=db(self.database.lock().unwrap().execute("INSERT INTO downloads(item,version,title,credits,detail,cover,state,queued) VALUES(?,?,?,?,?,?,1,?)
-            ON CONFLICT(item) DO UPDATE SET title=excluded.title,credits=excluded.credits,detail=excluded.detail,
+        let credits = activity::credits(album);
+        let n=db(self.database.lock().unwrap().execute("INSERT INTO downloads(item,version,title,credits,detail,cover,state,queued,duration) VALUES(?,?,?,?,?,?,1,?,?)
+            ON CONFLICT(item) DO UPDATE SET title=excluded.title,credits=excluded.credits,detail=excluded.detail,duration=excluded.duration,
               cover=coalesce(excluded.cover,cover),queued=excluded.queued,state=1,message=''
             WHERE downloads.state NOT IN(1,2) AND downloads.version=excluded.version",
-            params![id.to_string(),version.to_string(),album.title,credits,encode(album)?,cover,now()]))?;
+            params![id.to_string(),version.to_string(),album.title,credits,encode(album)?,cover,now(),album.duration_ms.unwrap_or(0)]))?;
         if n != 1 {
             return Err("已有下载任务");
         }
@@ -574,9 +566,13 @@ impl Catalog {
             2 => "state IN (1,2,3)",
             3 => "state IN (5,6) OR (state=4 AND (until<=?2 OR checked>?2+300))",
             4 => "state=4 AND until>?2 AND until<=?2+259200 AND checked<=?2+300",
+            5 => "state=4 AND until>?2 AND checked<=?2+300 AND position>0 AND position<duration",
+            6 => "state=4 AND until>?2 AND checked<=?2+300 AND position<=0",
+            7 => "state=4 AND until>?2 AND checked<=?2+300 AND position=duration AND duration>0",
             _ => return Err("下载筛选条件无效"),
         };
-        let order = match (options >> 4) & 3 {
+        let order = match (options >> 4) & 7 {
+            4 => "played DESC,rowid DESC",
             1 => "bytes DESC,rowid DESC",
             2 => "CASE WHEN state=4 THEN until ELSE 9223372036854775807 END,rowid DESC",
             3 => "title COLLATE audio_title,rowid DESC",
@@ -588,7 +584,7 @@ impl Catalog {
             .ok_or(DISK)?;
         let c = self.database.lock().unwrap();
         let mut stmt = db(c.prepare(&format!(
-            "SELECT {FIELDS},item,title,credits FROM downloads WHERE
+            "SELECT {FIELDS},item,title,credits,position,duration FROM downloads WHERE
             ({condition}) AND ?2 IS NOT NULL AND instr(lower(title || ' ' || credits),lower(?1))>0
             ORDER BY {order} LIMIT ?3 OFFSET ?4"
         )))?;
@@ -599,22 +595,30 @@ impl Catalog {
                 let id: String = row.get("item")?;
                 let credits: String = row.get("credits")?;
                 let mut subtitle = display_wait(s, &msg, waiting);
+                let mut resume = None;
+                if s.state == READY
+                    && let Some((text, progress)) =
+                        activity::progress(row.get("position")?, row.get("duration")?)
+                {
+                    subtitle = format!("{text} · {subtitle}");
+                    resume = Some(progress);
+                }
                 if !credits.is_empty() {
                     subtitle.push_str(&format!(" · {credits}"));
                 }
-                Ok((id, row.get::<_, String>("title")?, subtitle))
+                Ok((id, row.get::<_, String>("title")?, subtitle, resume))
             },
         ))?;
         let mut items = Vec::new();
         for r in rows {
-            let (key, title, subtitle) = db(r)?;
+            let (key, title, subtitle, resume) = db(r)?;
             items.push(Book {
                 id: key.parse().map_err(|_| DISK)?,
                 title,
                 subtitle,
                 favorite: None,
                 completion_revision: None,
-                resume: None,
+                resume,
                 cover: None,
             });
         }

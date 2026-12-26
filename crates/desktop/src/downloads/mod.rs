@@ -1,5 +1,6 @@
 //! A single transfer queue per device profile. The network lock covers just one
 //! bounded request, so downloads release it between chunks for playback and sync.
+mod activity;
 mod meter;
 pub(crate) mod network;
 mod store;
@@ -675,11 +676,13 @@ impl Copy {
     }
     pub fn bookmark(&self, at: i64) -> Result<()> {
         db(self.catalog.database.lock().unwrap().execute(
-            "UPDATE downloads SET position=? WHERE item=? AND version=?",
+            "UPDATE downloads SET position=?,played=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE item=? AND version=?
+              AND NOT EXISTS(SELECT 1 FROM branches WHERE branch=? AND mode='history_only')",
             params![
                 at,
                 self.manifest.item_id.to_string(),
-                self.manifest.media_version_id.to_string()
+                self.manifest.media_version_id.to_string(),
+                self.lease.as_ref().map(|v|v.branch_id.to_string())
             ],
         ))?;
         Ok(())

@@ -438,6 +438,26 @@ impl Store {
             WHERE branch=? AND conflict=?",params![mode,next,key,id.to_string()]))?;
         if updated == 1 && mode == "history_only" {
             db(tx.execute("DELETE FROM pending_finishes WHERE branch=?", [key]))?;
+            // Preserve the chosen site position for an immediate offline restart.
+            // Do not repurpose the original branch's event coordinates.
+            if db(tx.table_exists(None, "downloads"))?
+                && let Some(progress) = r.get("progress")
+            {
+                let item = uuid(&progress["item_id"])?;
+                if progress["position"].is_null() {
+                    db(tx.execute(
+                        "UPDATE downloads SET position=0 WHERE item=?1 AND EXISTS(
+                        SELECT 1 FROM branches WHERE item=?1 AND branch=?2)",
+                        params![item.to_string(), key],
+                    ))?;
+                } else if let Ok(pos) = serde_json::from_value::<audnext_site::media::Point>(
+                    progress["position"].clone(),
+                ) {
+                    db(tx.execute("UPDATE downloads SET position=?1 WHERE item=?2 AND version=?3 AND ?1 BETWEEN 0 AND duration
+                        AND EXISTS(SELECT 1 FROM branches WHERE item=?2 AND branch=?4)",
+                        params![pos.book_ms,item.to_string(),pos.media_version_id.to_string(),key]))?;
+                }
+            }
         }
         db(tx.commit())
     }

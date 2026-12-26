@@ -249,11 +249,14 @@
                                 <ComboBoxItem Content="全部下载"/><ComboBoxItem Content="可离线收听"/>
                                 <ComboBoxItem Content="下载任务"/><ComboBoxItem Content="需处理"/>
                                 <ComboBoxItem Content="3 天内到期"/>
+                                <ComboBoxItem Content="本机可接着听"/><ComboBoxItem Content="本机未开始"/>
+                                <ComboBoxItem Content="本机已播至结尾"/>
                             </ComboBox>
                             <TextBlock Text="排序" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.76"/>
                             <ComboBox x:Name="LocalOrder" MinWidth="112" SelectedIndex="0" AutomationProperties.Name="本机下载排序">
                                 <ComboBoxItem Content="最近添加"/><ComboBoxItem Content="占用空间"/>
                                 <ComboBoxItem Content="许可到期"/><ComboBoxItem Content="书名"/>
+                                <ComboBoxItem Content="最近收听"/>
                             </ComboBox>
                         </StackPanel>
                         <StackPanel x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
@@ -329,6 +332,11 @@
                     <TextBlock x:Name="Status" TextWrapping="Wrap" MaxLines="2" VerticalAlignment="Center" Opacity="0.78"
                                AutomationProperties.LiveSetting="Polite"/>
                     <StackPanel x:Name="Pager" Grid.Column="1" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
+                        <Button x:Name="PlaySelected" Content="继续听" Visibility="Collapsed" ToolTipService.ToolTip="继续收听选中的专辑 (Ctrl+Enter)">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="Enter" Modifiers="Control"/>
+                            </Button.KeyboardAccelerators>
+                        </Button>
                         <Button x:Name="DetailButton" Content="专辑详情" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}"/>
                         <Button x:Name="FavoriteButton" Content="加入收藏" Visibility="Collapsed"/>
                         <Button x:Name="ReloadButton" Content="刷新"/>

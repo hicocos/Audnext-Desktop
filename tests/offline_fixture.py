@@ -350,6 +350,17 @@ def check_api(lib, folder, server, item, media):
         print("Verified batch license refresh, paging, cancellation and selected offline removal")
         assert not page(client, 2, b"", 0)
         assert not read(3, "missing") and read(3, "林舟") == item
+        assert read(3, "闻溪") == item
+        browse = method("reader_browse", ptr, ptr, num, text, num, num)
+        def local_view(options):
+            page = browse(client, 3, b"", 0, options)
+            assert page, error(client)
+            try:
+                return (method("page_len", num, ptr)(page), method("page_order", num, ptr)(page),
+                        method("page_progress", num, ptr, num)(page, 0))
+            finally:
+                method("page_free", None, ptr)(page)
+        assert local_view(64 | 128)[1] == 4
         select()
         # A stale row must never be applied to a new sort order or a changed note.
         def notebook_action(view, action, value="", row=None):
@@ -427,6 +438,10 @@ def check_api(lib, folder, server, item, media):
         assert audio(client).audible > 0 and control(client, 0, 0)
         restart()
         assert offline(client)
+        select()
+        count, order, played = local_view(5)
+        assert count == 1 and order == 4 and 5000 < played < 10000
+        assert local_view(6)[0] == 0 and local_view(7)[0] == 0
         select()
         assert skip(client).state == 1 and (skip(client).intro, skip(client).outro) == (1, 1)
         assert progress(client, 0).speed == 150
