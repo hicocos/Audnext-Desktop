@@ -9,7 +9,7 @@ pub mod media;
 mod session;
 pub mod skip;
 pub mod sync;
-pub use books::{Book, Books, Section};
+pub use books::{Book, Books, Entity, Section};
 use cookie::{Cookie, time::OffsetDateTime};
 use reqwest::{
     Client, Response, StatusCode, Url,

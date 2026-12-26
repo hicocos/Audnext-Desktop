@@ -170,6 +170,17 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(clipboard);
             LibraryNote().Text(L"链接已复制");
         } catch (hresult_error const&) { LibraryNote().Text(L"无法写入剪贴板"); }
+    } else if (p.navigate == "detail") {
+        closeLibrary();
+        resetAlbum();
+        BrowserView().Visibility(Visibility::Visible);
+        Request detail;
+        detail.action = Action::Detail;
+        detail.item = p.next;
+        busy_ = true;
+        BrowserView().IsHitTestVisible(false);
+        Status().Text(L"正在读取专辑…");
+        enqueue(std::move(detail));
     } else if (p.navigate == "playing") {
         closeLibrary();
         Request reopen;

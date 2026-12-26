@@ -6,6 +6,7 @@ using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
 void MainWindow::setupLibrary() {
+    DiscoverButton().Click([this](auto&&,auto&&) { requestPanel("discover"); });
     ReadingTools().Click([this](auto&&,auto&&) { requestPanel("tools"); });
     Bookmarks().Click([this](auto&&,auto&&) { requestPanel("marks"); });
     MoreTools().Click([this](auto&&,auto&&) { requestPanel("album.tools"); });

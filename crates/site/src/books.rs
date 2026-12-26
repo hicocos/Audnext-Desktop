@@ -328,3 +328,71 @@ impl Session {
         Ok(Books { items, next: None })
     }
 }
+
+#[derive(Deserialize)]
+pub struct Entity {
+    pub entity_id: Uuid,
+    pub name: String,
+    pub item_count: u32,
+}
+
+impl Session {
+    /// Only follow same-site, granted catalog relationships. Series links
+    /// appear on book details, never as an independent discovery category.
+    pub async fn related(&mut self, kind: &str, id: Option<Uuid>, cursor: &str) -> Result<Books> {
+        let mut q = vec![
+            ("cards", "true"),
+            ("has_audio", "true"),
+            ("availability", "available"),
+            ("limit", "30"),
+        ];
+        let identity = id.map(|v| v.to_string());
+        match (kind, identity.as_deref()) {
+            ("new", None) => q.push(("listening", "not_started")),
+            ("any", None) => {}
+            ("authors", Some(id)) => q.push(("author_id", id)),
+            ("narrators", Some(id)) => q.push(("narrator_id", id)),
+            ("series", Some(id)) => {
+                q.push(("series_id", id));
+                q.push(("sort", "volume"));
+            }
+            _ => return Err(INVALID_RESPONSE),
+        }
+        let cursor = (!cursor.is_empty()).then_some(cursor);
+        if let Some(v) = cursor {
+            q.push(("cursor", v));
+        }
+        self.get::<Entries<Item>>("items", &q)
+            .await?
+            .books(cursor, 30)
+    }
+    pub async fn people(
+        &mut self,
+        kind: &str,
+        query: &str,
+        cursor: &str,
+    ) -> Result<(Vec<Entity>, Option<String>)> {
+        if !matches!(kind, "authors" | "narrators") || query.chars().count() > 128 {
+            return Err("请输入不超过 128 字的名称");
+        }
+        let mut q = vec![
+            ("kind", kind),
+            ("limit", "30"),
+            ("availability", "available"),
+        ];
+        if !query.trim().is_empty() {
+            q.push(("q", query.trim()));
+        }
+        if !cursor.is_empty() {
+            q.push(("cursor", cursor));
+        }
+        let page: Entries<Entity> = self.get("discovery/entities", &q).await?;
+        if page.items.len() > 30
+            || page.next_cursor.as_deref() == Some(cursor)
+            || page.items.iter().any(|e| e.entity_id.is_nil())
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok((page.items, page.next_cursor))
+    }
+}

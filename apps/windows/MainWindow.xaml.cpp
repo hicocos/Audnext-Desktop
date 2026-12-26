@@ -315,6 +315,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     searchPending_ = false;
     demo_ = demo;
     offline_ = offline;
+    DiscoverButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     ReadingTools().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     InboxButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     InboxBadge().Text(L"消息");

@@ -35,6 +35,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let shelf = Shelf()
     private let body = NSView()
     private lazy var libraryTools = LibraryPanel(shelf)
+    private lazy var explore = NSButton(title: "发现", target: self, action: #selector(openDiscover))
     private lazy var readingTools = NSButton(title: "我的收听", target: self, action: #selector(openLibrary))
     private lazy var bell = NSButton(title: "消息", target: self, action: #selector(openInbox))
     private var announcementFirst = false
@@ -443,12 +444,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         libraryTools.navigate = { [weak self] data in
             guard let self else { return }
             if data.navigate == "playing" { self.player.command(-3) }
+            if data.navigate == "detail" {
+                self.panel?.cancelTasks()
+                self.panel?.removeFromSuperview()
+                self.panel = nil
+                self.loadAlbum(data.next)
+            }
         }
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
         libraryTools.dismissed = { [weak self] in self?.monitorBadge() }
         bell.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "消息中心")
         bell.imagePosition = .imageLeading
-        let headerTools = NSStackView(views: [syncButton, readingTools, bell, accountButton])
+        let headerTools = NSStackView(views: [syncButton, explore, readingTools, bell, accountButton])
         let views: [NSView] = [heading, identity, sections, search, filterButton, headerTools, exitButton, scroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -621,6 +628,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
         self.demo = demo
         self.offline = offline
+        explore.isHidden = demo || offline
         readingTools.isHidden = demo
         bell.isHidden = demo || offline
         bell.title = "消息"
@@ -1184,6 +1192,7 @@ extension ShelfWindow {
 }
 
 extension ShelfWindow {
+    @objc private func openDiscover() { libraryTools.show(window, action: "discover") }
     @objc private func openLibrary() {
         libraryTools.show(window, action: "tools")
     }

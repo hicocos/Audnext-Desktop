@@ -1,6 +1,7 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 mod browse;
 mod collections;
+mod discovery;
 mod inbox;
 mod library;
 mod panels;
@@ -180,6 +181,7 @@ pub(crate) struct Reader {
     browse: browse::Browse,
     sequence: sequence::Sequence,
     picker: Option<collections::Picker>,
+    discovery: discovery::Discover,
     timer_defaults: (bool, u32),
     sound: crate::audio::sound::Sound,
     pub media_public: bool,
@@ -206,6 +208,7 @@ impl Reader {
             browse: browse::Browse::default(),
             sequence: Default::default(),
             picker: None,
+            discovery: Default::default(),
             timer_defaults: (false, 0),
             sound: Default::default(),
             media_public: false,
@@ -489,15 +492,17 @@ impl Reader {
         self.discard_expired();
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
-        if !self.pages.items.iter().any(|(v, _)| *v == id) {
+        let panel_selection = self.discovery.next.take() == Some(id);
+        if !panel_selection && !self.pages.items.iter().any(|(v, _)| *v == id) {
             return Err(INVALID_PAGE);
         }
         self.selected = None;
-        if self
-            .pages
-            .scope
-            .as_ref()
-            .is_some_and(|(s, _)| *s == Section::Downloads)
+        if !panel_selection
+            && self
+                .pages
+                .scope
+                .as_ref()
+                .is_some_and(|(s, _)| *s == Section::Downloads)
         {
             return self.local_album(id);
         }
@@ -916,6 +921,7 @@ impl Reader {
             self.browse = Default::default();
             self.sequence = Default::default();
             self.picker = None;
+            self.discovery = Default::default();
             self.pages = Pages::default();
         }
     }
@@ -932,6 +938,7 @@ impl Reader {
         self.browse = Default::default();
         self.sequence = Default::default();
         self.picker = None;
+        self.discovery = Default::default();
         self.selected = None;
         self.sync.take();
         self.pages = Pages::default();

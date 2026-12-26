@@ -43,6 +43,7 @@ fn path(version: Uuid, kind: &str, id: Uuid, url: &str) -> Result<String> {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Person {
+    pub id: Option<Uuid>,
     pub name: String,
 }
 

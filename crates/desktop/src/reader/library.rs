@@ -94,8 +94,11 @@ impl Reader {
                 self.reader_tools()
             }
             "sound" | "sound.select" | "sound.fast" => self.sound_tools(op, key, arg),
+            op if op.starts_with("discover") => self.discover(op, key, value, arg),
             "tools" => self.reader_tools(),
-            op if op.starts_with("list") => self.collection_panel(op, key, value, arg),
+            op if op == "lists" || op.starts_with("list.") => {
+                self.collection_panel(op, key, value, arg)
+            }
             "album.tools" | "album.save" | "album.done" | "track.save" => {
                 self.album_tools(op, key, arg)
             }
@@ -234,6 +237,7 @@ impl Reader {
             ..Entry::default()
         });
         if !self.offline {
+            p.actions.push(Cmd::new("发现好书", "discover"));
             let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
             if supported {
                 p.rows.push(Entry {
@@ -506,6 +510,23 @@ impl Reader {
                 .key(format!("{token}:{}", i32::from(!done.completed)))
                 .arg(done.revision),
             );
+        }
+        let album = &self.selected.as_ref().ok_or(STALE)?.album;
+        for (name, kind, people) in [
+            ("同系列", "series", &album.series),
+            ("作者", "authors", &album.authors),
+            ("演播", "narrators", &album.narrators),
+        ] {
+            for person in people.iter().filter(|p| p.id.is_some()).take(4) {
+                let label = format!(
+                    "{name} · {}",
+                    person.name.chars().take(16).collect::<String>()
+                );
+                actions.push(
+                    Cmd::new(&label, "discover.related")
+                        .key(format!("{kind}/{}", person.id.unwrap_or_default())),
+                );
+            }
         }
         p.rows.push(Entry {
             title: self.selected.as_ref().ok_or(STALE)?.album.title.clone(),
