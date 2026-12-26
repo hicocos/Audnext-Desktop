@@ -36,12 +36,11 @@ impl Route {
         // Only a search field on an explicitly known read can be replayed.
         // Never retain a password, code, feedback body, file path or note.
         let (op, key, value, arg) = match op {
-            "tools" | "appearance" | "playback" | "sound" | "output" | "storage" | "subtitles"
-            | "about" | "about.help" | "account" | "account.devices" | "account.revoked"
-            | "account.email" | "account.telegram" | "points" | "discover" | "library"
-            | "album.tools" | "album.description" | "marks" | "lists" | "order.current" => {
-                (op, "", "", 0)
-            }
+            "tools" | "notebook" | "appearance" | "playback" | "sound" | "output" | "storage"
+            | "subtitles" | "about" | "about.help" | "account" | "account.devices"
+            | "account.revoked" | "account.email" | "account.telegram" | "points" | "discover"
+            | "library" | "album.tools" | "album.description" | "marks" | "lists"
+            | "order.current" => (op, "", "", 0),
             "transfers" | "search.history" | "listen" | "local.days" | "account.security" => {
                 (op, "", "", arg)
             }

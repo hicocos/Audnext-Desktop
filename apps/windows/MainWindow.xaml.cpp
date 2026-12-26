@@ -38,6 +38,15 @@ MainWindow::MainWindow() {
         MiniButton().Content(winrt::box_value(hstring(narrow ? L"迷你" : L"迷你播放器")));
         BackToShelf().Content(winrt::box_value(hstring(narrow ? L"返回" : L"返回书架")));
         AlbumTools().Spacing(narrow ? 5 : 10);
+        PlaybackButtons().Spacing(narrow ? 5 : 8);
+        PlayChapter().Content(winrt::box_value(hstring(narrow ? L"播放选章" : L"播放选中章节")));
+        ToggleAudio().MinWidth(narrow ? 66 : 86);
+        for (const auto& button : {PreviousChapter(), RewindAudio(), ToggleAudio(), ForwardAudio(),
+                                   NextChapter(), StopAudio(), VolumeButton(), RepeatButton(),
+                                   ViewQueue(), PlayChapter(), ChapterActions()}) {
+            button.Padding(narrow ? Microsoft::UI::Xaml::Thickness{7,5,7,6} :
+                                    Microsoft::UI::Xaml::Thickness{11,5,11,6});
+        }
         ChapterQuery().Width(narrow ? 146 : 220);
         ChapterHeading().MaxWidth(narrow ? 118 : 198);
         Credits().MaxLines(compact ? 2 : 3);

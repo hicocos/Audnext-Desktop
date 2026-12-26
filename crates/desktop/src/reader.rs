@@ -17,6 +17,7 @@ mod journal;
 mod library;
 mod membership;
 mod navigation;
+mod notebook;
 mod panels;
 mod preferences;
 pub(crate) mod rates;
@@ -216,6 +217,7 @@ pub(crate) struct Reader {
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
     records: Option<records::Records>,
+    notebook: Option<notebook::Notebook>,
     export: Option<export::Pending>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
@@ -260,6 +262,7 @@ impl Reader {
             offers: Default::default(),
             review: None,
             records: None,
+            notebook: None,
             export: None,
             captions: None,
             attempt: None,
@@ -690,12 +693,13 @@ impl Reader {
             self.remember_query();
         }
         self.selected = None;
-        if !panel_selection
-            && self
-                .pages
-                .scope
-                .as_ref()
-                .is_some_and(|(s, _)| *s == Section::Downloads)
+        if self.offline
+            || (!panel_selection
+                && self
+                    .pages
+                    .scope
+                    .as_ref()
+                    .is_some_and(|(s, _)| *s == Section::Downloads))
         {
             return self.local_album(id);
         }
@@ -738,6 +742,7 @@ impl Reader {
             online_detail: false,
             local: true,
         });
+        self.label_bookmarks();
         Ok((detail, cover))
     }
     fn online_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
@@ -824,6 +829,7 @@ impl Reader {
         if self.edition.is_some() {
             self.refresh_skip(id)?;
         }
+        self.label_bookmarks();
         Ok((detail, cover))
     }
 
@@ -1216,6 +1222,7 @@ impl Reader {
             self.offers = Default::default();
             self.review = None;
             self.records = None;
+            self.notebook = None;
             self.export = None;
             self.cancel_login();
             self.captions = None;
@@ -1246,6 +1253,7 @@ impl Reader {
         self.offers = Default::default();
         self.review = None;
         self.records = None;
+        self.notebook = None;
         self.export = None;
         self.cancel_login();
         self.captions = None;

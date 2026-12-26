@@ -224,6 +224,9 @@ impl Reader {
             "album.tools" | "album.save" | "album.done" | "track.save" => {
                 self.album_tools(op, key, arg)
             }
+            op if op == "notebook" || op.starts_with("notebook.") => {
+                self.notebook_panel(op, key, value, arg)
+            }
             op if op == "marks" || op.starts_with("marks.") => self.marks(op, key, value, arg),
             "chapter.tools" | "chapter.play" | "chapter.loop" => self.chapter_tools(op, key, arg),
             "history" => self.history(key),
@@ -334,6 +337,7 @@ impl Reader {
         };
         self.queue_shortcut(&mut p);
         self.bedtime_shortcut(&mut p);
+        p.actions.push(Cmd::new("全部书签", "notebook"));
         p.actions.push(Cmd::new("本机字幕", "subtitles"));
         p.rows.push(Entry {
             title: "系统播放器".into(),

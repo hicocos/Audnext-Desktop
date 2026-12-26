@@ -637,7 +637,7 @@
             </Grid>
             <ScrollViewer Grid.Row="5" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel x:Name="PlaybackButtons" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PreviousChapter" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章"><FontIcon Glyph="&#xE892;" FontSize="15"/></Button>
                     <Button x:Name="RewindAudio" Content="快退 15 秒"/>
                     <Button x:Name="ToggleAudio" Content="播放" Style="{StaticResource AccentButtonStyle}" MinWidth="86"/>
@@ -702,7 +702,7 @@
                         </Button.Flyout>
                     </Button>
                     <Button x:Name="ViewQueue" Visibility="Collapsed" AutomationProperties.Name="当前播放队列" Content="队列"/>
-                    <Button x:Name="PlayChapter" Content="播放选中章节"/>
+                    <Button x:Name="PlayChapter" Content="播放选中章节" AutomationProperties.Name="播放选中章节" ToolTipService.ToolTip="播放选中章节"/>
                     <Button x:Name="ChapterActions" Content="章节操作" ToolTipService.ToolTip="循环本章、在章首加书签或分享章节"/>
                 </StackPanel>
             </ScrollViewer>

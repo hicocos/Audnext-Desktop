@@ -304,7 +304,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 guard dialog.runModal() == .alertFirstButtonReturn else { return }
                 if binding { key = code.stringValue }
                 input = binding ? secret.stringValue : code.stringValue
-            } else if feedback || c.action.hasPrefix("marks.") {
+            } else if feedback || c.action.hasPrefix("marks.") || c.action == "notebook.edit" {
                 let scroll = NSTextView.scrollableTextView()
                 scroll.frame = NSRect(x:0,y:0,width:388,height:136)
                 guard let field = scroll.documentView as? NSTextView else { return }

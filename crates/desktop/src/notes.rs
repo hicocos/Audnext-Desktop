@@ -1,6 +1,7 @@
 //! Desired text, last site revision and an immutable submission are separate.
 //! Per-device SQLite and the serialized authenticated session prevent an edit
 //! during reconnect from changing the body associated with an in-flight key.
+pub(crate) mod index;
 use audnext_site::{
     Result, Session,
     library::{Mark, validate_note},
@@ -92,7 +93,8 @@ impl Note {
             i32::from(self.dirty())
         };
         db.execute(
-            "INSERT OR REPLACE INTO reader_notes(item,id,body,pending) VALUES(?,?,?,?)",
+            "INSERT INTO reader_notes(item,id,body,pending) VALUES(?,?,?,?)
+            ON CONFLICT(item,id) DO UPDATE SET body=excluded.body,pending=excluded.pending",
             params![self.item.to_string(), self.id.to_string(), data, state],
         )
         .map_err(|_| DISK)?;

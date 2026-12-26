@@ -248,8 +248,9 @@ def check_api(lib, folder, server, item, media):
             finish(5)
             assert not list(folder.rglob("*.audio"))
         server.fault = None
-        def panel(op, key="", arg=0):
-            data = method("reader_panel", text, ptr, text, text, text, ms)(client, op.encode(), key.encode(), b"", arg)
+        send_panel = method("reader_panel", text, ptr, text, text, text, ms)
+        def panel(op, key="", arg=0, value=""):
+            data = send_panel(client, op.encode(), key.encode(), value.encode(), arg)
             assert data, (op, error(client))
             return json.loads(data)
         cost = method("network_cost", None, num)
@@ -309,6 +310,47 @@ def check_api(lib, folder, server, item, media):
         assert not page(client, 2, b"", 0)
         assert not read(3, "missing") and read(3, "林舟") == item
         select()
+        # A stale row must never be applied to a new sort order or a changed note.
+        def notebook_action(view, action, value="", row=None):
+            source = view if row is None else view["rows"][row]
+            cmd = next(a for a in source["actions"] if a["action"] == "notebook." + action)
+            return panel(cmd["action"], cmd["key"], cmd["arg"], value)
+
+        token = item.decode() + "/" + media.V
+        for i in range(25):
+            panel("marks.add", token, i * 500, "片段 " + str(i))
+        view = panel("notebook")
+        assert len(view["rows"]) == 24
+        old = view["actions"][0]["key"].encode()
+        view = notebook_action(view, "group")
+        assert not send_panel(client, b"notebook.delete", old, b"", 0)
+        assert "00:00:00" in view["rows"][0]["info"]
+        view = notebook_action(view, "page")
+        assert len(view["rows"]) == 1 and view["rows"][0]["detail"] == "片段 24"
+        view = notebook_action(view, "edit", "笔记 AbC\n第二行", 0)
+        view = notebook_action(view, "pending")
+        view = notebook_action(view, "book", row=0)
+        view = notebook_action(view, "search", "abc")
+        assert len(view["rows"]) == 1 and view["rows"][0]["title"] != "未记录书名"
+        saved = notebook_action(view, "export")
+        target = folder / "selected.txt"
+        panel("export.save", saved["next"], value=str(target.resolve()))
+        contents = target.read_text(encoding="utf8")
+        assert "笔记 AbC\n第二行" in contents and "片段 2" not in contents
+        assert notebook_action(view, "open", row=0)["navigate"] == "detail"
+        reopened = method("reader_album", ptr, ptr, text)(client, item)
+        assert reopened and info(client).local
+        method("album_free", None, ptr)(reopened)
+        assert play(client, 3000, 1)
+        wait(lambda: audio(client).audible > 0)
+        assert notebook_action(view, "play", row=0)["navigate"] == "playing"
+        wait(lambda: audio(client).position >= 12000)
+        assert control(client, 0, 0)
+        view = notebook_action(view, "reset")
+        for _ in range(25):
+            view = notebook_action(view, "delete", row=0)
+        assert not view["rows"] and server.requests == before
+        print("Verified offline notebook paging, stale actions, editing, selection export and replay")
         from assist_fixture import Rule
         skip = method("reader_skip", Rule, ptr)
         save = method("reader_set_skip", num, ptr, ms, num, num)

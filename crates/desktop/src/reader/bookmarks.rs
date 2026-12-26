@@ -20,7 +20,7 @@ fn note_text(layout: &Layout, at: i64, value: &str) -> String {
     format!("{title} · {}", clock(at))
 }
 
-fn stamp(n: &Note) -> String {
+pub(super) fn stamp(n: &Note) -> String {
     time::OffsetDateTime::from_unix_timestamp(n.stamp / 1000)
         .ok()
         .and_then(|v| v.checked_to_offset(time::UtcOffset::from_hms(8, 0, 0).ok()?))
@@ -183,6 +183,7 @@ impl Reader {
                 Err(e) => return Err(e),
             }
         }
+        self.label_bookmarks();
         let notes = store.list(item)?;
         let pending = notes
             .iter()
@@ -194,7 +195,7 @@ impl Reader {
         }
         let mut p = Panel {
             title: "本书书签与笔记".into(),
-            actions: vec![Cmd::new("刷新", "marks")],
+            actions: vec![Cmd::new("刷新", "marks"), Cmd::new("全部书签", "notebook")],
             ..Default::default()
         };
         if let Ok(at) = self.current_at() {

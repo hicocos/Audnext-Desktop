@@ -184,15 +184,25 @@ impl Reader {
 
     fn back_to_bedtime(&mut self, slot: &Bedtime, minutes: i64) -> Result<Panel> {
         let at = slot.target(minutes).ok_or(STALE)?;
+        self.play_saved(slot.item, slot.version, at, None)
+    }
+    pub(super) fn play_saved(
+        &mut self,
+        item: Uuid,
+        version: Uuid,
+        at: i64,
+        expected: Option<audnext_site::media::Point>,
+    ) -> Result<Panel> {
         let previous = (self.selected.take(), self.edition.take());
         let open = (|| {
             if self.offline {
-                self.local_album(slot.item)?;
+                self.local_album(item)?;
             } else {
-                self.online_album(slot.item)?;
+                self.online_album(item)?;
             }
             let edition = self.edition.as_ref().ok_or("请确认本书仍可播放")?;
-            if edition.layout.media_version_id != slot.version
+            if edition.layout.media_version_id != version
+                || expected.is_some_and(|p| library::point(&edition.layout, at).ok() != Some(p))
                 || !(0..edition.layout.duration_ms).contains(&at)
             {
                 return Err("音频版本已变化，请打开现有版本收听");

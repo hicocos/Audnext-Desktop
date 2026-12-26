@@ -140,6 +140,11 @@ impl Store {
                 PRIMARY KEY(item,id)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS reader_note_queue ON reader_notes(pending,item,id);
+            CREATE TABLE IF NOT EXISTS note_labels(
+                item TEXT NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,
+                title TEXT NOT NULL,chapter TEXT NOT NULL, PRIMARY KEY(item,id),
+                FOREIGN KEY(item,id) REFERENCES reader_notes(item,id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS desktop_preferences(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS skip_rules(
                 item TEXT PRIMARY KEY, revision INTEGER NOT NULL,

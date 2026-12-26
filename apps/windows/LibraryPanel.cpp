@@ -267,7 +267,7 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                     code.MaxLength(wallet ? 1024 : renewal ? 64 : (binding ? 32 : 6));
                     form.Children().Append(code);
                 } else {
-                    if (command.action=="feedback.send" || command.action.starts_with("marks.")) {
+                    if (command.action=="feedback.send" || command.action.starts_with("marks.") || command.action=="notebook.edit") {
                         input.AcceptsReturn(true);
                         input.TextWrapping(TextWrapping::Wrap);
                         input.Height(140);
