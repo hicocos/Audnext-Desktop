@@ -106,9 +106,12 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
     let Ok(mut flow) = state.flow.try_lock() else {
         return;
     };
+    let now = std::time::Instant::now();
+    flow.tick(now);
     if flow.paused || flow.stop || flow.seek.is_some() {
         return;
     }
+    let gain = flow.gain(now);
     for dst in buf.chunks_exact_mut(channels) {
         let Some(Frame {
             percent,
@@ -119,6 +122,10 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
             flow.buffering = true;
             break;
         };
+        if flow.crossing(at) {
+            break;
+        }
+        let (l, r) = (l * gain, r * gain);
         if channels == 1 {
             dst[0] = convert((l + r) * 0.5);
         } else {

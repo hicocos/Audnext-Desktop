@@ -14,6 +14,7 @@ final class PlaybackController {
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
     private(set) var status = AudStatus()
+    private(set) var sleep = AudSleep()
     private(set) var speed: UInt32 = 100
     private(set) var artwork: NSImage?
     var active: Bool { (1...3).contains(status.state) }
@@ -27,6 +28,7 @@ final class PlaybackController {
         album = nil
         artwork = nil
         status = AudStatus()
+        sleep = AudSleep()
         speed = 100
         setActivity(false)
     }
@@ -52,13 +54,16 @@ final class PlaybackController {
         task = Task { [weak self, shelf] in
             do {
                 try Task.checkCancellation()
-                if action == -1 { try await shelf.play(at, probe: probe) }
+                if action == -2 { try await shelf.chapter(at, probe: probe) }
+                else if action == -1 { try await shelf.play(at, probe: probe) }
                 else { try await shelf.control(action, at) }
                 while !Task.isCancelled {
                     let value = try await shelf.playback()
+                    let timer = await shelf.sleepInfo()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
+                    sleep = timer
                     setActivity(value.state == 1 || value.state == 2)
                     mediaKeys.update(self)
                     display(value)
@@ -78,6 +83,10 @@ final class PlaybackController {
     func setSpeed(_ value: UInt32) async throws {
         try await shelf.setSpeed(value)
         speed = value
+    }
+
+    func schedule(_ mode: Int32, value: UInt32 = 0, finish: Bool = false, fade: UInt32 = 0) async throws {
+        sleep = try await shelf.setSleep(mode, value: value, finish: finish, fade: fade)
     }
 
     func setInitialSpeed(_ value: UInt32) {
@@ -104,6 +113,7 @@ final class TransportView: NSView {
     private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
     private lazy var play = button("pause.fill", "暂停", #selector(toggle))
     private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
+    private lazy var timer = SleepButton(player, iconOnly: true)
 
     init(_ player: PlaybackController, compact: Bool) {
         self.player = player
@@ -156,8 +166,9 @@ final class TransportView: NSView {
         play.bezelColor = .controlAccentColor
         play.keyEquivalent = compact ? " " : ""
         play.widthAnchor.constraint(equalToConstant: 54).isActive = true
-        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed] :
-                                   [earlier, play, later, stop, speed, mini, full])
+        timer.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
+        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed, timer] :
+                                   [earlier, play, later, stop, speed, timer, mini, full])
         controls.spacing = compact ? 12 : 6
         controls.setHuggingPriority(.required, for: .horizontal)
         let tools = NSStackView(views: compact ? [pin, full] : [])
@@ -235,7 +246,9 @@ final class TransportView: NSView {
         name.title = album.title
         name.toolTip = "打开《\(album.title)》"
         cover.image = player.artwork ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
-        chapter.stringValue = track.isEmpty ? label : "\(label)  ·  \(track)"
+        timer.refresh()
+        let timerText = sleepLabel(player.sleep)
+        chapter.stringValue = [timerText, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         clock.stringValue = "\(timestamp(s.position)) / \(timestamp(s.duration))"
         position.maxValue = Double(max(1, s.duration))
         position.doubleValue = Double(s.position)
@@ -271,6 +284,7 @@ final class TransportView: NSView {
     }
 
     func clear() {
+        timer.dismiss()
         name.title = ""
         name.toolTip = nil
         cover.image = nil

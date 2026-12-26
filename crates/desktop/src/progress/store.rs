@@ -122,6 +122,11 @@ impl Store {
             PRAGMA synchronous=FULL;
             PRAGMA foreign_keys=ON;
             PRAGMA busy_timeout=2000;
+            CREATE TABLE IF NOT EXISTS skip_rules(
+                item TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+                intro INTEGER NOT NULL, outro INTEGER NOT NULL, state INTEGER NOT NULL,
+                request TEXT
+            );
             CREATE TABLE IF NOT EXISTS branch_positions(branch TEXT PRIMARY KEY,point TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),speed INTEGER NOT NULL);
             INSERT OR IGNORE INTO settings VALUES(1,100);

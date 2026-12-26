@@ -3,6 +3,7 @@ mod books;
 pub mod download;
 pub mod media;
 mod session;
+pub mod skip;
 pub mod sync;
 pub use books::{Book, Books, Section};
 use cookie::{Cookie, time::OffsetDateTime};

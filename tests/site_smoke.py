@@ -105,7 +105,7 @@ class Fixture(BaseHTTPRequestHandler):
             state.logins += 1
             state.expired = False
             return self.auth(False)
-        if not path.startswith(("playback/", "sync/")):
+        if not path.startswith(("playback/", "sync/")) and not path.endswith("/skip-settings"):
             assert not body
         if path == "auth/refresh":
             assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
@@ -127,6 +127,9 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if path == "items/" + ITEM + "/skip-settings":
+            from assist_fixture import settings
+            return settings(self, body, ITEM)
         if path == "items/" + OTHER:
             return self.reply(200, {"item_id": OTHER, "title": "收藏示例", "authors": [], "narrators": [],
                                     "series": [], "availability": "available",
@@ -274,7 +277,7 @@ def smoke_library(library, origin):
         free(reader)
 
 
-def main(folder, program, codec=None, downloads=False):
+def main(folder, program, codec=None, downloads=False, assist=False):
     tls = certificate(folder)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -285,7 +288,10 @@ def main(folder, program, codec=None, downloads=False):
     server.codec = codec
     server.exercise_conflict = program.endswith(".so") and not codec and not downloads
     server.requests = 0
+    server.skip = dict(item_id=ITEM, revision=0, intro_seconds=0, outro_seconds=0)
+    server.skip_keys = {}
     server.downloads = downloads
+    server.assist = assist
     server.fault = None
     sync.setup(server)
     server.keys, server.images = set(), set()
@@ -327,8 +333,9 @@ def main(folder, program, codec=None, downloads=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2] != "--downloads":
+    if len(sys.argv) == 3 and sys.argv[2] not in ("--downloads", "--assist"):
         smoke_library(sys.argv[1], sys.argv[2])
     else:
         with tempfile.TemporaryDirectory() as root:
-            main(Path(root), str(Path(sys.argv[1]).resolve()), downloads="--downloads" in sys.argv)
+            main(Path(root), str(Path(sys.argv[1]).resolve()),
+                 downloads="--downloads" in sys.argv or "--assist" in sys.argv, assist="--assist" in sys.argv)

@@ -3,6 +3,7 @@ use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},
     downloads::{self, Manager, Selected},
+    skip,
     vault::Vault,
 };
 use audnext_site::media::Cover;
@@ -448,6 +449,9 @@ impl Reader {
                 };
             }
             self.edition = edition;
+            if self.edition.is_some() && !self.offline {
+                self.refresh_skip(id)?;
+            }
             self.selected = Some(Selected {
                 album,
                 cover: cover.clone(),
@@ -507,6 +511,9 @@ impl Reader {
             local: false,
         });
         self.edition = edition;
+        if self.edition.is_some() {
+            self.refresh_skip(id)?;
+        }
         Ok((detail, cover))
     }
 
@@ -568,6 +575,8 @@ impl Reader {
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
         self.discard_expired();
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
+        let rule = self.skip_info()?.rule();
+        let timer = self.player.as_ref().map(Player::clock).unwrap_or_default();
         // A rejected detail never interrupts the current book. Once the user
         // actually switches, close it and flush its bookmark before consulting
         // the new source (possibly the same book's downloaded edition).
@@ -600,11 +609,65 @@ impl Reader {
             edition,
             at,
             probe,
-            speed,
             log,
+            crate::audio::Settings { speed, rule, timer },
         )?);
         self.playing = Some(selected);
         Ok(())
+    }
+
+    fn skip_store(&self) -> Result<skip::Store> {
+        Ok(skip::Store(self.sync.as_ref().ok_or(SIGN_IN)?.database()))
+    }
+    fn refresh_skip(&mut self, id: Uuid) -> Result<()> {
+        let store = self.skip_store()?;
+        if let Some(session) = self.session.as_ref() {
+            self.rt.block_on(async {
+                let mut s = session.lock().await;
+                let _ = store.reconcile(&mut s, id, true).await;
+            });
+            self.discard_expired();
+            if !self.active() {
+                return Err(SIGN_IN);
+            }
+        }
+        if self.playing.as_ref().is_some_and(|p| p.album.item_id == id)
+            && let Some(player) = &self.player
+        {
+            player.set_rule(store.get(id)?.rule());
+        }
+        Ok(())
+    }
+    pub fn skip_info(&self) -> Result<skip::Info> {
+        let id = self.edition.as_ref().ok_or(skip::DISABLED)?.item;
+        self.skip_store()?.get(id)
+    }
+    pub fn set_skip(&mut self, rule: audnext_site::skip::Rule) -> Result<()> {
+        self.discard_expired();
+        let id = self.edition.as_ref().ok_or(skip::DISABLED)?.item;
+        self.skip_store()?.queue(id, rule)?;
+        self.refresh_skip(id)?;
+        if self.skip_info()?.state == 2 {
+            return Err(skip::CONFLICT);
+        }
+        Ok(())
+    }
+    pub fn sleep(&self) -> crate::audio::assist::Sleep {
+        self.player.as_ref().map(Player::timer).unwrap_or_default()
+    }
+    pub fn set_sleep(&self, mode: i32, value: u32, finish: bool, fade: u32) -> Result<()> {
+        self.player
+            .as_ref()
+            .ok_or("请先播放专辑")?
+            .set_timer(mode, value, finish, fade)
+    }
+    pub fn chapter(&mut self, at: i64, probe: bool) -> Result<()> {
+        let layout = &self.edition.as_ref().ok_or(skip::DISABLED)?.layout;
+        let to = crate::audio::assist::chapter_target(layout, self.skip_info()?.rule(), at);
+        if self.current_selected() && self.status().is_ok_and(|s| matches!(s.state, 1..=3)) {
+            return self.control(3, to);
+        }
+        self.start(to, probe)
     }
     pub fn set_speed(&mut self, speed: u32) -> Result<()> {
         if !crate::audio::tempo::valid(speed) {

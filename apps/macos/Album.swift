@@ -20,6 +20,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let controller: PlaybackController
     private(set) var follows: Bool
     private lazy var mini = NSButton(title: "迷你播放器", target: self, action: #selector(showMini))
+    private lazy var timer = SleepButton(controller, iconOnly: false)
+    private lazy var skip = SkipButton(shelf, rule: album.rule, offline: offline)
     private var current: Int64 = 0
     private var state: Int32 = 0
     private var testStep = 0
@@ -168,16 +170,15 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let actions = NSStackView(views: [save, remove])
         actions.setHuggingPriority(.required, for: .horizontal)
         save.imagePosition = .imageLeading
-        let views: [NSView] = [back, mini, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
+        let tools = NSStackView(views: [back, mini, timer, skip])
+        let views: [NSView] = [tools, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
                                heading, scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
             syncButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
-            mini.centerYAnchor.constraint(equalTo: back.centerYAnchor),
-            mini.leadingAnchor.constraint(equalTo: back.trailingAnchor, constant: 12),
-            back.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            back.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
+            tools.topAnchor.constraint(equalTo: topAnchor, constant: 14),
+            tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
             artwork.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
             artwork.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             artwork.widthAnchor.constraint(equalToConstant: 146),
@@ -347,6 +348,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                              accessibilityDescription: nil)
         play.imagePosition = .imageLeading
         mini.isHidden = !active
+        timer.isEnabled = active
+        timer.refresh()
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
         let row = album.chapters.lastIndex(where: { $0.offset <= current }) ?? -1
         if row != selected, row >= 0 {
@@ -365,6 +368,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         status.stringValue = allowed ? (active ? "\(label)  ·  \(name)" : label) :
             (download.local ? "请在下载完成且许可有效时播放" : album.restriction)
+        if active && controller.sleep.mode == 3 { status.stringValue = "定时结束，已暂停  ·  \(name)" }
         status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
         status.textColor = active ? .labelColor : .secondaryLabelColor
         status.toolTip = status.stringValue
@@ -389,8 +393,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     private func command(_ action: Int32, at: Int64 = 0) {
         guard !closing, canPlay else { return }
-        if action == -1 { follows = true }
-        controller.command(action, at: at, start: action == -1 ? album : nil, probe: verify)
+        let opening = action == -1 || (action == -2 && !(1...3).contains(state))
+        if opening { follows = true }
+        controller.command(action, at: at, start: opening ? album : nil, probe: verify)
     }
 
     @objc private func changeSpeed() {
@@ -415,7 +420,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch state {
         case 1, 2: command(1)
         case 3: command(2)
-        case 4: command(-1, at: 0)
+        case 4: command(-2, at: 0)
         default: command(-1, at: -1)
         }
     }
@@ -431,10 +436,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func stopPlaying() { command(0) }
     @objc private func chapter() {
         let row = chapters.selectedRow
-        if album.chapters.indices.contains(row) { go(album.chapters[row].offset) }
+        if album.chapters.indices.contains(row) { command(-2, at: album.chapters[row].offset) }
     }
 
     func cancelTasks() {
+        skip.dismiss()
+        timer.dismiss()
         syncButton.reset()
         transfer?.cancel()
     }

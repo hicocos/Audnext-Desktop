@@ -1,5 +1,6 @@
 //! A session-bound decoder feeds a bounded queue. Playback time advances only
 //! when the audio callback actually consumes a frame, never on HTTP prefetch.
+pub(crate) mod assist;
 mod decode;
 mod output;
 mod source;
@@ -47,6 +48,7 @@ struct Frame {
 }
 #[derive(Default)]
 struct Flow {
+    schedule: assist::Schedule,
     queue: VecDeque<Frame>,
     source: VecDeque<Frame>,
     marks: VecDeque<Mark>,
@@ -126,6 +128,11 @@ pub(crate) struct Player {
     task: Option<thread::JoinHandle<Result<()>>>,
     duration: i64,
 }
+pub(crate) struct Settings {
+    pub speed: u32,
+    pub rule: audnext_site::skip::Rule,
+    pub timer: assist::Timer,
+}
 
 impl Player {
     pub fn start(
@@ -134,8 +141,8 @@ impl Player {
         edition: Edition,
         at: i64,
         probe: bool,
-        percent: u32,
         log: Log,
+        settings: Settings,
     ) -> Result<Self> {
         let duration = edition.layout.duration_ms;
         if at < -1 || at >= duration {
@@ -147,7 +154,8 @@ impl Player {
             let mut flow = state.flow.lock().unwrap();
             flow.buffering = true;
             flow.position = at.max(0);
-            flow.percent = percent;
+            flow.percent = settings.speed;
+            flow.schedule = assist::Schedule::new(&edition.layout, settings.rule, settings.timer);
             flow.marks.reserve(64);
         }
         let task = thread::Builder::new()
@@ -200,19 +208,8 @@ impl Player {
                 }
                 flow.paused = true;
             }
-            2 => {
-                if flow.paused {
-                    flow.mark(Action::Resume);
-                }
-                flow.paused = false;
-            }
-            3 if (0..self.duration).contains(&at) => {
-                flow.mark(Action::Seek(at));
-                flow.clear_pcm();
-                flow.position = at;
-                flow.seek = Some(at);
-                flow.buffering = true;
-            }
+            2 => flow.resume(),
+            3 if (0..self.duration).contains(&at) => flow.manual(at),
             _ => return Err("播放操作无效"),
         }
         Ok(())
@@ -329,6 +326,7 @@ fn play(
             rate: output.rate,
             renew: Instant::now(),
         };
+        engine.initialize(pos, at < 0);
         let result = engine.local_loop(pos);
         drop(output);
         engine.record(true)?;
@@ -363,6 +361,7 @@ fn play(
         rate: output.rate,
         renew: Instant::now(),
     };
+    engine.initialize(first.position.book_ms, at < 0);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.run(first)))
         .unwrap_or(Err(DECODE));
     drop(output);
@@ -387,6 +386,42 @@ struct Engine {
 }
 
 impl Engine {
+    fn initialize(&self, pos: i64, automatic: bool) {
+        let mut f = self.c.state.flow.lock().unwrap();
+        if f.seek.is_none() && !f.stop {
+            if let Some(j) = &self.journal
+                && j.last_ms() != pos
+            {
+                f.mark(Action::Seek(pos));
+            }
+            f.locate(pos, automatic);
+        }
+    }
+
+    // Don't open a new track at a timed stop. A resumed chapter may have
+    // its own intro, or the user may seek elsewhere before pressing Play.
+    fn take_seek(&mut self) -> Result<Option<i64>> {
+        loop {
+            {
+                let mut f = self.c.state.flow.lock().unwrap();
+                if f.stop {
+                    return Err(INTERRUPTED);
+                }
+                if f.seek.is_none() {
+                    return Ok(None);
+                }
+                if !f.paused || f.seek == Some(self.edition.layout.duration_ms) {
+                    f.source_error = None;
+                    return Ok(f.seek.take());
+                }
+            }
+            self.record(false)?;
+            if let Some(copy) = &self.local {
+                copy.check()?;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
     fn record(&mut self, stop: bool) -> Result<()> {
         if stop {
             self.c.state.flow.lock().unwrap().mark(Action::Stop);
@@ -527,6 +562,9 @@ impl Engine {
             {
                 let mut f = self.c.state.flow.lock().unwrap();
                 if f.queue.is_empty() && f.source.is_empty() && !f.stretching {
+                    if f.crossing(end) {
+                        return Err(INTERRUPTED);
+                    }
                     f.draining = false;
                     break;
                 }
@@ -541,18 +579,13 @@ impl Engine {
     }
 
     fn local_loop(&mut self, mut at: i64) -> Result<()> {
-        let mut first = true;
         loop {
-            let result = self.local_track(at, first);
-            first = false;
-            let seek = {
-                let mut f = self.c.state.flow.lock().unwrap();
-                if f.stop {
-                    return Err(INTERRUPTED);
-                }
-                f.seek.take()
-            };
+            let result = self.local_track(at);
+            let seek = self.take_seek()?;
             if let Some(dest) = seek {
+                if dest >= self.edition.layout.duration_ms {
+                    return Ok(());
+                }
                 at = dest;
                 continue;
             }
@@ -564,7 +597,7 @@ impl Engine {
         }
     }
 
-    fn local_track(&mut self, at: i64, first: bool) -> Result<i64> {
+    fn local_track(&mut self, at: i64) -> Result<i64> {
         self.check()?;
         let tracks = &self.edition.layout.tracks;
         let n = tracks
@@ -577,20 +610,10 @@ impl Engine {
         let copy = self.local.as_ref().ok_or(INVALID)?;
         let file = copy.open(n, || self.c.state.check())?;
         let mime = copy.manifest.files[n].content_type.clone();
-        if first {
-            let mut f = self.c.state.flow.lock().unwrap();
-            if f.seek.is_some() {
-                return Err(INTERRUPTED);
-            }
-            f.position = at;
-            if let Some(j) = &self.journal
-                && j.last_ms() != at
-            {
-                f.mark(Action::Seek(at));
-            }
-        }
         self.decode_source(Box::new(file), Some(&mime), false, offset, at, end)?;
-        if end == self.edition.layout.duration_ms {
+        if end == self.edition.layout.duration_ms
+            || self.c.state.flow.lock().unwrap().timed_boundary(end)
+        {
             self.drain(end)?;
         }
         Ok(end)
@@ -599,17 +622,11 @@ impl Engine {
     fn run(&mut self, mut receipt: Playback) -> Result<()> {
         loop {
             let result = self.window(&mut receipt);
-            let seek = {
-                let mut f = self.c.state.flow.lock().unwrap();
-                if f.stop {
-                    return Err(INTERRUPTED);
-                }
-                if f.seek.is_some() {
-                    f.source_error = None;
-                }
-                f.seek.take()
-            };
+            let seek = self.take_seek()?;
             let next = if let Some(at) = seek {
+                if at >= self.edition.layout.duration_ms {
+                    return Ok(());
+                }
                 at
             } else {
                 match result {
@@ -653,12 +670,6 @@ impl Engine {
             }
             let (media, end) = self.resource(receipt)?;
             let at = receipt.position.book_ms;
-            {
-                let mut f = self.c.state.flow.lock().unwrap();
-                if f.queue.is_empty() && f.seek.is_none() {
-                    f.position = at;
-                }
-            }
             let result = self.decode(&media, at, end);
             self.check()?;
             if result == Err(DECODE)
@@ -684,6 +695,7 @@ impl Engine {
             if !receipt.session.track_selection
                 || media.kind == "manifests"
                 || end == self.edition.layout.duration_ms
+                || self.c.state.flow.lock().unwrap().timed_boundary(end)
             {
                 self.drain(end)?;
             }

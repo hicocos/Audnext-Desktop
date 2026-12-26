@@ -98,7 +98,7 @@ def run(program, folder, server, env, item, media):
     if program.endswith(".so"):
         os.environ.update(env)
         check_api(c.CDLL(program), folder, server, item.encode(), media)
-        if not server.codec:
+        if not server.codec and not server.assist:
             assert server.releases and server.synchronized
     else:
         env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
@@ -116,7 +116,7 @@ def run(program, folder, server, env, item, media):
         assert not server.ranges and not server.seeks
         save_previews(folder, Path("build/previews"))
         print("Window download, application restart, offline search, playback and seek passed")
-    assert not server.failed and server.parts and 480 in server.images
+    assert not server.failed and (server.parts or server.assist) and 480 in server.images
 
 
 def check_api(lib, folder, server, item, media):
@@ -189,6 +189,21 @@ def check_api(lib, folder, server, item, media):
 
     try:
         assert not offline(client)
+        if server.assist:
+            from assist_fixture import check
+            login()
+            select(False)
+            check(method, client, server, wait, play, audio, control)
+            wait(lambda: progress(client, 1).state == 0)
+            events = server.synchronized
+            assert server.starts == server.closes == 1 and any(e["action"] == "pause" for e in events)
+            assert {8000,9000,16000}.issubset({e["position"]["book_ms"] for e in events if e["action"]=="seek"})
+            for e in events:
+                if e["action"] == "listen":
+                    span=e["position"]["book_ms"] - e["interval_start"]["book_ms"]
+                    assert abs(span - e["listened_ms"]) < 20, "skipped audio counted as listening"
+            assert logout(client)
+            return
         if server.codec:
             login()
             select(False)

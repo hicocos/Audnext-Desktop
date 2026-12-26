@@ -166,6 +166,7 @@ struct Album: Sendable {
     let artwork: Data?
     let download: DownloadSnapshot
     let current: Bool
+    let rule: AudSkip
 }
 
 extension Shelf {
@@ -198,11 +199,29 @@ extension Shelf {
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),
                      chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_cover(a)),
-                     download: try download(), current: aud_reader_is_current(reader) == 1)
+                     download: try download(), current: aud_reader_is_current(reader) == 1, rule: aud_reader_skip(reader))
     }
 
     func play(_ at: Int64, probe: Bool) throws {
         guard aud_reader_play(reader, at, probe ? 1 : 0) == 1 else { throw failure() }
+    }
+
+    func chapter(_ at: Int64, probe: Bool) throws {
+        guard aud_reader_chapter(reader, at, probe ? 1 : 0) == 1 else { throw failure() }
+    }
+
+    func sleepInfo() -> AudSleep { aud_reader_sleep(reader) }
+    func setSleep(_ mode: Int32, value: UInt32, finish: Bool, fade: UInt32) throws -> AudSleep {
+        guard aud_reader_set_sleep(reader, mode, value, finish ? 1 : 0, fade) == 1 else { throw failure() }
+        return sleepInfo()
+    }
+
+    func setRule(_ revision: Int64, intro: UInt32, outro: UInt32) throws -> AudSkip {
+        let saved = aud_reader_set_skip(reader, revision, intro, outro)
+        let error = saved == 0 ? failure() : nil
+        let rule = aud_reader_skip(reader)
+        if let error, rule.state != 2 { throw error }
+        return rule
     }
 
     func control(_ action: Int32, _ at: Int64 = 0) throws {

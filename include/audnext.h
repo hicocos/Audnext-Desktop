@@ -97,6 +97,27 @@ typedef struct AudStatus {
 int32_t aud_reader_play(AudReader *reader, int64_t at, int32_t probe);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek
 AudStatus aud_reader_status(AudReader *reader);
+// Chapter selections apply the intro rule. Explicit seek positions are exact.
+int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);
+typedef struct AudSleep {
+    int32_t mode; // 0 off, 1 elapsed time, 2 chapter end, 3 timer paused playback
+    uint32_t seconds;
+    int64_t end_ms;
+    uint32_t chapters;
+    int32_t finish_chapter;
+    uint32_t fade_seconds;
+} AudSleep;
+AudSleep aud_reader_sleep(const AudReader *reader);
+// mode 0 cancel, 1 seconds (1..21600), 2 chapter count, 3 add seconds, 4 add one chapter
+int32_t aud_reader_set_sleep(AudReader *reader, int32_t mode, uint32_t value, int32_t finish_chapter, uint32_t fade_seconds);
+typedef struct AudSkip {
+    int64_t revision;
+    uint32_t intro;
+    uint32_t outro;
+    int32_t state; // -1 unavailable, 0 confirmed, 1 pending, 2 review remote, 3 local
+} AudSkip;
+AudSkip aud_reader_skip(AudReader *reader);
+int32_t aud_reader_set_skip(AudReader *reader, int64_t revision, uint32_t intro, uint32_t outro);
 typedef struct AudProgress {
     int32_t state; // -1 error, 0 confirmed, 1 pending, 2 retry, 3 choose position, 4 history only
     uint32_t speed; // 50..300 percent in steps of 25

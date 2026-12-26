@@ -91,6 +91,18 @@ impl Worker {
     }
 
     fn pump(&mut self) {
+        let skips = crate::skip::Store(self.store.0.clone());
+        if let Ok(items) = skips.pending() {
+            for item in items {
+                if self.closing.load(Ordering::Acquire)
+                    || self
+                        .call(async |s| skips.reconcile(s, item, false).await)
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        }
         let Ok(branches) = self.store.branches() else {
             return;
         };

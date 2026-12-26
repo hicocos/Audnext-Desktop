@@ -496,3 +496,61 @@ extern "C" fn aud_reader_download(client: Option<&mut Client>, action: i32) -> i
             .is_some(),
     )
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_skip(client: Option<&mut Client>) -> crate::skip::Info {
+    client
+        .and_then(|c| c.call(|r| r.skip_info()))
+        .unwrap_or(crate::skip::Info {
+            state: -1,
+            ..Default::default()
+        })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_set_skip(
+    client: Option<&mut Client>,
+    revision: i64,
+    intro: u32,
+    outro: u32,
+) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| {
+                c.call(|r| {
+                    r.set_skip(audnext_site::skip::Rule {
+                        revision,
+                        intro_seconds: intro,
+                        outro_seconds: outro,
+                    })
+                })
+            })
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_sleep(client: Option<&Client>) -> crate::audio::assist::Sleep {
+    client.map(|c| c.reader.sleep()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_set_sleep(
+    client: Option<&mut Client>,
+    mode: i32,
+    value: u32,
+    finish: i32,
+    fade: u32,
+) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.set_sleep(mode, value, finish == 1, fade)))
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_chapter(client: Option<&mut Client>, at: i64, probe: i32) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.chapter(at, probe == 1)))
+            .is_some(),
+    )
+}
