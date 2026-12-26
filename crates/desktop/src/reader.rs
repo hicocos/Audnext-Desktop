@@ -1,7 +1,8 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 use crate::{
     album::{self, Detail, Edition},
-    audio::{Player, Status},
+    audio::{Input, Player, Status},
+    downloads::{self, Manager, Selected},
 };
 use audnext_site::media::Cover;
 use audnext_site::{Books, DEVICE_CONFLICT, Result, Section, Session, Site};
@@ -141,6 +142,9 @@ impl Pages {
 }
 
 pub(crate) struct Reader {
+    downloads: Option<Manager>,
+    selected: Option<Selected>,
+    offline: bool,
     sync: Option<crate::progress::Service>,
     rt: Runtime,
     session: Option<Arc<Mutex<Session>>>,
@@ -152,6 +156,9 @@ pub(crate) struct Reader {
 impl Reader {
     pub fn new() -> Result<Self> {
         Ok(Self {
+            downloads: None,
+            selected: None,
+            offline: false,
             rt: Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -166,9 +173,11 @@ impl Reader {
     }
 
     pub fn active(&self) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|s| s.try_lock().map(|g| g.is_active()).unwrap_or(true))
+        self.offline
+            || self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.try_lock().map(|g| g.is_active()).unwrap_or(true))
     }
 
     pub fn login(&mut self, address: &str, username: &str, password: &str) -> Result<()> {
@@ -176,6 +185,8 @@ impl Reader {
             return Err("请先退出当前账号");
         }
         self.player.take();
+        self.downloads.take();
+        self.selected = None;
         self.sync.take();
         self.edition = None;
         self.session = None;
@@ -207,18 +218,99 @@ impl Reader {
                 return Err(e);
             }
         }
+        let (key, device) = self.rt.block_on(async {
+            let session = account.lock().await;
+            let (origin, user, device) = session.identity();
+            (downloads::owner(origin, user, device), device)
+        });
+        let start = || -> Result<Manager> {
+            let catalog = downloads::Catalog::open(
+                self.sync.as_ref().ok_or(STORAGE)?.database(),
+                &directory()?.with_file_name("offline"),
+                key,
+                device,
+            )?;
+            let manager = Manager::new(catalog, Some((self.rt.handle().clone(), account.clone())))?;
+            manager.catalog.activate()?;
+            Ok(manager)
+        };
+        let result = start();
         self.session = Some(account);
+        match result {
+            Ok(manager) => {
+                self.downloads = Some(manager);
+                Ok(())
+            }
+            Err(e) => {
+                let _ = self.logout();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn open_offline(&mut self) -> Result<()> {
+        if self.active() {
+            return Err("请先退出当前账号");
+        }
+        let root = directory()?.with_file_name("offline");
+        let (key, device) = downloads::active(&root)?;
+        let service =
+            crate::progress::Service::offline(&directory()?.with_file_name("progress"), &key)?;
+        let catalog = downloads::Catalog::open(service.database(), &root, key, device)?;
+        if catalog.count()? == 0 {
+            return Err("本机暂无下载，请登录后在专辑页下载");
+        }
+        self.sync = Some(service);
+        self.downloads = Some(Manager::new(catalog, None)?);
+        self.offline = true;
+        Ok(())
+    }
+
+    pub fn download_state(&self) -> Result<(downloads::Status, String)> {
+        self.downloads
+            .as_ref()
+            .ok_or(SIGN_IN)?
+            .status(self.selected.as_ref())
+    }
+
+    pub fn download_action(&mut self, action: i32) -> Result<()> {
+        if action == 3 {
+            self.stop()?;
+        }
+        let selected = self.selected.as_ref().ok_or(INVALID_PAGE)?;
+        self.downloads
+            .as_ref()
+            .ok_or(SIGN_IN)?
+            .action(selected, action)?;
+        if action == 3 && selected.local {
+            self.edition = None;
+            self.selected = None;
+        }
         Ok(())
     }
 
     pub fn page(&mut self, section: Section, query: &str, index: usize) -> Result<Books> {
         self.edition = None;
+        self.selected = None;
         self.stop()?;
         self.pages.items.clear();
         let query = query.trim();
         self.pages.visible.clear();
         if index == 0 {
             self.pages = Pages::default();
+        }
+        if section == Section::Downloads {
+            let books = self
+                .downloads
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .catalog
+                .list(query, index, PAGE_SIZE)?;
+            self.pages.loaded(section, query, index, &books)?;
+            return Ok(books);
+        }
+        if self.offline {
+            return Err("离线模式只能查看本机下载");
         }
         let cursor = self.pages.cursor(section, query, index)?;
         let session = self.session.as_mut().ok_or(SIGN_IN)?;
@@ -256,10 +348,41 @@ impl Reader {
         if !self.pages.items.iter().any(|(v, _)| *v == id) {
             return Err(INVALID_PAGE);
         }
+        self.selected = None;
+        if self
+            .pages
+            .scope
+            .as_ref()
+            .is_some_and(|(s, _)| *s == Section::Downloads)
+        {
+            let catalog = &self.downloads.as_ref().ok_or(SIGN_IN)?.catalog;
+            let album = catalog.detail(id)?;
+            let cover = catalog.artwork(id)?;
+            let state = catalog.get(id)?.0.state;
+            let (mut detail, edition) = album::detail(album.clone(), true);
+            if state != downloads::READY {
+                detail.unavailable = if state == downloads::DENIED {
+                    "下载授权已失效"
+                } else if state == 7 {
+                    "许可已过期，请联网更新"
+                } else {
+                    "请先完成下载或修复本机文件"
+                };
+            }
+            self.edition = edition;
+            self.selected = Some(Selected {
+                album,
+                cover: cover.clone(),
+                allowed: !self.offline,
+                local: true,
+            });
+            return Ok((detail, cover));
+        }
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
         let result = self.rt.block_on(async {
             let mut s = session.lock().await;
             let album = s.album(id).await?;
+            let download = s.download_allowed(&album);
             let allowed = s.web_playback();
             let cover = match album.cover.as_ref() {
                 Some(c) if Some(c.media_version_id) == album.media_version_id => {
@@ -270,17 +393,53 @@ impl Reader {
             if !s.is_active() {
                 return Err(SIGN_IN);
             }
-            Ok((album, allowed, cover))
+            Ok((album, allowed, cover, download))
         });
+        if (result
+            .as_ref()
+            .is_err_and(|e| audnext_site::download::denied(e))
+            || result
+                .as_ref()
+                .is_ok_and(|(a, _, _, _)| !a.permissions.download || !a.permissions.play))
+            && let Some(d) = &self.downloads
+        {
+            let _ = d
+                .catalog
+                .step(id, downloads::READY, downloads::DENIED, "请联网重新验证");
+        }
         self.discard_expired();
-        let (album, allowed, cover) = result?;
-        let (detail, edition) = album::detail(album, allowed);
+        let (album, allowed, cover, download) = result?;
+        let cover = cover.and_then(|bytes| album::png(bytes, 480).ok());
+        let (detail, edition) = album::detail(album.clone(), allowed);
+        self.selected = Some(Selected {
+            album,
+            cover: cover.clone(),
+            allowed: download && edition.is_some(),
+            local: false,
+        });
         self.edition = edition;
-        Ok((detail, cover.and_then(|bytes| album::png(bytes, 480).ok())))
+        Ok((detail, cover))
     }
 
     pub fn thumbnail(&mut self, item: &str) -> Result<Vec<u8>> {
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
+        if self
+            .pages
+            .scope
+            .as_ref()
+            .is_some_and(|(s, _)| *s == Section::Downloads)
+        {
+            if !self.pages.items.iter().any(|(book, _)| *book == id) {
+                return Err(INVALID_PAGE);
+            }
+            return self
+                .downloads
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .catalog
+                .artwork(id)?
+                .ok_or("暂无封面");
+        }
         let cover = self
             .pages
             .items
@@ -299,11 +458,21 @@ impl Reader {
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
         self.stop()?;
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
-        let session = self.session.as_ref().ok_or(SIGN_IN)?.clone();
+        let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
+        let source = if selected.local {
+            Input::Local(Box::new(
+                self.downloads
+                    .as_ref()
+                    .ok_or(SIGN_IN)?
+                    .playable(&selected.album)?,
+            ))
+        } else {
+            Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone())
+        };
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
         let mut log = service.log.clone();
         // The diagnostic sink must never submit progress to a production site.
-        if probe {
+        if probe && let Some(session) = &self.session {
             log.enabled = self.rt.block_on(async {
                 session
                     .lock()
@@ -318,7 +487,7 @@ impl Reader {
         }
         self.player = Some(Player::start(
             self.rt.handle().clone(),
-            session,
+            source,
             edition,
             at,
             probe,
@@ -358,7 +527,7 @@ impl Reader {
     }
     pub fn status(&mut self) -> Result<Status> {
         self.discard_expired();
-        if self.session.is_none() {
+        if !self.active() {
             return Err(SIGN_IN);
         }
         self.player
@@ -380,6 +549,10 @@ impl Reader {
     fn discard_expired(&mut self) {
         if !self.active() {
             self.player.take();
+            if let Some(d) = self.downloads.take() {
+                let _ = d.catalog.deactivate();
+            }
+            self.selected = None;
             self.sync.take();
             self.edition = None;
             self.session = None;
@@ -389,6 +562,14 @@ impl Reader {
 
     pub fn logout(&mut self) -> Result<()> {
         let stopped = self.stop();
+        let mut cleared = Ok(());
+        if let Some(d) = self.downloads.take()
+            && !self.offline
+        {
+            cleared = d.catalog.deactivate();
+        }
+        self.offline = false;
+        self.selected = None;
         self.sync.take();
         self.pages = Pages::default();
         self.edition = None;
@@ -398,6 +579,7 @@ impl Reader {
                 .into_inner();
             self.rt.block_on(session.logout())?;
         }
+        cleared?;
         stopped
     }
 }
@@ -405,6 +587,7 @@ impl Reader {
 impl Drop for Reader {
     fn drop(&mut self) {
         let _ = self.stop();
+        self.downloads.take();
         self.sync.take();
         if let Some(session) = self
             .session

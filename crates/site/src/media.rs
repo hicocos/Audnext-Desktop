@@ -9,7 +9,7 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Cover {
     pub media_version_id: Uuid,
     pub resource_id: Uuid,
@@ -41,12 +41,12 @@ fn path(version: Uuid, kind: &str, id: Uuid, url: &str) -> Result<String> {
     Ok(expected)
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Person {
     pub name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Album {
     pub item_id: Uuid,
     pub title: String,
@@ -62,7 +62,7 @@ pub struct Album {
     pub timeline: Option<Layout>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Layout {
     pub media_version_id: Uuid,
     pub duration_ms: i64,
@@ -70,7 +70,7 @@ pub struct Layout {
     pub chapters: Vec<Chapter>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Track {
     pub track_id: Uuid,
     pub offset_ms: i64,
@@ -78,14 +78,14 @@ pub struct Track {
     pub label: Option<String>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Chapter {
     pub title: String,
     pub start_ms: i64,
     pub end_ms: i64,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq, Copy)]
 pub struct Point {
     pub media_version_id: Uuid,
     pub track_id: Uuid,
@@ -93,7 +93,7 @@ pub struct Point {
     pub track_ms: i64,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Lease {
     pub branch_id: Uuid,
     pub initial_base_revision: i64,

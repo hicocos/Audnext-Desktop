@@ -1,0 +1,464 @@
+//! A single transfer queue per device profile. The network lock covers just one
+//! bounded request, so downloads release it between chunks for playback and sync.
+mod store;
+use audnext_site::{
+    Book, Books, Result, Session,
+    download::{self, Entry, Manifest},
+    media::{Album, Lease},
+};
+use rusqlite::params;
+use std::{
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+pub(crate) use store::{Catalog, Status, active, owner};
+use store::{db, decode, file, private_dir};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::runtime::Handle;
+use uuid::Uuid;
+
+const QUEUED: i32 = 1;
+const RUNNING: i32 = 2;
+const PAUSED: i32 = 3;
+pub const READY: i32 = 4;
+const FAILED: i32 = 5;
+pub const DENIED: i32 = 6;
+const EXPIRED: i32 = 7;
+const NO_LOCAL: &str = "暂无可打开的本机下载，请先登录并下载专辑";
+const INTERRUPTED: &str = "下载已暂停";
+const DISK: &str = "无法读写下载目录，请检查权限与磁盘空间";
+const CORRUPT: &str = "音频文件缺失或校验失败，请联网修复";
+const BUSY: &str = "正在结束下载，请稍后重试";
+pub type Account = Arc<tokio::sync::Mutex<Session>>;
+
+fn now() -> i64 {
+    OffsetDateTime::now_utc().unix_timestamp()
+}
+
+fn verified(path: &Path, entry: &Entry, check: impl Fn() -> Result<()>) -> Result<File> {
+    if path.is_symlink() {
+        return Err(CORRUPT);
+    }
+    let mut f = File::open(path).map_err(|_| CORRUPT)?;
+    let meta = f.metadata().map_err(|_| CORRUPT)?;
+    if !meta.is_file() || meta.len() != entry.length_bytes {
+        return Err(CORRUPT);
+    }
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        check()?;
+        let n = f.read(&mut buf).map_err(|_| DISK)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+    }
+    let actual: String = hash
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if entry.sha256 != actual {
+        return Err(CORRUPT);
+    }
+    f.rewind().map_err(|_| DISK)?;
+    Ok(f)
+}
+
+#[derive(Clone)]
+struct SiteLink {
+    rt: Handle,
+    account: Account,
+}
+impl SiteLink {
+    fn call<T>(&self, action: impl AsyncFnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        self.rt.block_on(async {
+            let mut session = self.account.lock().await;
+            action(&mut session).await
+        })
+    }
+    fn refresh(&self, book: &Album) -> Result<Manifest> {
+        let version = book.media_version_id.ok_or(download::DENIED)?;
+        let manifest = self.call(async |s| s.download_manifest(book.item_id, version).await)?;
+        let timeline = book.timeline.as_ref().ok_or(download::INVALID)?;
+        manifest.validate(book.item_id, timeline)?;
+        manifest.expires(now())?;
+        Ok(manifest)
+    }
+    fn prepare(&self, id: Uuid, version: Uuid) -> Result<Lease> {
+        let receipt = self.call(async |s| s.create_playback(id, version, None).await)?;
+        let lease = receipt.session;
+        self.call(async |s| s.close_playback(lease.session_id).await)?;
+        Ok(lease)
+    }
+}
+
+struct Transfer {
+    catalog: Catalog,
+    link: SiteLink,
+    closing: Arc<AtomicBool>,
+    current: Arc<std::sync::Mutex<Option<Uuid>>>,
+}
+
+impl Transfer {
+    fn check(&self, item: Uuid) -> Result<()> {
+        if self.closing.load(Ordering::Acquire) || self.catalog.get(item)?.0.state != RUNNING {
+            return Err(INTERRUPTED);
+        }
+        Ok(())
+    }
+
+    fn run(&self, rx: mpsc::Receiver<()>) {
+        while rx.recv().is_ok() && !self.closing.load(Ordering::Acquire) {
+            while let Ok(Some(id)) = self.catalog.next() {
+                if self.closing.load(Ordering::Acquire) {
+                    break;
+                }
+                *self.current.lock().unwrap() = Some(id);
+                if self.catalog.step(id, QUEUED, RUNNING, "").is_ok()
+                    && let Err(e) = self.transfer(id)
+                {
+                    let state = if e == INTERRUPTED {
+                        PAUSED
+                    } else if download::denied(e) {
+                        DENIED
+                    } else {
+                        FAILED
+                    };
+                    let _ = self.catalog.step(id, RUNNING, state, e);
+                }
+                *self.current.lock().unwrap() = None;
+            }
+        }
+    }
+
+    fn transfer(&self, id: Uuid) -> Result<()> {
+        let version = self.catalog.version(id)?;
+        let book = self.link.call(async |s| {
+            let fresh = s.album(id).await?;
+            if !s.download_allowed(&fresh) {
+                return Err(download::DENIED);
+            }
+            if fresh.media_version_id != Some(version) {
+                return Err(download::CHANGED);
+            }
+            Ok(fresh)
+        })?;
+        self.check(id)?;
+        let manifest = self.link.refresh(&book)?;
+        let layout = book.timeline.as_ref().ok_or(download::INVALID)?;
+        crate::album::timeline(layout)?;
+        let total = manifest.validate(id, layout)?;
+        if self
+            .catalog
+            .manifest(id)?
+            .is_some_and(|v| !v.compatible(&manifest))
+        {
+            return Err(download::CHANGED);
+        }
+        let checked = now();
+        let expiry = manifest.expires(checked)?;
+        self.catalog.save_manifest(id, &manifest, total, checked)?;
+        let dir = self.catalog.root.join(version.to_string());
+        private_dir(&dir)?;
+        let mut saved = 0u64;
+        for (i, entry) in manifest.files.iter().enumerate() {
+            self.check(id)?;
+            if now() >= expiry {
+                return Err(download::EXPIRED);
+            }
+            let target = dir.join(format!("{}.audio", entry.resource_id));
+            if target.exists() {
+                match verified(&target, entry, || self.check(id)) {
+                    Ok(_) => {
+                        saved += entry.length_bytes;
+                        self.catalog.progress(id, saved, i + 1)?;
+                        continue;
+                    }
+                    Err(CORRUPT) => fs::remove_file(&target).map_err(|_| DISK)?,
+                    Err(e) => return Err(e),
+                }
+            }
+            let partial = target.with_extension("part");
+            let mut f = file(&partial)?;
+            let mut offset = f.seek(SeekFrom::End(0)).map_err(|_| DISK)?;
+            if offset > entry.length_bytes {
+                return Err(CORRUPT);
+            }
+            self.catalog.progress(id, saved + offset, i)?;
+            while offset < entry.length_bytes {
+                self.check(id)?;
+                if now() >= expiry {
+                    return Err(download::EXPIRED);
+                }
+                let data = self
+                    .link
+                    .call(async |s| s.download_chunk(version, entry, offset).await)?;
+                self.check(id)?;
+                f.write_all(&data).map_err(|_| DISK)?;
+                offset += data.len() as u64;
+                self.catalog.progress(id, saved + offset, i)?;
+            }
+            f.sync_all().map_err(|_| DISK)?;
+            drop(f);
+            if let Err(e) = verified(&partial, entry, || self.check(id)) {
+                if e == CORRUPT {
+                    fs::remove_file(&partial).map_err(|_| DISK)?;
+                }
+                return Err(e);
+            }
+            fs::rename(&partial, &target).map_err(|_| DISK)?;
+            saved += entry.length_bytes;
+            self.catalog.progress(id, saved, i + 1)?;
+        }
+        self.check(id)?;
+        // Like Android, a failed optional online progress reservation must
+        // not throw away already verified, independently licensed tracks.
+        let lease = self.link.prepare(id, version).ok();
+        if !self.link.call(async |s| Ok(s.is_active()))? {
+            return Err(download::DENIED);
+        }
+        self.catalog.ready(id, lease.as_ref())
+    }
+}
+
+pub(crate) struct Manager {
+    pub catalog: Catalog,
+    link: Option<SiteLink>,
+    current: Arc<std::sync::Mutex<Option<Uuid>>>,
+    closing: Arc<AtomicBool>,
+    tx: mpsc::Sender<()>,
+    task: Option<thread::JoinHandle<()>>,
+}
+
+impl Manager {
+    pub fn new(catalog: Catalog, online: Option<(Handle, Account)>) -> Result<Self> {
+        let link = online.map(|(rt, account)| SiteLink { rt, account });
+        let closing = Arc::new(AtomicBool::new(false));
+        let current = Arc::new(std::sync::Mutex::new(None));
+        let (tx, rx) = mpsc::channel();
+        let task = if let Some(link) = link.clone() {
+            let t = Transfer {
+                catalog: catalog.clone(),
+                link,
+                current: current.clone(),
+                closing: closing.clone(),
+            };
+            Some(
+                thread::Builder::new()
+                    .name("audnext-download".into())
+                    .spawn(move || t.run(rx))
+                    .map_err(|_| DISK)?,
+            )
+        } else {
+            None
+        };
+        Ok(Self {
+            catalog,
+            link,
+            current,
+            closing,
+            tx,
+            task,
+        })
+    }
+    pub fn status(&self, selection: Option<&Selected>) -> Result<(Status, String)> {
+        let pending = self.catalog.active_jobs()?;
+        let Some(selected) = selection else {
+            return Ok((
+                Status {
+                    pending,
+                    ..Status::default()
+                },
+                if pending > 0 {
+                    format!("{pending} 个下载任务")
+                } else {
+                    String::new()
+                },
+            ));
+        };
+        let (mut s, message) = self.catalog.get(selected.album.item_id)?;
+        s.pending = pending;
+        s.local = i32::from(selected.local);
+        s.allowed = i32::from(selected.allowed && self.link.is_some());
+        Ok((s, store::display(s, &message)))
+    }
+    pub fn action(&self, selection: &Selected, command: i32) -> Result<()> {
+        let id = selection.album.item_id;
+        let state = self.catalog.get(id)?.0.state;
+        match command {
+            1 if selection.allowed && self.link.is_some() => {
+                self.catalog
+                    .request(&selection.album, selection.cover.as_deref())?;
+                self.tx.send(()).map_err(|_| DISK)
+            }
+            1 => Err(download::DENIED),
+            2 if matches!(state, QUEUED | RUNNING) => self.catalog.step(id, state, PAUSED, ""),
+            3 if state != 0 => {
+                let active = self.current.lock().unwrap();
+                if *active == Some(id) || state == RUNNING {
+                    return Err(BUSY);
+                }
+                let version = self.catalog.version(id)?;
+                let dir = self.catalog.root.join(version.to_string());
+                if dir.exists() {
+                    if dir.is_symlink() {
+                        return Err(DISK);
+                    }
+                    fs::remove_dir_all(dir).map_err(|_| DISK)?;
+                }
+                db(self
+                    .catalog
+                    .database
+                    .lock()
+                    .unwrap()
+                    .execute("DELETE FROM downloads WHERE item=?", [id.to_string()]))?;
+                drop(active);
+                if let Some(link) = &self.link {
+                    let _ = link.call(async |s| s.release_download(version).await);
+                }
+                Ok(())
+            }
+            _ => Err("下载状态已变化，请刷新"),
+        }
+    }
+    pub fn playable(&self, book: &Album) -> Result<Copy> {
+        let id = book.item_id;
+        let (mut status, _) = self.catalog.get(id)?;
+        if !matches!(status.state, READY | EXPIRED) {
+            return Err("下载未完成或许可不可用");
+        }
+        let mut manifest = self.catalog.manifest(id)?.ok_or(CORRUPT)?;
+        let layout = book.timeline.as_ref().ok_or(CORRUPT)?;
+        manifest.validate(id, layout)?;
+        if let Some(link) = &self.link {
+            match link.refresh(book) {
+                Ok(fresh) if fresh.compatible(&manifest) => {
+                    manifest = fresh;
+                    let bytes = manifest.validate(id, layout)?;
+                    self.catalog.save_manifest(id, &manifest, bytes, now())?;
+                    status = self.catalog.get(id)?.0;
+                }
+                Err(e) if download::unavailable(e) && status.state == READY => {}
+                outcome => {
+                    let reason = outcome.err().unwrap_or(download::CHANGED);
+                    if !download::unavailable(reason) {
+                        let _ = self.catalog.step(id, READY, DENIED, reason);
+                    }
+                    return Err(reason);
+                }
+            }
+        }
+        let (lease, position): (Option<String>, i64) =
+            db(self.catalog.database.lock().unwrap().query_row(
+                "SELECT lease,position FROM downloads WHERE item=?",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ))?;
+        let lease: Option<Lease> = lease.map(|v| decode(&v)).transpose()?;
+        if lease.as_ref().is_some_and(|v| {
+            v.item_id != id
+                || v.device_id != self.catalog.device
+                || v.media_version_id != manifest.media_version_id
+        }) {
+            return Err(CORRUPT);
+        }
+        let remaining = status.until - now();
+        if status.state != READY || remaining <= 0 || remaining > 30 * 86400 {
+            return Err(download::EXPIRED);
+        }
+        Ok(Copy {
+            catalog: self.catalog.clone(),
+            manifest,
+            lease,
+            position,
+            until: status.until,
+            deadline: Instant::now() + Duration::from_secs(remaining as u64),
+        })
+    }
+}
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        self.closing.store(true, Ordering::Release);
+        let _ = self.tx.send(());
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+        let _ = self.catalog.database.lock().unwrap().execute(
+            "UPDATE downloads SET state=3,message='已暂停，可继续下载' WHERE state IN(1,2)",
+            [],
+        );
+    }
+}
+
+pub struct Selected {
+    pub album: Album,
+    pub cover: Option<Vec<u8>>,
+    pub allowed: bool,
+    pub local: bool,
+}
+
+pub struct Copy {
+    catalog: Catalog,
+    pub manifest: Manifest,
+    pub lease: Option<Lease>,
+    pub position: i64,
+    until: i64,
+    deadline: Instant,
+}
+impl Copy {
+    pub fn check(&self) -> Result<()> {
+        if Instant::now() >= self.deadline || now() >= self.until {
+            return Err(download::EXPIRED);
+        }
+        Ok(())
+    }
+    pub fn sync_allowed(&self) -> bool {
+        self.lease.as_ref().is_some_and(|v| {
+            OffsetDateTime::parse(&v.sync_deadline_at, &Rfc3339)
+                .is_ok_and(|d| d.unix_timestamp() > now())
+        })
+    }
+    pub fn bookmark(&self, at: i64) -> Result<()> {
+        db(self.catalog.database.lock().unwrap().execute(
+            "UPDATE downloads SET position=? WHERE item=? AND version=?",
+            params![
+                at,
+                self.manifest.item_id.to_string(),
+                self.manifest.media_version_id.to_string()
+            ],
+        ))?;
+        Ok(())
+    }
+    pub fn open(&self, index: usize, check: impl Fn() -> Result<()>) -> Result<File> {
+        let entry = self.manifest.files.get(index).ok_or(CORRUPT)?;
+        let path = self
+            .catalog
+            .root
+            .join(self.manifest.media_version_id.to_string())
+            .join(format!("{}.audio", entry.resource_id));
+        match verified(&path, entry, || {
+            self.check()?;
+            check()
+        }) {
+            Ok(f) => Ok(f),
+            Err(e) => {
+                if e == CORRUPT {
+                    let _ = self.catalog.step(self.manifest.item_id, READY, FAILED, e);
+                }
+                Err(e)
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@
 import ctypes as c
 import media_fixture as media
 import progress_fixture as sync
+import offline_fixture as offline
 import json
 import os
 from pathlib import Path
@@ -70,6 +71,7 @@ class Fixture(BaseHTTPRequestHandler):
 
     def serve(self):
         state = self.server
+        state.requests += 1
         url = urlsplit(self.path)
         query = parse_qs(url.query)
         assert url.path.startswith("/api/v1/")
@@ -80,7 +82,8 @@ class Fixture(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if path == "site":
             assert self.command == "GET" and not cookies
-            return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True})
+            return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
+                                    "web_download": state.downloads and state.fault != "disabled"})
         if path == "auth/login":
             assert self.command == "POST" and not cookies
             data = json.loads(body)
@@ -110,7 +113,7 @@ class Fixture(BaseHTTPRequestHandler):
             state.rotations += 1
             return self.auth(True)
         if not state.expired:
-            assert cookies == [ACCESS + "a" * 43] and path == "me/shelf"
+            assert cookies == [ACCESS + "a" * 43] and (path == "me/shelf" or state.downloads)
             state.expired = True
             return self.reply(401, {"code": "UNAUTHORIZED"})
         assert cookies == [ACCESS + "c" * 43]
@@ -124,6 +127,8 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if state.downloads and ("downloads/" in path or path.endswith("/download")):
+            return offline.respond(self, path, ITEM, media)
         if path.startswith("sync/") or path == "me":
             return sync.respond(self, path, body, DEVICE, ITEM, media)
         if path.startswith(("playback/", "media/")) or path == "items/" + ITEM:
@@ -260,7 +265,7 @@ def smoke_library(library, origin):
         free(reader)
 
 
-def main(folder, program, codec=None):
+def main(folder, program, codec=None, downloads=False):
     tls = certificate(folder)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -269,7 +274,10 @@ def main(folder, program, codec=None):
     server.shelves = server.listening = server.deep = server.added = 0
     server.saved = server.failed = False
     server.codec = codec
-    server.exercise_conflict = program.endswith(".so") and not codec
+    server.exercise_conflict = program.endswith(".so") and not codec and not downloads
+    server.requests = 0
+    server.downloads = downloads
+    server.fault = None
     sync.setup(server)
     server.keys, server.images = set(), set()
     server.conditional = 0
@@ -281,6 +289,8 @@ def main(folder, program, codec=None):
     env.pop("SSL_CERT_DIR", None)
     env["AUDNEXT_FORMAT_TEST"] = "1" if codec else "0"
     try:
+        if downloads:
+            return offline.run(program, folder, server, env, ITEM, media)
         if program.endswith(".so"):
             subprocess.run([sys.executable, __file__, program, server.origin], env=env, check=True, timeout=45)
             expected = 7
@@ -308,8 +318,8 @@ def main(folder, program, codec=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[2] != "--downloads":
         smoke_library(sys.argv[1], sys.argv[2])
     else:
         with tempfile.TemporaryDirectory() as root:
-            main(Path(root), str(Path(sys.argv[1]).resolve()))
+            main(Path(root), str(Path(sys.argv[1]).resolve()), downloads="--downloads" in sys.argv)

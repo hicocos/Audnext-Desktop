@@ -43,7 +43,17 @@ fn location(t: &Timeline, ms: i64) -> Point {
 
 impl Journal {
     pub fn open(log: Log, lease: &Lease, t: &Timeline, rate: u32) -> Result<Self> {
-        let last = lease.start_position;
+        Self::prepare(log, lease, t, rate, false)
+    }
+    pub fn offline(log: Log, lease: &Lease, t: &Timeline, rate: u32) -> Result<Self> {
+        Self::prepare(log, lease, t, rate, true)
+    }
+    fn prepare(log: Log, lease: &Lease, t: &Timeline, rate: u32, local: bool) -> Result<Self> {
+        let last = if log.enabled && local {
+            log.store.reopen(lease)?.unwrap_or(lease.start_position)
+        } else {
+            lease.start_position
+        };
         let p = location(t, last.book_ms);
         if p.track_id != last.track_id
             || p.media_version_id != last.media_version_id
@@ -53,7 +63,7 @@ impl Journal {
         {
             return Err("同步起始位置无效");
         }
-        if log.enabled {
+        if log.enabled && !local {
             log.store.open_branch(lease)?;
         }
         Ok(Self {
@@ -70,6 +80,9 @@ impl Journal {
         })
     }
 
+    pub fn last_ms(&self) -> i64 {
+        self.last.book_ms
+    }
     fn event(&self, action: &str, p: Point) -> Value {
         json!({"action":action,"event_id":Uuid::new_v4(),"session_id":self.session,"device_id":self.device,
             "item_id":self.item,"media_version_id":self.version,"position":p,

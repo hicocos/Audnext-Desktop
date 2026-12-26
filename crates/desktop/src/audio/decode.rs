@@ -35,7 +35,7 @@ impl Engine {
         let version = self.edition.layout.media_version_id;
         let offset = at - media.time_origin_ms;
         let hls = media.kind == "manifests";
-        let (src, mut discard): (Box<dyn MediaSource>, i64) = if hls {
+        let (src, discard): (Box<dyn MediaSource>, i64) = if hls {
             let (source, skip) = Hls::new(self.c.clone(), version, media, offset)?;
             (Box::new(source), skip)
         } else {
@@ -44,11 +44,23 @@ impl Engine {
                 offset,
             )
         };
+        self.decode_source(src, media.content_type.as_deref(), hls, discard, at, end)
+    }
+    pub(super) fn decode_source(
+        &mut self,
+        src: Box<dyn MediaSource>,
+        mime: Option<&str>,
+        hls: bool,
+        mut discard: i64,
+        at: i64,
+        end: i64,
+    ) -> Result<()> {
+        let offset = discard;
         let stream = MediaSourceStream::new(src, Default::default());
         let mut hint = Hint::new();
         if hls {
             hint.with_extension("mp4");
-        } else if let Some(kind) = &media.content_type {
+        } else if let Some(kind) = mime {
             hint.mime_type(kind);
         }
         let mut format = symphonia::default::get_probe()

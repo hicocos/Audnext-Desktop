@@ -10,6 +10,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let shelf: Shelf
     private let album: Album
     private let verify: Bool
+    private let offline: Bool
+    private var transfer: Task<Void, Never>?
+    private var download: DownloadSnapshot
+    private var testingDownload = false
+    private var changingDownload = false
     private let leave: (Error?) -> Void
     private var playback: Task<Void, Never>?
     private var current: Int64 = 0
@@ -23,6 +28,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let chapters = NSTableView()
     private let elapsed = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
+    private let downloadInfo = NSTextField(labelWithString: "")
+    private let progress = NSProgressIndicator()
+    private lazy var save = NSButton(title: "下载专辑", target: self, action: #selector(toggleDownload))
+    private lazy var remove = NSButton(title: "移除下载", target: self, action: #selector(confirmRemoval))
     private let slider = NSSlider()
     private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
     private lazy var syncButton = SyncButton(shelf, global: false)
@@ -33,9 +42,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var pick = NSButton(title: "播放选中章节", target: self, action: #selector(chapter))
     private lazy var stop = NSButton(title: "停止", target: self, action: #selector(stopPlaying))
 
-    init(shelf: Shelf, album: Album, verify: Bool, leave: @escaping (Error?) -> Void) {
+    init(shelf: Shelf, album: Album, offline: Bool, verify: Bool, leave: @escaping (Error?) -> Void) {
         self.shelf = shelf
         self.album = album
+        self.offline = offline
+        self.download = album.download
         self.verify = verify
         self.leave = leave
         super.init(frame: .zero)
@@ -76,7 +87,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         chapters.style = .inset
-        chapters.rowHeight = 30
+        chapters.rowHeight = 36
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("chapter"))
         column.title = "目录 · 共 \(album.chapters.count) 章"
         column.width = 590
@@ -99,7 +110,17 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.lineBreakMode = .byTruncatingTail
         status.textColor = .secondaryLabelColor
         play.controlSize = .large
+        play.bezelColor = .controlAccentColor
         play.keyEquivalent = " "
+        back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
+        back.imagePosition = .imageLeading
+        for (button, symbol) in [(rewind, "gobackward.15"), (advance, "goforward.15"), (stop, "stop.fill")] {
+            button.setAccessibilityLabel(button.title)
+            button.toolTip = button.title
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.title)
+            button.imagePosition = .imageOnly
+            button.controlSize = .large
+        }
         for percent in stride(from: 50, through: 300, by: 25) {
             speed.addItem(withTitle: String(format: "%g×", Double(percent) / 100))
             speed.lastItem?.tag = percent
@@ -109,7 +130,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         speed.target = self
         speed.action = #selector(changeSpeed)
         speed.isEnabled = false
-        syncButton.monitor()
+        syncButton.isHidden = offline
+        if !offline { syncButton.monitor() }
         Task { [weak self, shelf] in
             guard let self, let info = try? await shelf.progress(global: false) else { return }
             speed.selectItem(withTag: Int(info.speed))
@@ -120,7 +142,20 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
         }
         let controls = NSStackView(views: [rewind, play, advance, stop, speed])
-        let views: [NSView] = [back, syncButton, artwork, title, credits, summary, scroll, slider, elapsed, controls, status, pick]
+        play.widthAnchor.constraint(greaterThanOrEqualToConstant: 102).isActive = true
+        downloadInfo.textColor = .secondaryLabelColor
+        downloadInfo.lineBreakMode = .byTruncatingTail
+        downloadInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        progress.style = .bar
+        progress.controlSize = .small
+        progress.isIndeterminate = false
+        progress.minValue = 0
+        progress.maxValue = 1
+        progress.setAccessibilityLabel("专辑下载进度")
+        let actions = NSStackView(views: [save, remove])
+        save.imagePosition = .imageLeading
+        let views: [NSView] = [back, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
+                               scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
@@ -141,7 +176,15 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             summary.trailingAnchor.constraint(equalTo: title.trailingAnchor),
             summary.topAnchor.constraint(equalTo: credits.bottomAnchor, constant: 8),
             summary.bottomAnchor.constraint(equalTo: artwork.bottomAnchor),
-            scroll.topAnchor.constraint(equalTo: artwork.bottomAnchor, constant: 12),
+            downloadInfo.topAnchor.constraint(equalTo: artwork.bottomAnchor, constant: 20),
+            downloadInfo.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
+            downloadInfo.trailingAnchor.constraint(equalTo: actions.leadingAnchor, constant: -12),
+            actions.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            actions.centerYAnchor.constraint(equalTo: downloadInfo.centerYAnchor),
+            progress.leadingAnchor.constraint(equalTo: downloadInfo.leadingAnchor),
+            progress.trailingAnchor.constraint(equalTo: downloadInfo.trailingAnchor),
+            progress.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 2),
+            scroll.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -8),
@@ -158,7 +201,86 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             pick.trailingAnchor.constraint(equalTo: title.trailingAnchor),
             pick.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
         ])
+        renderDownload(download)
+        if download.busy { changeDownload(0) }
         update(0, 0)
+    }
+
+    private var canPlay: Bool {
+        download.local ? download.state == 4 : album.restriction.isEmpty
+    }
+
+    private func renderDownload(_ value: DownloadSnapshot) {
+        let previous = download.state
+        download = value
+        let hasFile = value.state != 0
+        let label = value.allowed ? "下载后可从离线书架收听" : "此专辑暂不可下载"
+        let prefix = value.local ? (offline ? "离线收听  ·  " : "本机副本  ·  ") : ""
+        downloadInfo.stringValue = prefix + (hasFile ? value.text : label)
+        downloadInfo.toolTip = downloadInfo.stringValue
+        downloadInfo.textColor = value.state == 4 ? .systemGreen : (value.state > 4 ? .systemOrange : .secondaryLabelColor)
+        progress.isHidden = !(value.busy || value.state == 3) || value.total == 0
+        progress.doubleValue = Double(value.bytes) / Double(max(1, value.total))
+        remove.isHidden = !hasFile || value.busy
+        remove.isEnabled = !changingDownload && !(1...3).contains(state)
+        save.isHidden = !value.allowed || value.state == 4
+        save.isEnabled = !changingDownload
+        switch value.state {
+        case 1, 2: save.title = "暂停下载"
+        case 3: save.title = "继续下载"
+        case 5: save.title = "重试下载"
+        case 6, 7: save.title = "更新许可"
+        default: save.title = "下载专辑"
+        }
+        save.image = NSImage(systemSymbolName: value.busy ? "pause.circle" : "arrow.down.circle", accessibilityDescription: nil)
+        if value.local && value.state != previous { update(state, current) }
+    }
+
+    @objc private func toggleDownload() { changeDownload(download.busy ? 2 : 1) }
+
+    @objc private func confirmRemoval() {
+        guard let window, !changingDownload, !download.busy, !(1...3).contains(state) else { return }
+        let alert = NSAlert()
+        alert.messageText = "移除《\(album.title)》的本机下载？"
+        alert.informativeText = "会删除本机音频和未完成的下载。站点书目、收藏和已记录的收听历史会保留。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "移除下载").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertSecondButtonReturn { self?.changeDownload(3) }
+        }
+    }
+
+    private func changeDownload(_ action: Int32) {
+        guard !closing, !changingDownload else { return }
+        transfer?.cancel()
+        changingDownload = action != 0
+        renderDownload(download)
+        transfer = Task {
+            do {
+                var value = try await shelf.download(action)
+                try Task.checkCancellation()
+                changingDownload = false
+                if action == 3 && download.local { closePanel(); return }
+                while true {
+                    renderDownload(value)
+                    if !value.busy { break }
+                    try await Task.sleep(nanoseconds: 450_000_000)
+                    value = try await shelf.download()
+                    try Task.checkCancellation()
+                }
+                if testingDownload {
+                    guard value.state == 4, value.total == value.bytes, value.total > 0 else { exit(EXIT_FAILURE) }
+                    NSApp.terminate(nil)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if testingDownload { exit(EXIT_FAILURE) }
+                if (error as? ShelfError)?.signedOut == true { leave(error); return }
+                changingDownload = false
+                renderDownload(download)
+                downloadInfo.stringValue = (error as? ShelfError)?.message ?? "下载操作失败，请重试"
+            }
+        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { album.chapters.count }
@@ -176,7 +298,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         state = newState
         current = position
         let active = (1...3).contains(state)
-        let allowed = album.restriction.isEmpty
+        let allowed = canPlay
+        remove.isEnabled = !changingDownload && !active
         elapsed.stringValue = "\(timestamp(current)) / \(timestamp(album.duration))"
         slider.doubleValue = Double(position)
         slider.isEnabled = allowed
@@ -186,6 +309,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         play.isEnabled = allowed
         pick.isEnabled = allowed && !album.chapters.isEmpty
         play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : "播放"))
+        play.image = NSImage(systemSymbolName: active && state != 3 ? "pause.fill" : "play.fill",
+                             accessibilityDescription: nil)
+        play.imagePosition = .imageLeading
         back.title = active ? "停止并返回书架" : "返回书架"
         let row = album.chapters.lastIndex(where: { $0.offset <= current }) ?? -1
         if row != selected, row >= 0 {
@@ -202,7 +328,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case 4: label = "播放结束"
         default: label = "双击章节可从指定位置播放"
         }
-        status.stringValue = allowed ? (active ? "\(label)  ·  \(name)" : label) : album.restriction
+        status.stringValue = allowed ? (active ? "\(label)  ·  \(name)" : label) :
+            (download.local ? "请在下载完成且许可有效时播放" : album.restriction)
         status.toolTip = status.stringValue
     }
 
@@ -210,11 +337,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if verify { exit(EXIT_FAILURE) }
         if (error as? ShelfError)?.signedOut == true { leave(error); return }
         update(0, current)
+        if download.local { changeDownload(0) }
         status.stringValue = (error as? ShelfError)?.message ?? "播放失败，请重试"
     }
 
     private func command(_ action: Int32, at: Int64 = 0) {
-        guard !closing, album.restriction.isEmpty else { return }
+        guard !closing, canPlay else { return }
         playback?.cancel()
         playback = Task {
             do {
@@ -275,11 +403,16 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if album.chapters.indices.contains(row) { go(album.chapters[row].offset) }
     }
 
+    func cancelTasks() {
+        syncButton.reset()
+        transfer?.cancel()
+        playback?.cancel()
+    }
+
     @objc private func closePanel() {
         guard !closing else { return }
         closing = true
-        syncButton.reset()
-        playback?.cancel()
+        cancelTasks()
         status.stringValue = "正在关闭播放会话…"
         Task {
             do { try await shelf.control(0); leave(nil) }
@@ -290,6 +423,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func checkPlayer() {
         guard verify, album.chapters.count == 2, album.summary == "森林 & 海岸",
               album.artwork != nil, artwork.image != nil, play.isEnabled else { exit(EXIT_FAILURE) }
+    }
+
+    func checkDownload() {
+        guard !offline, download.allowed, !save.isHidden, download.state == 0 else { exit(EXIT_FAILURE) }
+        testingDownload = true
+        save.performClick(nil)
     }
 
     private func checkPlayback(_ value: AudStatus) {

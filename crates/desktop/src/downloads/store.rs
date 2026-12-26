@@ -1,0 +1,375 @@
+//! Only UUIDs and a SHA-256 account scope form on-disk paths. Titles and
+//! response URLs are data, never filenames. A completed file is published by rename.
+use super::*;
+use rusqlite::{OptionalExtension, params};
+use std::sync::Mutex;
+
+pub type Database = Arc<Mutex<rusqlite::Connection>>;
+pub fn db<T>(v: rusqlite::Result<T>) -> Result<T> {
+    v.map_err(|_| DISK)
+}
+pub fn encode<T: serde::Serialize>(v: &T) -> Result<String> {
+    serde_json::to_string(v).map_err(|_| DISK)
+}
+pub fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
+    serde_json::from_str(s).map_err(|_| DISK)
+}
+
+pub fn private_dir(dir: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(dir).map_err(|_| DISK)?;
+    if dir.symlink_metadata().map_err(|_| DISK)?.is_symlink() {
+        return Err(DISK);
+    }
+    Ok(())
+}
+
+pub fn file(path: &Path) -> Result<File> {
+    if path.is_symlink() {
+        return Err(DISK);
+    }
+    let mut options = File::options();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path).map_err(|_| DISK)
+}
+
+pub fn owner(origin: &str, user: Uuid, device: Uuid) -> String {
+    ring::digest::digest(
+        &ring::digest::SHA256,
+        format!("{origin}\n{user}\n{device}").as_bytes(),
+    )
+    .as_ref()
+    .iter()
+    .map(|b| format!("{b:02x}"))
+    .collect()
+}
+
+// A single pointer to the last signed-in profile. Sign-out removes the pointer.
+// No site name, account string, password, access cookie or refresh credential.
+fn pointer(root: &Path) -> Result<rusqlite::Connection> {
+    private_dir(root)?;
+    let p = root.join("active.sqlite3");
+    drop(file(&p)?);
+    let c = db(rusqlite::Connection::open(p))?;
+    db(c.execute_batch("CREATE TABLE IF NOT EXISTS active(id INTEGER PRIMARY KEY CHECK(id=1),owner TEXT NOT NULL,device TEXT NOT NULL)"))?;
+    Ok(c)
+}
+pub fn active(root: &Path) -> Result<(String, Uuid)> {
+    let (key, device): (String, String) = pointer(root)?
+        .query_row("SELECT owner,device FROM active WHERE id=1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(|_| NO_LOCAL)?;
+    if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(NO_LOCAL);
+    }
+    Ok((key, device.parse().map_err(|_| NO_LOCAL)?))
+}
+
+#[derive(Clone)]
+pub struct Catalog {
+    pub database: Database,
+    pub root: PathBuf,
+    pub key: String,
+    pub device: Uuid,
+    _guard: Arc<File>,
+}
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct Status {
+    pub state: i32, // 0 absent, 1 queued, 2 active, 3 paused, 4 ready, 5 failed, 6 denied, 7 expired
+    pub allowed: i32,
+    pub bytes: i64,
+    pub total: i64,
+    pub done: u32,
+    pub count: u32,
+    pub until: i64,
+    pub local: i32,
+    pub pending: u32,
+}
+
+pub fn size(n: i64) -> String {
+    if n >= 1024 * 1024 * 1024 {
+        format!("{:.1} GB", n as f64 / 1073741824.0)
+    } else if n >= 1024 * 1024 {
+        format!("{:.1} MB", n as f64 / 1048576.0)
+    } else {
+        format!("{} KB", n / 1024)
+    }
+}
+pub fn display(s: Status, message: &str) -> String {
+    let label = match s.state {
+        0 => return String::new(),
+        QUEUED => "等待下载",
+        RUNNING => "下载中",
+        PAUSED => "已暂停",
+        READY => "已下载",
+        FAILED => "下载失败",
+        DENIED => "授权失效",
+        _ => "许可已过期",
+    };
+    if s.state == READY {
+        let date = OffsetDateTime::from_unix_timestamp(s.until)
+            .map(|v| v.date().to_string())
+            .unwrap_or_default();
+        let extra = if message.is_empty() {
+            String::new()
+        } else {
+            format!(" · {message}")
+        };
+        format!(
+            "{label} · {} · {} 集 · 许可至 {date} UTC{extra}",
+            size(s.bytes),
+            s.count
+        )
+    } else if !message.is_empty() {
+        format!("{label} · {message}")
+    } else if s.total > 0 {
+        format!(
+            "{label} · {} / {} · {}/{} 集",
+            size(s.bytes),
+            size(s.total),
+            s.done,
+            s.count
+        )
+    } else {
+        label.into()
+    }
+}
+
+fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, String)> {
+    let mut s = Status {
+        state: row.get(0)?,
+        bytes: row.get(1)?,
+        total: row.get(2)?,
+        done: row.get(3)?,
+        count: row.get(4)?,
+        until: row.get(5)?,
+        ..Default::default()
+    };
+    let mut message: String = row.get(6)?;
+    if s.state == READY && (now() >= s.until || now() + 300 < row.get::<_, i64>(7)?) {
+        s.state = EXPIRED;
+        message = "请联网更新离线许可".into();
+    }
+    Ok((s, message))
+}
+const FIELDS: &str = "state,bytes,total,done,count,until,message,checked";
+impl Catalog {
+    pub fn open(database: Database, root: &Path, key: String, device: Uuid) -> Result<Self> {
+        let root = root.join(&key);
+        private_dir(&root)?;
+        let lock = file(&root.join(".lock"))?;
+        lock.try_lock()
+            .map_err(|_| "另一窗口正在使用该账号的离线书架")?;
+        db(database.lock().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS downloads(
+            item TEXT PRIMARY KEY, version TEXT NOT NULL, title TEXT NOT NULL, credits TEXT NOT NULL,
+            detail TEXT NOT NULL, cover BLOB, manifest TEXT, lease TEXT, state INTEGER NOT NULL,
+            bytes INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,done INTEGER NOT NULL DEFAULT 0,
+            count INTEGER NOT NULL DEFAULT 0,until INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0,
+            message TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT -1, queued INTEGER NOT NULL);
+            UPDATE downloads SET state=3,message='上次下载中断，可继续' WHERE state IN(1,2);"))?;
+        Ok(Self {
+            database,
+            root,
+            key,
+            device,
+            _guard: Arc::new(lock),
+        })
+    }
+    pub fn activate(&self) -> Result<()> {
+        db(pointer(self.root.parent().ok_or(DISK)?)?.execute(
+            "INSERT OR REPLACE INTO active VALUES(1,?,?)",
+            params![self.key, self.device.to_string()],
+        ))?;
+        Ok(())
+    }
+    pub fn deactivate(&self) -> Result<()> {
+        db(pointer(self.root.parent().ok_or(DISK)?)?
+            .execute("DELETE FROM active WHERE owner=?", [&self.key]))?;
+        Ok(())
+    }
+    pub fn count(&self) -> Result<u32> {
+        db(self
+            .database
+            .lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM downloads", [], |r| r.get(0)))
+    }
+    pub fn get(&self, id: Uuid) -> Result<(Status, String)> {
+        db(self
+            .database
+            .lock()
+            .unwrap()
+            .query_row(
+                &format!("SELECT {FIELDS} FROM downloads WHERE item=?"),
+                [id.to_string()],
+                status,
+            )
+            .optional())
+        .map(|v| v.unwrap_or_default())
+    }
+    pub fn version(&self, id: Uuid) -> Result<Uuid> {
+        let text: String = db(self.database.lock().unwrap().query_row(
+            "SELECT version FROM downloads WHERE item=?",
+            [id.to_string()],
+            |r| r.get(0),
+        ))?;
+        text.parse().map_err(|_| DISK)
+    }
+    pub fn active_jobs(&self) -> Result<u32> {
+        db(self.database.lock().unwrap().query_row(
+            "SELECT count(*) FROM downloads WHERE state IN(1,2)",
+            [],
+            |r| r.get(0),
+        ))
+    }
+    pub fn next(&self) -> Result<Option<Uuid>> {
+        let key: Option<String> = db(self
+            .database
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT item FROM downloads WHERE state=1 ORDER BY queued,rowid LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional())?;
+        key.map(|k| k.parse().map_err(|_| DISK)).transpose()
+    }
+    pub fn step(&self, id: Uuid, from: i32, to: i32, reason: &str) -> Result<()> {
+        let n = db(self.database.lock().unwrap().execute(
+            "UPDATE downloads SET state=?,message=? WHERE item=? AND state=?",
+            params![to, reason, id.to_string(), from],
+        ))?;
+        if n != 1 {
+            return Err(INTERRUPTED);
+        }
+        Ok(())
+    }
+    pub fn request(&self, album: &Album, cover: Option<&[u8]>) -> Result<()> {
+        let id = album.item_id;
+        let version = album.media_version_id.ok_or(download::DENIED)?;
+        let current = self.get(id)?.0;
+        if current.state != 0 && self.version(id)? != version {
+            return Err(download::CHANGED);
+        }
+        let credits = album
+            .authors
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join("、");
+        let n=db(self.database.lock().unwrap().execute("INSERT INTO downloads(item,version,title,credits,detail,cover,state,queued) VALUES(?,?,?,?,?,?,1,?)
+            ON CONFLICT(item) DO UPDATE SET detail=excluded.detail,cover=coalesce(excluded.cover,cover),queued=excluded.queued,state=1,message=''
+            WHERE downloads.state NOT IN(1,2) AND downloads.version=excluded.version",
+            params![id.to_string(),version.to_string(),album.title,credits,encode(album)?,cover,now()]))?;
+        if n != 1 {
+            return Err("已有下载任务");
+        }
+        Ok(())
+    }
+    pub fn progress(&self, id: Uuid, bytes: u64, done: usize) -> Result<()> {
+        let n = db(self.database.lock().unwrap().execute(
+            "UPDATE downloads SET bytes=?,done=? WHERE item=? AND state=2",
+            params![bytes as i64, done as i64, id.to_string()],
+        ))?;
+        if n != 1 {
+            return Err(INTERRUPTED);
+        }
+        Ok(())
+    }
+    pub fn manifest(&self, id: Uuid) -> Result<Option<Manifest>> {
+        let raw: Option<String> = db(self.database.lock().unwrap().query_row(
+            "SELECT manifest FROM downloads WHERE item=?",
+            [id.to_string()],
+            |r| r.get(0),
+        ))?;
+        raw.map(|s| decode(&s)).transpose()
+    }
+    pub fn save_manifest(&self, id: Uuid, m: &Manifest, total: u64, checked: i64) -> Result<()> {
+        let expires = m.expires(checked)?;
+        db(self.database.lock().unwrap().execute("UPDATE downloads SET manifest=?,total=?,count=?,until=?,checked=? WHERE item=? AND version=?",
+            params![encode(m)?,total as i64,m.files.len() as i64,expires,checked,id.to_string(),m.media_version_id.to_string()]))?;
+        Ok(())
+    }
+    pub fn ready(&self, id: Uuid, lease: Option<&Lease>) -> Result<()> {
+        let message = if lease.is_none() {
+            "进度仅保存在本机"
+        } else {
+            ""
+        };
+        let n=db(self.database.lock().unwrap().execute("UPDATE downloads SET lease=?,state=4,message=? WHERE item=? AND state=2 AND bytes=total AND done=count AND total>0",
+            params![lease.map(encode).transpose()?,message,id.to_string()]))?;
+        if n != 1 {
+            return Err(INTERRUPTED);
+        }
+        Ok(())
+    }
+    pub fn detail(&self, id: Uuid) -> Result<Album> {
+        let raw: String = db(self.database.lock().unwrap().query_row(
+            "SELECT detail FROM downloads WHERE item=?",
+            [id.to_string()],
+            |r| r.get(0),
+        ))?;
+        let album: Album = decode(&raw)?;
+        if album.item_id != id || album.media_version_id != Some(self.version(id)?) {
+            return Err(CORRUPT);
+        }
+        Ok(album)
+    }
+    pub fn artwork(&self, id: Uuid) -> Result<Option<Vec<u8>>> {
+        db(self.database.lock().unwrap().query_row(
+            "SELECT cover FROM downloads WHERE item=?",
+            [id.to_string()],
+            |r| r.get(0),
+        ))
+    }
+    pub fn list(&self, query: &str, index: usize, limit: usize) -> Result<Books> {
+        let offset = index
+            .checked_mul(limit)
+            .filter(|v| *v < i64::MAX as usize)
+            .ok_or(DISK)?;
+        let c = self.database.lock().unwrap();
+        let mut stmt=db(c.prepare(&format!("SELECT {FIELDS},item,title,credits FROM downloads WHERE
+            instr(lower(title || ' ' || credits),lower(?))>0 ORDER BY queued DESC,rowid DESC LIMIT ? OFFSET ?")))?;
+        let rows = db(
+            stmt.query_map(params![query, limit as i64 + 1, offset as i64], |row| {
+                let (s, msg) = status(row)?;
+                let id: String = row.get(8)?;
+                let credits: String = row.get(10)?;
+                let subtitle = if credits.is_empty() {
+                    display(s, &msg)
+                } else {
+                    format!("{} · {credits}", display(s, &msg))
+                };
+                Ok((id, row.get::<_, String>(9)?, subtitle))
+            }),
+        )?;
+        let mut items = Vec::new();
+        for r in rows {
+            let (key, title, subtitle) = db(r)?;
+            items.push(Book {
+                id: key.parse().map_err(|_| DISK)?,
+                title,
+                subtitle,
+                favorite: None,
+                cover: None,
+            });
+        }
+        let next = (items.len() > limit).then(|| (index + 1).to_string());
+        items.truncate(limit);
+        Ok(Books { items, next })
+    }
+}

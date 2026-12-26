@@ -99,7 +99,8 @@ def respond(h, path, query, body, item, device):
         return h.reply(200, {"item_id": item, "title": "森林来信", "authors": [{"name": "林舟"}],
                              "narrators": [{"name": "闻溪"}], "series": [], "cover": COVER_INFO,
                              "description": "<p>森林 &amp; 海岸</p>", "availability": "available",
-                             "permissions": {"play": state.details != 2, "download": False}, "duration_ms": 16000,
+                             "permissions": {"play": state.downloads or state.details != 2,
+                                             "download": state.downloads and state.fault != "grant"}, "duration_ms": 16000,
                              "media_version_id": V, "timeline": LAYOUT})
     if path.startswith("media/" + V + "/covers/"):
         assert h.command == "GET" and path.split("/")[-2] == COVER
@@ -144,9 +145,9 @@ def respond(h, path, query, body, item, device):
         assert data["preference"] == "auto"
         state.starts += 1
         pos = data.get("start_position", {"book_ms": 0, "track_ms": 0, "track_id": TRACK, "media_version_id": V})
-        state.branch = sync.BRANCH if state.details == 1 else str(uuid.uuid4())
+        state.branch = sync.BRANCH if state.downloads or state.details == 1 else str(uuid.uuid4())
         state.start_position = pos
-        if state.details > 2:
+        if state.downloads or state.details > 2:
             return receipt(201, pos)
         state.pending_position = pos
         state.target = str(uuid.uuid4())

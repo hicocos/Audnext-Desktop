@@ -137,6 +137,12 @@ impl Site {
 }
 
 impl Session {
+    pub fn download_channel(&self) -> bool {
+        self.site.rules.web_download != Some(false)
+            && self.site.rules.web_playback
+            && !self.site.rules.setup_required
+            && !self.site.rules.maintenance
+    }
     pub fn web_playback(&self) -> bool {
         self.site.rules.web_playback
     }
@@ -208,6 +214,13 @@ impl Session {
                 self.rotate().await?;
                 rotated = true;
                 continue;
+            }
+            if expected == StatusCode::PARTIAL_CONTENT
+                && response.status() == StatusCode::OK
+                && path.starts_with("media/")
+                && path.contains("/downloads/")
+            {
+                return Ok(response);
             }
             return checked(response, expected).await;
         }

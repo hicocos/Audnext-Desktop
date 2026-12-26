@@ -90,6 +90,12 @@ impl Store {
     pub fn open(dir: &std::path::Path, identity: (&str, Uuid, Uuid)) -> Result<Self> {
         let (origin, user, device) = identity;
         let key = hex(format!("{origin}\n{user}\n{device}").as_bytes());
+        Self::open_key(dir, &key)
+    }
+    pub fn open_key(dir: &std::path::Path, key: &str) -> Result<Self> {
+        if key.len() != 64 || !key.bytes().all(|ch| ch.is_ascii_hexdigit()) {
+            return Err(DISK);
+        }
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -116,6 +122,7 @@ impl Store {
             PRAGMA synchronous=FULL;
             PRAGMA foreign_keys=ON;
             PRAGMA busy_timeout=2000;
+            CREATE TABLE IF NOT EXISTS branch_positions(branch TEXT PRIMARY KEY,point TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),speed INTEGER NOT NULL);
             INSERT OR IGNORE INTO settings VALUES(1,100);
             CREATE TABLE IF NOT EXISTS branches(
@@ -169,6 +176,40 @@ impl Store {
         Ok(())
     }
 
+    pub fn reopen(&self, lease: &Lease) -> Result<Option<audnext_site::media::Point>> {
+        let key = lease.branch_id.to_string();
+        let mut c = self.0.lock().unwrap();
+        let tx = db(c.transaction())?;
+        let existing = db(tx
+            .query_row(
+                "SELECT item,blocked FROM branches WHERE branch=?",
+                [&key],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+            )
+            .optional())?;
+        if let Some((item, blocked)) = existing {
+            if item != lease.item_id.to_string() || blocked {
+                return Err(DISK);
+            }
+            db(tx.execute("UPDATE branches SET finished=0 WHERE branch=?", [&key]))?;
+            let raw: Option<String> = db(tx
+                .query_row(
+                    "SELECT point FROM branch_positions WHERE branch=?",
+                    [&key],
+                    |r| r.get(0),
+                )
+                .optional())?;
+            db(tx.commit())?;
+            return raw
+                .map(|text| serde_json::from_str(&text).map_err(|_| DISK))
+                .transpose();
+        }
+        drop(tx);
+        drop(c);
+        self.open_branch(lease)?;
+        Ok(None)
+    }
+
     pub fn append(&self, key: &str, entries: &mut [Value], finished: bool) -> Result<()> {
         let mut conn = self.0.lock().unwrap();
         let tx = db(conn.transaction())?;
@@ -177,6 +218,12 @@ impl Store {
             [key],
             |r| r.get(0),
         ))?;
+        if let Some(last) = entries.last() {
+            db(tx.execute(
+                "INSERT OR REPLACE INTO branch_positions VALUES(?,?)",
+                params![key, last["position"].to_string()],
+            ))?;
+        }
         for event in entries {
             event["sequence"] = seq.into();
             db(tx.execute(

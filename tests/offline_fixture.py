@@ -1,0 +1,260 @@
+"""Exercise downloads with synthetic PCM and an isolated, temporary application directory."""
+import ctypes as c
+from datetime import datetime, timedelta, timezone
+import hashlib
+import io
+import os
+import re
+import sqlite3
+import subprocess
+import time
+import wave
+
+
+def respond(h, path, item, media):
+    state = h.server
+    if path == "me/downloads/" + media.V:
+        assert h.command == "DELETE"
+        state.releases += 1
+        return h.reply(204)
+    assert h.command == "GET"
+    data = state.pcm
+    digest = hashlib.sha256(data).hexdigest()
+    etag = '"' + digest + '"'
+    if path == f"items/{item}/media-versions/{media.V}/download":
+        if state.fault == "denied":
+            return h.reply(403, {"code": "FORBIDDEN"})
+        if state.fault == "unavailable":
+            return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
+        files = [{"resource_id": t, "track_ids": [t], "url": media.MEDIA + "downloads/" + t,
+                  "sha256": digest, "etag": etag, "content_type": "audio/wav", "length_bytes": len(data)}
+                 for t in [media.TRACK, media.TRACK2]]
+        if state.fault == "cross-origin":
+            files[0]["url"] = "https://invalid.example/audio"
+        expiry = datetime.now(timezone.utc) + timedelta(days=-1 if state.fault == "expired" else 7)
+        return h.reply(200, {"item_id": item, "media_version_id": media.V, "timeline": media.LAYOUT,
+                             "files": files, "offline_valid_until": expiry.isoformat()})
+    track = path.split("/")[-1]
+    assert track in [media.TRACK, media.TRACK2] and path == f"media/{media.V}/downloads/{track}"
+    assert h.headers["If-Range"] == etag and h.headers["Accept-Encoding"] == "identity"
+    start, end = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", h.headers["Range"]).groups())
+    assert 0 <= start <= end < len(data) and end - start < 512 * 1024
+    state.parts.append((track, start))
+    time.sleep(.08)
+    payload = data[start:end + 1]
+    if state.fault == "corrupt":
+        payload = bytes([payload[0] ^ 1]) + payload[1:]
+    h.send_response(206)
+    h.send_header("Content-Type", "audio/wav")
+    h.send_header("Content-Length", str(len(payload)))
+    h.send_header("ETag", etag if state.fault != "etag" else '"changed"')
+    h.send_header("Content-Range", f"bytes {start}-{end}/{len(data) + (state.fault == 'range')}")
+    h.end_headers()
+    try:
+        h.wfile.write(payload)
+    except (BrokenPipeError, ConnectionResetError):
+        assert state.fault in ("etag", "range")
+
+
+def run(program, folder, server, env, item, media):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(48000)
+        out.writeframes(media.AUDIO[44:] * 2)
+    server.pcm = buffer.getvalue()
+    server.parts, server.releases = [], 0
+    if program.endswith(".so"):
+        os.environ.update(env)
+        check_api(c.CDLL(program), folder, server, item.encode(), media)
+        assert server.releases and server.synchronized
+    else:
+        env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
+        subprocess.run([program, "--download-smoke"], env=env, check=True, timeout=60)
+        assert server.logins == server.logouts == server.starts == server.closes == 1
+        assert len(list(folder.rglob("*.audio"))) == 2
+        before = server.requests
+        subprocess.run([program, "--offline-smoke"], env=env, check=True, timeout=60)
+        assert server.requests == before, "offline UI made a network request"
+        assert not server.ranges and not server.seeks
+        print("Window download, application restart, offline search, playback and seek passed")
+    assert not server.failed and server.parts and 480 in server.images
+
+
+def check_api(lib, folder, server, item, media):
+    ptr, text, num, ms = c.c_void_p, c.c_char_p, c.c_int32, c.c_int64
+
+    def method(name, result, *args):
+        func = getattr(lib, "aud_" + name)
+        func.restype, func.argtypes = result, args
+        return func
+
+    class Status(c.Structure):
+        _fields_ = [("state", num), ("position", ms), ("duration", ms), ("audible", c.c_uint64)]
+
+    class Transfer(c.Structure):
+        _fields_ = [("state", num), ("allowed", num), ("bytes", ms), ("total", ms),
+                    ("done", num), ("count", num), ("until", ms), ("local", num), ("pending", num)]
+
+    new = method("reader_new", ptr)
+    client = new()
+    page = method("reader_page", ptr, ptr, num, text, num)
+    free = method("reader_free", None, ptr)
+    offline = method("reader_offline", num, ptr)
+    logout = method("reader_logout", num, ptr)
+    download = method("reader_download", num, ptr, num)
+    info = method("reader_download_state", Transfer, ptr)
+    progress = method("reader_progress", media.Progress, ptr, num)
+    play = method("reader_play", num, ptr, ms, num)
+    control = method("reader_control", num, ptr, num, ms)
+    audio = method("reader_status", Status, ptr)
+    error = method("reader_error", text, ptr)
+
+    def restart():
+        nonlocal client
+        free(client)
+        client = new()
+
+    def wait(condition):
+        for _ in range(400):
+            if condition():
+                return
+            time.sleep(.02)
+        raise AssertionError((error(client), info(client).state))
+
+    def read(section, query=""):
+        p = page(client, section, query.encode(), 0)
+        assert p, error(client)
+        key = method("page_item_id", text, ptr, num)(p, 0)
+        method("page_free", None, ptr)(p)
+        return key
+
+    def login():
+        assert method("reader_login", num, ptr, text, text, text)(
+            client, server.origin.encode(), b"fixture-reader", b"fixture-password"), error(client)
+        assert read(0)
+
+    def select(local=True):
+        assert read(3 if local else 2) == item
+        a = method("reader_album", ptr, ptr, text)(client, item)
+        assert a and method("album_count", num, ptr)(a) == 2
+        assert method("album_cover", ptr, ptr)(a)
+        method("album_free", None, ptr)(a)
+        assert info(client).local == local
+
+    def finish(state=4):
+        wait(lambda: info(client).state > 2)
+        value = info(client)
+        assert value.state == state and not value.pending, (state, value.state, error(client))
+        if state == 4:
+            assert value.bytes == value.total == 2 * len(server.pcm) and value.done == value.count == 2
+
+    try:
+        assert not offline(client)
+        server.fault = "disabled"
+        login()
+        select(False)
+        assert not info(client).allowed and not download(client, 1)
+        assert logout(client)
+        server.fault = None
+        login()
+        select(False)
+        assert info(client).allowed and info(client).state == 0
+        for fault in ["cross-origin", "expired", "etag", "range", "corrupt"]:
+            server.fault = fault
+            assert download(client, 1)
+            finish(5)
+            assert not list(folder.rglob("*.audio"))
+        server.fault = None
+        assert download(client, 1)
+        wait(lambda: info(client).bytes == 512 * 1024)
+        assert download(client, 2)
+        restart()
+        assert offline(client)
+        select()
+        assert info(client).state == 3 and not play(client, 0, 1) and not download(client, 1)
+        restart()
+        login()
+        select()
+        server.parts.clear()
+        assert download(client, 1)
+        finish()
+        assert server.parts[0] == (media.TRACK, 512 * 1024)
+        assert not list(folder.rglob("*.part"))
+        restart()
+        before = server.requests
+        assert offline(client)
+        assert not page(client, 2, b"", 0)
+        assert not read(3, "missing") and read(3, "林舟") == item
+        select()
+        assert method("reader_speed", num, ptr, num)(client, 150)
+        assert play(client, 7600, 1)
+        wait(lambda: audio(client).position > 8350)
+        assert control(client, 1, 0)
+        pos = audio(client).position
+        assert audio(client).audible > 0 and control(client, 0, 0)
+        restart()
+        assert offline(client)
+        select()
+        assert progress(client, 0).speed == 150
+        assert play(client, -1, 1)
+        wait(lambda: audio(client).audible > 500)
+        assert pos <= audio(client).position < pos + 1000
+        assert control(client, 0, 0)
+        restart()
+        assert server.requests == before
+        login()
+        wait(lambda: server.synchronized and progress(client, 1).state == 0)
+        assert server.synchronized[-1]["position"]["book_ms"] >= pos
+        select()
+        server.fault = "unavailable"
+        assert play(client, 0, 1)
+        wait(lambda: audio(client).audible > 0)
+        assert control(client, 0, 0)
+        server.fault = "denied"
+        assert not play(client, 0, 1) and info(client).state == 6
+        restart()
+        assert offline(client)
+        select()
+        assert not play(client, 0, 1)
+        restart()
+        server.fault = None
+        login()
+        select()
+        assert download(client, 1)
+        finish()
+        restart()
+        target = next(folder.rglob(media.TRACK + ".audio"))
+        target.write_bytes(bytes([0]) + server.pcm[1:])
+        assert offline(client)
+        select()
+        assert play(client, 0, 1)
+        wait(lambda: audio(client).state < 0)
+        assert not audio(client).audible and info(client).state == 5
+        restart()
+        login()
+        select()
+        assert download(client, 1)
+        finish()
+        assert target.read_bytes() == server.pcm
+        restart()
+        with sqlite3.connect(next(folder.glob("Audnext/Desktop/progress/*.sqlite3"))) as db:
+            db.execute("UPDATE downloads SET until=1")
+        assert offline(client)
+        select()
+        assert info(client).state == 7 and not play(client, 0, 1)
+        restart()
+        login()
+        select()
+        assert download(client, 1)
+        finish()
+        assert logout(client) and not offline(client)
+        login()
+        select()
+        wait(lambda: download(client, 3))
+        assert not read(3) and not list(folder.rglob("*.audio"))
+        assert logout(client)
+        print("Validated ranges, resume, restart, offline progress, grant expiry, denial, repair, logout and removal")
+    finally:
+        free(client)

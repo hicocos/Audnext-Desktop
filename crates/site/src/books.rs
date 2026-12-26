@@ -8,6 +8,7 @@ pub enum Section {
     Shelf,
     Listening,
     Catalog,
+    Downloads,
 }
 
 pub struct Book {
@@ -189,6 +190,7 @@ impl Session {
             query.push(("cursor", token));
         }
         match section {
+            Section::Downloads => Err("本机下载需从本地存储读取"),
             Section::Shelf => {
                 query.extend([("cards", "true"), ("recent", "true")]);
                 self.get::<Entries<Entry>>("me/shelf", &query)

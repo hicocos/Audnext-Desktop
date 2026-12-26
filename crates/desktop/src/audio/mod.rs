@@ -116,6 +116,11 @@ impl Control {
     }
 }
 
+pub(crate) enum Input {
+    Online(Account),
+    Local(Box<crate::downloads::Copy>),
+}
+
 pub(crate) struct Player {
     control: Arc<Control>,
     task: Option<thread::JoinHandle<Result<()>>>,
@@ -125,7 +130,7 @@ pub(crate) struct Player {
 impl Player {
     pub fn start(
         rt: Handle,
-        session: Account,
+        input: Input,
         edition: Edition,
         at: i64,
         probe: bool,
@@ -148,13 +153,17 @@ impl Player {
         let task = thread::Builder::new()
             .name("audnext-decoder".into())
             .spawn(move || {
+                let (session, local) = match input {
+                    Input::Online(session) => (Some(session), None),
+                    Input::Local(copy) => (None, Some(copy)),
+                };
                 let connection = Connection {
                     rt,
                     session,
                     state: state.clone(),
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    play(connection, edition, at, probe, log)
+                    play(connection, edition, at, probe, log, local)
                 }))
                 .unwrap_or(Err(DECODE));
                 let mut flow = state.flow.lock().unwrap_or_else(|e| e.into_inner());
@@ -257,13 +266,13 @@ impl Drop for Player {
 #[derive(Clone)]
 struct Connection {
     rt: Handle,
-    session: Account,
+    session: Option<Account>,
     state: Arc<Control>,
 }
 impl Connection {
     fn call<T>(&self, f: impl AsyncFnOnce(&mut Session) -> Result<T>) -> Result<T> {
         self.rt.block_on(async {
-            let mut s = self.session.lock().await;
+            let mut s = self.session.as_ref().ok_or("当前为离线模式")?.lock().await;
             f(&mut s).await
         })
     }
@@ -279,10 +288,52 @@ fn point(position: Position) -> Point {
 }
 
 const CLOSE_FAILED: &str = "未能确认播放会话关闭，请检查站点的播放设备";
-fn play(c: Connection, edition: Edition, at: i64, probe: bool, log: Log) -> Result<()> {
+fn play(
+    c: Connection,
+    edition: Edition,
+    at: i64,
+    probe: bool,
+    log: Log,
+    local: Option<Box<crate::downloads::Copy>>,
+) -> Result<()> {
     let output = output::Output::open(&c.state, probe)?;
     let _stage = tempo::Stage::start(&c.state, output.rate)?;
     let timeline = album::timeline(&edition.layout)?;
+    if let Some(copy) = local {
+        copy.check()?;
+        let lease = copy.lease.as_ref().filter(|_| copy.sync_allowed());
+        let journal = lease
+            .map(|v| Journal::offline(log, v, &timeline, output.rate))
+            .transpose()?;
+        let pos = if at >= 0 {
+            at
+        } else if copy.position >= 0 {
+            copy.position
+        } else {
+            lease.map_or(0, |v| v.start_position.book_ms)
+        };
+        let pos = if pos >= edition.layout.duration_ms {
+            0
+        } else {
+            pos
+        };
+        let mut engine = Engine {
+            c: c.clone(),
+            id: Uuid::nil(),
+            branch: Uuid::nil(),
+            device: Uuid::nil(),
+            journal,
+            local: Some(copy),
+            edition,
+            timeline,
+            rate: output.rate,
+            renew: Instant::now(),
+        };
+        let result = engine.local_loop(pos);
+        drop(output);
+        engine.record(true)?;
+        return result;
+    }
     let start = (at >= 0).then(|| point(timeline.position(at)));
     let device = c.call(async |s| Ok(s.device_id()))?;
     let first = c.call(async |s| {
@@ -302,7 +353,8 @@ fn play(c: Connection, edition: Edition, at: i64, probe: bool, log: Log) -> Resu
     };
     let mut engine = Engine {
         branch: first.session.branch_id,
-        journal,
+        journal: Some(journal),
+        local: None,
         c: c.clone(),
         id,
         device,
@@ -323,7 +375,8 @@ fn play(c: Connection, edition: Edition, at: i64, probe: bool, log: Log) -> Resu
 
 struct Engine {
     branch: Uuid,
-    journal: Journal,
+    journal: Option<Journal>,
+    local: Option<Box<crate::downloads::Copy>>,
     c: Connection,
     id: Uuid,
     device: Uuid,
@@ -349,7 +402,23 @@ impl Engine {
             let Some(m) = next else {
                 return Ok(());
             };
-            self.journal.mark(&self.timeline, m)?;
+            if let Some(copy) = &self.local {
+                if !copy.sync_allowed() {
+                    self.journal = None;
+                }
+                if self.c.state.flow.lock().unwrap().rendered > 0
+                    || matches!(m.action, Action::Seek(_))
+                {
+                    copy.bookmark(if let Action::Seek(dest) = m.action {
+                        dest
+                    } else {
+                        m.at
+                    })?;
+                }
+            }
+            if let Some(j) = self.journal.as_mut() {
+                j.mark(&self.timeline, m)?;
+            }
         }
     }
     fn bind(&mut self, lease: &Lease) -> Result<()> {
@@ -368,6 +437,9 @@ impl Engine {
     fn check(&mut self) -> Result<()> {
         self.record(false)?;
         self.c.state.check()?;
+        if let Some(copy) = &self.local {
+            return copy.check();
+        }
         if Instant::now() >= self.renew {
             let lease = self.c.call(async |s| s.renew(self.id).await)?;
             self.bind(&lease)?;
@@ -446,6 +518,82 @@ impl Engine {
             m.clone(),
             m.window_end_ms.unwrap_or(t.offset_ms + t.duration_ms),
         ))
+    }
+
+    fn drain(&mut self, end: i64) -> Result<()> {
+        self.c.state.flow.lock().unwrap().draining = true;
+        loop {
+            self.check()?;
+            {
+                let mut f = self.c.state.flow.lock().unwrap();
+                if f.queue.is_empty() && f.source.is_empty() && !f.stretching {
+                    f.draining = false;
+                    break;
+                }
+            }
+            self.wait(Duration::from_millis(10))?;
+        }
+        if end == self.edition.layout.duration_ms {
+            self.wait(Duration::from_millis(100))?;
+        }
+
+        Ok(())
+    }
+
+    fn local_loop(&mut self, mut at: i64) -> Result<()> {
+        let mut first = true;
+        loop {
+            let result = self.local_track(at, first);
+            first = false;
+            let seek = {
+                let mut f = self.c.state.flow.lock().unwrap();
+                if f.stop {
+                    return Err(INTERRUPTED);
+                }
+                f.seek.take()
+            };
+            if let Some(dest) = seek {
+                at = dest;
+                continue;
+            }
+            let end = result?;
+            if end >= self.edition.layout.duration_ms {
+                return Ok(());
+            }
+            at = end;
+        }
+    }
+
+    fn local_track(&mut self, at: i64, first: bool) -> Result<i64> {
+        self.check()?;
+        let tracks = &self.edition.layout.tracks;
+        let n = tracks
+            .partition_point(|t| t.offset_ms <= at)
+            .checked_sub(1)
+            .ok_or(INVALID)?;
+        let track = &tracks[n];
+        let end = track.offset_ms + track.duration_ms;
+        let offset = at - track.offset_ms;
+        let copy = self.local.as_ref().ok_or(INVALID)?;
+        let file = copy.open(n, || self.c.state.check())?;
+        let mime = copy.manifest.files[n].content_type.clone();
+        if first {
+            let mut f = self.c.state.flow.lock().unwrap();
+            if f.seek.is_some() {
+                return Err(INTERRUPTED);
+            }
+            f.position = at;
+            if let Some(j) = &self.journal
+                && j.last_ms() != at
+            {
+                f.mark(Action::Seek(at));
+            }
+        }
+        self.decode_source(Box::new(file), Some(&mime), false, offset, at, end)?;
+        if end == self.edition.layout.duration_ms {
+            self.drain(end)?;
+        }
+        Ok(end)
     }
 
     fn run(&mut self, mut receipt: Playback) -> Result<()> {
@@ -537,21 +685,7 @@ impl Engine {
                 || media.kind == "manifests"
                 || end == self.edition.layout.duration_ms
             {
-                self.c.state.flow.lock().unwrap().draining = true;
-                loop {
-                    self.check()?;
-                    {
-                        let mut f = self.c.state.flow.lock().unwrap();
-                        if f.queue.is_empty() && f.source.is_empty() && !f.stretching {
-                            f.draining = false;
-                            break;
-                        }
-                    }
-                    self.wait(Duration::from_millis(10))?;
-                }
-                if end == self.edition.layout.duration_ms {
-                    self.wait(Duration::from_millis(100))?;
-                }
+                self.drain(end)?;
             }
             return Ok(end);
         }

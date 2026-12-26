@@ -1,5 +1,6 @@
 //! HTTPS site sessions shared by both native clients and the diagnostic CLI.
 mod books;
+pub mod download;
 pub mod media;
 mod session;
 pub mod sync;
@@ -47,7 +48,7 @@ struct Detail {
 }
 
 /// Reports raw book grants. Availability and site rules are separate checks.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub struct Permissions {
     pub play: bool,
     pub download: bool,
@@ -181,6 +182,9 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("SYNC_RECEIPT_EXPIRED" | "SYNC_WINDOW_EXPIRED") => sync::ARCHIVED,
         Some("REVISION_MISMATCH") if status == StatusCode::CONFLICT => sync::CHANGED,
         _ if status == StatusCode::NOT_FOUND => sync::MISSING,
+        Some("DOWNLOAD_NOT_READY") => "下载资源尚未就绪，请稍后重试",
+        Some("MEDIA_GONE") => "下载文件已失效",
+        Some("QUOTA_EXCEEDED") if reason == Some("active_downloads") => "下载名额已满，请稍后重试",
         Some("MEMBERSHIP_EXPIRED") => "账号服务期已满",
         Some("QUOTA_EXCEEDED") if reason == Some("devices") => {
             "设备名额已满，请在站点管理已登记的设备"

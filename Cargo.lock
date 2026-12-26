@@ -52,6 +52,7 @@ dependencies = [
  "image",
  "ring",
  "rusqlite",
+ "serde",
  "serde_json",
  "symphonia",
  "time",

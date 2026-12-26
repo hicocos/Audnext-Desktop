@@ -253,6 +253,22 @@ impl Service {
         })
     }
 
+    pub fn offline(dir: &std::path::Path, key: &str) -> Result<Self> {
+        let (tx, _rx) = mpsc::channel();
+        Ok(Self {
+            closing: Arc::new(AtomicBool::new(false)),
+            log: Log {
+                store: Store::open_key(dir, key)?,
+                tx,
+                enabled: true,
+            },
+            worker: None,
+            labels: Arc::new(Mutex::new(HashMap::new())),
+        })
+    }
+    pub fn database(&self) -> Arc<Mutex<rusqlite::Connection>> {
+        self.log.store.0.clone()
+    }
     pub fn speed(&self) -> u32 {
         self.log
             .store
@@ -266,6 +282,9 @@ impl Service {
     }
 
     pub fn flush(&self) {
+        if self.worker.is_none() {
+            return;
+        }
         let (tx, rx) = mpsc::sync_channel(1);
         if self.log.tx.send(Signal::Flush(tx)).is_ok() {
             let _ = rx.recv_timeout(Duration::from_secs(2));
@@ -279,6 +298,9 @@ impl Service {
             remote_ms: -1,
             ..Info::default()
         };
+        if self.worker.is_none() {
+            return Ok((info, "离线收听 · 进度保存在本机".into()));
+        }
         let db = self.log.store.0.lock().unwrap();
         let filter = item.map(|v| v.to_string());
         let mut q=db.prepare("SELECT branch,item,mode,error,blocked,conflict,candidate,decision,
@@ -336,6 +358,9 @@ impl Service {
     }
 
     pub fn action(&self, choice: i32, proof: u64) -> Result<()> {
+        if self.worker.is_none() {
+            return Err("请登录原账号同步进度");
+        }
         if choice != 0 {
             let name = match choice {
                 1 => "branch",

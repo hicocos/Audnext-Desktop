@@ -32,6 +32,23 @@ const char *aud_reader_error(const AudReader *reader);
 #define AUD_SHELF 0u
 #define AUD_LISTENING 1u
 #define AUD_CATALOG 2u
+#define AUD_DOWNLOADS 3u
+// Reopen the last non-signed-out profile without sending any network requests.
+int32_t aud_reader_offline(AudReader *reader);
+typedef struct AudDownload {
+    int32_t state;  // -1 error, 0 absent, 1 queued, 2 downloading, 3 paused, 4 ready, 5 failed, 6 denied, 7 expired
+    int32_t allowed;
+    int64_t bytes;
+    int64_t total;
+    uint32_t done;
+    uint32_t count;
+    int64_t until;
+    int32_t local;
+    uint32_t pending;
+} AudDownload;
+AudDownload aud_reader_download_state(AudReader *reader);
+const char *aud_reader_download_text(const AudReader *reader); // copy before next poll
+int32_t aud_reader_download(AudReader *reader, int32_t action); // 1 enqueue/resume, 2 pause, 3 remove from this device
 // Zero-based page index. Search only in the catalog. Page 0 resets cursor history.
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 int32_t aud_page_has_next(const AudPage *page);

@@ -132,6 +132,7 @@ struct Client {
     reader: Reader,
     error: CString,
     progress: CString,
+    download: CString,
 }
 
 impl Client {
@@ -159,6 +160,7 @@ extern "C" fn aud_reader_new() -> *mut Client {
             reader,
             error: CString::default(),
             progress: CString::default(),
+            download: CString::default(),
         }))
     })
 }
@@ -202,6 +204,7 @@ unsafe extern "C" fn aud_reader_page(
                 0 => Section::Shelf,
                 1 => Section::Listening,
                 2 => Section::Catalog,
+                3 => Section::Downloads,
                 _ => return Err("未知的书架栏目"),
             };
             let books = r.page(section, unsafe { input(query)? }, index as usize)?;
@@ -416,6 +419,36 @@ extern "C" fn aud_reader_sync(client: Option<&mut Client>, choice: i32, token: u
     i32::from(
         client
             .and_then(|c| c.call(|r| r.sync_action(choice, token)))
+            .is_some(),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_offline(client: Option<&mut Client>) -> i32 {
+    i32::from(client.and_then(|c| c.call(Reader::open_offline)).is_some())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_download_state(client: Option<&mut Client>) -> crate::downloads::Status {
+    if let Some(c) = client
+        && let Some((status, message)) = c.call(|r| r.download_state())
+    {
+        c.download = text(&message);
+        return status;
+    }
+    crate::downloads::Status {
+        state: -1,
+        ..Default::default()
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_download_text(client: Option<&Client>) -> *const c_char {
+    client.map_or(null(), |c| c.download.as_ptr())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_download(client: Option<&mut Client>, action: i32) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.download_action(action)))
             .is_some(),
     )
 }

@@ -12,6 +12,8 @@ MainWindow::MainWindow() {
     auto command = std::wstring_view(GetCommandLineW());
     smoke_ = command.ends_with(L" --smoke");
     siteSmoke_ = command.ends_with(L" --site-smoke");
+    downloadSmoke_ = command.ends_with(L" --download-smoke");
+    offlineSmoke_ = command.ends_with(L" --offline-smoke");
 
     // One worker owns the reader, its refresh state, and every Rust page.
     // Only searches can supersede a queued search. Writes lock the controls.
@@ -31,12 +33,20 @@ MainWindow::MainWindow() {
             lock.unlock();
             if (stop.stop_requested()) break;
             if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
-            if (job.action == Action::Login && !reader) reader.reset(aud_reader_new());
+            if ((job.action == Action::Login || job.action == Action::Offline) && !reader) reader.reset(aud_reader_new());
             auto result = execute(reader.get(), shelf.get(), job);
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
-                job.action != Action::Login && job.action != Action::Poll) {
-                result.progress = aud_reader_progress(reader.get(), 1);
-                if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
+                job.action != Action::Login && job.action != Action::Offline) {
+                if (job.action != Action::Poll) {
+                    result.progress = aud_reader_progress(reader.get(), 1);
+                    if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
+                }
+                result.download = aud_reader_download_state(reader.get());
+                if (result.download.state >= 0) result.downloadText = aud_reader_download_text(reader.get());
+            }
+            if (reader && job.action == Action::Progress && !aud_reader_active(reader.get())) {
+                result.signedOut = true;
+                result.error = "会话已失效，请重新登录";
             }
             if (job.action == Action::Logout || result.signedOut) {
                 shelf.reset();
@@ -51,8 +61,16 @@ MainWindow::MainWindow() {
         winrt::uninit_apartment();
     });
 
+    Closed([this](auto&&, auto&&) {
+        progressTimer_.Stop();
+        timer_.Stop();
+        scrub_.Stop();
+        worker_.request_stop();
+        if (worker_.joinable()) worker_.join();
+    });
     setupPlayback();
     SignIn().Click([this](auto&&, auto&&) { login(); });
+    OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     PasswordInput().KeyDown([this](auto&&, auto&& args) {
         if (args.Key() == Windows::System::VirtualKey::Enter) {
             args.Handled(true);
@@ -62,15 +80,17 @@ MainWindow::MainWindow() {
     DemoButton().Click([this](auto&&, auto&&) { openBrowser(true); });
     SignOut().Click([this](auto&&, auto&&) { logout(); });
     Sections().SelectionChanged([this](auto&&, auto&&) {
-        if (switching_ || busy_ || demo_ || BrowserView().Visibility() != Visibility::Visible) return;
+        if (switching_ || busy_ || demo_ || offline_ || Sections().SelectedIndex() < 0 ||
+            BrowserView().Visibility() != Visibility::Visible) return;
         switching_ = true;
         SearchBox().Text(L"");
+        SearchBox().PlaceholderText(Sections().SelectedIndex() == AUD_DOWNLOADS ? L"搜索本机下载" : L"搜索全站书库");
         switching_ = false;
         request(0);
     });
     SearchBox().TextChanged([this](auto&&, auto&&) {
         if (switching_ || busy_ || BrowserView().Visibility() != Visibility::Visible) return;
-        if (!demo_ && Sections().SelectedIndex() != AUD_CATALOG) {
+        if (!demo_ && Sections().SelectedIndex() != AUD_CATALOG && Sections().SelectedIndex() != AUD_DOWNLOADS) {
             if (SearchBox().Text().empty()) return;
             switching_ = true;
             Sections().SelectedIndex(AUD_CATALOG);
@@ -85,7 +105,9 @@ MainWindow::MainWindow() {
     ReloadButton().Click([this](auto&&, auto&&) { request(0); });
     if (smoke_) {
         openBrowser(true);
-    } else if (siteSmoke_) {
+    } else if (offlineSmoke_) {
+        openOffline();
+    } else if (siteSmoke_ || downloadSmoke_) {
         wchar_t port[6]{};
         auto length = GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", port, 6);
         if (!length || length > 5 || std::wstring_view(port).find_first_not_of(L"0123456789") != std::wstring_view::npos) {
@@ -126,8 +148,18 @@ void MainWindow::login() {
     AccountBox().IsEnabled(false);
     PasswordInput().IsEnabled(false);
     SignIn().IsEnabled(false);
+    OfflineButton().IsEnabled(false);
     DemoButton().IsEnabled(false);
     LoginStatus().Text(L"正在连接站点…");
+    enqueue(std::move(job));
+}
+
+void MainWindow::openOffline() {
+    if (busy_) return;
+    busy_ = true;
+    showLogin(L"正在打开本机下载…");
+    Request job;
+    job.action = Action::Offline;
     enqueue(std::move(job));
 }
 
@@ -149,6 +181,7 @@ void MainWindow::showLogin(hstring const& message) {
     AccountBox().IsEnabled(!busy_);
     PasswordInput().IsEnabled(!busy_);
     SignIn().IsEnabled(!busy_);
+    OfflineButton().IsEnabled(!busy_);
     DemoButton().IsEnabled(!busy_);
     switching_ = false;
 }
@@ -162,22 +195,25 @@ void MainWindow::logout() {
     enqueue(std::move(job));
 }
 
-void MainWindow::openBrowser(bool demo) {
+void MainWindow::openBrowser(bool demo, bool offline) {
     switching_ = true;
     demo_ = demo;
+    offline_ = offline;
     if (!demo) progressTimer_.Start();
     busy_ = false;
     LoginView().Visibility(Visibility::Collapsed);
     BrowserView().Visibility(Visibility::Visible);
-    Heading().Text(demo ? L"示例书架" : L"我的书架");
+    Heading().Text(demo ? L"示例书架" : offline ? L"离线书架" : L"我的书架");
     if (demo) AccountLabel().Text(L"10 万本模拟书目 · 本地索引");
+    else if (offline) AccountLabel().Text(L"本机下载  ·  重新登录后同步进度");
     else AccountLabel().Text(AccountBox().Text() + L"  ·  " + SiteBox().Text());
     PasswordInput().Password(L"");
     AccountBox().Text(L"");
-    SignOut().Content(winrt::box_value(hstring(demo ? L"返回登录" : L"退出登录")));
-    Sections().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
-    Sections().SelectedIndex(0);
-    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : L"搜索全站书库");
+    SignOut().Content(winrt::box_value(hstring(demo || offline ? L"返回登录" : L"退出登录")));
+    Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
+    Sections().SelectedIndex(offline ? AUD_DOWNLOADS : AUD_SHELF);
+    DownloadTab().Text(L"本机下载");
+    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机下载" : L"搜索全站书库");
     SearchBox().Text(smoke_ ? L"森林" : L"");
     switching_ = false;
     request(0);
@@ -186,6 +222,8 @@ void MainWindow::openBrowser(bool demo) {
 void MainWindow::clearPage() {
     rows_.clear();
     covers_.clear();
+    subtitles_.clear();
+    EmptyPanel().Visibility(Visibility::Collapsed);
     DetailButton().Visibility(Visibility::Collapsed);
     BookList().ItemsSource(nullptr);
     Previous().IsEnabled(false);
@@ -258,7 +296,16 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (reader && !aud_reader_logout(reader)) fail();
         return result;
     }
+    if (job.action == Action::Offline || job.action == Action::Download) {
+        if (job.action == Action::Offline ? !aud_reader_offline(reader) : !aud_reader_download(reader, job.command)) fail();
+        return result;
+    }
     if (job.action == Action::Speed || job.action == Action::Sync || job.action == Action::Progress) {
+        if (job.action == Action::Progress && job.section == AUD_DOWNLOADS) {
+            Request local = job;
+            local.action = Action::Page;
+            return execute(reader, shelf, local);
+        }
         if (job.action == Action::Speed && !aud_reader_speed(reader, job.command)) fail();
         if (job.action == Action::Sync && !aud_reader_sync(reader, job.command, job.proof)) fail();
         return result;
@@ -296,14 +343,25 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     if (!result.progressText.empty()) displayProgress(result);
-    if (job.action == Action::Progress) return;
+    if (job.action == Action::Progress) {
+        if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+        displayDownload(result);
+        if (job.section == AUD_DOWNLOADS && result.rows.size() == rows_.size() && rows_.size() == subtitles_.size()) {
+            for (size_t i = 0; i < rows_.size(); ++i) {
+                if (rows_[i].id != result.rows[i].id || rows_[i].subtitle == result.rows[i].subtitle) continue;
+                rows_[i].subtitle = result.rows[i].subtitle;
+                subtitles_[i].Text(winrt::to_hstring(rows_[i].subtitle));
+            }
+        }
+        return;
+    }
     polling_ = false;
     busy_ = false;
     if (job.action == Action::Sync || job.action == Action::Speed) {
         PlaybackSpeed().IsEnabled(true);
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (!result.error.empty()) SyncText().Text(winrt::to_hstring(result.error));
-        if (siteSmoke_ && job.action == Action::Speed) {
+        if ((siteSmoke_ || offlineSmoke_) && job.action == Action::Speed) {
             if (!result.error.empty() || result.progress.speed != 150) ExitProcess(53);
             audio(Action::Play, 0, -1);
         }
@@ -314,7 +372,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         SignOut().IsEnabled(true);
         SearchBox().IsEnabled(true);
     }
-    if ((smoke_ || siteSmoke_) && !result.error.empty()) ExitProcess(10 + checkStep_);
+    if ((smoke_ || siteSmoke_ || downloadSmoke_ || offlineSmoke_) && !result.error.empty()) ExitProcess(10 + checkStep_);
     if (job.action == Action::Logout) {
         showLogin(result.error.empty() ? hstring(L"已退出登录") : winrt::to_hstring(result.error));
         if (siteSmoke_) {
@@ -328,8 +386,19 @@ void MainWindow::display(Request const& job, Result const& result) {
         showLogin(winrt::to_hstring(result.error));
         return;
     }
-    if (job.action == Action::Login) {
-        openBrowser(false);
+    if (job.action == Action::Login || job.action == Action::Offline) {
+        openBrowser(false, job.action == Action::Offline);
+        return;
+    }
+    if (job.action == Action::Download) {
+        if (job.command == 3 && result.error.empty() && download_.local) {
+            resetAlbum();
+            BrowserView().Visibility(Visibility::Visible);
+            request(index_);
+            return;
+        }
+        displayDownload(result);
+        if (!result.error.empty()) DownloadInfo().Text(winrt::to_hstring(result.error));
         return;
     }
     if (job.action == Action::Detail) {
@@ -345,11 +414,13 @@ void MainWindow::display(Request const& job, Result const& result) {
         resetAlbum();
         BrowserView().Visibility(Visibility::Visible);
         if (siteSmoke_) logout();
+        else if (offlineSmoke_) Close();
         else if (!result.error.empty()) Status().Text(winrt::to_hstring(result.error));
         else request(index_);
         return;
     }
     if (job.action == Action::Play || job.action == Action::Control || job.action == Action::Poll) {
+        displayDownload(result);
         if (!result.error.empty()) {
             timer_.Stop();
             renderStatus({});
@@ -357,7 +428,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             return;
         }
         renderStatus(result.audio);
-        if (siteSmoke_) checkPlayer(result.audio);
+        if (siteSmoke_ || offlineSmoke_) checkPlayer(result.audio);
         return;
     }
     ReloadButton().IsEnabled(true);
@@ -367,12 +438,18 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     rows_ = result.rows;
     index_ = job.index;
+    if (job.section == AUD_DOWNLOADS && rows_.empty() && index_ > 0) { request(index_ - 1); return; }
+    displayDownload(result);
     addRows();
     Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
     if (rows_.empty()) {
-        Status().Text(!demo_ && job.section == AUD_SHELF ? L"暂无收藏，去书库找本书吧" :
-                      !demo_ && job.section == AUD_LISTENING ? L"暂无在听记录" : L"未找到符合条件的书目");
+        EmptyPanel().Visibility(Visibility::Visible);
+        EmptyText().Text(!demo_ && job.section == AUD_SHELF ? L"还没有收藏，去书库找本书吧" :
+                         !demo_ && job.section == AUD_LISTENING ? L"暂无在听记录" :
+                         job.section == AUD_DOWNLOADS && job.query.empty() ?
+                         L"暂无本机下载\n登录后在专辑详情中选择「下载专辑」" : L"未找到符合条件的书目");
+        Status().Text(L"共 0 本");
     } else {
         Status().Text(L"第 " + std::to_wstring(index_ + 1) + L" 页 · 本页 " +
                       std::to_wstring(rows_.size()) + L" 本");
@@ -383,6 +460,15 @@ void MainWindow::display(Request const& job, Result const& result) {
         Close();
     } else if (siteSmoke_) {
         checkOnline();
+    } else if (downloadSmoke_ || offlineSmoke_) {
+        if (downloadSmoke_ && job.section == AUD_SHELF) Sections().SelectedIndex(AUD_CATALOG);
+        else {
+            if (rows_.size() != 1 || rows_[0].id != "10000000-0000-4000-8000-000000000043" ||
+                (offlineSmoke_ && (job.section != AUD_DOWNLOADS || rows_[0].subtitle.find("已下载") == std::string::npos)))
+                ExitProcess(60);
+            BookList().SelectedIndex(0);
+            openAlbum();
+        }
     }
 }
 

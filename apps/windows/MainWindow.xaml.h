@@ -6,7 +6,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
-    enum class Action { Login, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back, Progress, Speed, Sync };
+    enum class Action { Login, Offline, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back,
+                        Progress, Speed, Sync, Download };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -42,6 +43,8 @@ private:
         std::vector<uint8_t> png;
         AudStatus audio{};
         AudProgress progress{};
+        AudDownload download{};
+        std::string downloadText;
         std::string progressText;
         std::vector<Row> rows;
         std::string error;
@@ -53,9 +56,10 @@ private:
     static Result execute(AudReader* reader, AudShelf* shelf, Request& job);
     void enqueue(Request job);
     void login();
+    void openOffline();
     void logout();
     void showLogin(hstring const& message);
-    void openBrowser(bool demo);
+    void openBrowser(bool demo, bool offline = false);
     void request(uint32_t index, bool editing = false);
     void clearPage();
     void selectionChanged();
@@ -65,6 +69,10 @@ private:
     void setupPlayback();
     void changeProgress(Action action, int32_t choice = 0);
     void displayProgress(Result const& result);
+    void displayDownload(Result const& result);
+    void download(int32_t command);
+    bool playable() const;
+    AudDownload download_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer progressTimer_{nullptr};
     bool selectingSpeed_{};
     uint64_t conflictToken_{};
@@ -81,6 +89,7 @@ private:
     void loadCover(uint32_t row, uint64_t serial);
     static Result media(AudReader* reader, Request const& job);
     std::vector<Microsoft::UI::Xaml::Controls::Image> covers_;
+    std::vector<Microsoft::UI::Xaml::Controls::TextBlock> subtitles_;
     std::deque<Request> coversPending_;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer scrub_{nullptr};
@@ -95,6 +104,9 @@ private:
     uint64_t serial_{};
     uint32_t index_{};
     bool demo_{};
+    bool offline_{};
+    bool downloadSmoke_{};
+    bool offlineSmoke_{};
     bool switching_{};
     bool busy_{};
     bool smoke_{};

@@ -19,6 +19,7 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo build --locked -p audnext-desktop
       - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
+      - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
   macos:
     runs-on: macos-15
     timeout-minutes: 15
@@ -30,6 +31,7 @@ jobs:
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
+      - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
       - run: ditto -c -k --keepParent build/macos/Audnext.app build/macos/Audnext-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -44,6 +46,7 @@ jobs:
       - uses: microsoft/setup-msbuild@v3
       - run: ./apps/windows/build.ps1 -Smoke
       - run: python tests/site_smoke.py build/windows/Audnext.exe
+      - run: python tests/site_smoke.py build/windows/Audnext.exe --downloads
       - run: cargo test --locked --release -p audnext-desktop --lib audio::output::tests -- --nocapture
       - run: cargo run --locked --release -p audnext-desktop --example shelf_bench
       - uses: actions/upload-artifact@v4

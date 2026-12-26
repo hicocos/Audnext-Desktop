@@ -1,0 +1,216 @@
+//! Device-scoped offline grants and strictly validated, resumable transfers.
+use super::{
+    INVALID_RESPONSE, NEED_LOGIN, NETWORK, Result, Session, StatusCode, bytes,
+    media::{Album, Layout},
+    sync,
+};
+use cookie::time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use reqwest::{
+    Method,
+    header::{CONTENT_RANGE, ETAG, IF_RANGE, RANGE},
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, time::Duration};
+use uuid::Uuid;
+
+pub const DENIED: &str = "该站点或账号未授权下载此专辑";
+pub const EXPIRED: &str = "离线许可已过期，请联网更新";
+pub const CHANGED: &str = "音频版本或文件已变化，请移除旧副本后重新下载";
+pub const INVALID: &str = "下载清单不完整或资源信息无效";
+pub const BLOCK: u64 = 512 * 1024;
+
+pub fn denied(reason: &str) -> bool {
+    matches!(
+        reason,
+        DENIED
+            | NEED_LOGIN
+            | sync::MISSING
+            | "站点拒绝访问"
+            | "站点未开放此登录方式的播放权限"
+            | "账号服务期已满"
+            | "下载文件已失效"
+    )
+}
+pub fn unavailable(reason: &str) -> bool {
+    reason == NETWORK || reason == "站点暂时不可用，请稍后重试"
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Manifest {
+    pub item_id: Uuid,
+    pub media_version_id: Uuid,
+    pub timeline: Layout,
+    pub offline_valid_until: String,
+    pub files: Vec<Entry>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Entry {
+    pub resource_id: Uuid,
+    pub track_ids: Vec<Uuid>,
+    pub url: String,
+    pub content_type: String,
+    pub length_bytes: u64,
+    pub etag: String,
+    pub sha256: String,
+}
+
+fn hex(tag: &str) -> bool {
+    tag.len() == 64
+        && tag
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+impl Entry {
+    fn path(&self, version: Uuid) -> Result<String> {
+        let path = format!("media/{version}/downloads/{}", self.resource_id);
+        if self.url.strip_prefix("/api/v1/") != Some(path.as_str())
+            || self.resource_id.is_nil()
+            || !hex(&self.sha256)
+            || !(1..=9_007_199_254_740_991).contains(&self.length_bytes)
+            || !self
+                .etag
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .is_some_and(hex)
+        {
+            return Err(INVALID);
+        }
+        Ok(path)
+    }
+}
+
+impl Manifest {
+    pub fn validate(&self, item: Uuid, expected: &Layout) -> Result<u64> {
+        if self.item_id != item
+            || item.is_nil()
+            || self.media_version_id != expected.media_version_id
+            || self.media_version_id.is_nil()
+            || self.timeline != *expected
+            || self.files.is_empty()
+            || self.files.len() != expected.tracks.len()
+        {
+            return Err(INVALID);
+        }
+        let mut unique = HashSet::new();
+        let mut total = 0u64;
+        for (entry, track) in self.files.iter().zip(&expected.tracks) {
+            entry.path(self.media_version_id)?;
+            if !unique.insert(entry.resource_id)
+                || entry.track_ids != [track.track_id]
+                || track.track_id.is_nil()
+            {
+                return Err(INVALID);
+            }
+            total = total
+                .checked_add(entry.length_bytes)
+                .filter(|n| *n <= i64::MAX as u64)
+                .ok_or(INVALID)?;
+        }
+        Ok(total)
+    }
+    pub fn expires(&self, checked: i64) -> Result<i64> {
+        let until = OffsetDateTime::parse(&self.offline_valid_until, &Rfc3339)
+            .map_err(|_| INVALID)?
+            .unix_timestamp();
+        if until <= checked {
+            return Err(EXPIRED);
+        }
+        Ok(until.min(checked.saturating_add(30 * 86400)))
+    }
+    pub fn compatible(&self, other: &Self) -> bool {
+        self.item_id == other.item_id
+            && self.media_version_id == other.media_version_id
+            && self.timeline == other.timeline
+            && self.files.len() == other.files.len()
+            && self.files.iter().zip(&other.files).all(|(a, b)| {
+                a.resource_id == b.resource_id
+                    && a.track_ids == b.track_ids
+                    && a.length_bytes == b.length_bytes
+                    && a.sha256 == b.sha256
+                    && a.url == b.url
+                    && a.content_type == b.content_type
+            })
+    }
+}
+
+impl Session {
+    pub fn download_allowed(&self, book: &Album) -> bool {
+        self.download_channel()
+            && book.permissions.play
+            && book.permissions.download
+            && book.availability == "available"
+            && book.media_version_id.is_some()
+            && book.timeline.is_some()
+    }
+    pub async fn download_manifest(&mut self, item: Uuid, version: Uuid) -> Result<Manifest> {
+        if !self.download_channel() {
+            return Err(DENIED);
+        }
+        let path = format!("items/{item}/media-versions/{version}/download");
+        let response = self
+            .authorized(Method::GET, &path, StatusCode::OK, |r| {
+                r.timeout(Duration::from_secs(8))
+            })
+            .await?;
+        super::read(response).await
+    }
+    pub async fn download_chunk(
+        &mut self,
+        version: Uuid,
+        file: &Entry,
+        offset: u64,
+    ) -> Result<Vec<u8>> {
+        if !self.download_channel() {
+            return Err(DENIED);
+        }
+        let path = file.path(version)?;
+        if offset >= file.length_bytes {
+            return Err(INVALID);
+        }
+        let end = (offset + BLOCK).min(file.length_bytes) - 1;
+        let range = format!("bytes={offset}-{end}");
+        let response = self
+            .authorized(Method::GET, &path, StatusCode::PARTIAL_CONTENT, |r| {
+                r.header(RANGE, &range)
+                    .header(IF_RANGE, &file.etag)
+                    .header("Accept-Encoding", "identity")
+                    .timeout(Duration::from_secs(12))
+            })
+            .await?;
+        let len = end - offset + 1;
+        if response.headers().get(ETAG).and_then(|v| v.to_str().ok()) != Some(&file.etag) {
+            return Err(CHANGED);
+        }
+        if response.status() == StatusCode::PARTIAL_CONTENT {
+            let expected = format!("bytes {offset}-{end}/{}", file.length_bytes);
+            if response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                != Some(expected.as_str())
+            {
+                return Err(CHANGED);
+            }
+        } else if offset != 0 || len != file.length_bytes {
+            // An If-Range miss is a full representation, never an append.
+            return Err(CHANGED);
+        }
+        let data = bytes(response, len as usize).await?;
+        if data.len() as u64 != len {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(data)
+    }
+    pub async fn release_download(&mut self, version: Uuid) -> Result<()> {
+        self.authorized(
+            Method::DELETE,
+            &format!("me/downloads/{version}"),
+            StatusCode::NO_CONTENT,
+            |r| r.timeout(Duration::from_secs(4)),
+        )
+        .await?;
+        Ok(())
+    }
+}

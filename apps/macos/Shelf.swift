@@ -53,6 +53,25 @@ actor Shelf {
         if aud_reader_logout(client) == 0 { throw failure() }
     }
 
+    func disconnect() {
+        aud_reader_free(reader)
+        reader = nil
+    }
+
+    func openOffline() throws {
+        if reader == nil { reader = aud_reader_new() }
+        guard let reader, aud_reader_offline(reader) == 1 else { throw failure() }
+    }
+
+    func download(_ action: Int32 = 0) throws -> DownloadSnapshot {
+        if action != 0 && aud_reader_download(reader, action) == 0 { throw failure() }
+        let value = aud_reader_download_state(reader)
+        guard value.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
+        return DownloadSnapshot(state: value.state, allowed: value.allowed != 0, local: value.local != 0,
+            pending: value.pending, bytes: value.bytes, total: value.total,
+            text: String(cString: aud_reader_download_text(reader)))
+    }
+
     func favorite(_ id: String, enabled: Bool) throws {
         guard aud_reader_favorite(reader, id, enabled ? 1 : 0) == 1 else { throw failure() }
     }
@@ -115,6 +134,17 @@ struct Chapter: Sendable {
     let offset: Int64
 }
 
+struct DownloadSnapshot: Sendable {
+    let state: Int32
+    let allowed: Bool
+    let local: Bool
+    let pending: UInt32
+    let bytes: Int64
+    let total: Int64
+    let text: String
+    var busy: Bool { state == 1 || state == 2 }
+}
+
 struct Album: Sendable {
     let title: String
     let credits: String
@@ -123,6 +153,7 @@ struct Album: Sendable {
     let chapters: [Chapter]
     let duration: Int64
     let artwork: Data?
+    let download: DownloadSnapshot
 }
 
 extension Shelf {
@@ -152,7 +183,8 @@ extension Shelf {
                      credits: String(cString: aud_album_text(a, 1)),
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),
-                     chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_cover(a)))
+                     chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_cover(a)),
+                     download: try download())
     }
 
     func play(_ at: Int64, probe: Bool) throws {

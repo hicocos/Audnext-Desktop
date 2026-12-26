@@ -64,6 +64,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <Manifest Include="app.manifest" />
+    <ResourceCompile Include="Audnext.rc" />
     <Midl Include="MainWindow.idl" />
     <ApplicationDefinition Include="App.xaml" />
     <Page Include="MainWindow.xaml" />
@@ -92,6 +93,7 @@
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="CopyRustCore" AfterTargets="Build">
+    <Copy SourceFiles="$(Repo)apps\assets\Audnext.png" DestinationFolder="$(OutDir)" />
     <Copy SourceFiles="$(Repo)target\release\audnext_desktop.dll" DestinationFolder="$(OutDir)" />
   </Target>
 </Project>

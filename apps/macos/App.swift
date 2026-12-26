@@ -38,8 +38,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private var books: [Book] = []
     private var pageIndex: UInt32 = 0
     private var demo = false
+    private var offline = false
+    private var transfers: Task<Void, Never>?
     private var transitioning = false
     private let verifySite = CommandLine.arguments.contains("--site-smoke")
+    private let verifyDownload = CommandLine.arguments.contains("--download-smoke")
+    private let verifyOffline = CommandLine.arguments.contains("--offline-smoke")
     private var checkStep = 0
 
     private var panel: AlbumPanel?
@@ -53,17 +57,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private let user = NSTextField()
     private let password = NSSecureTextField()
     private let notice = NSTextField(wrappingLabelWithString: "")
-    private lazy var signIn = NSButton(title: "登录", target: self, action: #selector(login))
-    private lazy var sample = NSButton(title: "打开示例书架", target: self, action: #selector(openDemo))
+    private lazy var signIn = NSButton(title: "登录站点", target: self, action: #selector(login))
+    private lazy var local = NSButton(title: "离线书架", target: self, action: #selector(openOffline))
+    private lazy var sample = NSButton(title: "浏览示例书架", target: self, action: #selector(openDemo))
     private let heading = NSTextField(labelWithString: "")
     private let identity = NSTextField(labelWithString: "")
-    private lazy var sections = NSSegmentedControl(labels: ["收藏", "在听", "书库"],
+    private let empty = NSTextField(wrappingLabelWithString: "")
+    private lazy var sections = NSSegmentedControl(labels: ["收藏", "在听", "书库", "本机下载"],
         trackingMode: .selectOne, target: self, action: #selector(changeSection))
     private lazy var exitButton = NSButton(title: "退出登录", target: self, action: #selector(logout))
     private lazy var favorite = NSButton(title: "加入收藏", target: self, action: #selector(setFavorite))
 
     private let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+        contentRect: NSRect(x: 0, y: 0, width: 960, height: 700),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
         backing: .buffered, defer: false)
     private let search = NSSearchField()
@@ -83,13 +89,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if verifyUI || verifySite {
+        if verifyUI || verifySite || verifyOffline || verifyDownload {
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { exit(EXIT_FAILURE) }
         }
         installMenu()
         window.title = "Audnext"
         window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 690, height: 470)
+        window.contentMinSize = NSSize(width: 740, height: 540)
         window.center()
         guard let content = window.contentView else { return }
         for view in [loginView, browser] {
@@ -109,7 +115,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         mark("main_to_window")
-        if verifySite {
+        if verifyOffline {
+            local.performClick(nil)
+        } else if verifySite || verifyDownload {
             guard let raw = ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"],
                   let port = UInt16(raw), port > 0 else { exit(EXIT_FAILURE) }
             site.stringValue = "https://127.0.0.1:\(port)"
@@ -123,9 +131,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         request?.cancel()
+        transfers?.cancel()
+        syncButton.reset()
+        cancelImages()
+        panel?.cancelTasks()
         guard panel != nil || transitioning || (!browser.isHidden && !demo) else { return .terminateNow }
         Task {
-            try? await shelf.logout()
+            await shelf.disconnect()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -152,40 +164,76 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     private func layoutLogin() {
-        let title = NSTextField(labelWithString: "登录 Audnext")
-        title.font = .systemFont(ofSize: 26, weight: .bold)
-        let caption = NSTextField(labelWithString: "连接你的站点，查看收藏和在听的有声书。")
+        let logo = NSImageView()
+        if let url = Bundle.main.url(forResource: "Audnext", withExtension: "png") {
+            logo.image = NSImage(contentsOf: url)
+        }
+        logo.imageScaling = .scaleProportionallyUpOrDown
+        logo.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        logo.heightAnchor.constraint(equalToConstant: 64).isActive = true
+        let title = NSTextField(labelWithString: "Audnext")
+        title.font = .systemFont(ofSize: 30, weight: .bold)
+        let caption = NSTextField(labelWithString: "登录同步收听进度，或打开本机下载。")
         caption.textColor = .secondaryLabelColor
+        let brand = NSStackView(views: [title, caption])
+        brand.orientation = .vertical
+        brand.spacing = 4
+        brand.alignment = .leading
+        let header = NSStackView(views: [logo, brand])
+        header.spacing = 16
         let form = NSStackView()
         form.orientation = .vertical
         form.alignment = .leading
         form.spacing = 8
-        form.addArrangedSubview(title)
-        form.addArrangedSubview(caption)
-        form.setCustomSpacing(22, after: caption)
+        form.addArrangedSubview(header)
+        form.setCustomSpacing(24, after: header)
         for (field, label, hint) in [(site, "站点地址", "https://books.example.org"),
                                      (user, "账号", "输入用户名"), (password, "密码", "输入密码")] {
             field.placeholderString = hint
             field.controlSize = .large
             field.setAccessibilityLabel(label)
-            form.addArrangedSubview(NSTextField(labelWithString: label))
+            let labelView = NSTextField(labelWithString: label)
+            labelView.font = .systemFont(ofSize: 13, weight: .medium)
+            form.addArrangedSubview(labelView)
             form.addArrangedSubview(field)
             field.widthAnchor.constraint(equalToConstant: 360).isActive = true
             form.setCustomSpacing(14, after: field)
         }
         signIn.keyEquivalent = "\r"
         signIn.controlSize = .large
-        sample.controlSize = .large
-        let actions = NSStackView(views: [signIn, sample])
+        local.controlSize = .large
+        local.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+        local.imagePosition = .imageLeading
+        local.toolTip = "打开上次登录账号已下载的专辑，无需连接站点"
+        let actions = NSStackView(views: [signIn, local])
         actions.distribution = .fillEqually
+        actions.spacing = 10
         actions.widthAnchor.constraint(equalToConstant: 360).isActive = true
         form.addArrangedSubview(actions)
         notice.textColor = .secondaryLabelColor
+        notice.alignment = .center
+        notice.font = .systemFont(ofSize: 12)
         form.addArrangedSubview(notice)
         notice.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        sample.isBordered = false
+        sample.contentTintColor = .controlAccentColor
+        sample.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        form.addArrangedSubview(sample)
+        let card = NSBox()
+        card.boxType = .custom
+        card.cornerRadius = 20
+        card.borderColor = .separatorColor
+        card.borderWidth = 1
+        card.fillColor = .controlBackgroundColor
+        card.translatesAutoresizingMaskIntoConstraints = false
+        loginView.addSubview(card)
         form.translatesAutoresizingMaskIntoConstraints = false
         loginView.addSubview(form)
         NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: form.leadingAnchor, constant: -32),
+            card.trailingAnchor.constraint(equalTo: form.trailingAnchor, constant: 32),
+            card.topAnchor.constraint(equalTo: form.topAnchor, constant: -26),
+            card.bottomAnchor.constraint(equalTo: form.bottomAnchor, constant: 20),
             form.centerXAnchor.constraint(equalTo: loginView.centerXAnchor),
             form.centerYAnchor.constraint(equalTo: loginView.centerYAnchor)
         ])
@@ -198,11 +246,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         identity.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         search.delegate = self
         search.controlSize = .large
+        sections.controlSize = .large
+        sections.segmentDistribution = .fillProportionally
+        empty.isHidden = true
+        empty.textColor = .secondaryLabelColor
+        empty.alignment = .center
+        empty.font = .systemFont(ofSize: 15, weight: .medium)
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         table.style = .inset
-        table.rowHeight = 56
+        table.rowHeight = 66
         table.target = self
         table.doubleAction = #selector(openAlbum)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
@@ -221,7 +275,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
-        let views: [NSView] = [heading, identity, sections, search, syncButton, exitButton, scroll, status, buttons]
+        let views: [NSView] = [heading, identity, sections, search, syncButton, exitButton, scroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -238,6 +292,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             exitButton.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
             sections.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             sections.centerYAnchor.constraint(equalTo: search.centerYAnchor),
+            sections.widthAnchor.constraint(equalToConstant: 350),
             search.trailingAnchor.constraint(equalTo: exitButton.trailingAnchor),
             search.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 20),
             search.widthAnchor.constraint(equalToConstant: 270),
@@ -245,6 +300,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             scroll.trailingAnchor.constraint(equalTo: browser.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14),
             scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -14),
+            empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            empty.widthAnchor.constraint(equalToConstant: 400),
             buttons.trailingAnchor.constraint(equalTo: search.trailingAnchor),
             buttons.bottomAnchor.constraint(equalTo: browser.bottomAnchor, constant: -14),
             status.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
@@ -255,10 +313,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     private func busyLogin(_ value: Bool) {
         transitioning = value
-        for control: NSControl in [signIn, sample, site, user, password] { control.isEnabled = !value }
+        for control: NSControl in [signIn, local, sample, site, user, password] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
+        transfers?.cancel()
         syncButton.reset()
         cancelImages()
         panel?.removeFromSuperview()
@@ -273,7 +332,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         search.stringValue = ""
         status.stringValue = ""
         notice.textColor = message.isEmpty ? .secondaryLabelColor : .systemRed
-        notice.stringValue = message.isEmpty ? "登录仅在本次使用期间有效，密码不会保存。" : message
+        notice.stringValue = message.isEmpty ? "不保存密码。退出账号后需重新登录才能离线收听。" : message
         window.makeFirstResponder(site.stringValue.isEmpty ? site : user)
     }
 
@@ -296,7 +355,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 try Task.checkCancellation()
                 openBrowser(demo: false, label: "\(username)  ·  \(address)")
             } catch {
-                if verifySite { exit(EXIT_FAILURE) }
+                if verifySite || verifyDownload { exit(EXIT_FAILURE) }
                 showLogin((error as? ShelfError)?.message ?? "登录失败")
             }
         }
@@ -307,23 +366,43 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         openBrowser(demo: true, label: "10 万本模拟书目 · 本地索引")
     }
 
-    private func openBrowser(demo: Bool, label: String) {
+    @objc private func openOffline() {
+        guard !transitioning else { return }
+        busyLogin(true)
+        password.stringValue = ""
+        notice.textColor = .secondaryLabelColor
+        notice.stringValue = "正在打开本机下载…"
+        request = Task {
+            do {
+                try await shelf.openOffline()
+                try Task.checkCancellation()
+                openBrowser(demo: false, label: "本机下载  ·  重新登录后同步进度", offline: true)
+            } catch {
+                if verifyOffline { exit(EXIT_FAILURE) }
+                showLogin((error as? ShelfError)?.message ?? "无法打开离线书架")
+            }
+        }
+    }
+
+    private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
         self.demo = demo
-        syncButton.isHidden = demo
-        if !demo { syncButton.monitor() }
+        self.offline = offline
+        syncButton.isHidden = demo || offline
+        if !demo && !offline { syncButton.monitor() }
         transitioning = false
         password.stringValue = ""
         user.stringValue = ""
         loginView.isHidden = true
         browser.isHidden = false
-        heading.stringValue = demo ? "示例书架" : "我的书架"
+        heading.stringValue = demo ? "示例书架" : (offline ? "离线书架" : "我的书架")
         identity.stringValue = label
-        exitButton.title = demo ? "返回登录" : "退出登录"
+        exitButton.title = demo || offline ? "返回登录" : "退出登录"
         exitButton.isEnabled = true
         table.tableColumns.first?.isHidden = demo
-        sections.isHidden = demo
-        sections.selectedSegment = 0
-        search.placeholderString = demo ? "搜索书名或作者" : "搜索全站书库"
+        sections.isHidden = demo || offline
+        sections.selectedSegment = offline ? 3 : 0
+        sections.setLabel("本机下载", forSegment: 3)
+        search.placeholderString = demo ? "搜索书名或作者" : (offline ? "搜索本机下载" : "搜索全站书库")
         search.stringValue = ""
         search.isEnabled = true
         sections.isEnabled = true
@@ -362,12 +441,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     @objc private func reload() { load(0) }
     @objc private func changeSection() {
         search.stringValue = ""
+        search.placeholderString = sections.selectedSegment == 3 ? "搜索本机下载" : "搜索全站书库"
         load(0)
     }
 
     func controlTextDidChange(_ notification: Notification) {
         guard !browser.isHidden, !transitioning else { return }
-        if !demo { sections.selectedSegment = 2 }
+        if !demo && sections.selectedSegment != 3 { sections.selectedSegment = 2 }
         load(0, editing: true)
     }
 
@@ -382,6 +462,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         guard !demo, !transitioning, panel == nil, books.indices.contains(row) else { return }
         let id = books[row].id
         transitioning = true
+        transfers?.cancel()
         syncButton.reset()
         cancelImages()
         status.stringValue = "正在读取专辑…"
@@ -393,7 +474,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 let album = try await shelf.album(id)
                 try Task.checkCancellation()
                 guard let root = window.contentView else { return }
-                let view = AlbumPanel(shelf: shelf, album: album, verify: verifySite) { [weak self] error in
+                let view = AlbumPanel(shelf: shelf, album: album, offline: offline,
+                                      verify: verifySite || verifyOffline) { [weak self] error in
                     self?.returnToShelf(error)
                 }
                 panel = view
@@ -402,7 +484,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 view.autoresizingMask = [.width, .height]
                 root.addSubview(view)
                 window.makeFirstResponder(view)
-                if verifySite { view.checkPlayer() }
+                if verifyDownload { view.checkDownload() }
+                if verifySite || verifyOffline { view.checkPlayer() }
             } catch {
                 if !Task.isCancelled { returnToShelf(error) }
             }
@@ -410,6 +493,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     private func returnToShelf(_ error: Error?) {
+        panel?.cancelTasks()
         panel?.removeFromSuperview()
         panel = nil
         browser.isHidden = false
@@ -419,10 +503,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         }
         if let error { handleError(error) }
         else if verifySite { logout() }
-        else { syncButton.monitor(); load(pageIndex) }
+        else if verifyOffline { NSApp.terminate(nil) }
+        else {
+            if !offline { syncButton.monitor() }
+            load(pageIndex)
+        }
     }
 
     private func lockPage() {
+        transfers?.cancel()
+        empty.isHidden = true
         cancelImages()
         details.isHidden = true
         back.isEnabled = false
@@ -435,7 +525,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     private func handleError(_ error: Error) {
-        if verifySite || verifyUI { exit(EXIT_FAILURE) }
+        if verifySite || verifyUI || verifyDownload || verifyOffline { exit(EXIT_FAILURE) }
         let message = (error as? ShelfError)?.message ?? "读取失败，请刷新重试"
         if (error as? ShelfError)?.signedOut == true {
             showLogin(message)
@@ -484,16 +574,21 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 if editing { try await Task.sleep(nanoseconds: demo ? 80_000_000 : 300_000_000) }
                 let page = try await shelf.page(query, index: index, section: section)
                 try Task.checkCancellation()
+                if section == 3 && page.books.isEmpty && index > 0 { load(index - 1); return }
                 pageIndex = index
                 books = page.books
+                table.tableColumns[2].title = section == 3 ? "下载状态与作者" : "作者与收听信息"
                 table.reloadData()
                 if !books.isEmpty { table.scrollRowToVisible(0) }
                 back.isEnabled = index > 0
                 forward.isEnabled = page.hasNext
                 retry.isEnabled = true
                 if books.isEmpty {
-                    status.stringValue = section == 0 ? "暂无收藏，去书库找本书吧" :
-                        (section == 1 ? "暂无在听记录" : "未找到符合条件的书目")
+                    empty.stringValue = section == 0 ? "还没有收藏，去书库找本书吧" :
+                        (section == 1 ? "暂无在听记录" : (section == 3 && query.isEmpty ?
+                         "暂无本机下载\n登录后在专辑详情中选择「下载专辑」" : "未找到符合条件的书目"))
+                    empty.isHidden = false
+                    status.stringValue = "共 0 本"
                 } else {
                     status.stringValue = "第 \(index + 1) 页 · 本页 \(books.count) 本"
                 }
@@ -503,6 +598,46 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 }
                 if verifyUI { checkDemo(query) }
                 if verifySite { checkOnline() }
+                if verifyDownload || verifyOffline {
+                    if verifyDownload && section == 0 {
+                        sections.selectedSegment = 2
+                        changeSection()
+                    } else {
+                        guard books.count == 1, books[0].id == "10000000-0000-4000-8000-000000000043",
+                              !verifyOffline || (section == 3 && books[0].subtitle.contains("已下载"))
+                        else { exit(EXIT_FAILURE) }
+                        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+                        openAlbum()
+                    }
+                } else if !demo && !offline && !verifySite {
+                    monitorDownloads(section == 3, query: query, index: index)
+                }
+            } catch {
+                if !Task.isCancelled { handleError(error) }
+            }
+        }
+    }
+
+    // Only refresh subtitles while a transfer is active. Keep the user's
+    // selection, scroll position and thumbnails across progress changes.
+    private func monitorDownloads(_ local: Bool, query: String, index: UInt32) {
+        transfers = Task {
+            do {
+                repeat {
+                    let value = try await shelf.download()
+                    try Task.checkCancellation()
+                    let count = value.pending
+                    sections.setLabel(count > 0 ? "本机下载 (\(count))" : "本机下载", forSegment: 3)
+                    if local {
+                        let page = try await shelf.page(query, index: index, section: 3)
+                        try Task.checkCancellation()
+                        guard page.books.map(\.id) == books.map(\.id) else { return }
+                        books = page.books
+                        table.reloadData(forRowIndexes: IndexSet(integersIn: books.indices), columnIndexes: IndexSet(integer: 2))
+                    }
+                    if count == 0 { return }
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                } while !Task.isCancelled
             } catch {
                 if !Task.isCancelled { handleError(error) }
             }

@@ -54,16 +54,17 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
 void MainWindow::addRows() {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     covers_.clear();
+    subtitles_.clear();
     for (uint32_t i = 0; i < rows_.size(); ++i) {
         const auto& row = rows_[i];
         StackPanel line;
         line.Orientation(Orientation::Horizontal);
         line.Spacing(14);
-        line.Padding({4, 6, 4, 6});
+        line.Padding({6, 8, 6, 8});
         if (!demo_) {
             Image cover;
-            cover.Width(45);
-            cover.Height(56);
+            cover.Width(54);
+            cover.Height(64);
             cover.Loaded([weak = get_weak(), serial = serial_, i](auto&&, auto&&) {
                 if (auto window = weak.get()) window->loadCover(i, serial);
             });
@@ -75,10 +76,11 @@ void MainWindow::addRows() {
         text.VerticalAlignment(Microsoft::UI::Xaml::VerticalAlignment::Center);
         TextBlock title, subtitle;
         title.Text(winrt::to_hstring(row.title));
-        title.FontSize(15);
+        title.FontSize(16);
         subtitle.Text(winrt::to_hstring(row.subtitle));
-        subtitle.FontSize(12);
+        subtitle.FontSize(13);
         subtitle.Opacity(0.72);
+        subtitles_.push_back(subtitle);
         text.Children().Append(title);
         text.Children().Append(subtitle);
         line.Children().Append(text);
@@ -134,6 +136,12 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
     job.command = choice;
     job.proof = conflictToken_;
     if (action == Action::Progress) {
+        if (BrowserView().Visibility() == Visibility::Visible &&
+            Sections().SelectedIndex() == AUD_DOWNLOADS && download_.pending > 0 && ReloadButton().IsEnabled()) {
+            job.section = AUD_DOWNLOADS;
+            job.query = winrt::to_string(SearchBox().Text());
+            job.index = index_;
+        }
         std::lock_guard lock{mutex_};
         if (pending_ || polling_) return;
         job.serial = serial_;
@@ -151,7 +159,7 @@ void MainWindow::displayProgress(Result const& result) {
     selectingSpeed_ = true;
     PlaybackSpeed().SelectedIndex(static_cast<int32_t>((info.speed - 50) / 25));
     selectingSpeed_ = false;
-    SyncPanel().Visibility(Visibility::Visible);
+    SyncPanel().Visibility(offline_ || info.state == 0 ? Visibility::Collapsed : Visibility::Visible);
     bool conflict = info.state == 3;
     conflictToken_ = info.token;
     UseLocal().Visibility(conflict ? Visibility::Visible : Visibility::Collapsed);
@@ -166,7 +174,59 @@ void MainWindow::displayProgress(Result const& result) {
     if (SyncText().Text() != label) SyncText().Text(label);
 }
 
+bool MainWindow::playable() const {
+    return download_.local ? download_.state == 4 : album_.restriction.empty();
+}
+
+void MainWindow::download(int32_t command) {
+    if (busy_ || AlbumView().Visibility() != Visibility::Visible) return;
+    if (command == 3 && audio_.state >= 1 && audio_.state <= 3) return;
+    Request job;
+    job.action = Action::Download;
+    job.command = command;
+    busy_ = true;
+    DownloadButton().IsEnabled(false);
+    RemoveButton().IsEnabled(false);
+    enqueue(std::move(job));
+}
+
+void MainWindow::displayDownload(Result const& result) {
+    auto previous = download_.state;
+    download_ = result.download;
+    auto info = download_;
+    DownloadTab().Text(info.pending ? L"本机下载 (" + std::to_wstring(info.pending) + L")" : std::wstring(L"本机下载"));
+    if (AlbumView().Visibility() != Visibility::Visible) return;
+    bool transferring = info.state == 1 || info.state == 2;
+    bool active = audio_.state >= 1 && audio_.state <= 3;
+    auto text = info.state == 0 ?
+        hstring(info.allowed ? L"下载后可从离线书架收听" : L"此专辑暂不可下载") : winrt::to_hstring(result.downloadText);
+    if (info.local) text = hstring(offline_ ? L"离线收听  ·  " : L"本机副本  ·  ") + text;
+    if (text != DownloadInfo().Text()) DownloadInfo().Text(text);
+    TransferBar().Visibility((transferring || info.state == 3) && info.total > 0 ? Visibility::Visible : Visibility::Collapsed);
+    TransferBar().Value(info.total > 0 ? static_cast<double>(info.bytes) / info.total : 0.0);
+    DownloadButton().Visibility(info.allowed && info.state != 4 ? Visibility::Visible : Visibility::Collapsed);
+    DownloadButton().IsEnabled(true);
+    RemoveButton().Visibility(info.state > 0 && !transferring ? Visibility::Visible : Visibility::Collapsed);
+    RemoveButton().IsEnabled(!active);
+    DownloadGlyph().Glyph(transferring ? L"\xE769" : L"\xE896");
+    DownloadLabel().Text(transferring ? L"暂停下载" : info.state == 3 ? L"继续下载" :
+                         info.state == 5 ? L"重试下载" : info.state >= 6 ? L"更新许可" : L"下载专辑");
+    if (info.local && previous != info.state) renderStatus(audio_);
+    if (downloadSmoke_ && info.state >= 3) {
+        if (info.state != 4 || info.total == 0 || info.total != info.bytes) ExitProcess(61);
+        Close();
+    }
+}
+
 void MainWindow::setupPlayback() {
+    DownloadButton().Click([this](auto&&, auto&&) {
+        download(download_.state == 1 || download_.state == 2 ? 2 : 1);
+    });
+    CancelRemove().Click([this](auto&&, auto&&) { RemoveFlyout().Hide(); });
+    ConfirmRemove().Click([this](auto&&, auto&&) {
+        RemoveFlyout().Hide();
+        download(3);
+    });
     progressTimer_ = BookList().DispatcherQueue().CreateTimer();
     progressTimer_.Interval(std::chrono::seconds(1));
     progressTimer_.Tick([weak = get_weak()](auto&&, auto&&) {
@@ -242,6 +302,8 @@ void MainWindow::resetAlbum() {
     Summary().Text(L"");
     Chapters().ItemsSource(nullptr);
     PlayerStatus().Text(L"");
+    DownloadInfo().Text(L"");
+    download_ = {};
     album_ = {};
     audio_ = {};
     highlighted_ = -1;
@@ -271,18 +333,23 @@ void MainWindow::displayAlbum(Result const& result) {
         chapters.Append(winrt::box_value(hstring(timestamp(chapter.offset) + L"     ") + winrt::to_hstring(chapter.name)));
     }
     Chapters().ItemsSource(chapters);
+    ChapterHeading().Text(L"目录  ·  " + std::to_wstring(chapters.Size()) + L" 章");
     moving_ = true;
     SeekBar().Maximum(static_cast<double>(album_.duration > 0 ? album_.duration : 1));
     moving_ = false;
+    displayDownload(result);
     renderStatus({});
-    if (siteSmoke_) {
+    if (downloadSmoke_) {
+        if (!download_.allowed || download_.state != 0 || DownloadButton().Visibility() != Visibility::Visible) ExitProcess(62);
+        download(1);
+    } else if (siteSmoke_ || offlineSmoke_) {
         if (chapters.Size() != 2 || result.png.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
         PlaybackSpeed().SelectedIndex(4);
     }
 }
 
 void MainWindow::jump(int64_t position) {
-    if (busy_ || !album_.restriction.empty() || album_.duration <= 0) return;
+    if (busy_ || !playable() || album_.duration <= 0) return;
     if (position < 0) position = 0;
     if (position >= album_.duration) position = album_.duration - 1;
     if (audio_.state > 0 && audio_.state < 4) audio(Action::Control, 3, position);
@@ -300,14 +367,15 @@ void MainWindow::audio(Action action, int32_t command, int64_t at) {
     job.action = action;
     job.command = command;
     job.at = at;
-    job.probe = siteSmoke_;
+    job.probe = siteSmoke_ || offlineSmoke_;
     enqueue(std::move(job));
 }
 
 void MainWindow::renderStatus(AudStatus status) {
     audio_ = status;
     bool active = status.state >= 1 && status.state <= 3;
-    bool allowed = album_.restriction.empty();
+    bool allowed = playable();
+    RemoveButton().IsEnabled(!active);
     RewindAudio().IsEnabled(active);
     ForwardAudio().IsEnabled(active);
     StopAudio().IsEnabled(active);
@@ -331,7 +399,7 @@ void MainWindow::renderStatus(AudStatus status) {
     case 4: label = L"播放结束"; break;
     default: label = L"双击章节可从指定位置播放"; break;
     }
-    if (!allowed) label = winrt::to_hstring(album_.restriction).c_str();
+    if (!allowed) label = download_.local ? L"请在下载完成且许可有效时播放" : winrt::to_hstring(album_.restriction).c_str();
     int32_t row = -1;
     for (auto const& chapter : album_.chapters) {
         if (chapter.offset > status.position) break;
