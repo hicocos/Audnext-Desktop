@@ -2,7 +2,7 @@
 
 [第一期架构、实测结果与未完成项](docs/phase-one.md)
 
-Audnext 的 Windows 与 macOS 原生桌面客户端。已经接入 HTTPS 站点登录、收藏、在听记录、书库检索和翻页。播放、下载和本机收听进度同步仍在开发计划中。
+Audnext 的 Windows 与 macOS 原生桌面客户端。支持 HTTPS 站点登录、收藏、在听记录、书库检索、专辑详情、封面和在线音频播放。
 
 ## 登录自己的站点
 
@@ -13,6 +13,15 @@ Audnext 的 Windows 与 macOS 原生桌面客户端。已经接入 HTTPS 站点�
 5. 如需离线体验，登录页的「打开示例书架」独立生成 10 万条模拟书目，不会联系站点。
 
 应用不会保存密码、会话 Cookie 或真实书目，重启后须重新登录。首次登录会在站点登记一个设备，后续在同一台电脑上按站点和账号复用设备号。退出不会释放站点设备名额。如设备被撤销，按提示再次登录。极验暂未接入，Telegram 验证请先在网页完成。
+
+## 打开专辑和播放
+
+1. 在「收藏」「在听」或「书库」双击书目，也可以选中书目后点「专辑详情」。详情页展示封面、作者、演播者、系列、纯文字简介与目录。没有章节的专辑按音轨列出各集。
+2. 点「播放」由站点决定起始位置，通常从上次确认的进度继续。双击章节或选择「播放选中章节」可定位到对应章节。暂停时选章或拖动进度条会保持暂停，按「继续」即可从新位置播放。
+3. 播放时可暂停、快退或快进 15 秒、拖动整书进度条。当前音轨或窗口结束后会继续下一段。停止、返回书架或退出时会请求关闭播放会话。
+4. 站点须开放同源播放，账号须有该专辑的播放权限，且当前媒体版本和音轨可用。缺少封面时仍可浏览和播放。请确认系统默认音频输出设备可用。
+
+本版从站点读取已确认进度，**暂不回传桌面端收听位置**。下次播放可能从其他设备上次同步的位置开始。倍速、下载与离线收听尚未接入。示例书架不含音频。
 
 ## 试用原型
 
@@ -61,12 +70,14 @@ open build/macos/Audnext.app
 
 ### 验证在线书架
 
-`tests/site_smoke.py` 需要 Python 3 和 OpenSSL。它会启动仅监听本机的临时 HTTPS 服务，仅在测试子进程内信任临时证书。窗口测试使用合成账号，检查登录、过期后续期、三个栏目、收藏、中文搜索、前后翻页和退出。Linux 可以直接验证与两端相同的 C 接口。
+`tests/site_smoke.py` 需要 Python 3 和 OpenSSL。它会启动仅监听本机的临时 HTTPS 服务，仅在测试子进程内信任临时证书。窗口测试使用合成账号、封面和短测试音，覆盖登录、续期、书架、专辑详情、播放、暂停、跳转和关闭会话。测试时用独立时钟消费解码样本，正常启动时通过系统默认音频设备出声。Linux 可以直接验证同一套 C 接口。
 
 ```sh
 cargo build --locked -p audnext-desktop
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
 ```
+
+Linux 安装 FFmpeg 后可运行 `python3 tests/media_formats.py target/debug/libaudnext_desktop.so`，额外验证 MP3、M4A/AAC、FLAC、Ogg Vorbis 和分片 MP4 HLS。FFmpeg 仅用于生成测试数据，客户端运行时无需安装。原生平台用 `cargo test --release --locked -p audnext-desktop --lib audio::output::tests -- --nocapture` 检查音频回调。没有默认输出设备时会报告跳过设备测试。
 
 ### 命令行探测
 
@@ -84,10 +95,13 @@ cargo run --locked -p audnext-site -- https://books.example.org
 | [在线书架](crates/desktop/src/reader.rs) | 串行访问站点、设备登记、服务器分页游标和当前页可操作的 UUID |
 | [示例书架](crates/desktop/src/lib.rs) | 用 SQLite FTS5 检索连续中文字符，书名和作者独立索引。演示数据 ID 连续，空查询直接按主键跳页 |
 | [include/audnext.h](include/audnext.h) | 原生界面共享的 C 接口。每个书架由单一后台队列持有，界面在释放结果页前复制文字 |
-| [playback.rs](crates/desktop/src/playback.rs) | 验证媒体版本、整书毫秒坐标、跳转和下一窗口预取条件。尚未连接解码器与输出设备 |
+| [专辑详情](crates/desktop/src/album.rs) | 生成目录、过滤简介、校验可播性、将受限尺寸的缩略图统一为 PNG |
+| [站点媒体](crates/site/src/media.rs) | 创建、轮询、选择、续期与关闭播放会话，校验媒体路径、范围和版本 |
+| [播放时间轴](crates/desktop/src/playback.rs) | 校验整书毫秒坐标、音轨边界、资源区间和后续窗口 |
+| [音频引擎](crates/desktop/src/audio) | Symphonia 解码，CPAL 通过 WASAPI 或 Core Audio 播放 |
 | [apps/windows](apps/windows) | C++/WinRT 与 WinUI 3。工作线程合并待处理请求，界面丢弃过期结果 |
 | [apps/macos](apps/macos) | Swift 与 AppKit。独立 actor 访问书架，搜索变化取消旧任务 |
 
 `shelf_bench` 分开记录生成数据并建索引的时间和各类查询延迟。每类预热 5 次，再取 100 次样本，按最近秩统计 P50、P95、P99 和最大值。查询包含最多 101 条记录的读取与字符串分配，额外一条用于判断能否翻页。数据在内存中，结果不包含窗口绘制、键盘输入等待、封面、网络或磁盘读取。跨机器比较应保留硬件和操作系统信息。
 
-后续将分别测量带封面滚动的帧时间、真实站点直放和 HLS 的起播时间、倍速与跨轨切换、进度回执及长时间后台播放功耗。接口依据 [Audnext OpenAPI](https://github.com/hicocos/Audnext/blob/main/api/openapi.json) 和[播放与同步协议](https://github.com/hicocos/Audnext/blob/main/docs/develop/playback.md)。
+后续将测量封面滚动帧时间、真实起播延迟、跨轨间隔与长时间播放功耗。接口依据 [Audnext OpenAPI](https://github.com/hicocos/Audnext/blob/main/api/openapi.json) 和[播放与同步协议](https://github.com/hicocos/Audnext/blob/main/docs/develop/playback.md)。
