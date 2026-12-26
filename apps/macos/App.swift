@@ -19,7 +19,7 @@ enum Audnext {
         }
         let app = NSApplication.shared
         let delegate = ShelfWindow()
-        if CommandLine.arguments.contains("--measure-startup") {
+        if CommandLine.arguments.contains("--measure-startup") || CommandLine.arguments.contains("--ui-smoke") {
             delegate.launchTime = started
         }
         app.setActivationPolicy(.regular)
@@ -33,6 +33,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                          NSTableViewDataSource, NSTableViewDelegate {
     var launchTime: DispatchTime?
     private let shelf = Shelf()
+    private let verifyUI = CommandLine.arguments.contains("--ui-smoke")
     private var request: Task<Void, Never>?
     private var books: [Book] = []
     private var offset: UInt32 = 0
@@ -58,6 +59,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if verifyUI {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { exit(EXIT_FAILURE) }
+        }
         installMenu()
         window.title = "Audnext"
         window.isReleasedWhenClosed = false
@@ -186,6 +190,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                 if launchTime != nil {
                     mark("main_to_first_page")
                     launchTime = nil
+                }
+                if verifyUI {
+                    guard table.numberOfRows == Int(Shelf.pageSize),
+                          books.first?.id == 1, forward.isEnabled else { exit(EXIT_FAILURE) }
+                    if query.isEmpty {
+                        search.stringValue = "森林"
+                        load(offset: 0, editing: true)
+                    } else {
+                        guard books.allSatisfy({ $0.title.contains("森林") }) else { exit(EXIT_FAILURE) }
+                        print("AppKit shelf and search passed")
+                        NSApp.terminate(nil)
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }

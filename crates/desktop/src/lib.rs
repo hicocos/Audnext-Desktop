@@ -1,5 +1,6 @@
 //! Shared search model for the native desktop prototypes.
 mod ffi;
+pub mod playback;
 
 use rusqlite::{Connection, Result, params};
 

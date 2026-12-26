@@ -16,7 +16,7 @@ private:
         bool more{};
         bool failed{};
     };
-    static constexpr uint32_t pageSize = 50;
+    static constexpr uint32_t pageSize = 100;
     static Result search(AudShelf* shelf, Request const& request);
     void request(uint32_t offset);
     void display(Request const& request, Result const& result);

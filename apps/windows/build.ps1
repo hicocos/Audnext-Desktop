@@ -5,7 +5,8 @@ Push-Location (Join-Path $PSScriptRoot '../..')
 try {
     cargo build --locked --release -p audnext-desktop
     if ($LASTEXITCODE) { throw "Rust build failed ($LASTEXITCODE)" }
-    msbuild apps/windows/Audnext.vcxproj /restore /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+    $outDir = Join-Path (Get-Location) "build/windows/"
+    msbuild apps/windows/Audnext.vcxproj /restore /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$outDir" /verbosity:minimal
     if ($LASTEXITCODE) { throw "WinUI build failed ($LASTEXITCODE)" }
 
     $exe = (Resolve-Path 'build/windows/Audnext.exe').Path
