@@ -431,7 +431,12 @@ impl Manager {
             s.allowed = 0;
             return Ok((s, "已保存其他音频版本，可在「本机下载」中查看".into()));
         }
-        Ok((s, self.task_label(selected.album.item_id, s, &message)))
+        let note = if s.state == READY {
+            store::ready_album(s, &message)
+        } else {
+            self.task_label(selected.album.item_id, s, &message)
+        };
+        Ok((s, note))
     }
     fn task_label(&self, id: Uuid, status: Status, message: &str) -> String {
         let waiting = self.network.reason();

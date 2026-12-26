@@ -123,6 +123,31 @@ pub fn display_wait(s: Status, message: &str, waiting: Option<&str>) -> String {
     }
     display(s, message)
 }
+fn valid_until(s: Status) -> String {
+    OffsetDateTime::from_unix_timestamp(s.until)
+        .ok()
+        .and_then(|v| v.checked_to_offset(time::UtcOffset::from_hms(8, 0, 0).ok()?))
+        .map(|v| format!("{} {:02}:{:02}", v.date(), v.hour(), v.minute()))
+        .unwrap_or_default()
+}
+
+// The narrow album panel has room for two lines. Keep the exact date and
+// zone together, with any additional notice available in its tooltip.
+pub(super) fn ready_album(s: Status, message: &str) -> String {
+    let prefix = if s.local == 0 { "已下载 · " } else { "" };
+    let extra = if message.is_empty() {
+        String::new()
+    } else {
+        format!("\n{message}")
+    };
+    format!(
+        "{prefix}{} · {} 集\n许可至 {} 北京时间{extra}",
+        size(s.bytes),
+        s.count,
+        valid_until(s)
+    )
+}
+
 pub fn display(s: Status, message: &str) -> String {
     let label = match s.state {
         0 => return String::new(),
@@ -135,11 +160,7 @@ pub fn display(s: Status, message: &str) -> String {
         _ => "许可已过期",
     };
     if s.state == READY {
-        let date = OffsetDateTime::from_unix_timestamp(s.until)
-            .ok()
-            .and_then(|v| v.checked_to_offset(time::UtcOffset::from_hms(8, 0, 0).ok()?))
-            .map(|v| format!("{} {:02}:{:02}", v.date(), v.hour(), v.minute()))
-            .unwrap_or_default();
+        let date = valid_until(s);
         let extra = if message.is_empty() {
             String::new()
         } else {

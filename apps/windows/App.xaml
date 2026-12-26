@@ -9,6 +9,9 @@
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
+                    <Color x:Key="DeskTrackTone">#08786B</Color>
+                    <Color x:Key="DeskStateTone">#D9F3EC</Color>
+                    <Color x:Key="DeskTrackBase">#CFDCDF</Color>
                     <SolidColorBrush x:Key="DeskPaper" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="DeskRail" Color="#F4F7F8"/>
                     <SolidColorBrush x:Key="DeskChip" Color="#F0F4F6"/>
@@ -36,6 +39,9 @@
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#08786B"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Default">
+                    <Color x:Key="DeskTrackTone">#5FD9BC</Color>
+                    <Color x:Key="DeskStateTone">#15453F</Color>
+                    <Color x:Key="DeskTrackBase">#3E505B</Color>
                     <SolidColorBrush x:Key="DeskPaper" Color="#151C22"/>
                     <SolidColorBrush x:Key="DeskRail" Color="#10171D"/>
                     <SolidColorBrush x:Key="DeskChip" Color="#23303A"/>
@@ -63,6 +69,9 @@
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#5FD9BC"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
+                    <StaticResource x:Key="DeskTrackTone" ResourceKey="SystemColorHighlightTextColor"/>
+                    <StaticResource x:Key="DeskStateTone" ResourceKey="SystemColorHighlightColor"/>
+                    <StaticResource x:Key="DeskTrackBase" ResourceKey="SystemColorGrayTextColor"/>
                     <SolidColorBrush x:Key="DeskPaper" Color="{ThemeResource SystemColorWindowColor}"/>
                     <SolidColorBrush x:Key="DeskRail" Color="{ThemeResource SystemColorWindowColor}"/>
                     <SolidColorBrush x:Key="DeskChip" Color="{ThemeResource SystemColorWindowColor}"/>

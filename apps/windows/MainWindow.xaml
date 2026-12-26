@@ -4,6 +4,39 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Audnext">
     <Grid x:Name="Root" Background="{ThemeResource DeskPaper}">
+        <!-- Scope the native control resources to this window. These keys
+             take precedence over the templates' built-in system accent. -->
+        <Grid.Resources>
+            <SolidColorBrush x:Key="SliderTrackValueFill" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="SliderThumbBackground" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ProgressBarForeground" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="GridViewItemSelectedBorderBrush" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="GridViewItemSelectedPointerOverBorderBrush" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="{ThemeResource DeskTrackTone}"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="GridViewItemBackgroundSelected" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPressed" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="SliderTrackFill" Color="{ThemeResource DeskTrackBase}"/>
+            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="{ThemeResource DeskTrackBase}"/>
+            <SolidColorBrush x:Key="SliderTrackFillPressed" Color="{ThemeResource DeskTrackBase}"/>
+            <SolidColorBrush x:Key="ProgressBarBackground" Color="{ThemeResource DeskTrackBase}"/>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>

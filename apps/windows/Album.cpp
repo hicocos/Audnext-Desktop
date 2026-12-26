@@ -672,7 +672,7 @@ void MainWindow::sizeAlbum(double width, double height) {
     CoverFrame().MaxHeight(cover);
     Summary().Visibility(tight ? Visibility::Collapsed : Visibility::Visible);
     Credits().Visibility(dense ? Visibility::Collapsed : Visibility::Visible);
-    DownloadInfo().MaxLines(tight ? 1 : 2);
+    DownloadInfo().MaxLines(2);
     AlbumView().RowSpacing(tight ? 7 : 13);
     const double pad=narrow ? 18 : 27;
     AlbumView().Padding(Thickness{pad,tight ? 8.0 : 14.0,pad,tight ? 9.0 : 16.0});

@@ -84,7 +84,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var elapsed = DeskButton(title: "", target: self, action: #selector(cycleTime), kind: .caption)
     private lazy var fullInfo = DeskButton(title: "完整简介", target: self, action: #selector(showInfo), kind: .link, glyph: "chevron-right")
     private let status = NSTextField(labelWithString: "")
-    private let downloadInfo = NSTextField(labelWithString: "")
+    private let downloadInfo = NSTextField(wrappingLabelWithString: "")
     private let progress = DownloadMeter(frame: .zero)
     private lazy var shared = DeskButton(title: "", target: self, action: #selector(openSharedTime), kind: .link)
     private lazy var save = DeskButton(title: "下载专辑", target: self, action: #selector(toggleDownload), kind: .soft, glyph: "download")
@@ -128,7 +128,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let pad: CGFloat = narrow ? 18 : 27
         let top: CGFloat = short ? 50 : 63
         let footer: CGFloat = short ? 94 : 109
-        let room = max(1, h - top - footer - 9)
+        let contentHeight = max(1, h - top - footer - 9)
         let side = round(max(200, min(w * 0.323, 368)))
         if narrowLayout != narrow {
             narrowLayout = narrow
@@ -154,8 +154,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let start = focusButton.frame.maxX + 8
             shared.frame = NSRect(x: start, y: headerY, width: max(0,min(197,right-start-6)), height: 34)
         }
-        backdrop.frame = NSRect(x: pad, y: top, width: side, height: room)
-        layoutBookInfo(side, room)
+        backdrop.frame = NSRect(x: pad, y: top, width: side, height: contentHeight)
+        layoutBookInfo(side, contentHeight)
         let start = backdrop.frame.maxX + pad
         let space = w-start-pad
         let heading = directory.heading
@@ -163,7 +163,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         heading.frame = NSRect(x: start, y: top+3, width: max(90,space-140), height: 31)
         let barY = top+43
         directory.tools.frame = NSRect(x: start, y: barY, width: space, height: 34)
-        let bottom = top+room
+        let bottom = top+contentHeight
         let toolWidth: CGFloat = narrow ? 34 : 107
         actionsButton.frame = NSRect(x: w-pad-toolWidth, y: bottom-34, width: toolWidth, height: 34)
         pick.frame = NSRect(x: actionsButton.frame.minX-116, y: bottom-34, width: 111, height: 34)
@@ -171,7 +171,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.frame = NSRect(x: start, y: barY+43, width: space, height: max(25, bottom-41-barY-43))
         divider.frame = NSRect(x: start, y: scroll.frame.minY-3, width: space, height: 1)
         emptyDirectory.frame = NSRect(x: start, y: scroll.frame.midY-10, width: space, height: 24)
-        captions.frame = NSRect(x: pad, y: top, width: w-2*pad, height: room)
+        captions.frame = NSRect(x: pad, y: top, width: w-2*pad, height: contentHeight)
         room.frame = captions.frame
         layoutPlayback(w, h, pad, footer)
     }
@@ -181,9 +181,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let shallow = height < 307
         let inset: CGFloat = side < 270 ? 12 : 18
         let available = side-2*inset
-        let bookHeight = max(80, min(round(height - (tight ? 194 : 249)), 310, round(side*0.86)))
+        let bookHeight = max(80, min(round(height - (tight ? 203 : 249)), 310, round(side*0.86)))
         let bookWidth = round(bookHeight * 0.80)
-        let y: CGFloat = tight ? 13 : 21
+        let y: CGFloat = tight ? 12 : 21
         artwork.frame = NSRect(x: round((side-bookWidth)/2), y: y, width: bookWidth, height: bookHeight)
         let textY = artwork.frame.maxY + (tight ? 9 : 15)
         bookName.frame = NSRect(x: inset, y: textY, width: available, height: 33)
@@ -193,11 +193,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let x = max(1, round((side-rowWidth)/2))
         save.frame = NSRect(x: x, y: bottom-32, width: 107, height: 32)
         remove.frame = NSRect(x: x+(save.isHidden ? 0 : 108), y: bottom-32, width: 83, height: 32)
-        let infoY = bottom - (rowWidth > 0 ? 32 : 0) - (tight ? 31 : 40)
-        downloadInfo.frame = NSRect(x: inset, y: infoY, width: available, height: tight ? 18 : 33)
-        downloadInfo.maximumNumberOfLines = tight ? 1 : 2
+        let infoY = bottom - (rowWidth > 0 ? 32 : 0) - 40
+        downloadInfo.frame = NSRect(x: inset, y: infoY, width: available, height: 33)
+        downloadInfo.maximumNumberOfLines = 2
+        downloadInfo.preferredMaxLayoutWidth = available
         progress.frame = NSRect(x: inset+5, y: downloadInfo.frame.maxY + 2, width: available-10, height: 3)
-        fullInfo.frame = NSRect(x: round((side-110)/2), y: min(infoY-32,textY+(tight ? 54 : 82)), width: 110, height: 29)
+        fullInfo.frame = NSRect(x: round((side-110)/2), y: min(infoY-32,textY+(tight ? 58 : 82)), width: 110, height: 29)
         bookSummary.frame = NSRect(x: inset, y: textY+60, width: available, height: 20)
         bookSummary.isHidden = tight || fullInfo.frame.minY < bookSummary.frame.maxY
         if shallow || fullInfo.frame.minY < bookCredits.frame.maxY {
@@ -258,6 +259,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             if field !== title { field.textColor = Palette.secondary }
         }
         fullInfo.toolTip = "查看完整书名、演职人员和简介"
+        fullInfo.glyph = nil
+        fullInfo.title = "完整简介  ›"
         fullInfo.iconSize = 13
         fullInfo.inset = 6
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
@@ -366,6 +369,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
         }
         downloadInfo.font = .systemFont(ofSize: 11.5)
+        downloadInfo.cell?.wraps = true
         progress.setAccessibilityElement(true)
         progress.setAccessibilityRole(.progressIndicator)
         progress.setAccessibilityLabel("专辑下载进度")
@@ -415,8 +419,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let hasFile = value.state != 0
         let label = value.allowed ? "下载后可从离线书架收听" : "此专辑暂不可下载"
         let prefix = value.local ? (offline ? "离线收听  ·  " : "本机副本  ·  ") : ""
-        downloadInfo.stringValue = prefix + (hasFile ? value.text : label)
-        downloadInfo.toolTip = downloadInfo.stringValue
+        let text = prefix + (hasFile ? value.text : label)
+        downloadInfo.stringValue = text.components(separatedBy: .newlines).prefix(2).joined(separator: "\n")
+        downloadInfo.toolTip = text
         downloadInfo.textColor = value.state == 4 ? Palette.accent : (value.state > 4 ? .systemOrange : Palette.secondary)
         progress.isHidden = !(value.busy || value.state == 3) || value.total == 0
         progress.fraction = CGFloat(value.bytes) / CGFloat(max(1, value.total))
