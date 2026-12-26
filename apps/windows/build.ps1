@@ -1,0 +1,25 @@
+param([switch]$Smoke)
+$ErrorActionPreference = 'Stop'
+
+Push-Location (Join-Path $PSScriptRoot '../..')
+try {
+    cargo build --locked --release -p audnext-desktop
+    if ($LASTEXITCODE) { throw "Rust build failed ($LASTEXITCODE)" }
+    msbuild apps/windows/Audnext.vcxproj /restore /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+    if ($LASTEXITCODE) { throw "WinUI build failed ($LASTEXITCODE)" }
+
+    $exe = (Resolve-Path 'build/windows/Audnext.exe').Path
+    if ($Smoke) {
+        $process = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
+        if (!$process.WaitForExit(60000)) {
+            $process.Kill()
+            throw 'Shelf smoke test timed out'
+        }
+        if ($process.ExitCode) { throw "Shelf smoke test failed ($($process.ExitCode))" }
+        Write-Output 'Audnext WinUI shelf smoke test passed'
+    }
+    Write-Output $exe
+}
+finally {
+    Pop-Location
+}

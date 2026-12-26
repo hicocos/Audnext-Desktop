@@ -1,0 +1,46 @@
+name: Desktop
+on:
+  push:
+    branches: [main, 'desktop/**']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: apps/macos/build.sh
+      - run: build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
+      - run: ditto -c -k --keepParent build/macos/Audnext.app build/macos/Audnext-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Audnext-macOS-demo
+          path: build/macos/Audnext-macOS.zip
+          retention-days: 7
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: microsoft/setup-msbuild@v2
+      - run: ./apps/windows/build.ps1 -Smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Audnext-Windows-x64-demo
+          path: |
+            build/windows/
+            !build/windows/**/*.pdb
+          retention-days: 7
