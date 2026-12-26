@@ -179,7 +179,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         if (currentSection() == AUD_SHELF || currentSection() == AUD_DOWNLOADS) {
             switching_ = true;
             SearchBox().Text(L"");
-            SearchBox().PlaceholderText(L"搜索书名、作者或演播者");
+            SearchBox().PlaceholderText(L"搜书名、作者或粘贴书籍链接");
             selectSection(AUD_HOME);
             switching_ = false;
         }

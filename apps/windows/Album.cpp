@@ -119,6 +119,7 @@ void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
     result.album.restriction = aud_album_text(album, 3);
     result.album.duration = aud_album_duration(album);
     result.album.key = aud_album_text(album, 4);
+    result.album.target = aud_album_target(album);
     for (uint32_t i = 0; i < aud_album_count(album); ++i) {
         result.album.chapters.push_back({aud_album_chapter(album, i), aud_album_offset(album, i), aud_album_chapter_end(album,i)});
     }
@@ -281,6 +282,7 @@ void MainWindow::displayDownload(Result const& result) {
 }
 
 void MainWindow::setupPlayback() {
+    SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
     DownloadButton().Click([this](auto&&, auto&&) {
         download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? 4 : 1);
     });
@@ -388,6 +390,9 @@ void MainWindow::displayAlbum(Result const& result) {
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
     AlbumTitle().Text(winrt::to_hstring(album_.title));
+    SharedPoint().Visibility(album_.target == -1 ? Visibility::Collapsed : Visibility::Visible);
+    SharedPoint().Content(winrt::box_value(album_.target < 0 ? hstring(L"分享位置已失效") :
+        hstring(L"分享位置  ·  " + timestamp(album_.target))));
     Credits().Text(winrt::to_hstring(album_.credits));
     Summary().Text(album_.summary.empty() ? hstring(L"暂无简介") : winrt::to_hstring(album_.summary));
     CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
@@ -457,6 +462,7 @@ void MainWindow::renderStatus(AudStatus status) {
     StopAudio().IsEnabled(active);
     ToggleAudio().IsEnabled(allowed);
     refreshChapterAction();
+    SharedPoint().IsEnabled(allowed && album_.target>=0);
     JumpTime().IsEnabled(allowed && album_.duration > 0);
     LocateChapter().IsEnabled(active);
     SeekBar().IsEnabled(allowed);

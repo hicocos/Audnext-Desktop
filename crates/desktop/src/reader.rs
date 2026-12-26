@@ -125,6 +125,7 @@ struct Pages {
     cursors: Vec<String>,
     visible: Vec<(Uuid, bool)>,
     items: Vec<(Uuid, Option<Cover>)>,
+    link: Option<audnext_site::share::BookLink>,
 }
 
 impl Pages {
@@ -489,6 +490,41 @@ impl Reader {
         if self.offline {
             return Err("离线模式只能查看本机下载");
         }
+        if query.contains("://") {
+            if section != Section::Catalog || index != 0 {
+                return Err(INVALID_PAGE);
+            }
+            let (link, book) = self.online(async |s| {
+                let link = audnext_site::share::BookLink::parse(query, s.identity().0)?;
+                let a = s.album(link.item).await?;
+                let subtitle = match link.target(a.media_version_id, a.duration_ms.unwrap_or(0)) {
+                    Ok(Some(ms)) => format!(
+                        "分享位置  ·  {}  ·  打开专辑后可选择播放",
+                        library::clock(ms)
+                    ),
+                    Ok(None) => "分享的专辑  ·  打开查看详情".into(),
+                    Err(e) => e.into(),
+                };
+                Ok((
+                    link,
+                    audnext_site::Book {
+                        id: a.item_id,
+                        title: a.title,
+                        subtitle,
+                        favorite: a.favorite,
+                        resume: None,
+                        cover: a.cover,
+                    },
+                ))
+            })?;
+            let books = Books {
+                items: vec![book],
+                next: None,
+            };
+            self.pages.loaded(section, "", index, &books)?;
+            self.pages.link = Some(link);
+            return Ok(books);
+        }
         let books = match self.fetch(section, query, index, options) {
             Ok(page) => page,
             Err(reason) => {
@@ -544,7 +580,18 @@ impl Reader {
         {
             return self.local_album(id);
         }
-        self.online_album(id)
+        let link = self.pages.link.filter(|v| !panel_selection && v.item == id);
+        let (mut detail, art) = self.online_album(id)?;
+        if let Some(link) = link {
+            let version = self
+                .selected
+                .as_ref()
+                .and_then(|v| v.album.media_version_id);
+            detail.target = link
+                .target(version, detail.duration)
+                .map_or(-2, |v| v.unwrap_or(-1));
+        }
+        Ok((detail, art))
     }
     fn local_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
         let catalog = &self.downloads.as_ref().ok_or(SIGN_IN)?.catalog;

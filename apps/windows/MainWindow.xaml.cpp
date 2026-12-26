@@ -155,7 +155,7 @@ MainWindow::MainWindow() {
             BrowserView().Visibility() != Visibility::Visible) return;
         switching_ = true;
         SearchBox().Text(L"");
-        SearchBox().PlaceholderText(currentSection() == AUD_DOWNLOADS ? L"搜索本机下载" : L"搜索全站书库");
+        SearchBox().PlaceholderText(currentSection() == AUD_DOWNLOADS ? L"搜索本机下载" : L"搜书名、作者或粘贴书籍链接");
         switching_ = false;
         request(0);
     });
@@ -352,7 +352,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     ReadingLabel().Text(L"我的收听");
     selectSection(offline ? AUD_DOWNLOADS : demo ? AUD_SHELF : AUD_HOME);
     DownloadTab().Text(L"本机下载");
-    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机下载" : L"搜索全站书库");
+    SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机下载" : L"搜书名、作者或粘贴书籍链接");
     SearchBox().Text(smoke_ ? L"森林" : L"");
     switching_ = false;
     request(0);
@@ -790,14 +790,16 @@ void MainWindow::display(Request const& job, Result const& result) {
                          L"暂无本机下载\n登录后在专辑详情中选择「下载专辑」" : L"未找到符合条件的书目");
         if (featured_) {
             EmptyText().Text(L"暂时没有其他书目");
-            Status().Text(winrt::to_hstring(result.counts));
+            Status().Text(result.counts.empty() ? hstring(L"共 1 本") : winrt::to_hstring(result.counts));
         } else Status().Text(L"共 0 本");
     } else {
         Status().Text(L"第 " + std::to_wstring(index_ + 1) + L" 页 · 本页 " +
                       std::to_wstring(rows_.size()) + L" 本");
     }
     if (job.section == AUD_HOME && !result.counts.empty()) Status().Text(winrt::to_hstring(result.counts));
-    if (job.section == AUD_CATALOG && (filters_ & 3)) {
+    if (job.section == AUD_CATALOG && job.query.find("://") != std::string::npos) {
+        Status().Text(L"来自书籍分享  ·  双击查看专辑");
+    } else if (job.section == AUD_CATALOG && (filters_ & 3)) {
         const wchar_t* states[]{L"全部",L"未开始",L"在听",L"已听完"};
         Status().Text(hstring(states[filters_ & 3]) + L"  ·  " + Status().Text());
     }

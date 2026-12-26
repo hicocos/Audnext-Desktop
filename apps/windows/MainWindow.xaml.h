@@ -41,6 +41,7 @@ private:
         std::string title, credits, summary, restriction, key;
         std::vector<uint8_t> artwork;
         int64_t duration{};
+        int64_t target{-1};
         std::vector<Chapter> chapters;
     };
     struct PanelCommand {std::string label,action,key,confirm,prompt,value; int64_t arg{};};

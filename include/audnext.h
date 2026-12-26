@@ -105,6 +105,7 @@ AudAlbum *aud_reader_reopen(AudReader *reader);
 int32_t aud_reader_is_current(const AudReader *reader);
 const char *aud_album_text(const AudAlbum *album, uint32_t field); // 0 title, 1 credits, 2 summary, 3 play restriction, 4 album/version key
 int64_t aud_album_duration(const AudAlbum *album);
+int64_t aud_album_target(const AudAlbum *album); // shared ms, -1 absent, -2 stale
 uint32_t aud_album_count(const AudAlbum *album);
 const char *aud_album_chapter(const AudAlbum *album, uint32_t index);
 int64_t aud_album_offset(const AudAlbum *album, uint32_t index);

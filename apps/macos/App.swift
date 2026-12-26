@@ -485,7 +485,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if self.currentSection == 0 || self.currentSection == 3 {
                     self.currentSection = 4
                     self.search.stringValue = ""
-                    self.search.placeholderString = "搜索书名、作者或演播者"
+                    self.search.placeholderString = "搜书名、作者或粘贴书籍链接"
                 }
                 self.load(0, fresh: true)
             }
@@ -826,7 +826,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         catalogOptions = 0
         currentSection = offline ? 3 : (demo ? 0 : 4)
         sections.setLabel("本机下载", forSegment: 4)
-        search.placeholderString = demo ? "搜索书名或作者" : (offline ? "搜索本机下载" : "搜索全站书库")
+        search.placeholderString = demo ? "搜索书名或作者" : (offline ? "搜索本机下载" : "搜书名、作者或粘贴书籍链接")
         search.stringValue = ""
         search.isEnabled = true
         sections.isEnabled = true
@@ -919,7 +919,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     @objc private func changeSection() {
         search.stringValue = ""
-        search.placeholderString = currentSection == 3 ? "搜索本机下载" : "搜索全站书库"
+        search.placeholderString = currentSection == 3 ? "搜索本机下载" : "搜书名、作者或粘贴书籍链接"
         load(0)
     }
 
@@ -1104,11 +1104,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 } else {
                     status.stringValue = "第 \(index + 1) 页 · 本页 \(books.count) 本"
                 }
+                if section == 4 && featured != nil && books.isEmpty {
+                    empty.stringValue = "暂时没有其他书目"
+                    status.stringValue = "共 1 本"
+                }
                 if section == 4 && !page.counts.isEmpty {
                     status.stringValue = page.counts
                     status.toolTip = page.counts
                 }
-                if section == 2 && (catalogOptions & 3) != 0 {
+                if section == 2 && query.contains("://") {
+                    status.stringValue = "来自书籍分享  ·  双击查看专辑"
+                } else if section == 2 && (catalogOptions & 3) != 0 {
                     status.stringValue = ["全部", "未开始", "在听", "已听完"][Int(catalogOptions & 3)] + "  ·  " + status.stringValue
                 }
                 if section == 3 {

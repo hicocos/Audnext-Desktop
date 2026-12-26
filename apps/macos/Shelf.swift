@@ -178,6 +178,7 @@ struct DownloadSnapshot: Sendable {
 struct Album: Sendable {
     let token: UUID
     let key: String
+    let sharedTarget: Int64
     let title: String
     let credits: String
     let summary: String
@@ -226,7 +227,7 @@ extension Shelf {
         let chapters = (0..<aud_album_count(a)).map { index in
             Chapter(name: String(cString: aud_album_chapter(a, index)), offset: aud_album_offset(a, index), end: aud_album_chapter_end(a,index))
         }
-        return Album(token: token, key: String(cString: aud_album_text(a,4)), title: String(cString: aud_album_text(a, 0)),
+        return Album(token: token, key: String(cString: aud_album_text(a,4)), sharedTarget: aud_album_target(a), title: String(cString: aud_album_text(a, 0)),
                      credits: String(cString: aud_album_text(a, 1)),
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),

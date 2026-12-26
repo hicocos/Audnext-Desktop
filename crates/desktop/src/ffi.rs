@@ -346,6 +346,7 @@ struct Album {
     reason: CString,
     duration: i64,
     chapters: Vec<(CString, i64, i64)>,
+    target: i64,
     key: CString,
     cover: Option<Image>,
 }
@@ -383,6 +384,7 @@ fn export_album((a, cover): (crate::album::Detail, Option<Vec<u8>>)) -> *mut Alb
         description: text(&a.description),
         reason: text(a.unavailable),
         key: text(&a.key),
+        target: a.target,
         duration: a.duration,
         chapters: a
             .tracks
@@ -409,6 +411,10 @@ extern "C" fn aud_album_text(a: Option<&Album>, field: u32) -> *const c_char {
         4 => a.key.as_ptr(),
         _ => null(),
     }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_target(a: Option<&Album>) -> i64 {
+    a.map_or(-1, |a| a.target)
 }
 #[unsafe(no_mangle)]
 extern "C" fn aud_album_duration(a: Option<&Album>) -> i64 {

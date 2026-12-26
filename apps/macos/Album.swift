@@ -44,6 +44,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let status = NSTextField(labelWithString: "")
     private let downloadInfo = NSTextField(labelWithString: "")
     private let progress = DownloadMeter(frame: .zero)
+    private lazy var shared = NSButton(title: "", target: self, action: #selector(openSharedTime))
     private lazy var save = NSButton(title: "下载专辑", target: self, action: #selector(toggleDownload))
     private lazy var remove = NSButton(title: "移除下载", target: self, action: #selector(confirmRemoval))
     private let slider = NSSlider()
@@ -193,7 +194,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         progress.setAccessibilityElement(true)
         progress.setAccessibilityRole(.progressIndicator)
         progress.setAccessibilityLabel("专辑下载进度")
-        let actions = NSStackView(views: [save, remove])
+        let actions = NSStackView(views: [shared, save, remove])
+        shared.isHidden = album.sharedTarget == -1
+        shared.title = album.sharedTarget < 0 ? "分享位置已失效" : "分享位置  ·  \(preciseTime(album.sharedTarget))"
+        shared.toolTip = "跳到分享位置"
+        shared.isEnabled = canPlay && album.sharedTarget >= 0
         actions.setHuggingPriority(.required, for: .horizontal)
         save.imagePosition = .imageLeading
         more.toolTip = "收藏音频、分享与本书收听明细"
@@ -542,6 +547,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard directory.visible.indices.contains(row) else { return }
         controller.detailTools("chapter.tools",album.key,album.chapters[directory.visible[row]].offset)
     }
+    @objc private func openSharedTime() { if album.sharedTarget >= 0 { go(album.sharedTarget) } }
     @objc private func jumpTime() {
         guard canPlay, let at = requestTime(current,duration:album.duration), !closing, window != nil else { return }
         directory.locateCurrent()

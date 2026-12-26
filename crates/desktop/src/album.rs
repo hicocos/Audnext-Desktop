@@ -19,6 +19,7 @@ pub(crate) struct Detail {
     pub description: String,
     pub tracks: Vec<(String, i64, i64)>,
     pub key: String,
+    pub target: i64,
     pub duration: i64,
     pub unavailable: &'static str,
 }
@@ -180,6 +181,7 @@ pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {
     }
     (
         Detail {
+            target: -1,
             key: edition
                 .as_ref()
                 .map(|e| format!("{}/{}", e.item, e.layout.media_version_id))

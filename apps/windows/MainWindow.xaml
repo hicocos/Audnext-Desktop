@@ -179,7 +179,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="我的书架" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
-                    <TextBox x:Name="SearchBox" Grid.Column="1" VerticalAlignment="Center" MaxLength="128" PlaceholderText="搜索书名、作者或演播者"
+                    <TextBox x:Name="SearchBox" Grid.Column="1" VerticalAlignment="Center" MaxLength="3000" PlaceholderText="搜索书名、作者或演播者"
                              AutomationProperties.Name="搜索书名、作者或演播者"/>
                     <Button x:Name="FilterButton" Content="筛选" VerticalAlignment="Center" Grid.Column="2">
                         <Button.Flyout>
@@ -410,6 +410,7 @@
                                      AutomationProperties.Name="专辑下载进度"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="SharedPoint" Visibility="Collapsed" ToolTipService.ToolTip="跳到分享位置，暂停时保持暂停"/>
                         <Button x:Name="DownloadButton" Visibility="Collapsed" AutomationProperties.Name="下载控制">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon x:Name="DownloadGlyph" Glyph="&#xE896;" FontSize="16"/>

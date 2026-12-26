@@ -8,6 +8,7 @@ pub mod library;
 pub mod media;
 pub mod releases;
 mod session;
+pub mod share;
 pub mod skip;
 pub mod sync;
 pub use books::{Book, Books, Entity, Library, Section};
