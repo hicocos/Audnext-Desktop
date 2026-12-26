@@ -1,5 +1,28 @@
 import AppKit
 
+// Reflect the acknowledged byte count immediately, including a resumed
+// transfer. Expose the same percentage to VoiceOver.
+final class DownloadMeter: NSView {
+    var fraction: CGFloat = 0 {
+        didSet {
+            setAccessibilityValue("\(Int(fraction * 100))%")
+            needsDisplay = true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = bounds.height / 2
+        let track = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        NSColor.quaternaryLabelColor.setFill()
+        track.fill()
+        track.addClip()
+        NSColor.controlAccentColor.setFill()
+        var fill = bounds
+        fill.size.width *= min(1, max(0, fraction))
+        fill.fill()
+    }
+}
+
 // Draw the same adaptive base in the window and in cached view snapshots.
 final class LibraryBackground: NSView {
     var login = false { didSet { needsDisplay = true } }

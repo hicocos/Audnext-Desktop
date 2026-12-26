@@ -474,7 +474,7 @@ impl Drop for Manager {
             let _ = task.join();
         }
         let _ = self.catalog.database.lock().unwrap().execute(
-            "UPDATE downloads SET state=3,message='已暂停，可继续下载' WHERE state IN(1,2)",
+            "UPDATE downloads SET state=3,message='' WHERE state IN(1,2)",
             [],
         );
     }

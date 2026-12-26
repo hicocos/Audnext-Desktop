@@ -30,7 +30,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let elapsed = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let downloadInfo = NSTextField(labelWithString: "")
-    private let progress = NSProgressIndicator()
+    private let progress = DownloadMeter(frame: .zero)
     private lazy var save = NSButton(title: "下载专辑", target: self, action: #selector(toggleDownload))
     private lazy var remove = NSButton(title: "移除下载", target: self, action: #selector(confirmRemoval))
     private let slider = NSSlider()
@@ -154,11 +154,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         downloadInfo.lineBreakMode = .byTruncatingTail
         downloadInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         downloadInfo.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        progress.style = .bar
-        progress.controlSize = .small
-        progress.isIndeterminate = false
-        progress.minValue = 0
-        progress.maxValue = 1
+        progress.setAccessibilityElement(true)
+        progress.setAccessibilityRole(.progressIndicator)
         progress.setAccessibilityLabel("专辑下载进度")
         let actions = NSStackView(views: [save, remove])
         actions.setHuggingPriority(.required, for: .horizontal)
@@ -192,7 +189,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             actions.centerYAnchor.constraint(equalTo: downloadInfo.centerYAnchor),
             progress.leadingAnchor.constraint(equalTo: downloadInfo.leadingAnchor),
             progress.trailingAnchor.constraint(equalTo: downloadInfo.trailingAnchor),
-            progress.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 2),
+            progress.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 5),
+            progress.heightAnchor.constraint(equalToConstant: 5),
             heading.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
             heading.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
             scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
@@ -231,7 +229,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         downloadInfo.toolTip = downloadInfo.stringValue
         downloadInfo.textColor = value.state == 4 ? .labelColor : (value.state > 4 ? .systemOrange : .secondaryLabelColor)
         progress.isHidden = !(value.busy || value.state == 3) || value.total == 0
-        progress.doubleValue = Double(value.bytes) / Double(max(1, value.total))
+        progress.fraction = CGFloat(value.bytes) / CGFloat(max(1, value.total))
         remove.isHidden = !hasFile || value.busy
         remove.isEnabled = !changingDownload && !(1...3).contains(state)
         save.isHidden = !value.allowed || (value.state == 4 && value.local)

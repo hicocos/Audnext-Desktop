@@ -136,11 +136,12 @@ pub fn display(s: Status, message: &str) -> String {
             size(s.bytes),
             s.count
         )
-    } else if !message.is_empty() {
+    } else if !message.is_empty() && (s.state != PAUSED || s.total == 0) {
         format!("{label} · {message}")
     } else if s.total > 0 {
+        let percent = (i128::from(s.bytes) * 100 / i128::from(s.total)).clamp(0, 100);
         format!(
-            "{label} · {} / {} · {}/{} 集",
+            "{label} {percent}% · {} / {} · {}/{} 集",
             size(s.bytes),
             size(s.total),
             s.done,
@@ -510,6 +511,24 @@ mod tests {
             duration_ms: None,
             timeline: None,
         }
+    }
+
+    #[test]
+    fn display_uses_completed_bytes_even_near_the_storage_limit() {
+        let task = Status {
+            state: RUNNING,
+            bytes: i64::MAX / 2,
+            total: i64::MAX - 1,
+            ..Status::default()
+        };
+        assert!(display(task, "").contains("50%"));
+        let resumed = Status {
+            state: PAUSED,
+            bytes: 512 * 1024,
+            total: 1536088,
+            ..task
+        };
+        assert!(display(resumed, "上次下载中断，可继续").contains("34%"));
     }
 
     #[test]
