@@ -111,6 +111,8 @@ MainWindow::MainWindow() {
                 result.jumpSeconds = aud_reader_jump_seconds(reader.get());
                 result.heart = aud_reader_heart(reader.get());
                 result.substituted = aud_reader_substituted(reader.get()) != 0;
+                result.delivery = aud_reader_delivery(reader.get());
+                result.canStream = aud_reader_can_stream(reader.get()) != 0;
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
                     job.action == Action::Progress)
@@ -633,6 +635,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action > Action::Offline && job.action != Action::Logout && !demo_) {
         substituted_ = result.substituted;
+        delivery_ = result.delivery;
         showRates(result.selectionRate,result.transportRate);
     }
     if (job.action > Action::Offline && job.action != Action::Logout && publicMetadata_ != result.publicMetadata) {
@@ -814,7 +817,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         displayDownload(result);
         if (!result.error.empty()) DownloadInfo().Text(winrt::to_hstring(result.error));
-        else if (job.command == 4) audio(Action::Play, 0, -1);
+        else if (job.command == 4 || job.command == 5) audio(Action::Play, 0, -1);
         return;
     }
     if (job.action == Action::Detail || job.action == Action::Reopen) {

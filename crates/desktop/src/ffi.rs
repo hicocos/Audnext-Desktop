@@ -605,6 +605,14 @@ extern "C" fn aud_reader_control(client: Option<&mut Client>, action: i32, at: i
     )
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_delivery(client: Option<&Client>) -> crate::audio::Delivery {
+    client.map(|c| c.reader.delivery()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_can_stream(client: Option<&Client>) -> i32 {
+    i32::from(client.is_some_and(|c| c.reader.can_stream()))
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_substituted(client: Option<&Client>) -> i32 {
     i32::from(client.is_some_and(|c| c.reader.substituted()))
 }

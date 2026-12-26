@@ -74,7 +74,9 @@ typedef struct AudDownload {
 AudDownload aud_reader_download_state(AudReader *reader);
 const char *aud_reader_download_text(const AudReader *reader); // copy before next poll
 // 1 enqueue/resume, 2 pause, 3 remove from this device, 4 use the downloaded
-// version of the current online album for subsequent aud_reader_play calls.
+// version of the current online album, 5 use its online source instead.
+// 5 is available only when the current detail was authorized online.
+int32_t aud_reader_can_stream(const AudReader *reader);
 int32_t aud_reader_download(AudReader *reader, int32_t action);
 // Zero-based page index. Search in catalog or downloads. Page 0 resets cursor history.
 // 4 = home. Options: bits 0-1 all / not started / in progress / completed,
@@ -157,6 +159,11 @@ int32_t aud_reader_like(AudReader *reader, uint64_t token, int32_t save);
 int32_t aud_reader_media_public(const AudReader *reader);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter, 6 seek and play
 AudStatus aud_reader_status(AudReader *reader);
+typedef struct AudDelivery {
+    int32_t route; // 0 pending, 1 original, 2 remux, 3 HLS, 4 download, 5 HLS decode recovery
+    int32_t buffered_ms; // decoded book time beyond the current output position
+} AudDelivery;
+AudDelivery aud_reader_delivery(const AudReader *reader);
 int32_t aud_reader_substituted(const AudReader *reader); // active local fallback after an online outage
 // Chapter selections apply the intro rule. Explicit seek positions are exact.
 int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);

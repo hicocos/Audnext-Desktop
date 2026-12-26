@@ -93,6 +93,8 @@ private:
         bool advanced{};
         bool publicMetadata{};
         bool substituted{};
+        bool canStream{};
+        AudDelivery delivery{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -182,6 +184,7 @@ private:
     int32_t mediaState_{};
     bool publicMetadata_{};
     bool substituted_{};
+    AudDelivery delivery_{};
     bool downloadsEdited_{};
     int mediaChapter_{-2};
     std::string mediaAlbum_;

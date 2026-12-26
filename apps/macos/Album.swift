@@ -307,7 +307,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func renderDownload(_ value: DownloadSnapshot) {
-        let previous = download.state
+        let previous = download
         download = value
         let hasFile = value.state != 0
         let label = value.allowed ? "下载后可从离线书架收听" : "此专辑暂不可下载"
@@ -319,23 +319,23 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         progress.fraction = CGFloat(value.bytes) / CGFloat(max(1, value.total))
         remove.isHidden = !hasFile || value.busy
         remove.isEnabled = !changingDownload && !(1...3).contains(state)
-        save.isHidden = !value.allowed || (value.state == 4 && value.local)
+        save.isHidden = !value.allowed || (value.state == 4 && value.local && !value.canStream)
         save.isEnabled = !changingDownload && (value.state != 4 || !(1...3).contains(state))
         switch value.state {
         case 1, 2: save.title = "暂停下载"
         case 3: save.title = "继续下载"
-        case 4: save.title = "本机播放"
+        case 4: save.title = value.local ? "在线播放" : "本机播放"
         case 5: save.title = "重试下载"
         case 6, 7: save.title = "更新许可"
         default: save.title = "下载专辑"
         }
         save.image = NSImage(systemSymbolName: value.busy ? "pause.circle" : (value.state == 4 ? "play.circle" : "arrow.down.circle"),
                              accessibilityDescription: nil)
-        if value.state != previous { update(state, current) }
+        if value.state != previous.state || value.local != previous.local { update(state, current) }
     }
 
     @objc private func toggleDownload() {
-        changeDownload(download.busy ? 2 : (download.state == 4 ? 4 : 1))
+        changeDownload(download.busy ? 2 : (download.state == 4 ? (download.local ? 5 : 4) : 1))
     }
 
     @objc private func confirmRemoval() {
@@ -367,7 +367,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                         capturedTransfer = true
                         snapshot(window, "download") {}
                     }
-                    if action == 4 { command(-1, at: -1); return }
+                    if action == 4 || action == 5 { command(-1, at: -1); return }
                     if !value.busy { break }
                     try await Task.sleep(nanoseconds: 450_000_000)
                     value = try await shelf.download()
@@ -481,6 +481,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if active && controller.segment.current > 0 {
             status.stringValue = repeatLabel(controller.segment) + "  ·  " + status.stringValue
         }
+        if active && !controller.sourceName.isEmpty && !controller.substituted {
+            status.stringValue = controller.sourceName + "  ·  " + status.stringValue
+        }
+        status.toolTip = active ? "已解码约 \(controller.delivery.buffered_ms / 1000) 秒的音频" : nil
         if active && controller.substituted {
             status.stringValue = "网络中断，已转本机  ·  " + status.stringValue
             if !download.local && !changingDownload { changeDownload(0) }

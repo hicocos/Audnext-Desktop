@@ -346,7 +346,7 @@ void MainWindow::download(int32_t command) {
 }
 
 void MainWindow::displayDownload(Result const& result) {
-    auto previous = download_.state;
+    auto previous = download_;
     download_ = result.download;
     auto info = download_;
     DownloadTab().Text(info.pending ? L"本机下载 (" + std::to_wstring(info.pending) + L")" : std::wstring(L"本机下载"));
@@ -365,15 +365,15 @@ void MainWindow::displayDownload(Result const& result) {
     if (text != DownloadInfo().Text()) DownloadInfo().Text(text);
     TransferBar().Visibility((transferring || info.state == 3) && info.total > 0 ? Visibility::Visible : Visibility::Collapsed);
     TransferBar().Value(info.total > 0 ? static_cast<double>(info.bytes) / info.total : 0.0);
-    DownloadButton().Visibility(info.allowed && (!info.local || info.state != 4) ? Visibility::Visible : Visibility::Collapsed);
+    DownloadButton().Visibility(info.allowed && (!info.local || info.state != 4 || result.canStream) ? Visibility::Visible : Visibility::Collapsed);
     DownloadButton().IsEnabled(info.state != 4 || !active);
     RemoveButton().Visibility(info.state > 0 && !transferring ? Visibility::Visible : Visibility::Collapsed);
     RemoveButton().IsEnabled(!active);
     DownloadGlyph().Glyph(transferring ? L"\xE769" : info.state == 4 ? L"\xE768" : L"\xE896");
     DownloadLabel().Text(transferring ? L"暂停下载" : info.state == 3 ? L"继续下载" :
-                         info.state == 4 ? L"本机播放" : info.state == 5 ? L"重试下载" :
+                         info.state == 4 ? (info.local ? L"在线播放" : L"本机播放") : info.state == 5 ? L"重试下载" :
                          info.state >= 6 ? L"更新许可" : L"下载专辑");
-    if (previous != info.state) renderStatus(follows_ ? audio_ : AudStatus{});
+    if (previous.state != info.state || previous.local != info.local) renderStatus(follows_ ? audio_ : AudStatus{});
     if (downloadSmoke_ && !capturedTransfer_ && transferring && info.bytes > 0 && info.bytes < info.total) {
         capturedTransfer_ = true;
         snapshot(L"download");
@@ -393,7 +393,7 @@ void MainWindow::setupPlayback() {
     });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
     DownloadButton().Click([this](auto&&, auto&&) {
-        download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? 4 : 1);
+        download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? (download_.local ? 5 : 4) : 1);
     });
     CancelRemove().Click([this](auto&&, auto&&) { RemoveFlyout().Hide(); });
     ConfirmRemove().Click([this](auto&&, auto&&) {
@@ -661,9 +661,20 @@ void MainWindow::renderStatus(AudStatus status) {
     }
     if (active && sleep_.mode == 3) label = L"定时结束，已暂停";
     if (active && repeat_.current) label = std::wstring(repeatLabel().c_str()) + L"  ·  " + label;
+    if (active && !substituted_) {
+        switch (delivery_.route) {
+        case 1: label = L"原音直放  ·  " + label; break;
+        case 2: label = L"重封装  ·  " + label; break;
+        case 3: label = L"HLS 转码  ·  " + label; break;
+        case 4: label = L"本机下载  ·  " + label; break;
+        case 5: label = L"已转 HLS  ·  " + label; break;
+        }
+    }
     if (active && substituted_) label = L"网络中断，已转本机  ·  " + label;
     if (active && volume_.disconnected) label = L"音频设备已断开，已暂停。点音量按钮选择输出设备。";
     PlayerStatus().Text(label);
+    auto tip = active ? L"已解码约 " + std::to_wstring(delivery_.buffered_ms / 1000) + L" 秒的音频" : label;
+    ToolTipService::SetToolTip(PlayerStatus(), box_value(hstring(tip)));
 }
 
 void MainWindow::checkPlayer(AudStatus value) {

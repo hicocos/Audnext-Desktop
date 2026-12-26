@@ -180,14 +180,14 @@ def check_api(lib, folder, server, item, media):
             client, server.origin.encode(), user, b"fixture-password"), error(client)
         assert read(0)
 
-    def select(local=True):
+    def select(local=True, preferred=False):
         assert read(3 if local else 2) == item
         a = method("reader_album", ptr, ptr, text)(client, item)
         assert a and method("album_count", num, ptr)(a) == 2
         assert method("album_cover", ptr, ptr)(a)
         context = method("album_text", text, ptr, num)(a, 4)
         method("album_free", None, ptr)(a)
-        assert info(client).local == local
+        assert info(client).local == (local or preferred)
         return context
 
     def finish(state=4):
@@ -420,7 +420,24 @@ def check_api(lib, folder, server, item, media):
         select(False)
         switched = method("reader_substituted", num, ptr)
         assert not switched(client)
+        streamable = method("reader_can_stream", num, ptr)
+        assert panel("playback.local", arg=1)
+        select(False, preferred=True)
+        assert streamable(client) and download(client, 5) and not info(client).local
+        assert download(client, 4) and info(client).local
+        select()
+        assert not streamable(client) and not download(client, 5)
+        assert panel("playback.local", arg=0)
+        select(False)
         assert panel("playback.fallback", arg=1)
+        for mode, fault, hint in [(1, "no-original", "无法直放"), (2, "hls-busy", "播放名额")]:
+            assert panel("playback.mode", arg=mode)
+            server.fault = fault
+            assert play(client, 4200, 1)
+            wait(lambda: audio(client).state < 0)
+            assert hint in error(client).decode() and not switched(client)
+            assert control(client, 0, 0)
+        assert panel("playback.mode", arg=0)
         server.fault = "cannot-start"
         assert play(client, 4200, 1)
         wait(lambda: audio(client).audible > 0 or audio(client).state < 0)

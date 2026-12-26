@@ -5,6 +5,7 @@ use super::{
     panels::{Command as Cmd, Entry, Panel},
     *,
 };
+use audnext_site::media::PlaybackMode;
 use serde::{Deserialize, Serialize};
 
 const JUMPS: [u32; 5] = [5, 10, 15, 30, 60];
@@ -30,6 +31,8 @@ pub(super) struct Preferences {
     pub rewind: u32,
     pub continuous: bool,
     pub fallback: bool,
+    pub prefer_local: bool,
+    pub mode: PlaybackMode,
     enabled: bool,
     last: Option<Bedtime>,
     #[serde(skip)]
@@ -43,6 +46,8 @@ impl Default for Preferences {
             rewind: 0,
             continuous: true,
             fallback: false,
+            prefer_local: false,
+            mode: PlaybackMode::Auto,
             enabled: true,
             last: None,
             pending: None,
@@ -218,6 +223,14 @@ impl Reader {
             "playback.jump" if JUMPS.contains(&value) => v.jump = value,
             "playback.rewind" if REWINDS.contains(&value) => v.rewind = value,
             "playback.next" if value < 2 => v.continuous = value != 0,
+            "playback.mode" if value < 3 => {
+                v.mode = match value {
+                    1 => PlaybackMode::DirectOnly,
+                    2 => PlaybackMode::Hls,
+                    _ => PlaybackMode::Auto,
+                }
+            }
+            "playback.local" if value < 2 => v.prefer_local = value != 0,
             "playback.fallback" if value < 2 => v.fallback = value != 0,
             "bedtime.enable" if value < 2 => {
                 v.enabled = value != 0;
@@ -302,6 +315,30 @@ impl Reader {
                     title: "书单与收藏自动连播".into(),
                     info: "关闭后在当前队列项结束时停止，整本专辑内仍连续播放。".into(),
                     actions: vec![Cmd::new(next, "playback.next").arg(i64::from(!v.continuous))],
+                    ..Default::default()
+                },
+                Entry {
+                    title: "在线播放方式".into(),
+                    info: match v.mode {
+                        PlaybackMode::Auto => "逐轨选择原音、重封装或转码，原音解码失败时尝试转码。",
+                        PlaybackMode::DirectOnly => "仅当整本书都能直接播放时起播。遇到不支持的格式会停止。",
+                        PlaybackMode::Hls => "由站点转换成 HLS 分段播放。准备可能需要几秒钟。",
+                    }.to_string() + " 下次开始播放时生效。",
+                    actions: [
+                        (PlaybackMode::Auto, "自动"),
+                        (PlaybackMode::DirectOnly, "仅原音直放"),
+                        (PlaybackMode::Hls, "优先转码"),
+                    ].into_iter().enumerate().map(|(i,(mode,text))| {
+                        let label = if mode == v.mode {format!("✓ {text}")} else {text.to_owned()};
+                        Cmd::new(&label, "playback.mode").arg(i as i64)
+                    }).collect(),
+                    ..Default::default()
+                },
+                Entry {
+                    title: if v.prefer_local { "优先本机下载" } else { "优先在线播放" }.into(),
+                    info: "重新打开专辑或自动切集时生效。本机副本须版本一致且许可有效，也可在专辑页单独选择。".into(),
+                    actions: vec![Cmd::new(if v.prefer_local { "改为优先在线" } else { "改为优先本机" }, "playback.local")
+                        .arg(i64::from(!v.prefer_local))],
                     ..Default::default()
                 },
                 Entry {

@@ -129,7 +129,7 @@ actor Shelf {
         let value = aud_reader_download_state(reader)
         guard value.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
         return DownloadSnapshot(state: value.state, allowed: value.allowed != 0, local: value.local != 0,
-            pending: value.pending, bytes: value.bytes, total: value.total,
+            canStream: aud_reader_can_stream(reader) != 0, pending: value.pending, bytes: value.bytes, total: value.total,
             text: String(cString: aud_reader_download_text(reader)))
     }
 
@@ -205,6 +205,7 @@ struct DownloadSnapshot: Sendable {
     let state: Int32
     let allowed: Bool
     let local: Bool
+    let canStream: Bool
     let pending: UInt32
     let bytes: Int64
     let total: Int64
@@ -330,12 +331,13 @@ extension Shelf {
         let queue: AudQueue
         let jump: UInt32
         let substituted: Bool
+        let delivery: AudDelivery
         let transportRate, selectionRate: AudRate
     }
     func playerControls() -> Controls {
         Controls(timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
                  segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader),
-                 substituted: aud_reader_substituted(reader) == 1,
+                 substituted: aud_reader_substituted(reader) == 1, delivery: aud_reader_delivery(reader),
                  transportRate: aud_reader_rate(reader, 1), selectionRate: aud_reader_rate(reader, 0))
     }
     func heart() -> AudHeart { aud_reader_heart(reader) }

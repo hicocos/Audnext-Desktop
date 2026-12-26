@@ -29,6 +29,17 @@ final class PlaybackController {
     private(set) var sleep = AudSleep()
     var timeMode = 0
     private(set) var substituted = false
+    private(set) var delivery = AudDelivery()
+    var sourceName: String {
+        switch delivery.route {
+        case 1: return "原音直放"
+        case 2: return "重封装"
+        case 3: return "HLS 转码"
+        case 4: return "本机下载"
+        case 5: return "已转 HLS"
+        default: return ""
+        }
+    }
     private(set) var transportRate = AudRate()
     private(set) var selectionRate = AudRate()
     var speed: UInt32 { transportRate.percent > 0 ? transportRate.percent : 100 }
@@ -56,6 +67,7 @@ final class PlaybackController {
         selectionRate = AudRate()
         timeMode = 0
         substituted = false
+        delivery = AudDelivery()
         setActivity(false)
     }
 
@@ -72,6 +84,7 @@ final class PlaybackController {
     func command(_ action: Int32, at: Int64 = 0, start: Album? = nil, probe: Bool = false) {
         if let start {
             substituted = false
+            delivery = AudDelivery()
             album = start
             artwork = start.artwork.flatMap { NSImage(data: $0) }
             status = AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
@@ -113,6 +126,7 @@ final class PlaybackController {
                     queue = controls.queue
                     jump = controls.jump
                     substituted = controls.substituted
+                    delivery = controls.delivery
                     transportRate = controls.transportRate
                     selectionRate = controls.selectionRate
                     if let current = newAlbum {

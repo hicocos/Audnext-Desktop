@@ -446,6 +446,18 @@ impl Reader {
             .status(self.selected.as_ref())
     }
 
+    pub fn can_stream(&self) -> bool {
+        self.active()
+            && !self.offline
+            && self.edition.is_some()
+            && self.selected.as_ref().is_some_and(|s| s.online_detail)
+    }
+    pub fn delivery(&self) -> crate::audio::Delivery {
+        self.player
+            .as_ref()
+            .map(Player::delivery)
+            .unwrap_or_default()
+    }
     pub fn download_action(&mut self, action: i32) -> Result<()> {
         self.discard_expired();
         if action == 3
@@ -458,6 +470,13 @@ impl Reader {
                 })
         {
             self.stop()?;
+        }
+        if action == 5 {
+            if !self.can_stream() {
+                return Err("请从在线书库打开本书后选择在线播放");
+            }
+            self.selected.as_mut().ok_or(INVALID_PAGE)?.local = false;
+            return Ok(());
         }
         let selected = self.selected.as_mut().ok_or(INVALID_PAGE)?;
         let downloads = self.downloads.as_ref().ok_or(SIGN_IN)?;
@@ -676,6 +695,7 @@ impl Reader {
             album,
             cover: cover.clone(),
             allowed: !self.offline,
+            online_detail: false,
             local: true,
         });
         Ok((detail, cover))
@@ -734,12 +754,32 @@ impl Reader {
             return Err(SIGN_IN);
         }
         let (detail, edition) = album::detail(album.clone(), allowed);
-        self.selected = Some(Selected {
+        let mut selected = Selected {
             album,
             cover: cover.clone(),
             allowed: download && edition.is_some(),
+            online_detail: true,
             local: false,
+        };
+        // A fresh detail should follow an already active player, even if the
+        // default source has since changed. Manual choices only affect this view.
+        let active = self.playing.as_ref().filter(|now| {
+            now.album.item_id == id
+                && now.album.media_version_id == selected.album.media_version_id
+                && self
+                    .player
+                    .as_ref()
+                    .is_some_and(|v| v.status().is_ok_and(|s| (1..=3).contains(&s.state)))
         });
+        let prefer_local =
+            active.map_or(self.prefs.prefer_local, |p| p.local || self.substituted());
+        selected.local = prefer_local
+            && selected.allowed
+            && self.downloads.as_ref().is_some_and(|d| {
+                d.status(Some(&selected))
+                    .is_ok_and(|(s, _)| s.allowed != 0 && s.state == downloads::READY)
+            });
+        self.selected = Some(selected);
         self.edition = edition;
         if self.edition.is_some() {
             self.refresh_skip(id)?;
@@ -858,6 +898,7 @@ impl Reader {
             probe,
             log,
             crate::audio::Settings {
+                mode: self.prefs.mode,
                 speed,
                 rewind: self.prefs.rewind,
                 sound: self.sound,

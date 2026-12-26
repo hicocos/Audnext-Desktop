@@ -139,6 +139,19 @@ impl Lease {
     }
 }
 
+pub const TARGET_CHANGED: &str = "播放位置已变化，请重新选择章节";
+
+/// Offline sync reservations always use Auto. The user's online preference is
+/// scoped to one playback session, including all subsequent target selections.
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackMode {
+    #[default]
+    Auto,
+    DirectOnly,
+    Hls,
+}
+
 #[derive(Deserialize)]
 pub struct Playback {
     pub session: Lease,
@@ -276,6 +289,17 @@ impl Session {
         version: Uuid,
         start: Option<Point>,
     ) -> Result<Playback> {
+        self.create_playback_as(item, version, start, PlaybackMode::Auto)
+            .await
+    }
+
+    pub async fn create_playback_as(
+        &mut self,
+        item: Uuid,
+        version: Uuid,
+        start: Option<Point>,
+        mode: PlaybackMode,
+    ) -> Result<Playback> {
         if !self.web_playback() {
             return Err("站点未开放同源播放");
         }
@@ -288,6 +312,13 @@ impl Session {
                 {"container":"wav","codec":"pcm_s16le"}, {"container":"wav","codec":"pcm_u8"}
             ], "hls":true}
         });
+        match mode {
+            PlaybackMode::Auto => (),
+            PlaybackMode::DirectOnly => body["preference"] = json!("direct_only"),
+            // The API negotiates HLS by advertising no native formats. "hls"
+            // itself is not a valid preference on older or current servers.
+            PlaybackMode::Hls => body["capabilities"]["formats"] = json!([]),
+        }
         if let Some(start) = start {
             body["start_position"] = json!(start);
         }

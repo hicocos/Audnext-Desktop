@@ -580,6 +580,7 @@ pub struct Selected {
     pub album: Album,
     pub cover: Option<Vec<u8>>,
     pub allowed: bool,
+    pub online_detail: bool,
     pub local: bool,
 }
 

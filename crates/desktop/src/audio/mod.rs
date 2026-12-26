@@ -2,6 +2,8 @@
 //! when the audio callback actually consumes a frame, never on HTTP prefetch.
 pub(crate) mod assist;
 mod decode;
+mod delivery;
+pub(crate) use delivery::{Delivery, Route};
 pub(crate) mod output;
 pub(crate) mod repeat;
 pub(crate) mod sound;
@@ -14,7 +16,7 @@ use crate::{
 };
 use audnext_site::{
     Result, Session,
-    media::{Lease, Media, Playback, Point},
+    media::{Lease, Media, Playback, PlaybackMode, Point},
 };
 use std::{
     collections::VecDeque,
@@ -48,6 +50,7 @@ struct Frame {
 }
 #[derive(Default)]
 struct Flow {
+    buffer: delivery::Buffer,
     substituted: bool,
     schedule: assist::Schedule,
     sound: sound::Sound,
@@ -88,6 +91,7 @@ impl Flow {
         self.last_mark = self.rendered;
     }
     fn clear_pcm(&mut self) {
+        self.buffer = delivery::Buffer::default();
         self.queue.clear();
         self.source.clear();
         self.epoch = self.epoch.wrapping_add(1);
@@ -137,6 +141,7 @@ pub(crate) struct Player {
     probe: bool,
 }
 pub(crate) struct Settings {
+    pub mode: PlaybackMode,
     pub speed: u32,
     pub rewind: u32,
     pub sound: sound::Sound,
@@ -188,6 +193,7 @@ impl Player {
                 };
                 let connection = Connection {
                     rt,
+                    mode: settings.mode,
                     session,
                     state: state.clone(),
                 };
@@ -303,6 +309,7 @@ impl Drop for Player {
 
 #[derive(Clone)]
 struct Connection {
+    mode: PlaybackMode,
     rt: Handle,
     session: Option<Account>,
     state: Arc<Control>,
@@ -369,7 +376,7 @@ fn play(
         let start = (at >= 0).then(|| point(timeline.position(at)));
         let device = c.call(async |s| Ok(s.device_id()))?;
         let result = c.call(async |s| {
-            s.create_playback(edition.item, edition.layout.media_version_id, start)
+            s.create_playback_as(edition.item, edition.layout.media_version_id, start, c.mode)
                 .await
         });
         match result {
@@ -720,6 +727,7 @@ impl Engine {
         let copy = self.local.as_ref().ok_or(INVALID)?;
         let file = copy.open(n, || self.c.state.check())?;
         let mime = copy.manifest.files[n].content_type.clone();
+        self.c.state.flow.lock().unwrap().enter(at, Route::Local);
         self.decode_source(Box::new(file), Some(&mime), false, offset, at, end)?;
         if end == self.edition.layout.duration_ms
             || self.c.state.flow.lock().unwrap().timed_boundary(end)
@@ -730,8 +738,9 @@ impl Engine {
     }
 
     fn run(&mut self, mut receipt: Playback) -> Result<()> {
+        let mut recovery = None;
         loop {
-            let result = self.window(&mut receipt);
+            let result = self.window(&mut receipt, &mut recovery);
             let seek = self.take_seek()?;
             let next = if let Some(at) = seek {
                 if self.reached_limit(at) {
@@ -748,17 +757,29 @@ impl Engine {
             let position = point(self.timeline.position(next));
             let previous =
                 (seek.is_none() && receipt.session.track_selection).then_some(receipt.target_id);
-            receipt = self
-                .c
-                .call(async |s| s.select(self.id, position, false, previous).await)?;
-            if receipt.position.book_ms != next {
+            if recovery != Some(position.track_id) || !receipt.session.track_selection {
+                recovery = None;
+            }
+            let selected = self.c.call(async |s| {
+                s.select(self.id, position, recovery.is_some(), previous)
+                    .await
+            });
+            // A foreground seek can race a conditional prefetch. A stale
+            // receipt must never drop the pending seek, retry it as a normal
+            // selection after window() observes the interruption.
+            if matches!(selected, Err(audnext_site::media::TARGET_CHANGED))
+                && self.c.state.flow.lock().unwrap().seek.is_some()
+            {
+                continue;
+            }
+            receipt = selected?;
+            if receipt.position != position {
                 return Err(INVALID);
             }
         }
     }
 
-    fn window(&mut self, receipt: &mut Playback) -> Result<i64> {
-        let mut retry = false;
+    fn window(&mut self, receipt: &mut Playback, recovery: &mut Option<Uuid>) -> Result<i64> {
         loop {
             let target = receipt.target_id;
             let started = Instant::now();
@@ -780,30 +801,49 @@ impl Engine {
             }
             let (media, end) = self.resource(receipt)?;
             let at = receipt.position.book_ms;
+            let route = match media.kind.as_str() {
+                "tracks" => Route::Original,
+                _ if self.c.mode == PlaybackMode::DirectOnly => {
+                    return Err("站点未提供原音直放资源，请检查播放设置");
+                }
+                "artifacts" => Route::Remux,
+                "manifests" if recovery.is_some() => Route::Recovery,
+                "manifests" => Route::Hls,
+                _ => return Err(INVALID),
+            };
+            self.c.state.flow.lock().unwrap().enter(at, route);
             let result = self.decode(&media, at, end);
             self.check()?;
+            if result == Err(DECODE) && self.c.mode == PlaybackMode::DirectOnly {
+                return Err("无法解码这条原音，请在播放设置中改为自动或优先转码");
+            }
             if result == Err(DECODE)
-                && !retry
+                && self.c.mode == PlaybackMode::Auto
+                && recovery.is_none()
                 && media.kind != "manifests"
                 && receipt.session.track_selection
             {
                 let start = {
-                    let mut f = self.c.state.flow.lock().unwrap();
-                    f.clear_pcm();
-                    f.position.max(at).min(end - 1)
+                    // Retain audio already decoded (including the previous
+                    // track's tail) and resume exactly after the last sample.
+                    let f = self.c.state.flow.lock().unwrap();
+                    f.buffer.until.max(f.position).max(at).min(end - 1)
                 };
                 let p = point(self.timeline.position(start));
                 *receipt = self
                     .c
                     .call(async |s| s.select(self.id, p, true, None).await)?;
-                retry = true;
+                if receipt.position.book_ms != start || receipt.position.track_id != p.track_id {
+                    return Err(INVALID);
+                }
+                *recovery = Some(p.track_id);
                 continue;
             }
-            result?;
+            let complete = result?;
             // Only a completely read window can be replaced. The last seconds
             // of queued PCM can then play while the next target is prepared.
             if !receipt.session.track_selection
-                || media.kind == "manifests"
+                || !complete
                 || end == self.edition.layout.duration_ms
                 || self.c.state.flow.lock().unwrap().timed_boundary(end)
             {

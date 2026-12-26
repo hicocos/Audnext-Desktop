@@ -212,7 +212,15 @@ def respond(h, path, query, body, item, device):
         key()
         data = json.loads(body)
         assert data["device_id"] == device and data["item_id"] == item and data["media_version_id"] == V
+        assert data["capabilities"]["hls"]
+        if state.fault == "no-original":
+            assert data["preference"] == "direct_only" and data["capabilities"]["formats"]
+            return h.reply(409, {"code": "DIRECT_UNSUPPORTED"})
         assert data["preference"] == "auto"
+        if state.fault == "hls-busy":
+            assert not data["capabilities"]["formats"]
+            return h.reply(429, {"code": "QUOTA_EXCEEDED", "details": {"reason": "playback"}})
+        assert data["capabilities"]["formats"]
         if state.fault == "cannot-start":
             return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
         if state.fault == "playback-full":
@@ -308,6 +316,10 @@ def check(method, reader, item, negative):
     assert play(reader, -1, 1)
     before = wait_for(lambda s: s.state == 2 and s.audible > 2400)
     if negative:
+        class Delivery(c.Structure):
+            _fields_ = [("route", num), ("buffered", num)]
+        actual = method("reader_delivery", Delivery, ptr)(reader)
+        assert actual.route == 1 and actual.buffered >= 0
         page = method("reader_page", ptr, ptr, num, text, num)
         current = method("reader_is_current", num, ptr)
         assert current(reader)

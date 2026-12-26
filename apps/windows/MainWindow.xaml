@@ -409,7 +409,7 @@
                     <Button x:Name="PlaybackSpeed" MinWidth="98" Content="倍速  1×" AutomationProperties.Name="播放倍速">
                         <Button.Flyout>
                             <Flyout x:Name="RateOptions">
-                                <StackPanel x:Name="RateContent" Width="294" Spacing="12">
+                                <StackPanel x:Name="RateContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="294" Spacing="12">
                                     <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <Grid>
                                         <Button x:Name="RateDown" Content="−" FontSize="20" HorizontalAlignment="Left"

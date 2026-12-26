@@ -258,6 +258,8 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("APP_PLAYBACK_REQUIRED" | "MEDIA_CHANNEL_RESTRICTED") => {
             "站点未开放此登录方式的播放权限"
         }
+        Some("DIRECT_UNSUPPORTED") => "这本书有音轨无法直放，请在播放设置中改为自动或优先转码",
+        Some("PLAYBACK_TARGET_CHANGED") => media::TARGET_CHANGED,
         Some("INVALID_POSITION") => "书签坐标无效或已过期",
         Some("MEDIA_VERSION_CHANGED") => "专辑版本已更新，请重新打开详情",
         Some("SESSION_CLOSED" | "SESSION_SUSPENDED") => "播放会话已结束，请重新播放",

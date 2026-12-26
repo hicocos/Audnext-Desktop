@@ -23,6 +23,9 @@ impl Engine {
                     return Err(super::INTERRUPTED);
                 }
                 if flow.source.len() < 3 * self.rate as usize {
+                    if let Some(last) = frames.last() {
+                        flow.buffer.until = last.at;
+                    }
                     flow.source.extend(frames.drain(..));
                     return Ok(());
                 }
@@ -31,12 +34,14 @@ impl Engine {
         }
     }
 
-    pub(super) fn decode(&mut self, media: &Media, at: i64, end: i64) -> Result<()> {
+    pub(super) fn decode(&mut self, media: &Media, at: i64, end: i64) -> Result<bool> {
         let version = self.edition.layout.media_version_id;
         let offset = at - media.time_origin_ms;
         let hls = media.kind == "manifests";
+        let mut complete = None;
         let (src, discard): (Box<dyn MediaSource>, i64) = if hls {
             let (source, skip) = Hls::new(self.c.clone(), version, media, offset)?;
+            complete = Some(source.complete.clone());
             (Box::new(source), skip)
         } else {
             (
@@ -44,7 +49,8 @@ impl Engine {
                 offset,
             )
         };
-        self.decode_source(src, media.content_type.as_deref(), hls, discard, at, end)
+        self.decode_source(src, media.content_type.as_deref(), hls, discard, at, end)?;
+        Ok(complete.is_none_or(|v| v.load(std::sync::atomic::Ordering::Acquire)))
     }
     pub(super) fn decode_source(
         &mut self,

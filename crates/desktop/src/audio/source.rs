@@ -2,6 +2,10 @@ use super::{Connection, Media, Uuid};
 use audnext_site::Result;
 use std::{
     io::{self, Read, Seek, SeekFrom},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use symphonia::core::io::MediaSource;
@@ -150,6 +154,7 @@ pub(super) struct Hls {
     version: Uuid,
     media: Media,
     list: Playlist,
+    pub(super) complete: Arc<AtomicBool>,
     index: usize,
     data: io::Cursor<Vec<u8>>,
 }
@@ -175,6 +180,7 @@ impl Hls {
                 version,
                 media: m.clone(),
                 list,
+                complete: Arc::default(),
                 index,
                 data: io::Cursor::new(init),
             },
@@ -240,7 +246,14 @@ impl Read for Hls {
         {
             return Ok(0);
         }
-        self.data.read(buf)
+        let n = self.data.read(buf)?;
+        if self.list.final_list
+            && self.index == self.list.parts.len()
+            && self.data.position() == self.data.get_ref().len() as u64
+        {
+            self.complete.store(true, Ordering::Release);
+        }
+        Ok(n)
     }
 }
 
