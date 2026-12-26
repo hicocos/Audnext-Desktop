@@ -311,6 +311,8 @@ void MainWindow::setupPlayback() {
         default: audio(Action::Play, 0, -1); break;
         }
     });
+    PreviousChapter().Click([this](auto&&, auto&&) { audio(Action::Control, 4); });
+    NextChapter().Click([this](auto&&, auto&&) { audio(Action::Control, 5); });
     RewindAudio().Click([this](auto&&, auto&&) { jump(audio_.position - 15000); });
     ForwardAudio().Click([this](auto&&, auto&&) { jump(audio_.position + 15000); });
     StopAudio().Click([this](auto&&, auto&&) { audio(Action::Control, 0); });
@@ -343,6 +345,8 @@ void MainWindow::resetAlbum() {
     Credits().Text(L"");
     Summary().Text(L"");
     Chapters().ItemsSource(nullptr);
+    chapterLabels_.clear();
+    sounding_ = -1;
     PlayerStatus().Text(L"");
     DownloadInfo().Text(L"");
     download_ = {};
@@ -374,6 +378,8 @@ void MainWindow::displayAlbum(Result const& result) {
     CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
     Artwork().Source(nullptr);
     if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);
+    chapterLabels_.clear();
+    highlighted_ = sounding_ = -1;
     auto chapters = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     for (auto const& chapter : album_.chapters) {
         Grid line;
@@ -382,7 +388,8 @@ void MainWindow::displayAlbum(Result const& result) {
         line.ColumnDefinitions().Append(nameColumn);
         line.ColumnDefinitions().Append(timeColumn);
         TextBlock name, time;
-        name.Text(winrt::to_hstring(chapter.name));
+        name.Text(hstring(std::to_wstring(chapterLabels_.size()+1) + L"   ") + winrt::to_hstring(chapter.name));
+        chapterLabels_.push_back(name);
         name.TextTrimming(Microsoft::UI::Xaml::TextTrimming::CharacterEllipsis);
         time.Text(timestamp(chapter.offset));
         time.Opacity(0.72);
@@ -471,7 +478,11 @@ void MainWindow::renderStatus(AudStatus status) {
         SeekBar().Value(static_cast<double>(status.position));
         moving_ = false;
     }
-    Elapsed().Text(timestamp(status.position) + L" / " + timestamp(album_.duration));
+    auto percent = album_.duration > 0 ? 100.0 * status.position / album_.duration : 0.0;
+    wchar_t ratio[24]{};
+    swprintf_s(ratio,L"%.2f%%",percent);
+    Elapsed().Text(timestamp(status.position) + L" / " + timestamp(album_.duration) + L"  ·  " +
+        (percent > 0 && percent < 0.01 ? L"<0.01%" : ratio));
     std::wstring label;
     switch (status.state) {
     case 1: label = L"正在缓冲…"; break;
@@ -486,7 +497,24 @@ void MainWindow::renderStatus(AudStatus status) {
         if (chapter.offset > status.position) break;
         ++row;
     }
-    if (row >= 0) {
+    PreviousChapter().IsEnabled(active);
+    NextChapter().IsEnabled(active && static_cast<size_t>(row+1)<album_.chapters.size());
+    auto sound = status.state == 2 ? row : -1;
+    if (sound != sounding_) {
+        auto mark = [this](int i, bool playing) {
+            if (i < 0 || static_cast<size_t>(i) >= chapterLabels_.size()) return;
+            auto prefix = playing ? std::wstring(L"▶  ") : std::to_wstring(i+1) + L"   ";
+            chapterLabels_[i].Text(hstring(prefix) + winrt::to_hstring(album_.chapters[i].name));
+        };
+        mark(sounding_,false);
+        mark(sound,true);
+        sounding_ = sound;
+    }
+    if (!active) {
+        highlighted_=-1;
+        Chapters().SelectedIndex(-1);
+    }
+    if (active && row >= 0) {
         if (active) {
             label += L"  ·  ";
             label += winrt::to_hstring(album_.chapters[row].name).c_str();

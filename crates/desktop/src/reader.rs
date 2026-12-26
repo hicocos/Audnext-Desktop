@@ -178,6 +178,8 @@ pub(crate) struct Reader {
     pages: Pages,
     browse: browse::Browse,
     sequence: sequence::Sequence,
+    timer_defaults: (bool, u32),
+    pub media_public: bool,
 }
 
 impl Reader {
@@ -200,6 +202,8 @@ impl Reader {
             pages: Pages::default(),
             browse: browse::Browse::default(),
             sequence: Default::default(),
+            timer_defaults: (false, 0),
+            media_public: false,
         })
     }
 
@@ -359,6 +363,7 @@ impl Reader {
         match result {
             Ok(manager) => {
                 self.downloads = Some(manager);
+                self.load_preferences();
                 Ok(())
             }
             Err(e) => {
@@ -384,6 +389,7 @@ impl Reader {
         self.sync = Some(service);
         self.downloads = Some(Manager::new(catalog, None)?);
         self.offline = true;
+        self.load_preferences();
         self.loopback = loopback;
         Ok(())
     }
@@ -734,14 +740,44 @@ impl Reader {
         }
         Ok(())
     }
-    pub fn sleep(&self) -> crate::audio::assist::Sleep {
-        self.player.as_ref().map(Player::timer).unwrap_or_default()
+    fn load_preferences(&mut self) {
+        let prefs = self.preference("timer").unwrap_or_default();
+        self.timer_defaults = (
+            prefs.starts_with("1:"),
+            prefs
+                .split_once(':')
+                .and_then(|(_, v)| v.parse().ok())
+                .filter(|n| *n <= 60)
+                .unwrap_or_default(),
+        );
+        self.media_public = self.preference("media_public").is_ok_and(|v| v == "1");
     }
-    pub fn set_sleep(&self, mode: i32, value: u32, finish: bool, fade: u32) -> Result<()> {
+    pub fn sleep(&self) -> crate::audio::assist::Sleep {
+        let mut timer = self.player.as_ref().map(Player::timer).unwrap_or_default();
+        if timer.mode != 1 {
+            timer.finish_chapter = i32::from(self.timer_defaults.0);
+        }
+        if matches!(timer.mode, 0 | 3) {
+            timer.fade_seconds = self.timer_defaults.1;
+        }
+        timer
+    }
+    pub fn set_sleep(&mut self, mode: i32, value: u32, finish: bool, fade: u32) -> Result<()> {
         self.player
             .as_ref()
             .ok_or("请先播放专辑")?
-            .set_timer(mode, value, finish, fade)
+            .set_timer(mode, value, finish, fade)?;
+        if matches!(mode, 1 | 2 | 5) {
+            if mode != 2 {
+                self.timer_defaults.0 = finish;
+            }
+            self.timer_defaults.1 = fade;
+            self.prefer(
+                "timer",
+                &format!("{}:{fade}", i32::from(self.timer_defaults.0)),
+            )?;
+        }
+        Ok(())
     }
     pub fn chapter(&mut self, at: i64, probe: bool) -> Result<()> {
         let layout = &self.edition.as_ref().ok_or(skip::DISABLED)?.layout;
@@ -774,6 +810,36 @@ impl Reader {
     pub fn control(&mut self, action: i32, at: i64) -> Result<()> {
         if action == 0 {
             return self.stop();
+        }
+        if action == 4 || action == 5 {
+            let pos = self.status()?.position;
+            let book = self.playing.as_ref().ok_or("没有正在收听的专辑")?;
+            let layout = book.album.timeline.as_ref().ok_or(INVALID_PAGE)?;
+            let mut offsets = layout
+                .chapters
+                .iter()
+                .filter(|v| {
+                    v.start_ms >= 0 && v.start_ms < v.end_ms && v.end_ms <= layout.duration_ms
+                })
+                .map(|v| v.start_ms)
+                .collect::<Vec<_>>();
+            if offsets.is_empty() {
+                offsets.extend(layout.tracks.iter().map(|t| t.offset_ms));
+            }
+            let idx = offsets.partition_point(|v| *v <= pos);
+            let Some(offset) = offsets.get(if action == 4 {
+                idx.saturating_sub(2)
+            } else {
+                idx
+            }) else {
+                return Ok(());
+            };
+            let dest = crate::audio::assist::chapter_target(
+                layout,
+                self.skip_store()?.get(book.album.item_id)?.rule(),
+                *offset,
+            );
+            return self.control(3, dest);
         }
         if action == 3
             && self

@@ -628,3 +628,8 @@ extern "C" fn aud_reader_playing(client: Option<&mut Client>) -> *mut Album {
         .and_then(|c| c.call(|r| r.playing_album()))
         .map_or(null_mut(), export_album)
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_media_public(client: Option<&Client>) -> i32 {
+    i32::from(client.is_some_and(|c| c.reader.active() && c.reader.media_public))
+}

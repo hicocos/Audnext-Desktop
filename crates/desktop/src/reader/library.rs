@@ -88,6 +88,11 @@ impl Reader {
             return Err(SIGN_IN);
         }
         match op {
+            "media.privacy" => {
+                self.prefer("media_public", if arg == 1 { "1" } else { "0" })?;
+                self.media_public = arg == 1;
+                self.reader_tools()
+            }
             "tools" => self.reader_tools(),
             "album.tools" | "album.save" | "album.done" | "track.save" => {
                 self.album_tools(op, key, arg)
@@ -139,6 +144,27 @@ impl Reader {
             title: "我的收听".into(),
             ..Panel::default()
         };
+        p.rows.push(Entry {
+            title: "系统播放器".into(),
+            info: if self.media_public {
+                "系统媒体面板会显示当前专辑、章节和封面。"
+            } else {
+                "系统媒体面板仅显示应用名。播放键和切章键仍可使用。"
+            }
+            .into(),
+            actions: vec![
+                Cmd::new(
+                    if self.media_public {
+                        "隐藏收听信息"
+                    } else {
+                        "显示书名和封面"
+                    },
+                    "media.privacy",
+                )
+                .arg(i64::from(!self.media_public)),
+            ],
+            ..Entry::default()
+        });
         if !self.offline {
             let supported = self.online(async |s| Ok(s.rules().track_favorites))?;
             if supported {

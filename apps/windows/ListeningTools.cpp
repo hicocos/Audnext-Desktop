@@ -50,8 +50,8 @@ void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
     job.action = Action::SleepTimer;
     job.command = mode;
     job.index = value;
-    job.save = !quick && mode == 1 && FinishChapter().IsChecked().Value();
-    job.at = FadeAudio().IsChecked().Value() ? 5 : 0;
+    job.save = quick ? sleep_.finish_chapter == 1 : FinishChapter().IsChecked().Value();
+    job.at = quick ? sleep_.fade_seconds : (FadeAudio().IsChecked().Value() ? 5 : 0);
     busy_ = true;
     enqueue(std::move(job));
 }
@@ -102,6 +102,8 @@ void MainWindow::setupListeningTools() {
         SleepError().Visibility(Visibility::Collapsed);
         showSleep(sleep_);
     });
+    FinishChapter().Click([this](auto&&,auto&&) { schedule(5); });
+    FadeAudio().Click([this](auto&&,auto&&) { schedule(5); });
     After15().Click([this](auto&&,auto&&) { schedule(1, 900); });
     After30().Click([this](auto&&,auto&&) { schedule(1, 1800); });
     After60().Click([this](auto&&,auto&&) { schedule(1, 3600); });

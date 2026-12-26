@@ -79,6 +79,7 @@ MainWindow::MainWindow() {
                     if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
                 }
                 result.sleep = aud_reader_sleep(reader.get());
+                result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
                     job.action == Action::Progress)
                     result.rule = aud_reader_skip(reader.get());
@@ -505,6 +506,11 @@ void MainWindow::display(Request const& job, Result const& result) {
             showImage(covers_[job.index], result.png);
         return;
     }
+    if (job.action > Action::Offline && job.action != Action::Logout && publicMetadata_ != result.publicMetadata) {
+        publicMetadata_ = result.publicMetadata;
+        mediaChapter_ = -2;
+        updateMediaKeys();
+    }
     if (!result.progressText.empty()) displayProgress(result);
     if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
     if (job.action == Action::Progress) {
@@ -568,7 +574,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         ApplySkip().IsEnabled(true);
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (job.action == Action::SleepTimer) {
-            SleepOptions().Hide();
+            if (job.command != 5) SleepOptions().Hide();
             if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
         } else {
             showRule(result.rule);
@@ -637,6 +643,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         if (job.action == Action::Reopen && job.command == 1) {
             audio_ = result.audio;
+            mediaChapter_ = -2;
             playing_ = result.album;
             NowCover().Source(nullptr);
             if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
@@ -660,6 +667,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 audio_ = result.audio;
                 displayAlbum(result);
             }
+            mediaChapter_ = -2;
             playing_ = result.advanced ? result.album : album_;
             if (!result.advanced) follows_ = true;
             NowCover().Source(nullptr);

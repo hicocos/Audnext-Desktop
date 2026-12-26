@@ -371,9 +371,11 @@
             <ScrollViewer Grid.Row="5" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PreviousChapter" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章"><FontIcon Glyph="&#xE892;" FontSize="15"/></Button>
                     <Button x:Name="RewindAudio" Content="快退 15 秒"/>
                     <Button x:Name="ToggleAudio" Content="播放" Style="{StaticResource AccentButtonStyle}" MinWidth="86"/>
                     <Button x:Name="ForwardAudio" Content="快进 15 秒"/>
+                    <Button x:Name="NextChapter" AutomationProperties.Name="下一章" ToolTipService.ToolTip="下一章"><FontIcon Glyph="&#xE893;" FontSize="15"/></Button>
                     <Button x:Name="StopAudio" Content="停止"/>
                     <Button x:Name="PlayChapter" Content="播放选中章节"/>
                 </StackPanel>

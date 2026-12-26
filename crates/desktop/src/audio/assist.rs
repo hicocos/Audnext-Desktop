@@ -180,6 +180,13 @@ impl Schedule {
                 let end = t.end.ok_or("当前未按章节定时")?;
                 t.end = Some(self.limit(end, 1).ok_or("已是最后一章")?);
             }
+            5 => {
+                t = self.timer;
+                if t.deadline.is_some() {
+                    t.finish = finish;
+                }
+                t.fade = fade;
+            }
             _ => return Err("请设置有效的定时时间或章节数"),
         }
         self.timer = t;

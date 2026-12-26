@@ -63,6 +63,7 @@ private:
         bool signedOut{};
         bool current{};
         bool advanced{};
+        bool publicMetadata{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -122,6 +123,11 @@ private:
     Windows::Media::SystemMediaTransportControls mediaKeys_{nullptr};
     winrt::event_token mediaToken_{};
     int32_t mediaState_{};
+    bool publicMetadata_{};
+    int mediaChapter_{-2};
+    std::string mediaAlbum_;
+    uint64_t metadataVersion_{};
+    winrt::fire_and_forget publishArtwork(std::vector<uint8_t> data, uint64_t version);
     void changeProgress(Action action, int32_t choice = 0);
     void displayProgress(Result const& result);
     void displayDownload(Result const& result);
@@ -163,6 +169,8 @@ private:
     bool leavingTest_{};
     bool backgroundQuery_{};
     bool searchPending_{};
+    std::vector<Microsoft::UI::Xaml::Controls::TextBlock> chapterLabels_;
+    int32_t sounding_{-1};
     int32_t highlighted_{-1};
     bool moving_{};
     bool polling_{};

@@ -16,6 +16,7 @@ final class PlaybackController {
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
     private(set) var status = AudStatus()
+    private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
     private(set) var speed: UInt32 = 100
     private(set) var artwork: NSImage?
@@ -25,6 +26,7 @@ final class PlaybackController {
 
     func reset() {
         mediaKeys.clear()
+        mediaPublic = false
         task?.cancel()
         task = nil
         album = nil
@@ -69,10 +71,12 @@ final class PlaybackController {
                         value = try await shelf.playback()
                     }
                     let timer = await shelf.sleepInfo()
+                    let visible = await shelf.mediaPublic()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
                     sleep = timer
+                    mediaPublic = visible
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }

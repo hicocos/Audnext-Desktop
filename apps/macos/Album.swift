@@ -44,6 +44,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var syncButton = SyncButton(shelf, global: false)
     private lazy var back = NSButton(title: "返回书架", target: self, action: #selector(closePanel))
     private lazy var play = NSButton(title: "播放", target: self, action: #selector(toggle))
+    private lazy var previousChapter = NSButton(title: "上一章", target: self, action: #selector(toPrevious))
+    private lazy var nextChapter = NSButton(title: "下一章", target: self, action: #selector(toNext))
+    private var playingRow = -1
     private lazy var rewind = NSButton(title: "快退 15 秒", target: self, action: #selector(earlier))
     private lazy var advance = NSButton(title: "快进 15 秒", target: self, action: #selector(later))
     private lazy var pick = NSButton(title: "播放选中章节", target: self, action: #selector(chapter))
@@ -132,7 +135,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         mini.image = NSImage(systemSymbolName: "pip.enter", accessibilityDescription: nil)
         mini.imagePosition = .imageLeading
         mini.toolTip = "切换至浮动播放器，收听不会中断"
-        for (button, symbol) in [(rewind, "gobackward.15"), (advance, "goforward.15"), (stop, "stop.fill")] {
+        for (button, symbol) in [(previousChapter, "backward.end.fill"), (nextChapter, "forward.end.fill"), (rewind, "gobackward.15"), (advance, "goforward.15"), (stop, "stop.fill")] {
             button.setAccessibilityLabel(button.title)
             button.toolTip = button.title
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.title)
@@ -160,7 +163,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 changeSpeed()
             }
         }
-        let controls = NSStackView(views: [rewind, play, advance, stop, speed])
+        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed])
         play.widthAnchor.constraint(greaterThanOrEqualToConstant: 102).isActive = true
         downloadInfo.textColor = .secondaryLabelColor
         downloadInfo.lineBreakMode = .byTruncatingTail
@@ -325,7 +328,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let chapter = album.chapters[row]
         let key = NSUserInterfaceItemIdentifier("chapter")
         let cell = tableView.makeView(withIdentifier: key, owner: self) as? ChapterCell ?? ChapterCell(key: key)
-        cell.name.stringValue = chapter.name
+        cell.name.stringValue = (row == playingRow ? "▶  " : "\(row + 1)   ") + chapter.name
+        cell.name.textColor = row == playingRow ? .controlAccentColor : .labelColor
         cell.name.toolTip = chapter.name
         cell.time.stringValue = timestamp(chapter.offset)
         return cell
@@ -338,7 +342,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let allowed = canPlay
         remove.isEnabled = !changingDownload && !active
         if download.state == 4 { save.isEnabled = !changingDownload && !active }
-        elapsed.stringValue = "\(timestamp(current)) / \(timestamp(album.duration))"
+        let fraction = album.duration > 0 ? 100 * Double(current) / Double(album.duration) : 0
+        let percent = fraction > 0 && fraction < 0.01 ? "<0.01%" : String(format: "%.2f%%", fraction)
+        elapsed.stringValue = "\(timestamp(current)) / \(timestamp(album.duration))  ·  \(percent)"
         slider.doubleValue = Double(position)
         slider.isEnabled = allowed
         rewind.isEnabled = active
@@ -356,7 +362,19 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         timer.refresh()
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
         let row = album.chapters.lastIndex(where: { $0.offset <= current }) ?? -1
-        if row != selected, row >= 0 {
+        let sound = state == 2 ? row : -1
+        if sound != playingRow {
+            let rows = [playingRow, sound].filter { $0 >= 0 }
+            playingRow = sound
+            chapters.reloadData(forRowIndexes: IndexSet(rows), columnIndexes: IndexSet(integer: 0))
+        }
+        previousChapter.isEnabled = active
+        nextChapter.isEnabled = active && row + 1 < album.chapters.count
+        if !active {
+            selected = -1
+            if chapters.selectedRow >= 0 { chapters.deselectAll(nil) }
+        }
+        if active && row != selected, row >= 0 {
             selected = row
             chapters.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             chapters.scrollRowToVisible(row)
@@ -437,6 +455,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     @objc private func seek() { go(Int64(slider.doubleValue)) }
+    @objc private func toPrevious() { command(4) }
+    @objc private func toNext() { command(5) }
     @objc private func earlier() { go(current - 15_000) }
     @objc private func later() { go(current + 15_000) }
     @objc private func stopPlaying() { command(0) }

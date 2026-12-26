@@ -188,6 +188,8 @@ void MainWindow::remote(Windows::Media::SystemMediaTransportControlsButton butto
         if (audio_.state != 3) audio(Action::Control, 1);
         break;
     case Button::Stop: audio(Action::Control, 0); break;
+    case Button::Previous: audio(Action::Control, 4); break;
+    case Button::Next: audio(Action::Control, 5); break;
     case Button::Rewind: seekNow(audio_.position - 15000); break;
     case Button::FastForward: seekNow(audio_.position + 15000); break;
     default: break;
@@ -204,12 +206,38 @@ void MainWindow::releaseMediaKeys() {
         mediaKeys_ = nullptr;
     }
     mediaState_ = 0;
+    mediaChapter_ = -2;
+    mediaAlbum_.clear();
+    ++metadataVersion_;
+}
+
+winrt::fire_and_forget MainWindow::publishArtwork(std::vector<uint8_t> data, uint64_t version) {
+    auto lifetime=get_strong();
+    try {
+        using namespace Windows::Storage::Streams;
+        InMemoryRandomAccessStream memory;
+        DataWriter writer{memory};
+        writer.WriteBytes(data);
+        co_await writer.StoreAsync();
+        writer.DetachStream();
+        memory.Seek(0);
+        if (!mediaKeys_ || !publicMetadata_ || version != metadataVersion_) co_return;
+        auto display=mediaKeys_.DisplayUpdater();
+        display.Thumbnail(RandomAccessStreamReference::CreateFromStream(memory));
+        display.Update();
+    } catch (winrt::hresult_error const&) {}
 }
 
 void MainWindow::updateMediaKeys() {
     using namespace Windows::Media;
     if (!activePlayer()) { releaseMediaKeys(); return; }
-    if (mediaState_ == audio_.state || mediaState_ == -1) return;
+    int chapter=-1;
+    if (publicMetadata_) {
+        auto next=std::upper_bound(playing_.chapters.begin(),playing_.chapters.end(),audio_.position,
+            [](int64_t at, Chapter const& c){ return at<c.offset; });
+        chapter=static_cast<int>(next-playing_.chapters.begin())-1;
+    }
+    if (mediaState_ == -1 || (mediaState_ == audio_.state && mediaChapter_ == chapter && mediaAlbum_ == playing_.title)) return;
     try {
         if (!mediaKeys_) {
             HWND handle{};
@@ -227,14 +255,27 @@ void MainWindow::updateMediaKeys() {
             mediaKeys_.IsPlayEnabled(true);
             mediaKeys_.IsPauseEnabled(true);
             mediaKeys_.IsStopEnabled(true);
+            mediaKeys_.IsPreviousEnabled(true);
+            mediaKeys_.IsNextEnabled(true);
             mediaKeys_.IsRewindEnabled(true);
             mediaKeys_.IsFastForwardEnabled(true);
             mediaKeys_.IsEnabled(true);
-            // Keep titles and cover art off the system lock screen.
+        }
+        if (mediaChapter_ != chapter || mediaAlbum_ != playing_.title) {
             auto display = mediaKeys_.DisplayUpdater();
+            bool changed = mediaAlbum_ != playing_.title || mediaChapter_ == -2;
+            if (changed) { ++metadataVersion_; display.ClearAll(); }
             display.Type(MediaPlaybackType::Music);
-            display.MusicProperties().Title(L"Audnext");
+            auto music=display.MusicProperties();
+            if (publicMetadata_) {
+                music.Title(winrt::to_hstring(chapter >= 0 ? playing_.chapters[chapter].name : playing_.title));
+                music.AlbumTitle(winrt::to_hstring(playing_.title));
+                music.Artist(winrt::to_hstring(playing_.credits));
+            } else music.Title(L"Audnext");
             display.Update();
+            if (changed && publicMetadata_ && !playing_.artwork.empty()) publishArtwork(playing_.artwork, metadataVersion_);
+            mediaChapter_=chapter;
+            mediaAlbum_=playing_.title;
         }
         mediaKeys_.PlaybackStatus(audio_.state == 3 ? MediaPlaybackStatus::Paused :
             audio_.state == 1 ? MediaPlaybackStatus::Changing : MediaPlaybackStatus::Playing);

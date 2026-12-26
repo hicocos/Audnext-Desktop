@@ -60,6 +60,10 @@ final class SleepButton: NSButton {
         image = NSImage(systemSymbolName: "timer", accessibilityDescription: "定时关闭")
         imagePosition = iconOnly ? .imageOnly : .imageLeading
         plan.addItems(withTitles: ["本章结束", "听完 2 章", "听完 3 章", "听完 5 章", "听完 10 章"])
+        for toggle in [finish, fade] {
+            toggle.target = self
+            toggle.action = #selector(changeOptions)
+        }
         plan.setAccessibilityLabel("按章定时")
         minutes.setAccessibilityLabel("自定义分钟数")
         minutes.widthAnchor.constraint(equalToConstant: 62).isActive = true
@@ -115,11 +119,21 @@ final class SleepButton: NSButton {
             NSStackView(views: [plan, chapters]), NSStackView(views: [extra, cancel])])
     }
 
+    @objc private func changeOptions() {
+        let complete = finish.state == .on
+        let seconds: UInt32 = fade.state == .on ? 5 : 0
+        Task {
+            do {
+                try await player.schedule(5, finish: complete, fade: seconds)
+                refresh()
+            } catch { note.stringValue = (error as? ShelfError)?.message ?? "无法更新定时选项" }
+        }
+    }
     @objc private func preset(_ sender: NSButton) { submit(1, UInt32(sender.tag) * 60) }
     @objc private func custom() {
         guard let value = UInt32(minutes.stringValue), (1...360).contains(value) else {
             minutes.selectText(nil)
-            minutes.toolTip = "请输入 1–360 分钟"
+            minutes.toolTip = "请输入 1–360 分钟的整数"
             NSSound.beep()
             return
         }
@@ -130,7 +144,7 @@ final class SleepButton: NSButton {
     @objc private func cancelTimer() { submit(0, 0) }
 
     private func submit(_ mode: Int32, _ value: UInt32) {
-        let complete = mode == 1 && finish.state == .on
+        let complete = finish.state == .on
         let seconds: UInt32 = fade.state == .on ? 5 : 0
         Task {
             do {

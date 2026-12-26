@@ -46,8 +46,14 @@ pub(crate) fn timeline(layout: &Layout) -> Result<Timeline> {
 }
 
 fn plain(input: &str) -> String {
+    let decoded = html_escape::decode_html_entities(input);
+    let breaks = decoded
+        .replace("\r\n", "\n")
+        .replace("\\r\\n", "\n")
+        .replace("\\n", "\n")
+        .replace("[br]", "\n");
     let mut out = String::new();
-    let mut iter = input.chars().peekable();
+    let mut iter = breaks.chars().peekable();
     while let Some(ch) = iter.next() {
         if ch == '<'
             && iter
@@ -57,6 +63,7 @@ fn plain(input: &str) -> String {
             let tag: String = iter.by_ref().take_while(|c| *c != '>').collect();
             let name = tag
                 .trim()
+                .trim_start_matches('/')
                 .split([' ', '/'])
                 .next()
                 .unwrap_or("")
@@ -68,7 +75,7 @@ fn plain(input: &str) -> String {
             out.push(ch);
         }
     }
-    html_escape::decode_html_entities(out.trim()).replace('\0', "")
+    out.trim().to_string()
 }
 
 pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {

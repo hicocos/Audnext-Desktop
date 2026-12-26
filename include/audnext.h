@@ -112,7 +112,8 @@ typedef struct AudStatus {
 // Whole-book milliseconds. -1 resumes at the last applicable server/local position.
 // probe=1 is an explicit silent clock for automated decoder tests only.
 int32_t aud_reader_play(AudReader *reader, int64_t at, int32_t probe);
-int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek
+int32_t aud_reader_media_public(const AudReader *reader);
+int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter
 AudStatus aud_reader_status(AudReader *reader);
 // Chapter selections apply the intro rule. Explicit seek positions are exact.
 int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);
@@ -125,7 +126,7 @@ typedef struct AudSleep {
     uint32_t fade_seconds;
 } AudSleep;
 AudSleep aud_reader_sleep(const AudReader *reader);
-// mode 0 cancel, 1 seconds (1..21600), 2 chapter count, 3 add seconds, 4 add one chapter
+// mode 0 cancel, 1 seconds (1..21600), 2 chapter count, 3 add seconds, 4 add one chapter, 5 update finish/fade without resetting time
 int32_t aud_reader_set_sleep(AudReader *reader, int32_t mode, uint32_t value, int32_t finish_chapter, uint32_t fade_seconds);
 typedef struct AudSkip {
     int64_t revision;

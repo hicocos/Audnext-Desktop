@@ -1,12 +1,15 @@
 import MediaPlayer
+import AppKit
 
-/// Publish only the app name to the OS. Book and account details stay in the
-/// app's own windows. Register remote controls only while playback is active.
+/// System transport is active only during playback. Metadata is opt-in.
 @MainActor
 final class MediaKeys {
     private var handlers: [(MPRemoteCommand, Any)] = []
     private var previousState: Int32 = 0
     private var previousSecond: Int64 = -1
+    private var previousVisible = false
+    private var previousToken: UUID?
+    private var artwork: MPMediaItemArtwork?
     private var previousSpeed: UInt32 = 0
 
     private func on(_ command: MPRemoteCommand, action: @escaping @MainActor () -> Void) {
@@ -26,6 +29,8 @@ final class MediaKeys {
             on(center.pauseCommand) { [weak player] in player?.pause() }
             on(center.togglePlayPauseCommand) { [weak player] in player?.toggle() }
             on(center.stopCommand) { [weak player] in player?.command(0) }
+            on(center.previousTrackCommand) { [weak player] in player?.command(4) }
+            on(center.nextTrackCommand) { [weak player] in player?.command(5) }
             center.skipForwardCommand.preferredIntervals = [15]
             center.skipBackwardCommand.preferredIntervals = [15]
             on(center.skipForwardCommand) { [weak player] in
@@ -36,17 +41,33 @@ final class MediaKeys {
             }
         }
         let s = player.status
-        if previousSecond == s.position / 1000 && previousState == s.state && previousSpeed == player.speed { return }
+        if previousSecond == s.position / 1000 && previousState == s.state && previousSpeed == player.speed &&
+            previousVisible == player.mediaPublic && previousToken == player.album?.token { return }
+        if previousToken != player.album?.token || previousVisible != player.mediaPublic {
+            previousVisible = player.mediaPublic
+            previousToken = player.album?.token
+            artwork = nil
+            if player.mediaPublic, let image = player.artwork {
+                artwork = MPMediaItemArtwork(boundsSize: image.size, requestHandler: { _ in image })
+            }
+        }
         previousSecond = s.position / 1000
         previousState = s.state
         previousSpeed = player.speed
         let info = MPNowPlayingInfoCenter.default()
-        info.nowPlayingInfo = [
+        var data: [String: Any] = [
             MPMediaItemPropertyTitle: "Audnext",
             MPMediaItemPropertyPlaybackDuration: Double(s.duration) / 1000,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(s.position) / 1000,
             MPNowPlayingInfoPropertyPlaybackRate: s.state == 2 ? Double(player.speed) / 100 : 0.0
         ]
+        if player.mediaPublic, let book = player.album {
+            data[MPMediaItemPropertyTitle] = book.chapters.last(where: { $0.offset <= s.position })?.name ?? book.title
+            data[MPMediaItemPropertyAlbumTitle] = book.title
+            data[MPMediaItemPropertyArtist] = book.credits.replacingOccurrences(of: "\n", with: " · ")
+            if let artwork { data[MPMediaItemPropertyArtwork] = artwork }
+        }
+        info.nowPlayingInfo = data
         info.playbackState = s.state == 3 ? .paused : .playing
     }
 
@@ -58,6 +79,8 @@ final class MediaKeys {
         }
         handlers.removeAll()
         previousState = 0
+        previousToken = nil
+        artwork = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
