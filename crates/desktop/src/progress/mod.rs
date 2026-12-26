@@ -39,6 +39,7 @@ enum Signal {
 }
 pub(crate) struct Service {
     closing: Arc<AtomicBool>,
+    skip_updated: Arc<AtomicBool>,
     pub log: Log,
     worker: Option<thread::JoinHandle<()>>,
     labels: Arc<Mutex<HashMap<Uuid, String>>>,
@@ -61,6 +62,7 @@ fn token(key: &str, snapshot: &str) -> u64 {
 
 struct Worker {
     closing: Arc<AtomicBool>,
+    skip_updated: Arc<AtomicBool>,
     rt: Handle,
     session: Account,
     store: Store,
@@ -94,12 +96,15 @@ impl Worker {
         let skips = crate::skip::Store(self.store.0.clone());
         if let Ok(items) = skips.pending() {
             for item in items {
-                if self.closing.load(Ordering::Acquire)
-                    || self
-                        .call(async |s| skips.reconcile(s, item, false).await)
-                        .is_err()
-                {
-                    break;
+                if self.closing.load(Ordering::Acquire) {
+                    return;
+                }
+                match self.call(async |s| skips.reconcile(s, item, false).await) {
+                    Ok(()) => self.skip_updated.store(true, Ordering::Release),
+                    Err(e) if audnext_site::download::unavailable(e) => break,
+                    // A malformed response for one album must not starve the
+                    // remaining edits or keep progress from going out.
+                    Err(_) => continue,
                 }
             }
         }
@@ -241,8 +246,10 @@ impl Service {
         let (tx, rx) = mpsc::channel();
         let labels = Arc::new(Mutex::new(HashMap::new()));
         let closing = Arc::new(AtomicBool::new(false));
+        let skip_updated = Arc::new(AtomicBool::new(false));
         let worker = Worker {
             closing: closing.clone(),
+            skip_updated: skip_updated.clone(),
             rt,
             session,
             store: store.clone(),
@@ -255,6 +262,7 @@ impl Service {
             .map_err(|_| DISK)?;
         Ok(Self {
             closing,
+            skip_updated,
             log: Log {
                 store,
                 tx,
@@ -269,6 +277,7 @@ impl Service {
         let (tx, _rx) = mpsc::channel();
         Ok(Self {
             closing: Arc::new(AtomicBool::new(false)),
+            skip_updated: Arc::new(AtomicBool::new(false)),
             log: Log {
                 store: Store::open_key(dir, key)?,
                 tx,
@@ -277,6 +286,9 @@ impl Service {
             worker: None,
             labels: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+    pub fn take_skip_update(&self) -> bool {
+        self.skip_updated.swap(false, Ordering::AcqRel)
     }
     pub fn database(&self) -> Arc<Mutex<rusqlite::Connection>> {
         self.log.store.0.clone()

@@ -481,8 +481,9 @@ void MainWindow::renderStatus(AudStatus status) {
 void MainWindow::checkPlayer(AudStatus value) {
     if (playerStep_ == 0 && value.state == 2 && value.audible > 0) {
         ++playerStep_;
-        audio(Action::Control, 1);
+        schedule(1, 1);
     } else if (playerStep_ == 1 && value.state == 3) {
+        if (sleep_.mode != 3) ExitProcess(79);
         if (!SleepButton().IsEnabled() || SkipButton().Visibility() != Visibility::Visible) ExitProcess(80);
         playerStep_ = -1;
         frames_ = value.audible;

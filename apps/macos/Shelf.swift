@@ -24,6 +24,7 @@ actor Shelf {
     static let bookCount: UInt32 = 100_000
     private var demo: OpaquePointer?
     private var reader: OpaquePointer?
+    private var selection: UUID?
 
     deinit {
         aud_shelf_free(demo)
@@ -54,6 +55,7 @@ actor Shelf {
     }
 
     func logout() throws {
+        selection = nil
         aud_shelf_free(demo)
         demo = nil
         guard let client = reader else { return }
@@ -92,6 +94,7 @@ actor Shelf {
         guard !query.utf8.contains(0) else { throw ShelfError(message: "搜索文字包含无效字符") }
         let page: OpaquePointer
         if let section {
+            selection = nil
             guard let result = aud_reader_page(reader, section, query, index) else { throw failure() }
             page = result
         } else {
@@ -157,6 +160,7 @@ struct DownloadSnapshot: Sendable {
 }
 
 struct Album: Sendable {
+    let token: UUID
     let title: String
     let credits: String
     let summary: String
@@ -187,6 +191,8 @@ extension Shelf {
 
     func album(_ id: String?) throws -> Album {
         try Task.checkCancellation()
+        let token = UUID()
+        selection = token
         let value: OpaquePointer?
         if let id { value = aud_reader_album(reader, id) } else { value = aud_reader_reopen(reader) }
         guard let a = value else { throw failure() }
@@ -194,7 +200,7 @@ extension Shelf {
         let chapters = (0..<aud_album_count(a)).map { index in
             Chapter(name: String(cString: aud_album_chapter(a, index)), offset: aud_album_offset(a, index))
         }
-        return Album(title: String(cString: aud_album_text(a, 0)),
+        return Album(token: token, title: String(cString: aud_album_text(a, 0)),
                      credits: String(cString: aud_album_text(a, 1)),
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),
@@ -216,11 +222,21 @@ extension Shelf {
         return sleepInfo()
     }
 
-    func setRule(_ revision: Int64, intro: UInt32, outro: UInt32) throws -> AudSkip {
+    func currentRule(_ token: UUID) -> AudSkip? {
+        guard selection == token else { return nil }
+        return aud_reader_skip(reader)
+    }
+
+    func setRule(_ token: UUID, revision: Int64, intro: UInt32, outro: UInt32) throws -> AudSkip {
+        guard selection == token else { throw ShelfError(message: "请重新打开专辑后再设置") }
         let saved = aud_reader_set_skip(reader, revision, intro, outro)
         let error = saved == 0 ? failure() : nil
-        let rule = aud_reader_skip(reader)
-        if let error, rule.state != 2 { throw error }
+        var rule = aud_reader_skip(reader)
+        if let error {
+            guard rule.state >= 0, !error.signedOut,
+                  rule.revision != revision || rule.state == 2 else { throw error }
+            rule.state = 2
+        }
         return rule
     }
 

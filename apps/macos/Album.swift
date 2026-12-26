@@ -21,7 +21,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private(set) var follows: Bool
     private lazy var mini = NSButton(title: "迷你播放器", target: self, action: #selector(showMini))
     private lazy var timer = SleepButton(controller, iconOnly: false)
-    private lazy var skip = SkipButton(shelf, rule: album.rule, offline: offline)
+    private lazy var skip = SkipButton(shelf, album: album, offline: offline)
     private var current: Int64 = 0
     private var state: Int32 = 0
     private var testStep = 0
@@ -440,7 +440,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func cancelTasks() {
-        skip.dismiss()
+        skip.reset()
         timer.dismiss()
         syncButton.reset()
         transfer?.cancel()
@@ -468,8 +468,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch testStep {
         case 0 where state == 2 && value.audible > 0:
             testStep = 1
-            toggle()
+            Task {
+                do { try await controller.schedule(1, value: 1) } catch { exit(79) }
+            }
         case 1 where state == 3:
+            guard controller.sleep.mode == 3 else { exit(79) }
             testFrames = value.audible
             testStep = -1
             Task {

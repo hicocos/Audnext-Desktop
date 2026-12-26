@@ -78,7 +78,8 @@ MainWindow::MainWindow() {
                     if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
                 }
                 result.sleep = aud_reader_sleep(reader.get());
-                if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip)
+                if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
+                    job.action == Action::Progress)
                     result.rule = aud_reader_skip(reader.get());
                 result.download = aud_reader_download_state(reader.get());
                 if (result.download.state >= 0) result.downloadText = aud_reader_download_text(reader.get());
@@ -445,6 +446,9 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
     if (job.action == Action::Progress) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+        if (rule_.state == 1 && result.rule.state >= 0 && result.rule.state != 1 &&
+            AlbumView().Visibility() == Visibility::Visible && !SkipOptions().IsOpen())
+            showRule(result.rule);
         displayDownload(result);
         if (job.section == AUD_DOWNLOADS && result.rows.size() == rows_.size() && rows_.size() == subtitles_.size()) {
             for (size_t i = 0; i < rows_.size(); ++i) {

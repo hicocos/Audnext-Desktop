@@ -646,6 +646,11 @@ impl Reader {
         self.discard_expired();
         let id = self.edition.as_ref().ok_or(skip::DISABLED)?.item;
         self.skip_store()?.queue(id, rule)?;
+        if self.playing.as_ref().is_some_and(|p| p.album.item_id == id)
+            && let Some(player) = &self.player
+        {
+            player.set_rule(rule);
+        }
         self.refresh_skip(id)?;
         if self.skip_info()?.state == 2 {
             return Err(skip::CONFLICT);
@@ -702,6 +707,14 @@ impl Reader {
         self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);
+        }
+        // A retry can discover that another device won a revision conflict.
+        // Apply that rule to the playing item even if the user left its view.
+        if let (Some(service), Some(book), Some(player)) = (&self.sync, &self.playing, &self.player)
+            && service.take_skip_update()
+            && let Ok(info) = skip::Store(service.database()).get(book.album.item_id)
+        {
+            player.set_rule(info.rule());
         }
         self.player
             .as_ref()

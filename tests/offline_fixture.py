@@ -280,9 +280,16 @@ def check_api(lib, folder, server, item, media):
         assert not page(client, 2, b"", 0)
         assert not read(3, "missing") and read(3, "林舟") == item
         select()
+        from assist_fixture import Rule
+        skip = method("reader_skip", Rule, ptr)
+        save = method("reader_set_skip", num, ptr, ms, num, num)
+        assert skip(client).state == 0 and save(client, 0, 1, 1)
+        assert skip(client).state == 1 and server.skip["revision"] == 0
         assert method("reader_speed", num, ptr, num)(client, 150)
         assert play(client, 7600, 1)
-        wait(lambda: audio(client).position > 8350)
+        # Explicit seek inside the outro stays exact. Natural transition still
+        # skips the following intro, even with playback speed above 1x.
+        wait(lambda: audio(client).position > 9000)
         frames = audio(client).audible
         assert not read(3, "missing")
         wait(lambda: audio(client).audible > frames)
@@ -295,6 +302,7 @@ def check_api(lib, folder, server, item, media):
         restart()
         assert offline(client)
         select()
+        assert skip(client).state == 1 and (skip(client).intro, skip(client).outro) == (1, 1)
         assert progress(client, 0).speed == 150
         assert play(client, -1, 1)
         wait(lambda: audio(client).audible > 500)
@@ -305,7 +313,24 @@ def check_api(lib, folder, server, item, media):
         login()
         wait(lambda: server.synchronized and progress(client, 1).state == 0)
         assert server.synchronized[-1]["position"]["book_ms"] >= pos
+        wait(lambda: server.skip["revision"] == 1)
         select()
+        assert skip(client).state == 0 and skip(client).revision == 1
+        restart()
+        before = server.requests
+        assert offline(client)
+        select()
+        assert save(client, 1, 3, 0)
+        restart()
+        assert server.requests == before
+        # Another client updated the same rule while this one was offline.
+        server.skip.update(revision=2, intro_seconds=0, outro_seconds=2)
+        login()
+        select()
+        assert skip(client).state == 2 and skip(client).outro == 2 and skip(client).intro == 0
+        assert not save(client, 1, 3, 0) and server.skip["revision"] == 2
+        assert save(client, 2, 0, 0) and skip(client).state == 0
+        print("Verified offline skip, restart, background sync and stale revision protection")
         server.fault = "unavailable"
         assert play(client, 0, 1)
         wait(lambda: audio(client).audible > 0)

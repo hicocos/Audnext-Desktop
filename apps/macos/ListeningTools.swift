@@ -72,7 +72,7 @@ final class SleepButton: NSButton {
     func refresh() {
         let s = player.sleep
         let text = sleepLabel(s)
-        title = text.isEmpty ? "定时关闭" : text
+        title = compact ? "" : (text.isEmpty ? "定时关闭" : text)
         toolTip = text.isEmpty ? "定时关闭" : "定时关闭 · \(text)"
         setAccessibilityLabel(toolTip ?? "定时关闭")
         contentTintColor = s.mode == 1 || s.mode == 2 ? .controlAccentColor : nil
@@ -163,6 +163,8 @@ final class SleepButton: NSButton {
 final class SkipButton: NSButton {
     private let shelf: Shelf
     private let offline: Bool
+    private let token: UUID
+    private var monitor: Task<Void, Never>?
     private var rule: AudSkip
     private let popup = NSPopover()
     private let intro = NSTextField()
@@ -170,9 +172,10 @@ final class SkipButton: NSButton {
     private let note = label("")
     private lazy var save = NSButton(title: "保存", target: self, action: #selector(commit))
 
-    init(_ shelf: Shelf, rule: AudSkip, offline: Bool) {
+    init(_ shelf: Shelf, album: Album, offline: Bool) {
         self.shelf = shelf
-        self.rule = rule
+        token = album.token
+        rule = album.rule
         self.offline = offline
         super.init(frame: .zero)
         target = self
@@ -188,8 +191,30 @@ final class SkipButton: NSButton {
         note.widthAnchor.constraint(equalToConstant: 290).isActive = true
         note.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
         update()
+        monitorPending()
     }
     required init?(coder: NSCoder) { return nil }
+
+    private func monitorPending() {
+        monitor?.cancel()
+        guard rule.state == 1, !offline else { return }
+        monitor = Task { [weak self, shelf, token] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let value = await shelf.currentRule(token),
+                      !Task.isCancelled, let self else { return }
+                if popup.isShown || !save.isEnabled || value.state == 1 { continue }
+                rule = value
+                update()
+                return
+            }
+        }
+    }
+
+    func reset() {
+        monitor?.cancel()
+        dismiss()
+    }
 
     private func update() {
         intro.stringValue = String(rule.intro)
@@ -233,8 +258,9 @@ final class SkipButton: NSButton {
         Task {
             defer { save.isEnabled = true }
             do {
-                rule = try await shelf.setRule(rule.revision, intro: a, outro: b)
+                rule = try await shelf.setRule(token, revision: rule.revision, intro: a, outro: b)
                 update()
+                monitorPending()
                 if rule.state != 2 { dismiss() }
             } catch { note.stringValue = (error as? ShelfError)?.message ?? "设置保存失败" }
         }
