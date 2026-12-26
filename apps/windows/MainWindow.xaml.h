@@ -205,6 +205,7 @@ private:
     bool substituted_{};
     AudDelivery delivery_{};
     bool downloadsEdited_{};
+    bool recordsEdited_{};
     int mediaChapter_{-2};
     std::string mediaAlbum_;
     uint64_t metadataVersion_{};

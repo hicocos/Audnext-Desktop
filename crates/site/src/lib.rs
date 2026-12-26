@@ -10,6 +10,7 @@ pub mod lan;
 pub mod library;
 pub mod media;
 pub mod membership;
+pub mod records;
 pub mod releases;
 mod session;
 pub mod share;

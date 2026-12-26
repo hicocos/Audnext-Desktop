@@ -7,7 +7,9 @@ using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
 void MainWindow::setupLibrary() {
-    TransferButton().Click([this](auto&&,auto&&) { requestPanel("transfers"); });
+    TransferButton().Click([this](auto&&,auto&&) {
+        requestPanel(currentSection()==AUD_LISTENING ? "recent" : "transfers");
+    });
     DiscoverButton().Click([this](auto&&,auto&&) { requestPanel("discover"); });
     ReadingTools().Click([this](auto&&,auto&&) { requestPanel("tools"); });
     Bookmarks().Click([this](auto&&,auto&&) { requestPanel("marks"); });
@@ -47,7 +49,10 @@ void MainWindow::closeLibrary() {
     badgeDelay_ = 0;
     if (downloadsEdited_ && !busy_ && currentSection()==AUD_DOWNLOADS &&
         BrowserView().Visibility()==Visibility::Visible) request(index_);
+    if (recordsEdited_ && !busy_ && (currentSection()==AUD_LISTENING || currentSection()==AUD_HOME) &&
+        BrowserView().Visibility()==Visibility::Visible) request(0,false,true);
     downloadsEdited_=false;
+    recordsEdited_=false;
 }
 void MainWindow::updateBadge(PanelData const& data) {
     ReadingLabel().Text(data.next.empty() ? L"我的收听" : L"我的收听 · 更新");
@@ -70,11 +75,14 @@ void MainWindow::renderLibrary(PanelData const& data) {
     LibraryNote().Text(winrt::to_hstring(data.note));
     LibraryRows().Children().Clear();
     auto appendActions = [this](StackPanel const& target, auto const& commands, double available = 535.0) {
+        available=(std::max)(160.0,(std::min)(available+65.0,Root().ActualWidth()-165.0));
         StackPanel line{nullptr};
         double used = 0;
         for (auto const& cmd : commands) {
             Button b;
             b.Content(box_value(winrt::to_hstring(cmd.label)));
+            b.MaxWidth(available);
+            if (winrt::to_hstring(cmd.label).size()>18) ToolTipService::SetToolTip(b,box_value(winrt::to_hstring(cmd.label)));
             b.Click([weak=get_weak(), cmd](auto&&,auto&&) {
                 if (auto self=weak.get()) self->performPanel(cmd);
             });

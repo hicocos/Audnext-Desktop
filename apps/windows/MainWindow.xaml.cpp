@@ -330,6 +330,7 @@ void MainWindow::openOffline() {
 
 void MainWindow::showLogin(hstring const& message) {
     downloadsEdited_ = false;
+    recordsEdited_ = false;
     applyStyle({0,100,124,0,1},false);
     closeLibrary();
     volumeTask_.Stop();
@@ -476,7 +477,11 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     } else clearPage();
     job.demo = demo_;
     job.section = static_cast<uint32_t>(currentSection());
-    TransferButton().Visibility(!demo_ && job.section == AUD_DOWNLOADS ? Visibility::Visible : Visibility::Collapsed);
+    const bool records=job.section==AUD_LISTENING;
+    TransferButton().Visibility(!demo_ && (job.section == AUD_DOWNLOADS || records) ? Visibility::Visible : Visibility::Collapsed);
+    TransferButton().Content(winrt::box_value(hstring(records ? L"管理记录" : L"下载管理")));
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(TransferButton(), winrt::box_value(hstring(records ?
+        L"查看在听和已听完的书目，管理账号的最近收听记录" : L"暂停、续传、优先下载和更新离线许可")));
     searchControls();
     if (!demo_ && !offline_) {
         const wchar_t* labels[]{L"专辑收藏", L"在听", L"书库", L"本机下载", L"首页"};
@@ -1096,7 +1101,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (LibraryBack().Visibility()!=Visibility::Visible) ExitProcess(94);
         requestPanel("panel.back");
     }
-    else if (name == L"transfers") requestPanel("appearance");
+    else if (name == L"transfers") requestPanel("recent");
+    else if (name == L"recent") requestPanel("appearance");
     else if (name == L"appearance") requestPanel("appearance.theme",{},{},2);
     else if (name == L"night") requestPanel("appearance.reset");
     else if (name == L"shelf" || name == L"catalog") openAlbum();

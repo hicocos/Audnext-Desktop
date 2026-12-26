@@ -580,7 +580,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         libraryTools.dismissed = { [weak self] in
             guard let self else { return }
             self.monitorBadge()
-            if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
+            if self.libraryTools.recordsEdited && [1,4].contains(self.currentSection) && !self.browser.isHidden {
+                self.load(0, fresh:true)
+            } else if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
                 self.load(self.pageIndex)
             }
         }
@@ -745,7 +747,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         ])
     }
 
-    @objc private func showTransfers() { libraryTools.show(window, action:"transfers") }
+    @objc private func showTransfers() {
+        libraryTools.show(window, action:currentSection == 1 ? "recent" : "transfers")
+    }
     @objc private func myProfile() { libraryTools.show(window, action:"account") }
     @objc private func scopePicker() { libraryTools.show(window, action: "library") }
     @objc private func openLists() { libraryTools.show(window, action: "lists") }
@@ -1106,7 +1110,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchModes.selectedSegment = local ? 3 : (searchOptions.firstIndex(of: searchMode) ?? 0)
         searchModes.isEnabled = !transitioning
         if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
-        filterButton.isHidden = demo || offline || local || (catalog && searchMode != 0) || link
+        filterButton.isHidden = demo || offline || local || currentSection == 1 || (catalog && searchMode != 0) || link
         if !demo {
             search.placeholderString = local ? "搜索本机下载" :
                 (catalog && searchMode == 256 ? "搜索作者" :
@@ -1342,7 +1346,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let applied: UInt32 = section == 2 ? catalogOptions | order | searchMode :
             (section == 3 ? localFilter | order : order & 1024)
         let filters: UInt32 = applied | (fresh ? 8 : 0)
-        transferButton.isHidden = demo || currentSection != 3
+        transferButton.isHidden = demo || (currentSection != 3 && currentSection != 1)
+        transferButton.title = currentSection == 1 ? "管理记录" : "下载管理"
+        transferButton.toolTip = currentSection == 1 ? "管理在听和已听完的书目" : "暂停、续传、优先下载和更新离线许可"
         if !demo && !offline { heading.stringValue = ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
         filterButton.title = catalogOptions == 0 ? "筛选" : "已筛选"
         filterButton.contentTintColor = catalogOptions == 0 ? nil : .controlAccentColor
@@ -1750,7 +1756,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

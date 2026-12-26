@@ -60,11 +60,13 @@ struct Card {
     favorite: bool,
     has_audio: bool,
     completed: bool,
+    completion_revision: Option<i64>,
     progress_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
 struct Recent {
+    revision: Option<i64>,
     item_id: Uuid,
     title: String,
     position: Position,
@@ -296,6 +298,51 @@ impl Session {
                 page.books(cursor, limit)
             }
         }
+    }
+
+    /// History management is account-wide. Keep it independent of the active
+    /// library and of the catalog's general "completed" filter.
+    pub async fn recent_records(
+        &mut self,
+        completed: bool,
+        cursor: &str,
+    ) -> Result<records::RecentPage> {
+        if cursor.len() > 1024 || cursor.contains('\0') {
+            return Err(BAD_QUERY);
+        }
+        let cursor = (!cursor.is_empty()).then_some(cursor);
+        let mut query = vec![("limit", "24")];
+        if let Some(v) = cursor {
+            query.push(("cursor", v));
+        }
+        let mut revisions = std::collections::HashMap::new();
+        let books = if completed {
+            query.extend([
+                ("cards", "true"),
+                ("listening", "completed_history"),
+                ("sort", "title"),
+            ]);
+            let entries: Entries<Item> = self.numbered("items", &query).await?;
+            for item in &entries.items {
+                if !item.card.completed {
+                    return Err(INVALID_RESPONSE);
+                }
+                if let Some(revision) = item.card.completion_revision.filter(|n| *n >= 0) {
+                    revisions.insert(item.item_id, revision);
+                }
+            }
+            entries.books(cursor, 24)?
+        } else {
+            query.push(("preview", "true"));
+            let entries: Entries<Recent> = self.numbered("me/continue", &query).await?;
+            for item in &entries.items {
+                if let Some(revision) = item.revision.filter(|n| *n >= 0) {
+                    revisions.insert(item.item_id, revision);
+                }
+            }
+            entries.books(cursor, 24)?
+        };
+        Ok(records::RecentPage { books, revisions })
     }
 
     pub async fn set_favorite(&mut self, id: Uuid, favorite: bool) -> Result<()> {

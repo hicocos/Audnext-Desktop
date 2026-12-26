@@ -168,7 +168,7 @@ void MainWindow::searchControls() {
     FindLocal().IsChecked(local);
     const bool persons=catalog && searchMode_!=0;
     if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
-    FilterButton().Visibility(demo_ || offline_ || local || persons || link ? Visibility::Collapsed : Visibility::Visible);
+    FilterButton().Visibility(demo_ || offline_ || local || currentSection()==AUD_LISTENING || persons || link ? Visibility::Collapsed : Visibility::Visible);
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);
     if (!demo_) SearchBox().PlaceholderText(local ? L"搜索本机下载" :
         catalog && searchMode_==256 ? L"搜索作者" : catalog && searchMode_==512 ? L"搜索演播者" :

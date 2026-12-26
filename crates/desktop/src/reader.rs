@@ -20,6 +20,7 @@ mod navigation;
 mod panels;
 mod preferences;
 pub(crate) mod rates;
+mod records;
 mod search;
 pub(crate) mod sequence;
 mod signin;
@@ -214,6 +215,7 @@ pub(crate) struct Reader {
     avatar: avatar::Avatar,
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
+    records: Option<records::Records>,
     export: Option<export::Pending>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
@@ -257,6 +259,7 @@ impl Reader {
             avatar: Default::default(),
             offers: Default::default(),
             review: None,
+            records: None,
             export: None,
             captions: None,
             attempt: None,
@@ -1212,6 +1215,7 @@ impl Reader {
             self.avatar = Default::default();
             self.offers = Default::default();
             self.review = None;
+            self.records = None;
             self.export = None;
             self.cancel_login();
             self.captions = None;
@@ -1241,6 +1245,7 @@ impl Reader {
         self.avatar = Default::default();
         self.offers = Default::default();
         self.review = None;
+        self.records = None;
         self.export = None;
         self.cancel_login();
         self.captions = None;

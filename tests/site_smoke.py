@@ -139,6 +139,14 @@ class Fixture(BaseHTTPRequestHandler):
             state.logins += 1
             state.expired = False
             return self.auth(False)
+        if path == "me/recent/cleanup":
+            assert self.command == "POST" and cookies == [ACCESS + "c" * 43]
+            data = json.loads(body)
+            if "snapshot" in data:
+                assert data == {"shelf": "in_progress", "snapshot": "a" * 64}
+                return self.reply(409, {"code": "STATE_CONFLICT"})
+            assert data == {"shelf": "in_progress"}
+            return self.reply(200, {"count": 2, "more": False, "snapshot": "a" * 64})
         if not path.startswith(("playback/", "sync/")) and not path.endswith("/skip-settings"):
             assert not body
         if path == "auth/refresh":
@@ -241,6 +249,14 @@ class Fixture(BaseHTTPRequestHandler):
             assert query["library_id"] == [OTHER] and query["q"] == ["林"]
             return self.reply(200, {"items":[{"entity_id": ITEM, "name": "林舟", "item_count": 4}],
                                     "next_cursor": None, "current_page": 1, "total_pages": 1})
+        if path == "me/continue" and query.get("limit") == ["24"]:
+            assert query == {"limit": ["24"], "preview": ["true"], "include_total": ["true"]}
+            return self.reply(200, {"items": [
+                {"item_id": OTHER, "title": "在山海之间", "revision": 6, "position": {"book_ms": 3712000},
+                 "preview": {"duration_ms": 14848000}},
+                {"item_id": ITEM, "title": "森林来信", "revision": 7, "position": {"book_ms": 840000},
+                 "preview": {"duration_ms": 1200000}}
+            ], "current_page": 1, "total_pages": 1})
         assert self.command == "GET" and query["limit"] == (["24"] if path == "items" else ["50"])
         if path == "items":
             assert query["include_total"] == ["true"]
@@ -361,6 +377,17 @@ def smoke_library(library, origin):
                 returned = json.loads(visit(reader, b"panel.back", b"", b"", 0, 0))
                 assert returned["offset"] == 245 and returned["rows"][0]["title"] == "林舟"
                 assert not visit(reader, b"panel.back", b"", b"", 0, 0)
+                records = json.loads(visit(reader, b"recent", b"", b"", 0, -1))
+                assert len(records["rows"]) == 2 and "全部书库" in records["note"]
+                review = next(a for a in records["actions"] if a["action"] == "records.review")
+                quote = visit(reader, b"records.review", review["key"].encode(), b"", 0, 80)
+                assert b"a"*64 not in quote
+                confirm = json.loads(quote)["rows"][0]["actions"][0]
+                assert confirm["confirm"] and confirm["action"] == "records.confirm"
+                for _ in range(2):
+                    assert not visit(reader, b"records.confirm", confirm["key"].encode(), b"", 0, 0)
+                    assert "已变化" in error(reader).decode()
+                assert json.loads(visit(reader, b"panel.back", b"", b"", 0, 0))["offset"] == 80
                 token = method("page_token", c.c_uint64, ptr)
                 first = browse(reader, 2, "林".encode(), 0, 256)
                 assert first and method("page_people", num, ptr)(first) == 256 and title(first,0).decode() == "林舟"

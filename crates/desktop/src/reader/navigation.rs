@@ -45,9 +45,11 @@ impl Route {
             "transfers" | "search.history" | "listen" | "local.days" | "account.security" => {
                 (op, "", "", arg)
             }
-            "inbox" | "feedback" | "history" | "tracks" | "tracks.album" | "tracks.albums"
-            | "goal" | "chapter.tools" | "cue.tools" | "list.view" | "discover.related"
-            | "discover.people" | "order.page" | "feedback.album" => (op, key, "", arg),
+            "inbox" | "feedback" | "history" | "recent" | "tracks" | "tracks.album"
+            | "tracks.albums" | "goal" | "chapter.tools" | "cue.tools" | "list.view"
+            | "discover.related" | "discover.people" | "order.page" | "feedback.album" => {
+                (op, key, "", arg)
+            }
             "marks.search" | "marks.page" | "discover.search" | "discover.page" => {
                 (op, key, value.trim(), arg)
             }
@@ -69,6 +71,7 @@ impl Route {
         matches!(
             self.op.as_str(),
             "album.tools"
+                | "history"
                 | "album.description"
                 | "marks"
                 | "marks.page"
@@ -94,7 +97,9 @@ impl Route {
             && match self.group() {
                 "list.view" | "discover.related" | "tracks.album" => self.key == other.key,
                 // Older pages only expose a forward cursor. Keep a way back.
-                "inbox" | "feedback" | "history" | "tracks" | "tracks.albums" => self == other,
+                "inbox" | "feedback" | "history" | "recent" | "tracks" | "tracks.albums" => {
+                    self == other
+                }
                 _ => true,
             }
     }

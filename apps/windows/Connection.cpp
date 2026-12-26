@@ -294,6 +294,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         }
         request(0,false,true);
     } else if (p.navigate == "detail") {
+        recordsEdited_=false;
         closeLibrary();
         resetAlbum();
         BrowserView().Visibility(Visibility::Visible);
@@ -313,6 +314,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         enqueue(std::move(reopen));
     } else {
         if (job.operation.starts_with("transfers.") || job.operation=="list.download") downloadsEdited_=true;
+        if (job.operation=="records.remove" || job.operation=="records.confirm") recordsEdited_=true;
         renderLibrary(p);
         if (downloadSmoke_) {
             if (p.rows.empty()) ExitProcess(93);

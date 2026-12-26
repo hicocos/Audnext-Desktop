@@ -25,6 +25,7 @@ pub struct Mark {
 }
 #[derive(Deserialize)]
 pub struct History {
+    pub event_id: Option<Uuid>,
     pub position: Point,
     pub interval_start: Point,
     pub listened_ms: i64,

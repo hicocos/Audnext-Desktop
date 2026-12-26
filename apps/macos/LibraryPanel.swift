@@ -33,6 +33,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private var running = false
     private var changingPassword = false
     private(set) var downloadsEdited = false
+    private(set) var recordsEdited = false
     var dismissed: () -> Void = {}
     var styleChanged: (AudDisplay) -> Void = { _ in }
     var navigate: (PanelData) -> Void = { _ in }
@@ -97,6 +98,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     func show(_ parent: NSWindow, action: String, key: String = "", value: String = "", arg: Int64 = 0) {
         guard sheet.sheetParent == nil, parent.attachedSheet == nil else { return }
         downloadsEdited = false
+        recordsEdited = false
         rootRequest = true
         back.isHidden = true
         header.stringValue = "Audnext"
@@ -122,7 +124,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "appearance"] {
+        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "recent", "appearance"] {
             let nested = ["account", "points", "sound"].contains(op)
             let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0, scroll: nested ? 0 : -1)
             guard !value.rows.isEmpty else { exit(93) }
@@ -209,6 +211,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                     try Task.checkCancellation()
                 }
                 running = false
+                if action == "records.remove" || action == "records.confirm" { recordsEdited = true }
+                if data.navigate == "detail" { recordsEdited = false }
                 if data.navigate == "saved" {
                     note.stringValue = data.note
                 } else if data.navigate == "copy" {

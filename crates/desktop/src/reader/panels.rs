@@ -185,6 +185,11 @@ impl Reader {
         if key.len() > 8192 || value.len() > 32768 {
             return Err("输入过长");
         }
+        if !action.starts_with("records.")
+            && !matches!(action, "badge" | "network" | "home.preview")
+        {
+            self.records = None;
+        }
         let p = match action {
             op if op.starts_with("access.") => self.access_panel(op, key, value, arg)?,
             op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,

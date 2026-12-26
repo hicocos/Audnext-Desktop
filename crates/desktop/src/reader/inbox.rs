@@ -152,7 +152,20 @@ impl Reader {
             None
         };
         let only = arg == 1;
-        let rows = self.online(async |s| s.inbox(after, only).await)?;
+        let (rows, messages) =
+            self.online(async |s| Ok((s.inbox(after, only).await?, s.rules().site_messages)))?;
+        if !rows.is_empty() {
+            let records = records::Records::new(
+                audnext_site::records::Scope::Inbox {
+                    unread: only,
+                    messages,
+                },
+                None,
+                String::new(),
+            );
+            p.actions.push(records.review());
+            self.records = Some(records);
+        }
         if rows.is_empty() && p.note.is_empty() {
             p.note = if after.is_some() {
                 "没有更早的消息"

@@ -227,6 +227,8 @@ impl Reader {
             op if op == "marks" || op.starts_with("marks.") => self.marks(op, key, value, arg),
             "chapter.tools" | "chapter.play" | "chapter.loop" => self.chapter_tools(op, key, arg),
             "history" => self.history(key),
+            "recent" => self.recent_panel(key, arg),
+            "records.review" | "records.remove" | "records.confirm" => self.edit_records(op, key),
             "listen" | "local.days" | "goal" | "goal.set" => self.journal(op, key, arg),
             "exact" => {
                 self.verify_album(key)?;
@@ -402,6 +404,8 @@ impl Reader {
                 title: "收听足迹".into(),
                 info: "查看已同步的收听时长、书目和每日记录。".into(),
                 actions: vec![
+                    Cmd::new("最近收听", "recent"),
+                    Cmd::new("已听完", "recent").arg(1),
                     Cmd::new("今天", "listen").arg(1),
                     Cmd::new("近 7 天", "listen").arg(7),
                     Cmd::new("近 30 天", "listen").arg(30),
@@ -765,6 +769,12 @@ impl Reader {
     fn history(&mut self, cursor: &str) -> Result<Panel> {
         let (item, version) = self.album_context()?;
         let list = self.online(async |s| s.history(item, cursor).await)?;
+        let name = self.selected.as_ref().ok_or(STALE)?.album.title.clone();
+        let mut records = records::Records::new(
+            audnext_site::records::Scope::History(item),
+            Some(version),
+            name,
+        );
         let mut p = Panel {
             title: "本书收听明细".into(),
             note: "同步到站点的实际听时，不含跳过的部分。".into(),
@@ -784,6 +794,19 @@ impl Reader {
                         .arg(pos.book_ms),
                 );
             }
+            if let Some(event) = r.event_id.filter(|id| !id.is_nil()) {
+                actions.push(records.remove(
+                    event,
+                    0,
+                    "移除此条",
+                    &format!(
+                        "移除 {} 的 {} 至 {} 这条收听明细？续播位置和统计会保留。",
+                        when(&r.committed_at),
+                        clock(pos.book_ms),
+                        clock(r.position.book_ms)
+                    ),
+                ));
+            }
             p.rows.push(Entry {
                 title: format!("{} → {}", clock(pos.book_ms), clock(r.position.book_ms)),
                 info: format!(
@@ -797,7 +820,10 @@ impl Reader {
         }
         if p.rows.is_empty() {
             p.note = "还没有已同步的收听记录".into()
+        } else {
+            p.actions.push(records.review());
         }
+        self.records = Some(records);
         Ok(p)
     }
 }
