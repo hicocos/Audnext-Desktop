@@ -60,6 +60,7 @@ fn transport_error(error: reqwest::Error) -> &'static str {
     }
     if unavailable { TRANSPORT } else { NETWORK }
 }
+pub const BAD_QUERY: &str = "查询无效或分页已变更，请从首页重试";
 const INVALID_RESPONSE: &str = "站点返回的数据不符合协议";
 const INVALID_ORIGIN: &str = "请输入 HTTPS 站点源地址，仅含协议、主机和可选端口";
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -292,7 +293,7 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         _ if status == StatusCode::UNAUTHORIZED => NEED_LOGIN,
         _ if status == StatusCode::FORBIDDEN => "站点拒绝访问",
         _ if status == StatusCode::TOO_MANY_REQUESTS => "请求过于频繁，请稍后再试",
-        _ if status == StatusCode::BAD_REQUEST => "查询无效或分页已变更，请从首页重试",
+        _ if status == StatusCode::BAD_REQUEST => BAD_QUERY,
         _ if matches!(status.as_u16(), 408 | 502 | 503 | 504) => TEMPORARY,
         _ if status.is_server_error() => "站点服务异常，请稍后再试",
         _ => "站点请求未成功，请核对站点和设备信息",

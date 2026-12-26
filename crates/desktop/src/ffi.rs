@@ -13,7 +13,12 @@ struct Row {
     favorite: Option<bool>,
     resume: Option<(u64, u64)>,
 }
-struct Page(Vec<Row>, bool, CString, CString, bool, bool);
+#[derive(Default)]
+struct CatalogMeta {
+    index: u32,
+    order: u32,
+}
+struct Page(Vec<Row>, bool, CString, CString, bool, bool, CatalogMeta);
 
 #[unsafe(no_mangle)]
 extern "C" fn aud_shelf_demo(books: u32) -> *mut Shelf {
@@ -67,6 +72,7 @@ unsafe extern "C" fn aud_search(
             CString::default(),
             false,
             false,
+            CatalogMeta::default(),
         )))
     })
 }
@@ -348,9 +354,22 @@ unsafe extern "C" fn aud_reader_browse(
                 rows,
                 books.next.is_some(),
                 text(r.library_name()),
-                text(r.library_counts()),
+                if section == Section::Catalog {
+                    text(
+                        &books
+                            .numbers
+                            .map(|(n, t)| format!("第 {n} / {t} 页"))
+                            .unwrap_or_default(),
+                    )
+                } else {
+                    text(r.library_counts())
+                },
                 r.has_recent_sort(),
                 r.grid_layout(),
+                CatalogMeta {
+                    index: r.loaded_index(),
+                    order: r.catalog_order(),
+                },
             ))
         })
     });
@@ -853,4 +872,13 @@ unsafe extern "C" fn aud_parse_timestamp(value: *const c_char) -> i64 {
         .and_then(crate::album::milliseconds)
         .filter(|v| *v <= 9_007_199_254_740_991)
         .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_index(p: Option<&Page>) -> u32 {
+    p.map_or(0, |v| v.6.index)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_order(p: Option<&Page>) -> u32 {
+    p.map_or(0, |v| v.6.order)
 }

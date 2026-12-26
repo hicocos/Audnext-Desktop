@@ -154,7 +154,7 @@ impl Reader {
             let _ = self.rt.block_on(session.logout());
             return Err(e);
         }
-        self.attach(session)?;
+        self.attach(session, false)?;
         Ok(1)
     }
 }

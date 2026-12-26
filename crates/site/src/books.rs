@@ -27,12 +27,15 @@ pub struct Book {
 pub struct Books {
     pub items: Vec<Book>,
     pub next: Option<String>,
+    pub numbers: Option<(u64, u64)>,
 }
 
 #[derive(Deserialize)]
 struct Entries<T> {
     items: Vec<T>,
     next_cursor: Option<String>,
+    current_page: Option<u64>,
+    total_pages: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -150,6 +153,14 @@ impl From<Recent> for Book {
     }
 }
 
+impl<T> Entries<T> {
+    fn numbers(&self) -> Option<(u64, u64)> {
+        self.current_page
+            .zip(self.total_pages)
+            .filter(|(n, t)| *n > 0 && n <= t)
+    }
+}
+
 impl<T: Into<Book>> Entries<T> {
     fn books(self, cursor: Option<&str>, limit: usize) -> Result<Books> {
         if self.items.len() > limit
@@ -163,7 +174,8 @@ impl<T: Into<Book>> Entries<T> {
         {
             return Err(INVALID_RESPONSE);
         }
-        let items: Vec<Book> = self.items.into_iter().map(Into::into).collect();
+        let numbers = self.numbers();
+        let mut items: Vec<Book> = self.items.into_iter().map(Into::into).collect();
         if items.iter().any(|book| {
             book.id.is_nil()
                 || book.title.trim().is_empty()
@@ -172,14 +184,37 @@ impl<T: Into<Book>> Entries<T> {
         }) {
             return Err(INVALID_RESPONSE);
         }
+        let mut seen = std::collections::HashSet::new();
+        items.retain(|b| seen.insert(b.id));
         Ok(Books {
             items,
+            numbers,
             next: self.next_cursor,
         })
     }
 }
 
 impl Session {
+    async fn numbered<T: DeserializeOwned>(
+        &mut self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Entries<T>> {
+        if !self.no_totals {
+            let mut numbered = query.to_vec();
+            numbered.push(("include_total", "true"));
+            match self.get(path, &numbered).await {
+                Err(BAD_QUERY) if !query.iter().any(|(k, _)| *k == "cursor") => {
+                    let page = self.get(path, query).await?;
+                    self.no_totals = true;
+                    return Ok(page);
+                }
+                other => return other,
+            }
+        }
+        self.get(path, query).await
+    }
+
     pub async fn books(
         &mut self,
         section: Section,
@@ -253,9 +288,12 @@ impl Session {
                 } {
                     query.push(("listening", state));
                 }
-                self.get::<Entries<Item>>("items", &query)
-                    .await?
-                    .books(cursor, limit)
+                let page: Entries<Item> = if limit == 24 {
+                    self.numbered("items", &query).await?
+                } else {
+                    self.get("items", &query).await?
+                };
+                page.books(cursor, limit)
             }
         }
     }
@@ -377,10 +415,22 @@ impl Session {
                 });
             }
         }
-        Ok((Books { items, next: None }, counts))
+        Ok((
+            Books {
+                items,
+                next: None,
+                numbers: None,
+            },
+            counts,
+        ))
     }
 }
 
+pub struct People {
+    pub items: Vec<Entity>,
+    pub next: Option<String>,
+    pub numbers: Option<(u64, u64)>,
+}
 #[derive(Deserialize)]
 pub struct Entity {
     pub entity_id: Uuid,
@@ -422,18 +472,13 @@ impl Session {
             .await?
             .books(cursor, 30)
     }
-    pub async fn people(
-        &mut self,
-        kind: &str,
-        query: &str,
-        cursor: &str,
-    ) -> Result<(Vec<Entity>, Option<String>)> {
+    pub async fn people(&mut self, kind: &str, query: &str, cursor: &str) -> Result<People> {
         if !matches!(kind, "authors" | "narrators") || query.chars().count() > 128 {
             return Err("请输入不超过 128 字的名称");
         }
         let mut q = vec![
             ("kind", kind),
-            ("limit", "30"),
+            ("limit", "24"),
             ("availability", "available"),
         ];
         let library = self.library.map(|id| id.to_string());
@@ -446,14 +491,29 @@ impl Session {
         if !cursor.is_empty() {
             q.push(("cursor", cursor));
         }
-        let page: Entries<Entity> = self.get("discovery/entities", &q).await?;
-        if page.items.len() > 30
-            || page.next_cursor.as_deref() == Some(cursor)
-            || page.items.iter().any(|e| e.entity_id.is_nil())
+        let mut page: Entries<Entity> = self.numbered("discovery/entities", &q).await?;
+        if page.items.len() > 24
+            || page.next_cursor.as_deref().is_some_and(|v| {
+                v == cursor
+                    || v.is_empty()
+                    || v.len() > 1024
+                    || v.contains('\0')
+                    || page.items.is_empty()
+            })
+            || page
+                .items
+                .iter()
+                .any(|e| e.entity_id.is_nil() || e.name.trim().is_empty() || e.name.contains('\0'))
         {
             return Err(INVALID_RESPONSE);
         }
-        Ok((page.items, page.next_cursor))
+        let mut seen = std::collections::HashSet::new();
+        page.items.retain(|p| seen.insert(p.entity_id));
+        Ok(People {
+            numbers: page.numbers(),
+            items: page.items,
+            next: page.next_cursor,
+        })
     }
 }
 

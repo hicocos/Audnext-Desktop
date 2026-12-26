@@ -49,6 +49,7 @@ struct Tokens {
 /// callers keep it on one serialized background queue. No shared cookie jar.
 pub struct Session {
     pub(super) library: Option<Uuid>,
+    pub(super) no_totals: bool,
     pub(super) site: Site,
     tokens: Tokens,
     live: bool,
@@ -168,6 +169,7 @@ impl Site {
             tokens,
             live: true,
             library: None,
+            no_totals: false,
             store: None,
         })
     }
@@ -322,6 +324,7 @@ impl Session {
             tokens,
             live: true,
             library: None,
+            no_totals: false,
             store: None,
         };
         if let Err(e) = session.write_credential(store.as_ref()) {

@@ -133,6 +133,7 @@ impl DeviceFile {
 
 #[derive(Default)]
 struct Pages {
+    index: usize,
     scope: Option<(Section, String)>,
     cursors: Vec<String>,
     visible: Vec<(Uuid, bool)>,
@@ -159,6 +160,7 @@ impl Pages {
     }
 
     fn loaded(&mut self, section: Section, query: &str, index: usize, books: &Books) -> Result<()> {
+        self.index = index;
         self.cursors.truncate(index);
         if let Some(next) = &books.next {
             if self.cursors.contains(next) {
@@ -335,7 +337,7 @@ impl Reader {
         };
         let session = self.rt.block_on(Session::restore(vault))?;
         let origin = session.identity().0.to_owned();
-        self.attach(session)?;
+        self.attach(session, true)?;
         Ok(Some(origin))
     }
 
@@ -349,10 +351,11 @@ impl Reader {
         Ok(())
     }
 
-    fn attach(&mut self, session: Session) -> Result<()> {
+    fn attach(&mut self, session: Session, restored: bool) -> Result<()> {
         self.loopback = session.identity().0.starts_with("https://127.0.0.1:");
         self.supports_tracks = session.rules().track_favorites;
         self.browse.recent = session.rules().recent_item_sort;
+        self.browse.remember_home = session.remembered();
         let account = Arc::new(Mutex::new(session));
         let dir = directory()?.with_file_name("progress");
         match crate::progress::Service::new(self.rt.handle().clone(), account.clone(), &dir) {
@@ -387,6 +390,9 @@ impl Reader {
                 self.downloads = Some(manager);
                 self.load_preferences();
                 self.load_artwork();
+                if !restored && let Some(c) = &self.artwork {
+                    let _ = c.clear_home();
+                }
                 self.load_library();
                 if !self.active() {
                     return Err(SIGN_IN);
@@ -520,16 +526,31 @@ impl Reader {
             })?;
             let books = Books {
                 items: vec![book],
+                numbers: None,
                 next: None,
             };
             self.pages.loaded(section, "", index, &books)?;
             self.pages.link = Some(link);
             return Ok(books);
         }
-        let books = match self.fetch(section, query, index, options) {
+        let page = self.fetch(section, query, index, options);
+        if section == Section::Catalog
+            && index > 0
+            && (matches!(page, Err(audnext_site::BAD_QUERY))
+                || page.as_ref().is_ok_and(|v| v.items.is_empty()))
+        {
+            // The anchor may have been removed or changed on the site.
+            return self.page(section, query, 0, (options & !64) | 8);
+        }
+        let books = match page {
             Ok(page) => page,
             Err(reason) => {
                 self.browse.clear_pages();
+                if !audnext_site::download::unavailable(reason)
+                    && let Some(c) = &self.artwork
+                {
+                    let _ = c.clear_home();
+                }
                 if self.active()
                     && self.browse.selected.is_some()
                     && matches!(
@@ -546,6 +567,13 @@ impl Reader {
         };
         self.pages.loaded(section, query, index, &books)?;
         Ok(books)
+    }
+
+    pub fn loaded_index(&self) -> u32 {
+        self.pages.index as u32
+    }
+    pub fn catalog_order(&self) -> u32 {
+        self.browse.options & 20
     }
 
     pub fn favorite(&mut self, item: &str, value: bool) -> Result<()> {
@@ -1154,6 +1182,7 @@ mod tests {
         let mut pages = Pages::default();
         let books = Books {
             items: vec![],
+            numbers: None,
             next: Some("opaque+/=".into()),
         };
         pages.loaded(Section::Catalog, "森林", 0, &books).unwrap();
@@ -1172,6 +1201,7 @@ mod tests {
                 0,
                 &Books {
                     items: vec![],
+                    numbers: None,
                     next: None,
                 },
             )

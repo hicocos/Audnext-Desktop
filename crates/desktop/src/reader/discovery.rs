@@ -9,6 +9,7 @@ pub(super) struct Discover {
     carousel: Vec<Book>,
     strip: Vec<Book>,
     cursor: String,
+    people: Option<(String, String, Vec<String>)>,
     any: bool,
     index: usize,
     pub(super) visible: Vec<Uuid>,
@@ -36,13 +37,7 @@ fn tabs() -> Vec<Cmd> {
     ]
 }
 impl Reader {
-    pub(super) fn discover(
-        &mut self,
-        op: &str,
-        key: &str,
-        value: &str,
-        _arg: i64,
-    ) -> Result<Panel> {
+    pub(super) fn discover(&mut self, op: &str, key: &str, value: &str, arg: i64) -> Result<Panel> {
         let mut p = Panel {
             title: "发现好书".into(),
             actions: tabs(),
@@ -58,9 +53,49 @@ impl Reader {
                 p.navigate = "detail".into();
                 p.next = key.into();
             }
-            "discover.people" | "discover.search" => {
-                let (kind, cursor) = key.split_once('/').unwrap_or((key, ""));
-                let (people, next) = self.online(async |s| s.people(kind, value, cursor).await)?;
+            "discover.people" | "discover.search" | "discover.page" => {
+                let kind = key;
+                let value = value.trim();
+                let mut index = if op == "discover.page" {
+                    usize::try_from(arg).map_err(|_| INVALID_PAGE)?
+                } else {
+                    0
+                };
+                let cursor = if index == 0 {
+                    String::new()
+                } else {
+                    self.discovery
+                        .people
+                        .as_ref()
+                        .filter(|(k, q, _)| k == kind && q == value)
+                        .and_then(|(_, _, c)| c.get(index - 1))
+                        .cloned()
+                        .ok_or(INVALID_PAGE)?
+                };
+                let result = self.online(async |s| s.people(kind, value, &cursor).await);
+                let people = if index > 0
+                    && (matches!(result, Err(audnext_site::BAD_QUERY))
+                        || result.as_ref().is_ok_and(|p| p.items.is_empty()))
+                {
+                    index = 0;
+                    self.online(async |s| s.people(kind, value, "").await)?
+                } else {
+                    result?
+                };
+                if index == 0 {
+                    self.discovery.people = Some((kind.into(), value.into(), Vec::new()));
+                }
+                let (_, _, trail) = self.discovery.people.as_mut().ok_or(INVALID_PAGE)?;
+                trail.truncate(index);
+                p.note = people.numbers.map_or_else(
+                    || format!("第 {} 页", index + 1),
+                    |(n, total)| format!("第 {n} / {total} 页"),
+                );
+                let nav = |label: &str, n: usize| {
+                    let mut c = Cmd::new(label, "discover.page").key(kind).arg(n as i64);
+                    c.value = value.into();
+                    c
+                };
                 p.title = if kind == "authors" {
                     "作者"
                 } else {
@@ -72,12 +107,16 @@ impl Reader {
                         .key(kind)
                         .prompt("输入姓名，留空显示全部", value),
                 );
-                if let Some(next) = next {
-                    let mut c = Cmd::new("下一页", "discover.people").key(format!("{kind}/{next}"));
-                    c.value = value.into();
-                    p.actions.push(c);
+                if index > 0 {
+                    p.actions.push(nav("上一页", index - 1));
                 }
-                for person in people {
+                if let Some(next) = people.next
+                    && !trail.contains(&next)
+                {
+                    trail.push(next);
+                    p.actions.push(nav("下一页", index + 1));
+                }
+                for person in people.items {
                     p.rows.push(Entry {
                         title: person.name,
                         info: format!("{} 本", person.item_count),

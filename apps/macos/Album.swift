@@ -281,7 +281,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             scroll.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -14),
-            captions.topAnchor.constraint(equalTo: artwork.topAnchor),
+            captions.topAnchor.constraint(equalTo: backdrop.topAnchor),
             captions.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             captions.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
             captions.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),

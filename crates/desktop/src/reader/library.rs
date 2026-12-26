@@ -165,6 +165,7 @@ impl Reader {
             "sound" | "sound.select" | "sound.fast" => self.sound_tools(op, key, arg),
             op if op.starts_with("discover") => self.discover(op, key, value, arg),
             op if op.starts_with("about") => self.about(op, key, arg),
+            "home.preview" => Ok(self.home_preview()),
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             v if v == "export" || v.starts_with("export.") => self.export_panel(v, key, value),

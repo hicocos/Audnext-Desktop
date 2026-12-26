@@ -35,6 +35,9 @@ impl Cache {
         db.execute_batch(
             "PRAGMA auto_vacuum=FULL;
             PRAGMA synchronous=NORMAL;
+            CREATE TABLE IF NOT EXISTS home_preview(
+                scope TEXT PRIMARY KEY, saved INTEGER NOT NULL, counts TEXT NOT NULL, titles TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS pictures(
                 item TEXT NOT NULL,side INTEGER NOT NULL,resource TEXT NOT NULL,etag TEXT NOT NULL,
                 png BLOB NOT NULL,checksum BLOB NOT NULL,touch INTEGER NOT NULL,
@@ -121,7 +124,57 @@ impl Cache {
     pub fn remove(&self, item: &str) {
         let _ = self.db.execute("DELETE FROM pictures WHERE item=?", [item]);
     }
+    // Only display labels are persisted, never reading positions, grants,
+    // playback targets, identities, cursors, or links to a private resource.
+    pub(super) fn save_home(
+        &self,
+        scope: &str,
+        counts: &str,
+        titles: &str,
+    ) -> rusqlite::Result<()> {
+        if !self.enabled {
+            return Ok(());
+        }
+        if counts.is_empty() && titles.is_empty() {
+            self.db
+                .execute("DELETE FROM home_preview WHERE scope=?", [scope])?;
+            return Ok(());
+        }
+        self.db.execute(
+            "INSERT OR REPLACE INTO home_preview(scope,saved,counts,titles)
+            VALUES (?1,unixepoch(),?2,?3)",
+            params![scope, counts, titles],
+        )?;
+        self.db.execute_batch(
+            "DELETE FROM home_preview WHERE rowid IN (
+            SELECT rowid FROM home_preview ORDER BY saved DESC,rowid DESC LIMIT -1 OFFSET 6);",
+        )
+    }
+    pub(super) fn clear_home(&self) -> rusqlite::Result<()> {
+        self.db.execute("DELETE FROM home_preview", [])?;
+        Ok(())
+    }
+    pub(super) fn home(&self, scope: &str) -> Option<(String, String)> {
+        if !self.enabled {
+            return None;
+        }
+        self.db
+            .execute(
+                "DELETE FROM home_preview WHERE unixepoch()-saved NOT BETWEEN 0 AND 43199",
+                [],
+            )
+            .ok()?;
+        self.db
+            .query_row(
+                "SELECT counts,titles FROM home_preview WHERE scope=? AND length(counts)<=128
+            AND length(titles)<=1024 AND unixepoch()-saved BETWEEN 0 AND 43199",
+                [scope],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()
+    }
     pub fn clear(&self) -> rusqlite::Result<()> {
+        self.clear_home()?;
         self.db.execute("DELETE FROM pictures", [])?;
         Ok(())
     }
@@ -220,7 +273,7 @@ impl Reader {
                     .ok_or(UNAVAILABLE)?
                     .clear()
                     .map_err(|_| UNAVAILABLE)?;
-                p.note = "已清理当前账号的在线封面。".into();
+                p.note = "已清理当前账号的在线封面和首页预览。".into();
             }
             if op == "storage.artwork" {
                 self.prefer(DISABLED, if enabled { "0" } else { "1" })?;
@@ -243,12 +296,12 @@ impl Reader {
             } else {
                 "已关闭本机缓存".into()
             };
-            row.detail = "再次打开时先向站点确认权限和版本。退出登录会清理在线封面。".into();
+            row.detail = "封面复用前先向站点确认。自动登录时可预览 12 小时内的新书标题和统计。退出登录会清理两项缓存。".into();
             if c.enabled {
                 row.actions.push(
                     Cmd::new("关闭并清理", "storage.artwork")
                         .arg(0)
-                        .confirm("关闭此账号的在线封面缓存，并移除已缓存的在线封面？"),
+                        .confirm("关闭并清理此账号的在线封面和首页预览缓存？"),
                 );
             } else {
                 row.actions
@@ -256,8 +309,8 @@ impl Reader {
             }
             if count > 0 {
                 row.actions.push(
-                    Cmd::new("清理封面", "storage.clear")
-                        .confirm("清除本机为这个账号缓存的在线封面？"),
+                    Cmd::new("清理缓存", "storage.clear")
+                        .confirm("清除本机为这个账号缓存的在线封面和首页预览？"),
                 );
             }
         } else {
@@ -287,6 +340,22 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn home_previews_are_scoped_bounded_and_expire() {
+        let c = Cache::init(Connection::open_in_memory().unwrap(), true).unwrap();
+        for i in 0..7 {
+            c.save_home(&i.to_string(), "summary", "title").unwrap();
+        }
+        assert!(c.home("0").is_none());
+        assert!(c.home("all").is_none());
+        assert_eq!(c.home("6").unwrap().1, "title");
+        c.db.execute("UPDATE home_preview SET saved=saved-43200", [])
+            .unwrap();
+        assert!(c.home("6").is_none());
+        c.save_home("one", "summary", "title").unwrap();
+        c.clear().unwrap();
+        assert!(c.home("one").is_none());
+    }
     #[test]
     fn artwork_keys_include_size_and_version_and_damaged_entries_are_discarded() {
         let mut c = Cache::init(Connection::open_in_memory().unwrap(), true).unwrap();

@@ -222,7 +222,9 @@ class Fixture(BaseHTTPRequestHandler):
             assert self.command == "DELETE" and state.saved
             state.saved = False
             return self.reply(204)
-        assert self.command == "GET" and query["limit"] == ["50"]
+        assert self.command == "GET" and query["limit"] == (["24"] if path == "items" else ["50"])
+        if path == "items":
+            assert query["include_total"] == ["true"]
         if path == "me/continue":
             assert query["preview"] == ["true"]
             state.listening += 1
@@ -257,8 +259,10 @@ class Fixture(BaseHTTPRequestHandler):
         book = {"cover": media.COVER_INFO, "item_id": uid, "title": title, "availability": "available",
                 "card": {"authors": ["林舟"], "narrators": ["闻溪"], "favorite": saved,
                          "has_audio": True, "completed": False, "progress_ms": None}}
+        paging = {} if path != "items" else {
+            "total_pages": 2 if "q" in query else 1, "current_page": 2 if "cursor" in query else 1}
         self.reply(200, {"items": [{"item": book} if path == "me/shelf" else book],
-                         "next_cursor": following})
+                         "next_cursor": following, **paging})
 
     def handle_api(self):
         try:
@@ -319,8 +323,11 @@ def smoke_library(library, origin):
             if attempt == 0:
                 assert json.loads(panel(reader, b"library.select", OTHER.encode(), b"", 0))["navigate"] == "library"
                 for i in [0, 1]:
-                    p = browse(reader, 2, "森林".encode(), i, 17)
+                    p = browse(reader, 2, "森林".encode(), i, 64 | 17 if i == 0 else 32 | 1)
                     assert p and recent(p) and scoped(p).decode() == "声音书房", error(reader)
+                    assert method("page_index", num, ptr)(p) == i
+                    assert method("page_order", num, ptr)(p) == 16
+                    assert method("page_counts", text, ptr)(p).decode() == f"第 {i + 1} / 2 页"
                     free_page(p)
                 assert not browse(reader, 2, "森林".encode(), 1, 1)
                 assert panel(reader, b"library.select", b"", b"", 0)

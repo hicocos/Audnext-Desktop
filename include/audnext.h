@@ -79,6 +79,8 @@ int32_t aud_reader_download(AudReader *reader, int32_t action);
 // Zero-based page index. Search in catalog or downloads. Page 0 resets cursor history.
 // 4 = home. Options: bits 0-1 all / not started / in progress / completed,
 // 4 title order, 8 bypass first-page cache, 16 newest first (when supported).
+// 32 use saved order, 64 save explicit order on catalog page zero (0 relevance).
+// For other callers omitting both flags preserves explicit ordering.
 AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 // Snapshot metadata remains valid until this page is freed.
@@ -86,6 +88,8 @@ const char *aud_page_library(const AudPage *page);
 const char *aud_page_counts(const AudPage *page);
 int32_t aud_reader_track_support(const AudReader *reader);
 int32_t aud_page_recent_sort(const AudPage *page);
+uint32_t aud_page_index(const AudPage *page); // actual zero-based cursor index
+uint32_t aud_page_order(const AudPage *page); // 0 relevance, 4 title, 16 recent
 int32_t aud_page_grid(const AudPage *page); // Current profile and section, 0 list / 1 covers
 int32_t aud_page_progress(const AudPage *page, uint32_t index); // 0..10000 or -1
 int32_t aud_page_has_next(const AudPage *page);

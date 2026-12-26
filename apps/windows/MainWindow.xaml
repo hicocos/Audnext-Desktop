@@ -194,13 +194,11 @@
                         <Button.Flyout>
                             <Flyout x:Name="CatalogFilters">
                                 <StackPanel Width="248" Spacing="14">
-                                    <TextBlock Text="筛选与排序" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <TextBlock Text="筛选收听进度" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <ComboBox Header="收听进度" x:Name="FilterProgress" SelectedIndex="0" HorizontalAlignment="Stretch">
                                         <ComboBoxItem Content="全部"/><ComboBoxItem Content="未开始"/>
                                         <ComboBoxItem Content="在听"/><ComboBoxItem Content="已听完"/>
                                     </ComboBox>
-                                    <ComboBox Header="排序" x:Name="FilterOrder" HorizontalAlignment="Stretch"/>
-                                    <TextBlock x:Name="SortNote" Text="切换条件后点「查看结果」。" TextWrapping="Wrap" Opacity="0.75"/>
                                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
                                         <Button x:Name="ResetFilter" Content="重置"/>
                                         <Button x:Name="ApplyFilter" Content="查看结果" Style="{StaticResource AccentButtonStyle}"/>
@@ -222,6 +220,12 @@
                         </StackPanel>
                     </Button>
                 </Grid>
+                <StackPanel Grid.Row="1" x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>
+                    <ToggleButton x:Name="ByRelevance" Content="相关度" Visibility="Collapsed"/>
+                    <ToggleButton x:Name="ByTitle" Content="书名"/>
+                    <ToggleButton x:Name="ByRecent" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
+                </StackPanel>
                 <Border Grid.Row="1" x:Name="ContinuePanel" CornerRadius="14" Visibility="Collapsed" Padding="20,15">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.8">

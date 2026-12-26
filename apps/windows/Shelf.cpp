@@ -37,19 +37,6 @@ void MainWindow::setupShelf() {
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
     CatalogFilters().Opening([this](auto&&,auto&&) {
         FilterProgress().SelectedIndex(static_cast<int>(filters_&3));
-        FilterOrder().Items().Clear();
-        sortOptions_.clear();
-        int selected=0;
-        auto add=[&](uint32_t code, hstring const& title){
-            if ((filters_ & 20)==code) selected=static_cast<int>(sortOptions_.size());
-            sortOptions_.push_back(code);
-            FilterOrder().Items().Append(box_value(title));
-        };
-        if (!SearchBox().Text().empty()) add(0,L"相关度优先");
-        add(4,L"书名排序");
-        if (recentSort_) add(16,L"最近入库");
-        SortNote().Text(recentSort_ ? L"最近入库按书目首次入库时间从新到旧排列。" : L"输入关键词后可按相关度排序。");
-        FilterOrder().SelectedIndex(selected);
     });
     auto apply=[this](uint32_t options) {
         if (busy_) return;
@@ -62,11 +49,26 @@ void MainWindow::setupShelf() {
         request(0,false,true);
     };
     ApplyFilter().Click([this,apply](auto&&,auto&&) {
-        auto i=FilterOrder().SelectedIndex();
-        if (i>=0 && static_cast<size_t>(i)<sortOptions_.size() && FilterProgress().SelectedIndex()>=0)
-            apply(sortOptions_[i] | static_cast<uint32_t>(FilterProgress().SelectedIndex()));
+        if (FilterProgress().SelectedIndex()>=0)
+            apply(static_cast<uint32_t>(FilterProgress().SelectedIndex()));
     });
     ResetFilter().Click([apply](auto&&,auto&&){apply(0);});
+    auto choose = [this](uint32_t code) {
+        if (!busy_ && currentSection()==AUD_CATALOG) request(0,false,true,64u | code);
+    };
+    ByRelevance().Click([choose](auto&&,auto&&){choose(0);});
+    ByTitle().Click([choose](auto&&,auto&&){choose(4);});
+    ByRecent().Click([choose](auto&&,auto&&){choose(16);});
+}
+
+void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {
+    ByRelevance().Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
+    ByRecent().Visibility(recent ? Visibility::Visible : Visibility::Collapsed);
+    ByRelevance().IsChecked(order==0);
+    ByTitle().IsChecked(order==4);
+    ByRecent().IsChecked(order==16);
+    OrderBar().Visibility(recent || searching ? Visibility::Visible : Visibility::Collapsed);
+    OrderBar().IsHitTestVisible(true);
 }
 
 void MainWindow::openBook(std::string const& item, bool autoplay) {

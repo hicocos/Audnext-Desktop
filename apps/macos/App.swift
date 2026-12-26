@@ -108,7 +108,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var scopes = NSButton(title: "全部书库", target: self, action: #selector(scopePicker))
     private lazy var lists = NSButton(title: "书单", target: self, action: #selector(openLists))
     private lazy var favoriteTracks = NSButton(title: "收藏音频", target: self, action: #selector(openTracks))
-    private var supportsRecentSort = false
+    private let sortControl = NSSegmentedControl(frame: .zero)
+    private var sortKeys: [UInt32] = []
     private let featuredCard = ContinueCard(frame: .zero)
     private var featuredHeight: NSLayoutConstraint!
     private var featured: Book?
@@ -598,7 +599,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         transferButton.toolTip = "暂停、续传、优先下载和更新离线许可"
         let controls = NSStackView(views: [syncButton,filterButton,transferButton,layoutButton,bell])
         controls.spacing = 8
-        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, scroll, coverScroll, empty, status, buttons]
+        sortControl.trackingMode = .selectOne
+        sortControl.segmentStyle = .rounded
+        sortControl.target = self
+        sortControl.action = #selector(orderBooks)
+        sortControl.setAccessibilityLabel("书目排序")
+        sortControl.isHidden = true
+        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, sortControl, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -653,6 +660,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             featuredCard.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             featuredCard.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             featuredHeight,
+            sortControl.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            sortControl.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: featuredCard.bottomAnchor, constant: 13),
@@ -866,7 +875,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         scopes.title = "全部书库"
         lists.isHidden = demo
         favoriteTracks.isHidden = true
-        supportsRecentSort = false
+        sortControl.isHidden = true
         readingTools.isHidden = demo
         bell.isHidden = demo || offline
         bell.title = "消息"
@@ -957,28 +966,42 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     @objc private func next() { if forward.isEnabled { load(pageIndex + 1) } }
     @objc private func reload() { load(0, fresh: true) }
 
+    @objc private func orderBooks() {
+        let selected = sortControl.selectedSegment
+        guard !transitioning, currentSection == 2, sortKeys.indices.contains(selected) else { return }
+        load(0, fresh: true, order: 64 | sortKeys[selected])
+    }
+
+    private func showOrder(_ page: BookPage, searching: Bool) {
+        var choices: [(String,UInt32)] = [("书名", 4)]
+        if searching { choices.insert(("相关度", 0), at: 0) }
+        if page.recentSort { choices.append(("最近入库", 16)) }
+        sortKeys = choices.map { $0.1 }
+        sortControl.segmentCount = choices.count
+        for (i, choice) in choices.enumerated() {
+            sortControl.setLabel(choice.0, forSegment: i)
+            sortControl.setWidth(choice.1 == 16 ? 94 : 76, forSegment: i)
+        }
+        sortControl.selectedSegment = sortKeys.firstIndex(of: page.order) ?? 0
+        sortControl.isHidden = choices.count < 2
+        sortControl.isEnabled = true
+        featuredHeight.constant = sortControl.isHidden ? 0 : 30
+    }
+
     @objc private func filterCatalog() {
+        guard !transitioning else { return }
         let dialog = NSAlert()
-        dialog.messageText = "筛选与排序"
-        dialog.informativeText = supportsRecentSort ? "最近入库按书目首次入库时间从新到旧排列。" : "输入关键词后可按相关度排序。"
-        let progress = NSPopUpButton(frame: .zero, pullsDown: false)
+        dialog.messageText = "筛选收听进度"
+        let progress = NSPopUpButton(frame: NSRect(x:0,y:0,width:240,height:28), pullsDown: false)
         progress.addItems(withTitles: ["全部进度", "未开始", "在听", "已听完"])
         progress.selectItem(at: Int(catalogOptions & 3))
-        let order = NSPopUpButton(frame: .zero, pullsDown: false)
-        var sorts: [(String, UInt32)] = [("书名排序", 4)]
-        if !search.stringValue.isEmpty { sorts.insert(("相关度优先", 0), at: 0) }
-        if supportsRecentSort { sorts.append(("最近入库", 16)) }
-        order.addItems(withTitles: sorts.map { $0.0 })
-        order.selectItem(at: sorts.firstIndex(where: { $0.1 == catalogOptions & 20 }) ?? 0)
-        let choices = NSStackView(views: [progress, order])
-        choices.frame.size = NSSize(width: 305, height: 42)
-        dialog.accessoryView = choices
+        dialog.accessoryView = progress
         dialog.addButton(withTitle: "查看结果")
         dialog.addButton(withTitle: "取消")
         dialog.addButton(withTitle: "重置")
         let answer = dialog.runModal()
         guard answer == .alertFirstButtonReturn || answer == .alertThirdButtonReturn else { return }
-        catalogOptions = answer == .alertThirdButtonReturn ? 0 : UInt32(progress.indexOfSelectedItem) | sorts[order.indexOfSelectedItem].1
+        catalogOptions = answer == .alertThirdButtonReturn ? 0 : UInt32(progress.indexOfSelectedItem)
         currentSection = 2
         load(0, fresh: true)
     }
@@ -1076,6 +1099,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func lockPage() {
         transfers?.cancel()
         empty.isHidden = true
+        empty.stringValue = ""
         cancelImages()
         details.isHidden = true
         back.isEnabled = false
@@ -1098,6 +1122,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             showLogin(message)
         } else {
             lockPage()
+            sortControl.isEnabled = true
+            if !sortControl.isHidden { featuredHeight.constant = 30 }
             retry.isEnabled = true
             status.stringValue = message
             status.toolTip = message
@@ -1129,40 +1155,51 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
-    private func load(_ index: UInt32, editing: Bool = false, fresh: Bool = false) {
+    private func load(_ index: UInt32, editing: Bool = false, fresh: Bool = false, order: UInt32 = 32) {
         request?.cancel()
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let section = demo ? nil : UInt32(max(0, currentSection))
-        let filters: UInt32 = (section == 2 ? catalogOptions : 0) | (fresh ? 8 : 0)
+        let filters: UInt32 = (section == 2 ? catalogOptions | order : 0) | (fresh ? 8 : 0)
         transferButton.isHidden = demo || currentSection != 3
         filterButton.isHidden = demo || offline || currentSection == 3
         if !demo && !offline { heading.stringValue = ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
-        filterButton.title = catalogOptions & 16 != 0 ? "最近入库" : catalogOptions == 0 ? "筛选" : "已筛选"
+        filterButton.title = catalogOptions == 0 ? "筛选" : "已筛选"
         filterButton.contentTintColor = catalogOptions == 0 ? nil : .controlAccentColor
         lockPage()
+        if section != 2 || query.contains("://") { sortControl.isHidden = true }
+        sortControl.isEnabled = false
+        if !sortControl.isHidden { featuredHeight.constant = 30 }
         status.toolTip = nil
         status.stringValue = "正在读取书架…"
         request = Task {
             do {
                 if editing { try await Task.sleep(nanoseconds: demo ? 80_000_000 : 300_000_000) }
+                if section == 4, index == 0, !fresh, query.isEmpty,
+                   let preview = try? await shelf.panel("home.preview"), !preview.note.isEmpty {
+                    try Task.checkCancellation()
+                    empty.stringValue = preview.note
+                    empty.isHidden = false
+                    if !preview.title.isEmpty { status.stringValue = preview.title }
+                }
                 let page = try await shelf.page(query, index: index, section: section, options: filters)
                 try Task.checkCancellation()
+                empty.isHidden = true
+                empty.stringValue = ""
                 if section == 3 && page.books.isEmpty && index > 0 { load(index - 1); return }
-                pageIndex = index
+                pageIndex = page.index
                 books = page.books
                 if !demo && !offline {
                     scopes.title = page.scope
                     scopes.toolTip = page.scope
-                    supportsRecentSort = page.recentSort
                     favoriteTracks.isHidden = !page.supportsTracks
-                    if !page.recentSort { catalogOptions &= ~UInt32(16) }
+                    if section == 2 && !query.contains("://") { showOrder(page, searching: !query.isEmpty) }
                 }
                 if section == 4, let first = books.first, first.progress >= 0 {
                     books.removeFirst()
                     showFeatured(first)
                 }
                 displayBooks(asGrid: page.grid, selected: -1)
-                back.isEnabled = index > 0
+                back.isEnabled = pageIndex > 0
                 forward.isEnabled = page.hasNext
                 retry.isEnabled = true
                 if books.isEmpty {
@@ -1172,7 +1209,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     empty.isHidden = false
                     status.stringValue = "共 0 本"
                 } else {
-                    status.stringValue = "第 \(index + 1) 页 · 本页 \(books.count) 本"
+                    let pager = section == 2 && !page.counts.isEmpty ? page.counts : "第 \(pageIndex + 1) 页"
+                    status.stringValue = "\(pager) · 本页 \(books.count) 本"
                 }
                 if section == 4 && featured != nil && books.isEmpty {
                     empty.stringValue = "暂时没有其他书目"
@@ -1221,7 +1259,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                             controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
                         } else if verifyOffline {
                             snapshot(window, "shelf") { [weak self] in self?.openAlbum() }
-                        } else { openAlbum() }
+                        } else {
+                            snapshot(window, "catalog") { [weak self] in self?.openAlbum() }
+                        }
                     }
                 } else if !demo && !offline && !verifySite {
                     monitorDownloads(section == 3, query: query, index: index)
@@ -1481,7 +1521,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

@@ -13,6 +13,7 @@ struct BookPage: Sendable {
     let hasNext: Bool
     let scope, counts: String
     let recentSort, supportsTracks, grid: Bool
+    let index, order: UInt32
 }
 
 struct ShelfError: Error {
@@ -170,7 +171,8 @@ actor Shelf {
         return BookPage(books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
                         counts: String(cString: aud_page_counts(page)), recentSort: aud_page_recent_sort(page) != 0,
                         supportsTracks: section != nil && aud_reader_track_support(reader) == 1,
-                        grid: aud_page_grid(page) != 0)
+                        grid: aud_page_grid(page) != 0, index: section == nil ? index : aud_page_index(page),
+                        order: aud_page_order(page))
     }
 }
 

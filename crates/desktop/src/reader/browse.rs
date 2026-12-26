@@ -14,6 +14,7 @@ pub(super) struct Browse {
     pub selected: Option<audnext_site::Library>,
     pub counts: String,
     pub recent: bool,
+    pub remember_home: bool,
 }
 impl Browse {
     pub fn clear_pages(&mut self) {
@@ -39,7 +40,64 @@ impl Browse {
         })
     }
 }
+// Relevance is specific to keyword searches. Keep the ordinary browsing
+// order when clearing a search or when an older site lacks newest-first.
+fn order(saved: &str, search: bool, recent: bool) -> u32 {
+    match saved {
+        "title" => 4,
+        "recent" if recent => 16,
+        "recent:relevance" if recent && !search => 16,
+        _ if search => 0,
+        _ => 4,
+    }
+}
+
 impl Reader {
+    fn home_scope(&self) -> String {
+        self.browse
+            .selected
+            .as_ref()
+            .map(|v| v.library_id.to_string())
+            .unwrap_or_default()
+    }
+    pub(super) fn home_preview(&self) -> panels::Panel {
+        let mut preview = panels::Panel::default();
+        if !self.offline
+            && self.browse.remember_home
+            && self.browse.get(Section::Home, 0).is_none()
+            && let Some((counts, titles)) = self
+                .artwork
+                .as_ref()
+                .and_then(|c| c.home(&self.home_scope()))
+        {
+            preview.title = counts;
+            preview.note = if titles.is_empty() {
+                "正在更新首页…".into()
+            } else {
+                format!("最近入库  ·  正在更新\n\n{titles}")
+            };
+        }
+        preview
+    }
+    fn preferred_order(&self, query: &str, options: u32, index: usize) -> Result<u32> {
+        let searching = !query.is_empty();
+        let mut saved = self.preference("browse.sort")?;
+        if options & 64 != 0 {
+            if index != 0 {
+                return Err(INVALID_PAGE);
+            }
+            saved = match options & 20 {
+                0 if searching && saved.starts_with("recent") => "recent:relevance",
+                0 if searching => "title:relevance",
+                4 => "title",
+                16 if self.browse.recent => "recent",
+                _ => return Err(INVALID_PAGE),
+            }
+            .into();
+            self.prefer("browse.sort", &saved)?;
+        }
+        Ok(order(&saved, searching, self.browse.recent))
+    }
     pub(super) fn fetch(
         &mut self,
         section: Section,
@@ -48,7 +106,11 @@ impl Reader {
         options: u32,
     ) -> Result<Books> {
         let filter = if section == Section::Catalog {
-            options & 23
+            if options & 96 != 0 {
+                options & 3 | self.preferred_order(query, options, index)?
+            } else {
+                options & 23
+            }
         } else {
             0
         };
@@ -96,6 +158,25 @@ impl Reader {
                 };
                 Ok((data, Some(recent)))
             })?;
+            if self.browse.remember_home
+                && let Some(c) = &self.artwork
+            {
+                let titles = home
+                    .items
+                    .iter()
+                    .filter(|book| book.resume.is_none() && book.subtitle.starts_with("最近入库"))
+                    .take(5)
+                    .map(|book| {
+                        book.title
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(22)
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let _ = c.save_home(&self.home_scope(), &counts, &titles);
+            }
             self.browse.counts = counts;
             if let Some(recent) = continue_page {
                 self.browse.set(Section::Listening, 0, &recent);
@@ -103,7 +184,12 @@ impl Reader {
             Ok(home)
         } else {
             self.online(async |s| {
-                s.filtered(section, query, cursor.as_deref(), PAGE_SIZE, filter)
+                let limit = if section == Section::Catalog {
+                    24
+                } else {
+                    PAGE_SIZE
+                };
+                s.filtered(section, query, cursor.as_deref(), limit, filter)
                     .await
             })
         };
@@ -264,5 +350,21 @@ impl Reader {
             });
         }
         Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn search_relevance_preserves_browsing_order() {
+        assert_eq!(order("", false, true), 4);
+        assert_eq!(order("", true, true), 0);
+        assert_eq!(order("title", true, true), 4);
+        assert_eq!(order("recent", true, true), 16);
+        assert_eq!(order("recent:relevance", true, true), 0);
+        assert_eq!(order("recent:relevance", false, true), 16);
+        assert_eq!(order("recent", false, false), 4);
+        assert_eq!(order("recent", true, false), 0);
     }
 }

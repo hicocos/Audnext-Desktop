@@ -78,6 +78,23 @@ MainWindow::MainWindow() {
             if (stop.stop_requested()) break;
             if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
             if ((job.action <= Action::Offline || job.action == Action::Panel) && !reader) reader.reset(aud_reader_new());
+            if (reader && job.action==Action::Page && job.section==AUD_HOME && !job.demo &&
+                job.index==0 && (job.options & 8)==0 && job.query.empty()) {
+                Request local;
+                local.operation="home.preview";
+                auto preview=executePanel(reader.get(),local).panel;
+                if (!preview.note.empty()) {
+                    ui.TryEnqueue([weak, serial=job.serial, preview=std::move(preview)] {
+                        if (auto window=weak.get(); window && window->serial_==serial &&
+                            window->BrowserView().Visibility()==Visibility::Visible &&
+                            window->currentSection()==AUD_HOME) {
+                            window->EmptyText().Text(winrt::to_hstring(preview.note));
+                            window->EmptyPanel().Visibility(Visibility::Visible);
+                            if (!preview.title.empty()) window->Status().Text(winrt::to_hstring(preview.title));
+                        }
+                    });
+                }
+            }
             auto result = execute(reader.get(), shelf.get(), job);
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action > Action::Offline) {
@@ -354,7 +371,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     SignOut().Content(winrt::box_value(hstring(demo || offline ? L"返回登录" : L"退出登录")));
     Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     filters_ = 0;
-    recentSort_ = false;
+    OrderBar().Visibility(Visibility::Collapsed);
     ScopeButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     ScopeLabel().Text(L"全部书库");
     ListShortcut().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
@@ -379,6 +396,7 @@ void MainWindow::clearPage() {
     ContinueSubtitle().Text(L"");
     subtitles_.clear();
     EmptyPanel().Visibility(Visibility::Collapsed);
+    EmptyText().Text(L"");
     DetailButton().Visibility(Visibility::Collapsed);
     LayoutButton().IsEnabled(false);
     BookList().ItemsSource(nullptr);
@@ -398,7 +416,7 @@ void MainWindow::selectSection(int section) {
     Sections().SelectedIndex((section + 1) % 5);
 }
 
-void MainWindow::request(uint32_t index, bool editing, bool fresh) {
+void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t order) {
     if (busy_) return;
     clearPage();
     Request job;
@@ -410,8 +428,10 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh) {
         const wchar_t* labels[]{L"专辑收藏", L"在听", L"书库", L"本机下载", L"首页"};
         Heading().Text(labels[job.section < 5 ? job.section : 0]);
     }
-    FilterButton().Content(box_value(hstring(filters_ & 16 ? L"最近入库" : filters_ ? L"已筛选" : L"筛选")));
-    job.options = (job.section == AUD_CATALOG ? filters_ : 0) | (fresh ? 8 : 0);
+    FilterButton().Content(box_value(hstring(filters_ ? L"已筛选" : L"筛选")));
+    if (job.section != AUD_CATALOG) OrderBar().Visibility(Visibility::Collapsed);
+    OrderBar().IsHitTestVisible(false);
+    job.options = (job.section == AUD_CATALOG ? filters_ | order : 0) | (fresh ? 8 : 0);
     job.index = index;
     job.query = winrt::to_string(SearchBox().Text());
     job.editing = editing;
@@ -439,7 +459,7 @@ void MainWindow::favorite() {
     job.item = rows_[i].id;
     job.save = !rows_[i].favorite;
     job.section = static_cast<uint32_t>(currentSection());
-    job.options = job.section == AUD_CATALOG ? filters_ : 0;
+    job.options = job.section == AUD_CATALOG ? filters_ | 32u : 0;
     job.index = job.section == AUD_SHELF ? 0 : index_;
     job.query = winrt::to_string(SearchBox().Text());
     busy_ = true;
@@ -550,6 +570,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     result.library = aud_page_library(page.get());
     result.counts = aud_page_counts(page.get());
     result.recentSort = aud_page_recent_sort(page.get()) != 0;
+    result.pageIndex = aud_page_index(page.get());
+    result.catalogOrder = aud_page_order(page.get());
     result.grid = aud_page_grid(page.get()) != 0;
     result.tracks = !job.demo && aud_reader_track_support(reader);
     auto count = aud_page_len(page.get());
@@ -820,20 +842,24 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     ReloadButton().IsEnabled(true);
+    EmptyPanel().Visibility(Visibility::Collapsed);
+    EmptyText().Text(L"");
+    OrderBar().IsHitTestVisible(true);
     if (!result.error.empty()) {
         Status().Text(winrt::to_hstring(result.error));
         return;
     }
     rows_ = result.rows;
     grid_ = !demo_ && result.grid;
-    recentSort_ = result.recentSort;
-    if (!recentSort_) filters_ &= ~16u;
+    if (job.section==AUD_CATALOG && job.query.find("://")==std::string::npos)
+        showOrder(result.catalogOrder, result.recentSort, job.query.find_first_not_of(" \r\n\t")!=std::string::npos);
+    else OrderBar().Visibility(Visibility::Collapsed);
     if (!demo_ && !offline_) {
         ScopeLabel().Text(winrt::to_hstring(result.library));
         AudioFavorites().Visibility(result.tracks ? Visibility::Visible : Visibility::Collapsed);
     }
     if (job.section == AUD_HOME) presentHome(result);
-    index_ = job.index;
+    index_ = job.section==AUD_CATALOG ? result.pageIndex : job.index;
     if (job.section == AUD_DOWNLOADS && rows_.empty() && index_ > 0) { request(index_ - 1); return; }
     addRows();
     Previous().IsEnabled(index_ > 0);
@@ -853,6 +879,8 @@ void MainWindow::display(Request const& job, Result const& result) {
                       std::to_wstring(rows_.size()) + L" 本");
     }
     if (job.section == AUD_HOME && !result.counts.empty()) Status().Text(winrt::to_hstring(result.counts));
+    if (job.section == AUD_CATALOG && !result.counts.empty())
+        Status().Text(winrt::to_hstring(result.counts)+L" · 本页 "+winrt::to_hstring(rows_.size())+L" 本");
     if (job.section == AUD_CATALOG && job.query.find("://") != std::string::npos) {
         Status().Text(L"来自书籍分享  ·  双击查看专辑");
     } else if (job.section == AUD_CATALOG && (filters_ & 3)) {
@@ -892,7 +920,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             BookList().SelectedIndex(0);
             if (offlineSmoke_ && job.query.empty()) SearchBox().Text(L"森林");
             else if (offlineSmoke_) snapshot(L"shelf");
-            else openAlbum();
+            else snapshot(L"catalog");
         }
     }
 }
@@ -933,7 +961,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"storage") requestPanel("listen",{},{},30);
     else if (name == L"listen") requestPanel("sound");
     else if (name == L"sound") { closeLibrary(); selectSection(AUD_CATALOG); }
-    else if (name == L"shelf") openAlbum();
+    else if (name == L"shelf" || name == L"catalog") openAlbum();
     else if (name == L"skip") saveSkip();
     else if (name == L"timer") {
         SleepOptions().Hide();

@@ -79,6 +79,7 @@ private:
         std::string origin;
         bool more{};
         bool recentSort{};
+        uint32_t catalogOrder{}, pageIndex{};
         bool grid{};
         bool tracks{};
         std::string library, counts;
@@ -117,12 +118,11 @@ private:
     void logout();
     void showLogin(hstring const& message);
     void openBrowser(bool demo, bool offline = false);
-    void request(uint32_t index, bool editing = false, bool fresh = false);
+    void request(uint32_t index, bool editing = false, bool fresh = false, uint32_t order = 32);
     int currentSection();
     void selectSection(int section);
     uint32_t filters_{};
-    bool recentSort_{};
-    std::vector<uint32_t> sortOptions_;
+    void showOrder(uint32_t order, bool recent, bool searching);
     std::optional<Row> featured_;
     void openBook(std::string const& item, bool autoplay);
     void presentHome(Result const& data);

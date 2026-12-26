@@ -513,7 +513,11 @@ impl Catalog {
         }
         let next = (items.len() > limit).then(|| (index + 1).to_string());
         items.truncate(limit);
-        Ok(Books { items, next })
+        Ok(Books {
+            items,
+            next,
+            numbers: None,
+        })
     }
 }
 
