@@ -11,16 +11,26 @@ use zeroize::Zeroizing;
 const WRITE: &str = "无法保存文件，请检查文件名、目录权限和可用空间";
 const EXPIRED: &str = "本次保存已取消或过期，请重新导出";
 
+#[derive(Clone, Copy)]
+pub(super) enum Format {
+    Notes,
+    Subtitles,
+    Records(u32),
+}
 pub(super) struct Pending {
     data: Zeroizing<Vec<u8>>,
-    page: u32,
+    format: Format,
     receipt: String,
     ticket: Uuid,
     created: Instant,
 }
 impl Pending {
     fn save(&self, target: &Path) -> Result<()> {
-        let extension = if self.page == 0 { "txt" } else { "json" };
+        let extension = match self.format {
+            Format::Notes => "txt",
+            Format::Subtitles => "srt",
+            Format::Records(_) => "json",
+        };
         if !target.is_absolute()
             || target.is_symlink()
             || !target
@@ -53,13 +63,13 @@ impl Reader {
     pub(super) fn choose_export(
         &mut self,
         data: Zeroizing<Vec<u8>>,
-        page: u32,
+        format: Format,
         receipt: String,
     ) -> Panel {
         let ticket = Uuid::new_v4();
         self.export = Some(Pending {
             data,
-            page,
+            format,
             receipt,
             ticket,
             created: Instant::now(),
@@ -67,7 +77,12 @@ impl Reader {
         Panel {
             navigate: "save".into(),
             next: ticket.to_string(),
-            value: page.into(),
+            value: if let Format::Records(page) = format {
+                page.into()
+            } else {
+                0
+            },
+            flags: i32::from(matches!(format, Format::Subtitles)),
             ..Default::default()
         }
     }
@@ -130,7 +145,7 @@ impl Reader {
                     "已保存第 {} 卷  ·  {} 条进度  ·  {} 枚书签  ·  {} 条收听历史",
                     v.page, v.progress, v.bookmarks, v.history
                 );
-                return Ok(self.choose_export(v.data, v.page, receipt));
+                return Ok(self.choose_export(v.data, Format::Records(v.page), receipt));
             }
             _ => return Err(INVALID_PAGE),
         }

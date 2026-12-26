@@ -104,18 +104,18 @@ std::wstring MainWindow::chooseLocalFile(bool photo) {
     return GetOpenFileNameW(&picker) ? std::wstring(path.data()) : std::wstring{};
 }
 
-std::wstring MainWindow::chooseExport(int64_t page) {
+std::wstring MainWindow::chooseExport(int64_t page, bool subtitles) {
     HWND owner{};
     if (FAILED(get_strong().as<::IWindowNative>()->get_WindowHandle(&owner))) return {};
     std::vector<wchar_t> path(32768);
-    std::wstring name = page>0 ? L"Audnext-个人记录-"+std::to_wstring(page)+L".json" : L"Audnext-听书笔记.txt";
+    std::wstring name = subtitles ? L"Audnext-校时字幕.srt" : page>0 ? L"Audnext-个人记录-"+std::to_wstring(page)+L".json" : L"Audnext-听书笔记.txt";
     std::copy(name.begin(),name.end(),path.begin());
     OPENFILENAMEW picker{};
     picker.lStructSize=sizeof(picker);
     picker.hwndOwner=owner;
     picker.lpstrTitle=L"导出的内容未加密，请选择安全的位置保存";
-    picker.lpstrFilter=page>0 ? L"个人记录 (*.json)\0*.json\0" : L"听书笔记 (*.txt)\0*.txt\0";
-    picker.lpstrDefExt=page>0 ? L"json" : L"txt";
+    picker.lpstrFilter=subtitles ? L"校时字幕 (*.srt)\0*.srt\0" : page>0 ? L"个人记录 (*.json)\0*.json\0" : L"听书笔记 (*.txt)\0*.txt\0";
+    picker.lpstrDefExt=subtitles ? L"srt" : page>0 ? L"json" : L"txt";
     picker.lpstrFile=path.data();
     picker.nMaxFile=static_cast<DWORD>(path.size());
     picker.Flags=OFN_DONTADDTORECENT|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_EXPLORER;

@@ -1,6 +1,8 @@
 """Synthetic skip-settings endpoint and output-clock assertions."""
 import ctypes as c
 import json
+import tempfile
+from pathlib import Path
 import time
 import uuid
 
@@ -95,6 +97,14 @@ def captions(method, reader, control, album):
     act(token, 4, 9000, fail=True)
     token, _, _, saved = act(album, arg=-1)
     assert rows == saved
+    panel = method("reader_panel", text, ptr, text, text, text, ms)
+    assert json.loads(panel(reader,b"subtitles",b"",b"",0))["rows"][1]["title"] == "sample.lrc"
+    save = json.loads(panel(reader,b"cue.export",token,b"",0))
+    assert save["navigate"] == "save" and save["flags"] == 1
+    with tempfile.TemporaryDirectory() as folder:
+        output = Path(folder) / "fixture.srt"
+        assert panel(reader,b"export.save",save["next"].encode(),str(output).encode(),0)
+        assert "00:00:00,000 --> 00:00:02,500" in output.read_text(encoding="utf-8")
     assert not act(token, 5)[-1]
     assert not act(album, arg=0)[-1]
     assert control(reader, 3, 1000)

@@ -127,11 +127,45 @@ impl Reader {
         }
         self.captions.as_ref().ok_or(SWITCHED)
     }
-    pub(super) fn subtitle_settings(&mut self, op: &str) -> Result<Panel> {
+    pub(super) fn subtitle_settings(&mut self, op: &str, key: &str, arg: i64) -> Result<Panel> {
         let db = self.sync.as_ref().ok_or(SIGN_IN)?.database();
         if op == "subtitles.clear" {
             captions::clear(&mut db.lock().unwrap())?;
             self.captions = None;
+        }
+        if op == "subtitles.remove" {
+            let mut parts = key.split('/');
+            let item = library::id(parts.next().ok_or(SWITCHED)?)?;
+            let version = library::id(parts.next().ok_or(SWITCHED)?)?;
+            let slot = parts.next().ok_or(SWITCHED)?;
+            if parts.next().is_some() {
+                return Err(SWITCHED);
+            }
+            let track = if slot.is_empty() {
+                None
+            } else {
+                Some(library::id(slot)?)
+            };
+            let n = db
+                .lock()
+                .unwrap()
+                .execute(
+                    "DELETE FROM caption_files WHERE item=? AND version=? AND slot=?",
+                    rusqlite::params![item.to_string(), version.to_string(), slot],
+                )
+                .map_err(|_| STORAGE)?;
+            if n != 1 {
+                return Err("该字幕已被移除，请刷新列表");
+            }
+            if self.captions.as_ref().is_some_and(|v| {
+                v.scope.item == item && v.scope.version == version && v.scope.track == track
+            }) {
+                self.captions = None;
+                return Ok(Panel {
+                    navigate: "captions.cleared".into(),
+                    ..Default::default()
+                });
+            }
         }
         let (n, bytes) = captions::usage(&db.lock().unwrap())?;
         let mut p = Panel {
@@ -151,6 +185,64 @@ impl Reader {
                 ),
             );
         }
+        let page = arg.max(0).min((n - 1).max(0) / 20);
+        if page > 0 {
+            p.actions
+                .push(Cmd::new("上一页", "subtitles").arg(page - 1));
+        }
+        if (page + 1) * 20 < n {
+            p.actions
+                .push(Cmd::new("下一页", "subtitles").arg(page + 1));
+        }
+        if op == "subtitles.remove" {
+            p.note = "已移除本机字幕副本，原文件保留。".into();
+        }
+        let data = db.lock().unwrap();
+        let mut stmt = data
+            .prepare(
+                "SELECT c.item,c.version,c.slot,substr(c.name,1,160),c.shift,length(c.cues),d.title
+            FROM caption_files c LEFT JOIN downloads d ON (d.item=c.item AND d.version=c.version)
+            ORDER BY c.name,c.item,c.version,c.slot LIMIT 20 OFFSET ?",
+            )
+            .map_err(|_| STORAGE)?;
+        let rows = stmt
+            .query_map([page * 20], |r| {
+                let item: String = r.get(0)?;
+                let version: String = r.get(1)?;
+                let slot: String = r.get(2)?;
+                let name: String = r.get(3)?;
+                let shift: i64 = r.get(4)?;
+                let size: i64 = r.get(5)?;
+                let title: Option<String> = r.get(6)?;
+                let label = if name.is_empty() {
+                    "未命名字幕".into()
+                } else {
+                    name
+                };
+                let info = format!(
+                    "{}  ·  {:.1} KiB  ·  校时 {:+.3} 秒",
+                    if slot.is_empty() { "整书" } else { "单轨" },
+                    size as f64 / 1024.,
+                    shift as f64 / 1000.
+                );
+                let remove = Cmd::new("移除此副本", "subtitles.remove")
+                    .key(format!("{item}/{version}/{slot}"))
+                    .arg(page)
+                    .confirm(&format!(
+                        "移除「{label}」的本机副本和校时记录？原文件、其他字幕和音频会保留。"
+                    ));
+                Ok(Entry {
+                    title: label,
+                    info,
+                    detail: title.unwrap_or_default(),
+                    actions: vec![remove],
+                    ..Default::default()
+                })
+            })
+            .map_err(|_| STORAGE)?;
+        for row in rows {
+            p.rows.push(row.map_err(|_| STORAGE)?);
+        }
         if op == "subtitles.clear" {
             p.navigate = "captions.cleared".into();
         }
@@ -160,6 +252,14 @@ impl Reader {
         let doc = self.active_document(key)?;
         if doc.preview {
             return Err("请先保存这份字幕");
+        }
+        if op == "cue.export" {
+            let (bytes, count) = doc.calibrated_srt()?;
+            return Ok(self.choose_export(
+                bytes,
+                super::export::Format::Subtitles,
+                format!("已导出 {count} 句校时字幕"),
+            ));
         }
         let i = usize::try_from(arg).map_err(|_| SWITCHED)?;
         let (at, end) = doc.visible(i).ok_or("该句超出当前音频范围")?;
@@ -185,6 +285,11 @@ impl Reader {
                 .key(format!("{}/{}", doc.scope.item, doc.scope.version))
                 .arg(at)
                 .prompt("输入笔记，可留空。不会自动填写字幕内容。", ""),
+        );
+        choices.push(
+            Cmd::new("另存校时字幕", "cue.export")
+                .key(key)
+                .confirm("将当前字幕按校时结果导出为 UTF-8 SRT，超出音频范围的部分会被去掉。"),
         );
         p.rows.push(Entry {
             title: doc.cues[i].text.clone(),

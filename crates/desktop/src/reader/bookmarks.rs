@@ -282,7 +282,11 @@ impl Reader {
                 }
             }
             let bytes = zeroize::Zeroizing::new(std::mem::take(&mut *content).into_bytes());
-            return Ok(self.choose_export(bytes, 0, format!("已导出 {n} 条笔记")));
+            return Ok(self.choose_export(
+                bytes,
+                super::export::Format::Notes,
+                format!("已导出 {n} 条笔记"),
+            ));
         }
         if n > 0 {
             let mut cmd = Cmd::new(

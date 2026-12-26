@@ -141,6 +141,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                     picker.canCreateDirectories = true
                     picker.isExtensionHidden = false
                     picker.message = "导出的内容未加密，请选择安全的位置保存"
+                    if data.flags == 1 {
+                        picker.allowedContentTypes = [UTType(filenameExtension:"srt") ?? .plainText]
+                        picker.nameFieldStringValue = "Audnext-校时字幕.srt"
+                    }
                     let answer = await picker.beginSheetModal(for: sheet)
                     try Task.checkCancellation()
                     let output = answer == .OK && picker.url?.isFileURL == true ? picker.url?.path : nil

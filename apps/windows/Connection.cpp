@@ -193,7 +193,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     } else if (p.navigate == "save") {
         busy_=true;
         std::string destination;
-        try { destination=winrt::to_string(chooseExport(p.value)); }
+        try { destination=winrt::to_string(chooseExport(p.value,p.flags==1)); }
         catch (...) { destination.clear(); }
         busy_=false;
         if (!worker_.get_stop_token().stop_requested() && LibraryOverlay().Visibility()==Visibility::Visible)

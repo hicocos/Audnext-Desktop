@@ -180,8 +180,10 @@ impl Reader {
             v if v == "account" || v.starts_with("account.") => {
                 self.account_panel(v, key, value, arg)
             }
-            "subtitles" | "subtitles.clear" => self.subtitle_settings(op),
-            "cue.tools" | "cue.repeat" => self.cue_actions(op, key, arg),
+            "subtitles" | "subtitles.clear" | "subtitles.remove" => {
+                self.subtitle_settings(op, key, arg)
+            }
+            "cue.tools" | "cue.repeat" | "cue.export" => self.cue_actions(op, key, arg),
             op if op == "playback" || op.starts_with("playback.") || op.starts_with("bedtime.") => {
                 self.playback_preferences(op, key, arg)
             }

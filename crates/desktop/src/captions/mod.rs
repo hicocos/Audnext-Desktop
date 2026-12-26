@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
-const CORRUPT: &str = "字幕副本无法读取，请重新导入";
+const CORRUPT: &str = "字幕副本损坏，请在「我的收听 → 本机字幕」中移除此副本后重新导入";
 const STORAGE: &str = "无法读写本机字幕副本";
 const SHIFT: &str = "校时后全部字幕都超出了音频范围";
 
@@ -146,6 +146,37 @@ impl Document {
         let lower = self.scope.origin.max(row.start + self.shift);
         let upper = self.scope.limit.min(row.end + self.shift);
         (lower < upper).then_some((lower, upper))
+    }
+    /// Use the active timeline, clipped to the track or book boundaries.
+    /// A single-track SRT always starts at track zero, even for later tracks.
+    pub fn calibrated_srt(&self) -> Result<(zeroize::Zeroizing<Vec<u8>>, usize)> {
+        fn time(ms: i64) -> String {
+            format!(
+                "{:02}:{:02}:{:02},{:03}",
+                ms / 3600000,
+                ms / 60000 % 60,
+                ms / 1000 % 60,
+                ms % 1000
+            )
+        }
+        use std::fmt::Write;
+        let mut data = zeroize::Zeroizing::new(String::new());
+        let mut count = 0;
+        for (i, cue) in self.cues.iter().enumerate() {
+            if let Some((start, end)) = self.visible(i) {
+                count += 1;
+                let a = time(start - self.scope.origin);
+                let b = time(end - self.scope.origin);
+                let _ = writeln!(&mut *data, "{count}\n{a} --> {b}\n{}\n", cue.text.trim());
+            }
+        }
+        if count == 0 || data.len() > MAX_BYTES * 4 {
+            return Err("没有可导出的字幕，或文件超出大小限制");
+        }
+        Ok((
+            zeroize::Zeroizing::new(std::mem::take(&mut *data).into_bytes()),
+            count,
+        ))
     }
     pub fn set_shift(&mut self, shift: i64) -> Result<()> {
         if shift.unsigned_abs() > (self.scope.limit - self.scope.origin) as u64
