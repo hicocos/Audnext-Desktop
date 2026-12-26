@@ -762,10 +762,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         notice.stringValue = "正在连接站点…"
         request = Task {
             do {
-                try await shelf.login(address, username, secret, remember: remember.state == .on, recent: saveAccount.state == .on, network: network)
+                var check = try await shelf.login(address, username, secret, remember: remember.state == .on, recent: saveAccount.state == .on, network: network)
+                while let pending = check {
+                    try Task.checkCancellation()
+                    notice.stringValue = pending.step == 2 ? "等待 Telegram 绑定…" : "等待人机验证…"
+                    let answer = try await pending.ask(window)
+                    notice.stringValue = "正在提交验证…"
+                    check = try await shelf.verifyLogin(pending.step,answer)
+                }
                 try Task.checkCancellation()
                 openBrowser(demo: false, label: "\(username)  ·  \(address)")
             } catch {
+                await shelf.cancelLogin()
+                guard !Task.isCancelled else { return }
                 if verifySite || verifyDownload || rememberTest { exit(EXIT_FAILURE) }
                 showLogin((error as? ShelfError)?.message ?? "登录失败")
             }

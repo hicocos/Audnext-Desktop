@@ -62,6 +62,17 @@ impl Site {
         password: &str,
         device: Option<Uuid>,
     ) -> Result<Session> {
+        self.login_verified(username, password, device, None, None)
+            .await
+    }
+    pub async fn login_verified(
+        &self,
+        username: &str,
+        password: &str,
+        device: Option<Uuid>,
+        code: Option<&str>,
+        proof: Option<&verification::Proof>,
+    ) -> Result<Session> {
         if self.rules.setup_required || self.rules.maintenance {
             return Err("站点正在初始化或维护");
         }
@@ -73,13 +84,35 @@ impl Site {
         {
             return Err("请输入有效的账号和密码");
         }
-        let mut body = serde_json::json!({
-            "transport":"web", "device_name":"Audnext Desktop",
-            "username": username, "password": password,
-        });
-        if let Some(id) = device {
-            body["device_id"] = id.to_string().into();
+        #[derive(serde::Serialize)]
+        struct Code<'a> {
+            code: &'a str,
         }
+        #[derive(serde::Serialize)]
+        struct Login<'a> {
+            transport: &'static str,
+            device_name: &'static str,
+            username: &'a str,
+            password: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            device_id: Option<Uuid>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            telegram: Option<Code<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            geetest: Option<&'a verification::Proof>,
+        }
+        if let Some(c) = code {
+            verification::check_code(c)?;
+        }
+        let body = Login {
+            transport: "web",
+            device_name: "Audnext Desktop",
+            username,
+            password,
+            device_id: device,
+            telegram: code.map(|code| Code { code }),
+            geetest: proof,
+        };
         let response = self
             .send(
                 self.http

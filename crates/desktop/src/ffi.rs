@@ -228,6 +228,54 @@ unsafe extern "C" fn aud_reader_connect(
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_begin_login(
+    client: Option<&mut Client>,
+    site: *const c_char,
+    user: *const c_char,
+    password: *const c_char,
+    remember: i32,
+    recent: i32,
+    network: u64,
+) -> i32 {
+    client
+        .and_then(|c| {
+            c.call(|r| unsafe {
+                r.begin_login(
+                    input(site)?,
+                    input(user)?,
+                    input(password)?,
+                    remember == 1,
+                    recent == 1,
+                    network,
+                )
+            })
+        })
+        .unwrap_or(0)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_login_prompt(client: Option<&Client>) -> *const c_char {
+    client
+        .and_then(|c| c.reader.prompt())
+        .map_or(c"".as_ptr(), |s| s.as_ptr())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_verify_login(
+    client: Option<&mut Client>,
+    step: i32,
+    answer: *const c_char,
+) -> i32 {
+    client
+        .and_then(|c| c.call(|r| r.verify_login(step, unsafe { input(answer)? })))
+        .unwrap_or(0)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_cancel_login(client: Option<&mut Client>) {
+    if let Some(c) = client {
+        c.reader.cancel_login();
+    }
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_restore(client: Option<&mut Client>) -> *const c_char {
     let Some(c) = client else { return null() };
     let Some(origin) = c.call(Reader::restore) else {

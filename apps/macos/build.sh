@@ -18,7 +18,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -O \
   -target "$(uname -m)-apple-macosx${MACOSX_DEPLOYMENT_TARGET}" \
   -import-objc-header include/audnext.h apps/macos/*.swift \
   "${CARGO_TARGET_DIR:-target}/release/libaudnext_desktop.a" \
-  -framework AppKit -framework MediaPlayer -framework CoreAudio -framework AudioToolbox -framework CoreFoundation -framework Security -framework SystemConfiguration \
+  -framework AppKit -framework WebKit -framework MediaPlayer -framework CoreAudio -framework AudioToolbox -framework CoreFoundation -framework Security -framework SystemConfiguration \
   -o "$app/Contents/MacOS/Audnext"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

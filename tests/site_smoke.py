@@ -83,17 +83,34 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "site":
             assert self.command == "GET" and not cookies
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
-                                    "recent_item_sort": not state.logins,
+                                    "recent_item_sort": not state.logins, "telegram_service": "fixture_bot",
+                                    **({"geetest": {"language": "zho", "timeout_ms": 7500,
+                                       "hide_success": False, "outside_close": True,
+                                       "scenes": {"login": {"mode": "slide", "captcha_id": "a"*32, "after": 1}}}}
+                                       if getattr(state,"mode","") == "challenge" else {}),
                                     **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
                                         "site_messages": True, "track_favorites": True, "collection_tracks": True}
                                        if state.native_download else {}),
                                     "web_download": state.downloads and state.fault != "disabled"})
+        if path == "geetest/challenge":
+            assert not cookies and self.command == "POST" and json.loads(body) == {"scene": "login"}
+            return self.reply(200, {"mode": "slide", "captcha_id": "a"*32, "risk_type": "synthetic</script>"})
         if path == "auth/login":
             assert self.command == "POST" and not cookies
             data = json.loads(body)
             state.mode = data["username"]
             assert data["password"] == "fixture-password"
             assert data["transport"] == "web" and data["device_name"] == "Audnext Desktop"
+            if state.mode == "challenge":
+                if "telegram" not in data:
+                    assert "geetest" not in data
+                    return self.reply(403, {"code": "TELEGRAM_BINDING_REQUIRED"})
+                assert data["telegram"] == {"code": "AAAA-BBBB-CCCC"}
+                if "geetest" not in data:
+                    return self.reply(403, {"code": "GEETEST_REQUIRED"})
+                assert data["geetest"] == dict(lot_number="test", captcha_output="synthetic",
+                                              pass_token="fixture", gen_time="1700000000")
+                return self.reply(403, {"code": "GEETEST_FAILED"})
             if state.mode == "bad-login":
                 return self.reply(401, {"code": "UNAUTHORIZED", "message": "do not expose this text"})
             if state.mode == "full":
@@ -302,6 +319,24 @@ def smoke_library(library, origin):
     # Fail closed on rejected login, a changed identity or a second 401.
     reader = new()
     try:
+        begin = method("reader_begin_login", num, ptr, text, text, text, num, num, c.c_uint64)
+        verify = method("reader_verify_login", num, ptr, num, text)
+        prompt = method("reader_login_prompt", text, ptr)
+        assert begin(reader, origin.encode(), b"challenge", b"fixture-password", 0, 0, 0) == 2
+        assert b"@fixture_bot" in prompt(reader) and not active(reader)
+        method("reader_cancel_login", None, ptr)(reader)
+        assert not prompt(reader) and not verify(reader, 2, b"AAAA-BBBB-CCCC")
+        assert begin(reader, origin.encode(), b"challenge", b"fixture-password", 0, 0, 0) == 2
+        assert verify(reader, 2, b"AAAA-BBBB-CCCC") == 3 and not active(reader)
+        html = prompt(reader)
+        assert b'allow-scripts' in html and b'allow-same-origin' not in html
+        assert b'fixture-password' not in html and b'AAAA-BBBB-CCCC' not in html and origin.encode() not in html
+        assert b'synthetic</script>' not in html and b'synthetic\\u003c/script\\u003e' in html
+        answer = json.dumps(dict(lot_number="test", captcha_output="synthetic",
+                                 pass_token="fixture", gen_time="1700000000")).encode()
+        assert not verify(reader, 3, answer) and "验证失败" in error(reader).decode()
+        assert not active(reader) and not prompt(reader) and not verify(reader, 3, answer)
+        print("Telegram, isolated verification setup, cancellation and rejected proof handled")
         for mode, message in [("bad-login", "核对账号和密码"), ("full", "设备名额"), ("redirect", "重定向")]:
             assert not login(reader, origin.encode(), mode.encode(), b"fixture-password")
             assert not active(reader) and message in error(reader).decode()

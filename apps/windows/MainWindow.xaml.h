@@ -80,6 +80,8 @@ private:
         bool recentSort{};
         bool tracks{};
         std::string library, counts;
+        int32_t verification{};
+        std::string prompt;
         bool signedOut{};
         bool current{};
         bool advanced{};
@@ -91,6 +93,7 @@ private:
     void enqueue(Request job);
     void login();
     void connect(uint64_t grant);
+    winrt::fire_and_forget verifyAccount(int32_t stage, std::string prompt);
     void setupAccount();
     void setupLibrary();
     void renderLibrary(PanelData const& data);

@@ -458,7 +458,18 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     }
     if (job.action == Action::Panel) return executePanel(reader, job);
     if (job.action == Action::Login) {
-        auto ok = aud_reader_connect(reader, job.site.c_str(), job.user.c_str(), job.password.c_str(), job.save, job.recent, job.proof);
+        if (job.command<0) {
+            aud_reader_cancel_login(reader);
+            result.signedOut=true;
+            result.error=job.query.empty() ? "已取消验证" : job.query;
+            return result;
+        }
+        int ok = job.command ? aud_reader_verify_login(reader, job.command, job.password.c_str()) :
+            aud_reader_begin_login(reader, job.site.c_str(), job.user.c_str(), job.password.c_str(), job.save, job.recent, job.proof);
+        if (ok>1) {
+            result.verification=ok;
+            result.prompt=aud_reader_login_prompt(reader);
+        }
         SecureZeroMemory(job.password.data(), job.password.size());
         job.password.clear();
         job.user.clear();
@@ -704,6 +715,11 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (result.signedOut) {
         showLogin(winrt::to_hstring(result.error));
+        return;
+    }
+    if (job.action == Action::Login && result.verification) {
+        busy_=true;
+        verifyAccount(result.verification,result.prompt);
         return;
     }
     if (job.action == Action::Login || job.action == Action::Offline) {

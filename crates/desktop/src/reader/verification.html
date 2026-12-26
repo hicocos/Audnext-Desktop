@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about: 'self'; script-src 'unsafe-inline' 'unsafe-eval' https://static.geetest.com https://static.geevisit.com https://gcaptcha4.geetest.com https://gcaptcha4.geevisit.com https://gcaptcha4.gsensebot.com; style-src 'unsafe-inline' https://static.geetest.com https://static.geevisit.com; img-src data: blob: https://static.geetest.com https://static.geevisit.com https://monitor.geetest.com; connect-src https://gcaptcha4.geetest.com https://gcaptcha4.geevisit.com https://gcaptcha4.gsensebot.com https://static.geetest.com https://static.geevisit.com https://monitor.geetest.com; font-src data: https://static.geetest.com https://static.geevisit.com; worker-src blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<style>
+body{font:15px system-ui,sans-serif;text-align:center;margin:0;color:#183e48}
+p{margin-top:34vh}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+</style>
+</head>
+<body>
+<p id="message">正在加载极验…</p>
+<template id="isolate">
+<meta name="referrer" content="no-referrer">
+<script>
+"use strict";
+addEventListener("message", function setup(e) {
+  if (e.source !== parent || !e.ports[0]) return;
+  removeEventListener("message", setup);
+  const pipe = e.ports[0];
+  const emit = data => pipe.postMessage(data);
+  const failed = () => emit("failed");
+  const tag = document.createElement("script");
+  tag.src = "https://static.geetest.com/v4/gt4.js";
+  tag.onerror = failed;
+  tag.onload = () => {
+    try {
+      initGeetest4({...e.data, onError:failed, offlineCb:failed}, widget => {
+        widget.onError(failed);
+        widget.onClose(() => emit("cancel"));
+        widget.onNextReady?.(() => emit("challenge"));
+        widget.onSuccess(() => {
+          const v = widget.getValidate();
+          if (!v || !v.gen_time) return failed();
+          emit({lot_number:v.lot_number, captcha_output:v.captcha_output,
+                pass_token:v.pass_token, gen_time:String(v.gen_time)});
+        });
+        widget.onReady(() => {
+          emit("ready");
+          try { widget.showCaptcha(); } catch { failed(); }
+        });
+      });
+    } catch { failed(); }
+  };
+  document.head.appendChild(tag);
+});
+</script>
+</template>
+<script>
+"use strict";
+(() => {
+  const config = __PUBLIC_OPTIONS__;
+  const frame = document.createElement("iframe");
+  frame.title = "极验验证";
+  frame.setAttribute("sandbox","allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  const channel = new MessageChannel();
+  let ready = false;
+  const finish = value => {
+    if (window.audnextResponse) return;
+    channel.port1.close();
+    window.audnextResponse = value;
+    frame.remove();
+    document.getElementById("message").textContent = "正在返回…";
+  };
+  const startup = setTimeout(() => finish("failed"), config.options.timeout + 3000);
+  channel.port1.onmessage = ({data}) => {
+    if (data === "ready") {
+      ready = true;
+      clearTimeout(startup);
+      document.getElementById("message").textContent = "";
+    } else if (data === "challenge") {
+      if (config.mode === "invisible") finish("mode");
+    } else if (data === "cancel") finish("cancel");
+    else if (ready && data && typeof data === "object" &&
+             ["lot_number","captcha_output","pass_token","gen_time"].every(k =>
+               typeof data[k] === "string" && data[k].length > 0 && data[k].length <= 16384)) {
+      const {lot_number,captcha_output,pass_token,gen_time} = data;
+      finish({lot_number,captcha_output,pass_token,gen_time});
+    } else finish("failed");
+  };
+  frame.onload = () => {
+    frame.onload = null;
+    frame.contentWindow.postMessage(config.options,"*",[channel.port2]);
+  };
+  frame.srcdoc = "<!doctype html>" + document.getElementById("isolate").innerHTML;
+  document.body.appendChild(frame);
+})();
+</script>
+</body>
+</html>

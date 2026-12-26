@@ -32,6 +32,14 @@ void aud_network_changed(const char *addresses);
 uint64_t aud_network_generation(void);
 int32_t aud_reader_connect(AudReader *reader, const char *site, const char *user, const char *password,
                            int32_t remember, int32_t recent, uint64_t approved_network);
+// Interactive login returns 0 on failure, 1 on success, 2 for a Telegram
+// code, 3 for a fresh Geetest widget. Copy the prompt before the next call.
+// Submit exactly one response for that step or cancel and clear the attempt.
+int32_t aud_reader_begin_login(AudReader *reader, const char *site, const char *user, const char *password,
+    int32_t remember, int32_t recent, uint64_t approved_network);
+const char *aud_reader_login_prompt(const AudReader *reader);
+int32_t aud_reader_verify_login(AudReader *reader,int32_t step,const char *answer);
+void aud_reader_cancel_login(AudReader *reader);
 // Borrowed JSON. Copy before the next panel call or freeing the reader.
 const char *aud_reader_panel(AudReader *reader, const char *action, const char *key, const char *value, int64_t arg);
 

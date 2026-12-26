@@ -11,6 +11,7 @@ mod session;
 pub mod share;
 pub mod skip;
 pub mod sync;
+pub mod verification;
 pub use books::{Book, Books, Entity, Library, Section};
 use cookie::{Cookie, time::OffsetDateTime};
 use reqwest::{
@@ -47,6 +48,9 @@ pub struct Rules {
     pub maintenance: bool,
     pub web_playback: bool,
     pub web_download: Option<bool>,
+    pub telegram_service: Option<String>,
+    pub telegram_bot: Option<String>,
+    pub geetest: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -192,10 +196,18 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         .and_then(|p| p.details.as_ref())
         .and_then(|d| d.reason.as_deref());
     Err(match problem.as_ref().map(|p| p.code.as_str()) {
-        Some("GEETEST_REQUIRED" | "GEETEST_FAILED") => "站点要求极验，桌面端暂不支持该验证",
-        Some("TELEGRAM_BINDING_REQUIRED" | "TELEGRAM_COMMUNITY_REQUIRED") => {
-            "请先在网页完成 Telegram 验证"
+        Some("GEETEST_REQUIRED") if status == StatusCode::FORBIDDEN => verification::CAPTCHA,
+        Some("GEETEST_FAILED") => "人机验证失败或已过期，请重新验证",
+        Some("GEETEST_UNAVAILABLE" | "GEETEST_CONFIGURATION") => "站点人机验证暂不可用，请稍后再试",
+        Some("TELEGRAM_BINDING_REQUIRED") if status == StatusCode::FORBIDDEN => {
+            verification::TELEGRAM
         }
+        Some("TELEGRAM_PROOF_INVALID") => "Telegram 绑定码无效或已过期，请重新获取",
+        Some("TELEGRAM_COMMUNITY_REQUIRED") => "请按站点机器人提示加入指定社群，再重新登录",
+        Some("TELEGRAM_COMMUNITY_UNAVAILABLE") => "暂时无法确认社群状态，请稍后再试",
+        Some("TELEGRAM_ALREADY_BOUND") => "账号已绑定，请刷新状态",
+        Some("TELEGRAM_CONFLICT") => "这个 Telegram 账号已有其他绑定",
+        Some("CURRENT_PASSWORD_INCORRECT") => "当前密码不正确",
         Some("APP_PLAYBACK_REQUIRED" | "MEDIA_CHANNEL_RESTRICTED") => {
             "站点未开放此登录方式的播放权限"
         }

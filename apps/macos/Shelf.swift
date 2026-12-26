@@ -38,12 +38,26 @@ actor Shelf {
         ShelfError(message: String(cString: aud_reader_error(reader)), signedOut: aud_reader_active(reader) == 0)
     }
 
-    func login(_ site: String, _ user: String, _ password: String, remember: Bool, recent: Bool = false, network: UInt64 = 0) throws {
+    private func loginResult(_ step: Int32) throws -> Verification? {
+        switch step {
+        case 1: return nil
+        case 2,3: return Verification(step: step, prompt: String(cString: aud_reader_login_prompt(reader)))
+        default: throw failure()
+        }
+    }
+    func cancelLogin() { aud_reader_cancel_login(reader) }
+    func verifyLogin(_ step: Int32, _ answer: String) throws -> Verification? {
+        try Task.checkCancellation()
+        guard !answer.utf8.contains(0) else { throw ShelfError(message: "验证输入无效") }
+        return try loginResult(aud_reader_verify_login(reader,step,answer))
+    }
+    func login(_ site: String, _ user: String, _ password: String, remember: Bool, recent: Bool = false, network: UInt64 = 0) throws -> Verification? {
         guard ![site, user, password].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入包含无效字符", signedOut: true)
         }
         if reader == nil { reader = aud_reader_new() }
-        guard let reader, aud_reader_connect(reader, site, user, password, remember ? 1 : 0, recent ? 1 : 0, network) == 1 else { throw failure() }
+        guard let reader else { throw ShelfError(message: "无法初始化登录") }
+        return try loginResult(aud_reader_begin_login(reader, site, user, password, remember ? 1 : 0, recent ? 1 : 0, network))
     }
 
     func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0) throws -> PanelData {

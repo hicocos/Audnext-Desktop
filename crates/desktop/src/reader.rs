@@ -9,6 +9,7 @@ mod library;
 mod panels;
 mod preferences;
 pub(crate) mod sequence;
+mod signin;
 mod subtitles;
 use crate::{
     album::{self, Detail, Edition},
@@ -190,6 +191,7 @@ pub(crate) struct Reader {
     timer_defaults: (bool, u32),
     prefs: preferences::Preferences,
     captions: Option<crate::captions::Document>,
+    attempt: Option<signin::Attempt>,
     sound: crate::audio::sound::Sound,
     mixer: crate::audio::output::Volume,
     output: String,
@@ -222,6 +224,7 @@ impl Reader {
             timer_defaults: (false, 0),
             prefs: Default::default(),
             captions: None,
+            attempt: None,
             sound: Default::default(),
             mixer: Default::default(),
             output: String::new(),
@@ -288,51 +291,13 @@ impl Reader {
         recent: bool,
         network: u64,
     ) -> Result<()> {
-        if self.active() {
-            return Err("请先退出当前账号");
+        let step = self.begin_login(address, username, password, remember, recent, network)?;
+        self.cancel_login();
+        match step {
+            1 => Ok(()),
+            2 => Err(audnext_site::verification::TELEGRAM),
+            _ => Err(audnext_site::verification::CAPTCHA),
         }
-        self.discard_expired();
-        let vault = Vault::open(remember)?;
-        let site = if address.trim().starts_with("http://") {
-            if remember {
-                return Err("未加密的站点不能使用自动登录");
-            }
-            self.rt
-                .block_on(Site::connect_local(address.trim(), network))?
-        } else {
-            self.rt.block_on(Site::connect(address.trim()))?
-        };
-        let mut storage = DeviceFile::open(site.origin(), username)?;
-        let saved = storage.id()?;
-        let mut session = match self.rt.block_on(site.login(username, password, saved)) {
-            Err(DEVICE_CONFLICT) if saved.is_some() => {
-                storage.save(None)?;
-                return Err(DEVICE_CONFLICT);
-            }
-            result => result?,
-        };
-        if saved.is_none()
-            && let Err(error) = storage.save(Some(session.device_id()))
-        {
-            self.rt.block_on(session.logout())?;
-            return Err(error);
-        }
-        if let Some(vault) = vault {
-            let result = if remember {
-                session.remember(vault)
-            } else {
-                vault.clear()
-            };
-            if let Err(e) = result {
-                let _ = self.rt.block_on(session.logout());
-                return Err(e);
-            }
-        }
-        if recent && let Err(e) = panels::Account::remember(&session, username) {
-            let _ = self.rt.block_on(session.logout());
-            return Err(e);
-        }
-        self.attach(session)
     }
 
     pub fn restore(&mut self) -> Result<Option<String>> {
@@ -1052,6 +1017,7 @@ impl Reader {
             self.browse = Default::default();
             self.sequence = Default::default();
             self.prefs = Default::default();
+            self.cancel_login();
             self.captions = None;
             self.picker = None;
             self.discovery = Default::default();
@@ -1071,6 +1037,7 @@ impl Reader {
         self.browse = Default::default();
         self.sequence = Default::default();
         self.prefs = Default::default();
+        self.cancel_login();
         self.captions = None;
         self.picker = None;
         self.discovery = Default::default();
