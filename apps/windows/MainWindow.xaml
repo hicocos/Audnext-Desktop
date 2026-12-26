@@ -166,7 +166,7 @@
                         <Button.Flyout>
                             <Flyout x:Name="SleepOptions">
                                 <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="SleepContent" Spacing="12" Width="302" Padding="2,4,6,4">
+                                    <StackPanel x:Name="SleepContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Spacing="12" Width="302" Padding="2,4,6,4">
                                         <TextBlock Text="定时关闭" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                         <TextBlock x:Name="SleepHint" TextWrapping="Wrap" Opacity="0.8"/>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -205,7 +205,7 @@
                     <Button x:Name="SkipButton" Content="片头片尾" AutomationProperties.Name="跳过片头片尾">
                         <Button.Flyout>
                             <Flyout x:Name="SkipOptions">
-                                <StackPanel x:Name="SkipContent" Width="294" Spacing="14">
+                                <StackPanel x:Name="SkipContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="294" Spacing="14">
                                     <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Opacity="0.8"/>
                                     <Grid ColumnSpacing="14">

@@ -484,6 +484,21 @@ void MainWindow::display(Request const& job, Result const& result) {
             if (result.error.empty()) SkipOptions().Hide();
             else SkipHint().Text(winrt::to_hstring(result.error));
         }
+        if ((siteSmoke_ || offlineSmoke_) && playerStep_ == -1) {
+            if (!result.error.empty()) ExitProcess(81);
+            if (job.action == Action::Skip) {
+                if (rule_.state != (offlineSmoke_ ? 1 : 0) || rule_.intro != 1 || rule_.outro != 1)
+                    ExitProcess(82);
+                FinishChapter().IsChecked(true);
+                FadeAudio().IsChecked(true);
+                schedule(1, 1800);
+            } else {
+                if (sleep_.mode != 1 || sleep_.seconds < 1790 || sleep_.seconds > 1800 ||
+                    !sleep_.finish_chapter || sleep_.fade_seconds != 5) ExitProcess(83);
+                SleepOptions().ShowAt(SleepButton());
+                snapshot(L"timer");
+            }
+        }
         return;
     }
     if (job.action == Action::Favorite) {
@@ -624,7 +639,9 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             co_await winrt::resume_after(std::chrono::milliseconds(400));
             co_await ui;
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
-            co_await bitmap.RenderAsync(Root());
+            if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
+            else if (name == L"skip") co_await bitmap.RenderAsync(SkipContent());
+            else co_await bitmap.RenderAsync(Root());
             auto buffer = co_await bitmap.GetPixelsAsync();
             auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buffer);
             std::vector<uint8_t> pixels(buffer.Length());
@@ -638,6 +655,12 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     if (name == L"login") openOffline();
     else if (name == L"shelf") openAlbum();
+    else if (name == L"skip") saveSkip();
+    else if (name == L"timer") {
+        SleepOptions().Hide();
+        playerStep_ = 2;
+        audio(Action::Chapter, 0, album_.chapters[1].offset);
+    }
     else if (name == L"player") leaveAlbum();
     else if (name == L"background") {
         if (offlineSmoke_) SearchBox().Text(L"林舟");

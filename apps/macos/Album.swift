@@ -471,13 +471,19 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             toggle()
         case 1 where state == 3:
             testFrames = value.audible
-            testStep = 2
-            chapters.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-            chapter()
+            testStep = -1
+            Task {
+                await skip.checkRule()
+                await timer.checkTimer()
+                testStep = 2
+                chapters.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                chapter()
+            }
         case 2 where current >= 8000 && state == 3:
+            guard current == 9000, value.audible == testFrames else { exit(84) }
             testStep = 3
             toggle()
-        case 3 where state == 2 && current >= 8000 && value.audible > testFrames:
+        case 3 where state == 2 && current >= 9000 && value.audible > testFrames:
             testStep = 4
             snapshot(window, "player") { [weak self] in self?.closePanel() }
         default: break

@@ -947,6 +947,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             lastFrames = player.status.audible
             small.toggle()
             await until { player.status.state == 2 && player.status.audible > lastFrames }
+            guard player.sleep.mode == 1, player.sleep.seconds > 1740 else { exit(85) }
             await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
             expandPlayer()
         }

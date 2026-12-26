@@ -315,6 +315,8 @@ def main(folder, program, codec=None, downloads=False, assist=False):
             # Run the real UI with a temporary per-user directory.
             env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
             subprocess.run([program, "--site-smoke"], env=env, check=True, timeout=60)
+            assert server.skip == dict(item_id=ITEM, revision=1, intro_seconds=1, outro_seconds=1)
+            assert any(e["action"] == "seek" and e["position"]["book_ms"] == 9000 for e in server.synchronized)
             expected = expected_logouts = 1
         assert not server.failed and server.logins == server.rotations == expected
         assert server.logouts == expected_logouts

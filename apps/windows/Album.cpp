@@ -483,13 +483,18 @@ void MainWindow::checkPlayer(AudStatus value) {
         ++playerStep_;
         audio(Action::Control, 1);
     } else if (playerStep_ == 1 && value.state == 3) {
-        ++playerStep_;
+        if (!SleepButton().IsEnabled() || SkipButton().Visibility() != Visibility::Visible) ExitProcess(80);
+        playerStep_ = -1;
         frames_ = value.audible;
-        jump(album_.chapters[1].offset);
+        SkipOptions().ShowAt(SkipButton());
+        IntroSeconds().Value(1);
+        OutroSeconds().Value(1);
+        snapshot(L"skip");
     } else if (playerStep_ == 2 && value.state == 3 && value.position >= 8000) {
+        if (value.position != 9000 || value.audible != frames_) ExitProcess(84);
         ++playerStep_;
         audio(Action::Control, 2);
-    } else if (playerStep_ == 3 && value.state == 2 && value.position >= 8000 && value.audible > frames_) {
+    } else if (playerStep_ == 3 && value.state == 2 && value.position >= 9000 && value.audible > frames_) {
         if (!Artwork().Source()) ExitProcess(52);
         ++playerStep_;
         frames_ = value.audible;
@@ -508,6 +513,7 @@ void MainWindow::checkPlayer(AudStatus value) {
         frames_ = value.audible;
         remote(Windows::Media::SystemMediaTransportControlsButton::Play);
     } else if (playerStep_ == 8 && value.state == 2 && value.audible > frames_) {
+        if (sleep_.mode != 1 || sleep_.seconds < 1740) ExitProcess(85);
         ++playerStep_;
         snapshot(L"mini");
     }

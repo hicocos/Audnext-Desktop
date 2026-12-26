@@ -140,6 +140,23 @@ final class SleepButton: NSButton {
             } catch { dismiss(); NSSound.beep() }
         }
     }
+
+    func checkTimer() async {
+        guard isEnabled, player.active else { exit(80) }
+        popup.animates = false
+        open()
+        finish.state = .on
+        fade.state = .on
+        custom()
+        for _ in 0..<100 where popup.isShown { try? await Task.sleep(nanoseconds: 20_000_000) }
+        let t = player.sleep
+        guard t.mode == 1, (1790...1800).contains(t.seconds), t.fade_seconds == 5, t.finish_chapter == 1 else { exit(81) }
+        open()
+        await withCheckedContinuation { done in
+            snapshot(popup.contentViewController?.view.window, "timer") { done.resume() }
+        }
+        dismiss()
+    }
 }
 
 @MainActor
@@ -221,5 +238,20 @@ final class SkipButton: NSButton {
                 if rule.state != 2 { dismiss() }
             } catch { note.stringValue = (error as? ShelfError)?.message ?? "设置保存失败" }
         }
+    }
+
+    func checkRule() async {
+        guard isEnabled, !isHidden else { exit(82) }
+        popup.animates = false
+        open()
+        intro.stringValue = "1"
+        outro.stringValue = "1"
+        await withCheckedContinuation { done in
+            snapshot(popup.contentViewController?.view.window, "skip") { done.resume() }
+        }
+        commit()
+        for _ in 0..<300 where !save.isEnabled { try? await Task.sleep(nanoseconds: 20_000_000) }
+        guard rule.state == (offline ? 1 : 0), rule.intro == 1, rule.outro == 1,
+              !popup.isShown else { exit(83) }
     }
 }
