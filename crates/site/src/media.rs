@@ -95,6 +95,11 @@ pub struct Point {
 
 #[derive(Deserialize)]
 pub struct Lease {
+    pub branch_id: Uuid,
+    pub initial_base_revision: i64,
+    pub start_position: Point,
+    pub sync_deadline_at: String,
+    pub branch_mode: String,
     pub session_id: Uuid,
     pub item_id: Uuid,
     pub device_id: Uuid,

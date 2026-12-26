@@ -111,6 +111,7 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
     }
     for dst in buf.chunks_exact_mut(channels) {
         let Some(Frame {
+            percent,
             samples: [l, r],
             at,
         }) = flow.queue.pop_front()
@@ -124,6 +125,13 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
             dst[0] = convert(l);
             dst[1] = convert(r);
         }
+        if flow.last_speed != percent {
+            if flow.last_speed != 0 && flow.marks.len() < flow.marks.capacity() {
+                flow.mark(super::Action::Checkpoint);
+            }
+            flow.last_speed = percent;
+        }
+        flow.rendered += 1;
         flow.position = at;
         flow.buffering = false;
         if l.abs() > 0.00001 || r.abs() > 0.00001 {
@@ -143,6 +151,7 @@ mod tests {
         {
             let mut f = state.flow.lock().unwrap();
             f.queue.push_back(Frame {
+                percent: 100,
                 samples: [0.25, -0.5],
                 at: 1234,
             });
@@ -172,6 +181,7 @@ mod tests {
         }
         let control = Arc::new(Control::default());
         control.flow.lock().unwrap().queue.push_back(Frame {
+            percent: 100,
             samples: [0.0, 0.0],
             at: 123,
         });

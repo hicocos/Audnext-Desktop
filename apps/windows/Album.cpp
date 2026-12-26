@@ -127,7 +127,59 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
     return result;
 }
 
+void MainWindow::changeProgress(Action action, int32_t choice) {
+    if (busy_ || demo_ || LoginView().Visibility() == Visibility::Visible) return;
+    Request job;
+    job.action = action;
+    job.command = choice;
+    job.proof = conflictToken_;
+    if (action == Action::Progress) {
+        std::lock_guard lock{mutex_};
+        if (pending_ || polling_) return;
+        job.serial = serial_;
+        pending_ = std::move(job);
+        changed_.notify_one();
+    } else {
+        busy_ = true;
+        PlaybackSpeed().IsEnabled(false);
+        enqueue(std::move(job));
+    }
+}
+
+void MainWindow::displayProgress(Result const& result) {
+    auto info = result.progress;
+    selectingSpeed_ = true;
+    PlaybackSpeed().SelectedIndex(static_cast<int32_t>((info.speed - 50) / 25));
+    selectingSpeed_ = false;
+    SyncPanel().Visibility(Visibility::Visible);
+    bool conflict = info.state == 3;
+    conflictToken_ = info.token;
+    UseLocal().Visibility(conflict ? Visibility::Visible : Visibility::Collapsed);
+    UseRemote().Visibility(conflict ? Visibility::Visible : Visibility::Collapsed);
+    RetryProgress().Visibility(conflict ? Visibility::Collapsed : Visibility::Visible);
+    auto label = winrt::to_hstring(result.progressText);
+    if (conflict) {
+        std::wstring remote = info.remote_ms < 0 ? L"未开始" : timestamp(info.remote_ms);
+        label = label + L"  本机 " + hstring(timestamp(info.local_ms)) + L"  站点 " + hstring(remote) +
+                L"。保留站点位置后，本次只补充收听历史。";
+    }
+    if (SyncText().Text() != label) SyncText().Text(label);
+}
+
 void MainWindow::setupPlayback() {
+    progressTimer_ = BookList().DispatcherQueue().CreateTimer();
+    progressTimer_.Interval(std::chrono::seconds(1));
+    progressTimer_.Tick([weak = get_weak()](auto&&, auto&&) {
+        if (auto self = weak.get()) self->changeProgress(Action::Progress);
+    });
+    RetryProgress().Click([this](auto&&, auto&&) { changeProgress(Action::Sync); });
+    UseLocal().Click([this](auto&&, auto&&) { changeProgress(Action::Sync, 1); });
+    UseRemote().Click([this](auto&&, auto&&) { changeProgress(Action::Sync, 2); });
+    PlaybackSpeed().SelectionChanged([this](auto&&, auto&&) {
+        if (selectingSpeed_ || AlbumView().Visibility() != Visibility::Visible) return;
+        int32_t index = PlaybackSpeed().SelectedIndex();
+        if (index >= 0) changeProgress(Action::Speed, 50 + index * 25);
+    });
     timer_ = BookList().DispatcherQueue().CreateTimer();
     timer_.Interval(std::chrono::milliseconds(200));
     timer_.Tick([weak = get_weak()](auto&&, auto&&) {
@@ -225,7 +277,7 @@ void MainWindow::displayAlbum(Result const& result) {
     renderStatus({});
     if (siteSmoke_) {
         if (chapters.Size() != 2 || result.png.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
-        audio(Action::Play, 0, -1);
+        PlaybackSpeed().SelectedIndex(4);
     }
 }
 

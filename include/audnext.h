@@ -67,6 +67,17 @@ typedef struct AudStatus {
 int32_t aud_reader_play(AudReader *reader, int64_t at, int32_t probe);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek
 AudStatus aud_reader_status(AudReader *reader);
+typedef struct AudProgress {
+    int32_t state; // -1 error, 0 confirmed, 1 pending, 2 retry, 3 choose position, 4 history only
+    uint32_t speed; // 50..300 percent in steps of 25
+    int64_t local_ms;
+    int64_t remote_ms;
+    uint64_t token; // only valid for the displayed conflict
+} AudProgress;
+int32_t aud_reader_speed(AudReader *reader, uint32_t percent);
+AudProgress aud_reader_progress(AudReader *reader, int32_t global);
+const char *aud_reader_progress_text(const AudReader *reader); // copy before polling again
+int32_t aud_reader_sync(AudReader *reader, int32_t choice, uint64_t token); // 0 retry, 1 branch, 2 current
 int32_t aud_reader_logout(AudReader *reader); // always clears local state
 void aud_reader_free(AudReader *reader); // best-effort sign out if still connected
 

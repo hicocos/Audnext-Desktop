@@ -131,6 +131,7 @@ extern "C" fn aud_page_has_next(page: Option<&Page>) -> i32 {
 struct Client {
     reader: Reader,
     error: CString,
+    progress: CString,
 }
 
 impl Client {
@@ -157,6 +158,7 @@ extern "C" fn aud_reader_new() -> *mut Client {
         Box::into_raw(Box::new(Client {
             reader,
             error: CString::default(),
+            progress: CString::default(),
         }))
     })
 }
@@ -379,4 +381,41 @@ extern "C" fn aud_reader_status(client: Option<&mut Client>) -> crate::audio::St
             state: -1,
             ..Default::default()
         })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_speed(client: Option<&mut Client>, percent: u32) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.set_speed(percent)))
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_progress(
+    client: Option<&mut Client>,
+    global: i32,
+) -> crate::progress::Info {
+    if let Some(c) = client
+        && let Some((info, message)) = c.call(|r| r.sync_info(global != 0))
+    {
+        c.progress = text(&message);
+        return info;
+    }
+    crate::progress::Info {
+        state: -1,
+        ..Default::default()
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_progress_text(client: Option<&Client>) -> *const c_char {
+    client.map_or(null(), |c| c.progress.as_ptr())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_sync(client: Option<&mut Client>, choice: i32, token: u64) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.sync_action(choice, token)))
+            .is_some(),
+    )
 }

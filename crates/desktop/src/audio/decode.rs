@@ -22,8 +22,8 @@ impl Engine {
                 if flow.stop || flow.seek.is_some() {
                     return Err(super::INTERRUPTED);
                 }
-                if flow.queue.len() < 3 * self.rate as usize {
-                    flow.queue.extend(frames.drain(..));
+                if flow.source.len() < 3 * self.rate as usize {
+                    flow.source.extend(frames.drain(..));
                     return Ok(());
                 }
             }
@@ -150,6 +150,7 @@ impl Engine {
                     produced += 1;
                     time = at + produced * 1000 / i64::from(self.rate);
                     frames.push(Frame {
+                        percent: 100,
                         samples,
                         at: time.min(end),
                     });

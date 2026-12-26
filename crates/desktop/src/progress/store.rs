@@ -1,0 +1,349 @@
+//! One SQLite database per origin, server account and registered device.
+//! Store exact pending JSON before POST, and atomically advance only on a
+//! verified durable receipt. Network waits never hold a database lock.
+use super::*;
+use ring::digest::{SHA256, digest};
+use rusqlite::{Connection, OptionalExtension, params};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+const BAD_RECEIPT: &str = "进度回执校验失败，已保留本机记录";
+pub(super) const STALE: &str = "站点进度已变化，请再次确认";
+
+pub(super) fn hex(data: &[u8]) -> String {
+    digest(&SHA256, data)
+        .as_ref()
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+pub(super) struct Batch {
+    pub branch: String,
+    pub item: Uuid,
+    pub body: String,
+    pub id: Uuid,
+    pub recovery: bool,
+    pub expired: bool,
+}
+
+pub(super) struct Branch {
+    pub key: String,
+    pub item: Uuid,
+    pub conflict: Option<Uuid>,
+    pub decision: Option<String>,
+    pub snapshot: Option<String>,
+}
+
+pub(super) fn parse(data: &str) -> Result<Value> {
+    serde_json::from_str(data).map_err(|_| DISK)
+}
+fn db<T>(v: rusqlite::Result<T>) -> Result<T> {
+    v.map_err(|_| DISK)
+}
+fn uuid(v: &Value) -> Result<Uuid> {
+    v.as_str()
+        .and_then(|s| s.parse().ok())
+        .filter(|u: &Uuid| !u.is_nil())
+        .ok_or(BAD_RECEIPT)
+}
+fn revision(v: &Value) -> Result<i64> {
+    v.as_i64()
+        .filter(|n| (0..=9_007_199_254_740_991).contains(n))
+        .ok_or(BAD_RECEIPT)
+}
+
+pub(super) fn verify(body: &str, receipt: &Value) -> Result<()> {
+    let batch = parse(body)?;
+    let events = batch["events"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .ok_or(DISK)?;
+    let ids: Vec<_> = events.iter().map(|e| &e["event_id"]).collect();
+    if receipt["durable"] != true
+        || receipt["batch_id"] != batch["batch_id"]
+        || receipt["branch_id"] != batch["branch_id"]
+        || receipt["base_revision"] != batch["base_revision"]
+        || receipt["request_sha256"] != hex(body.as_bytes())
+        || receipt["event_ids"] != json!(ids)
+        || receipt["accepted_through_sequence"] != events.last().ok_or(DISK)?["sequence"]
+    {
+        return Err(BAD_RECEIPT);
+    }
+    match receipt["outcome"].as_str() {
+        Some("applied" | "history_only") => {
+            revision(&receipt["next_base_revision"])?;
+        }
+        Some("conflict_pending") if receipt.get("next_base_revision") == Some(&Value::Null) => {
+            uuid(&receipt["conflict_id"])?;
+        }
+        _ => return Err(BAD_RECEIPT),
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+pub(super) struct Store(pub Arc<Mutex<Connection>>);
+impl Store {
+    pub fn open(dir: &std::path::Path, identity: (&str, Uuid, Uuid)) -> Result<Self> {
+        let (origin, user, device) = identity;
+        let key = hex(format!("{origin}\n{user}\n{device}").as_bytes());
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.recursive(true).create(dir).map_err(|_| DISK)?;
+        let path = dir.join(format!("{key}.sqlite3"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .mode(0o600)
+                .open(&path)
+                .map_err(|_| DISK)?;
+        }
+        Self::new(db(Connection::open(path))?)
+    }
+    pub fn new(c: Connection) -> Result<Self> {
+        db(c.execute_batch("PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=FULL;
+            PRAGMA foreign_keys=ON;
+            PRAGMA busy_timeout=2000;
+            CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),speed INTEGER NOT NULL);
+            INSERT OR IGNORE INTO settings VALUES(1,100);
+            CREATE TABLE IF NOT EXISTS branches(
+                branch TEXT PRIMARY KEY,item TEXT NOT NULL,base INTEGER NOT NULL,seq INTEGER NOT NULL,
+                mode TEXT NOT NULL,deadline INTEGER NOT NULL,finished INTEGER NOT NULL DEFAULT 0,
+                body TEXT,conflict TEXT,candidate TEXT,decision TEXT,receipt TEXT,
+                error TEXT,blocked INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS events(
+                branch TEXT NOT NULL REFERENCES branches(branch) ON DELETE CASCADE,
+                sequence INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(branch,sequence)
+            );"))?;
+        Ok(Self(Arc::new(Mutex::new(c))))
+    }
+    pub fn speed(&self) -> Result<u32> {
+        db(self
+            .0
+            .lock()
+            .unwrap()
+            .query_row("SELECT speed FROM settings WHERE id=1", [], |r| r.get(0)))
+    }
+    pub fn set_speed(&self, speed: u32) -> Result<()> {
+        db(self
+            .0
+            .lock()
+            .unwrap()
+            .execute("UPDATE settings SET speed=? WHERE id=1", [speed]))?;
+        Ok(())
+    }
+    pub fn open_branch(&self, lease: &Lease) -> Result<()> {
+        let deadline = OffsetDateTime::parse(&lease.sync_deadline_at, &Rfc3339)
+            .map_err(|_| DISK)?
+            .unix_timestamp();
+        if lease.branch_id.is_nil()
+            || lease.initial_base_revision < 0
+            || !matches!(lease.branch_mode.as_str(), "progress" | "history_only")
+        {
+            return Err("同步分支无效");
+        }
+        db(self.0.lock().unwrap().execute(
+            "INSERT INTO branches(branch,item,base,seq,mode,deadline)
+            VALUES(?,?,?,1,?,?)",
+            params![
+                lease.branch_id.to_string(),
+                lease.item_id.to_string(),
+                lease.initial_base_revision,
+                lease.branch_mode,
+                deadline
+            ],
+        ))?;
+        Ok(())
+    }
+
+    pub fn append(&self, key: &str, entries: &mut [Value], finished: bool) -> Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = db(conn.transaction())?;
+        let mut seq: i64 = db(tx.query_row(
+            "SELECT seq FROM branches WHERE branch=? AND finished=0",
+            [key],
+            |r| r.get(0),
+        ))?;
+        for event in entries {
+            event["sequence"] = seq.into();
+            db(tx.execute(
+                "INSERT INTO events VALUES(?,?,?)",
+                params![key, seq, event.to_string()],
+            ))?;
+            seq += 1;
+        }
+        db(tx.execute(
+            "UPDATE branches SET seq=?,finished=? WHERE branch=?",
+            params![seq, finished, key],
+        ))?;
+        db(tx.commit())
+    }
+
+    pub fn branches(&self) -> Result<Vec<Branch>> {
+        let c = self.0.lock().unwrap();
+        let mut stmt=db(c.prepare("SELECT branch,item,conflict,decision,candidate FROM branches b WHERE blocked=0 AND
+            (conflict IS NOT NULL OR body IS NOT NULL OR EXISTS(SELECT 1 FROM events e WHERE e.branch=b.branch)) ORDER BY rowid"))?;
+        let rows = db(stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        }))?;
+        let mut result = Vec::new();
+        for row in rows {
+            let (key, item, conflict, decision, snapshot) = db(row)?;
+            result.push(Branch {
+                key,
+                item: item.parse().map_err(|_| DISK)?,
+                conflict: conflict.map(|v| v.parse()).transpose().map_err(|_| DISK)?,
+                decision,
+                snapshot,
+            });
+        }
+        Ok(result)
+    }
+
+    pub fn batch(&self, b: &Branch, limit: usize) -> Result<Option<Batch>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = db(c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate))?;
+        let row=db(tx.query_row("SELECT base,deadline,body FROM branches WHERE branch=? AND conflict IS NULL AND blocked=0",
+            [&b.key],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,Option<String>>(2)?))).optional())?;
+        let Some((base, deadline, saved)) = row else {
+            return Ok(None);
+        };
+        let expired = OffsetDateTime::now_utc().unix_timestamp() >= deadline;
+        let recovery = saved.is_some();
+        let body = if let Some(body) = saved {
+            body
+        } else {
+            if expired {
+                return Err(sync::ARCHIVED);
+            }
+            let mut events = Vec::new();
+            {
+                let mut stmt = db(
+                    tx.prepare("SELECT body FROM events WHERE branch=? ORDER BY sequence LIMIT ?")
+                )?;
+                let rows = db(
+                    stmt.query_map(params![b.key, limit.clamp(1, 24) as i64], |r| {
+                        r.get::<_, String>(0)
+                    }),
+                )?;
+                for r in rows {
+                    events.push(parse(&db(r)?)?);
+                }
+            }
+            if events.is_empty() {
+                return Ok(None);
+            }
+            let mut value = json!({"base_revision":base,"batch_id":Uuid::new_v4(),"branch_id":b.key,"events":events});
+            value.sort_all_objects();
+            let body = value.to_string();
+            db(tx.execute(
+                "UPDATE branches SET body=? WHERE branch=?",
+                params![body, b.key],
+            ))?;
+            body
+        };
+        db(tx.commit())?;
+        let id = uuid(&parse(&body)?["batch_id"])?;
+        Ok(Some(Batch {
+            branch: b.key.clone(),
+            item: b.item,
+            id,
+            body,
+            recovery,
+            expired,
+        }))
+    }
+
+    pub fn accept(&self, batch: &Batch, r: &Value) -> Result<()> {
+        verify(&batch.body, r)?;
+        let conflict = r["conflict_id"].as_str();
+        let next = r["next_base_revision"].as_i64();
+        let last = revision(&r["accepted_through_sequence"])?;
+        let mut c = self.0.lock().unwrap();
+        let tx = db(c.transaction())?;
+        let n = db(tx.execute(
+            "UPDATE branches SET body=NULL,receipt=?,base=coalesce(?,base),conflict=?,error=NULL,
+            mode=CASE WHEN ? THEN 'history_only' ELSE mode END WHERE branch=? AND body=?",
+            params![
+                r.to_string(),
+                next,
+                conflict,
+                r["outcome"] == "history_only",
+                batch.branch,
+                batch.body
+            ],
+        ))?;
+        if n == 1 {
+            db(tx.execute(
+                "DELETE FROM events WHERE branch=? AND sequence<=?",
+                params![batch.branch, last],
+            ))?;
+        }
+        db(tx.commit())
+    }
+    pub fn report(&self, key: &str, error: &str) {
+        let _ = self.0.lock().unwrap().execute(
+            "UPDATE branches SET error=?,blocked=? WHERE branch=?",
+            params![error, error == sync::ARCHIVED, key],
+        );
+    }
+
+    pub fn candidate(&self, key: &str, v: &Value) -> Result<()> {
+        db(self.0.lock().unwrap().execute(
+            "UPDATE branches SET candidate=?,error=NULL WHERE branch=? AND conflict=?",
+            params![v.to_string(), key, uuid(&v["conflict_id"])?.to_string()],
+        ))?;
+        Ok(())
+    }
+
+    pub fn resolve(&self, key: &str, r: &Value) -> Result<()> {
+        let id = uuid(&r["conflict_id"])?;
+        let mode = r["branch_mode"]
+            .as_str()
+            .filter(|v| matches!(*v, "progress" | "history_only"))
+            .ok_or(BAD_RECEIPT)?;
+        let next = revision(&r["next_base_revision"])?;
+        if r["state"] != "resolved" {
+            return Err(BAD_RECEIPT);
+        }
+        db(self.0.lock().unwrap().execute("UPDATE branches SET mode=?,base=?,conflict=NULL,candidate=NULL,decision=NULL,error=NULL
+            WHERE branch=? AND conflict=?",params![mode,next,key,id.to_string()]))?;
+        Ok(())
+    }
+
+    pub fn decision(&self, key: &str, snapshot: &str, choice: &str) -> Result<()> {
+        let candidate = parse(snapshot)?;
+        let version = uuid(&candidate["current_media_version_id"])?;
+        let body = json!({"choice":choice,"expected_revision":revision(&candidate["current"]["revision"])?,"expected_media_version_id":version});
+        let value = json!({"id":Uuid::new_v4(),"body":body});
+        let n=db(self.0.lock().unwrap().execute("UPDATE branches SET decision=?,error=NULL WHERE branch=? AND candidate=? AND decision IS NULL",
+            params![value.to_string(),key,snapshot]))?;
+        if n != 1 {
+            return Err(STALE);
+        }
+        Ok(())
+    }
+    pub fn reset_choice(&self, key: &str) -> Result<()> {
+        db(self.0.lock().unwrap().execute(
+            "UPDATE branches SET decision=NULL,candidate=NULL WHERE branch=?",
+            [key],
+        ))?;
+        Ok(())
+    }
+}

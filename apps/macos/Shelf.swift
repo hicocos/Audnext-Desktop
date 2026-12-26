@@ -169,3 +169,29 @@ extension Shelf {
         return state
     }
 }
+
+struct ProgressSnapshot: Sendable {
+    let state: Int32
+    let text: String
+    let speed: UInt32
+    let local: Int64
+    let remote: Int64
+    let token: UInt64
+}
+
+extension Shelf {
+    func progress(global: Bool) throws -> ProgressSnapshot {
+        let value = aud_reader_progress(reader, global ? 1 : 0)
+        guard value.state >= 0 else { throw failure() }
+        return ProgressSnapshot(state: value.state, text: String(cString: aud_reader_progress_text(reader)),
+            speed: value.speed, local: value.local_ms, remote: value.remote_ms, token: value.token)
+    }
+
+    func sync(_ choice: Int32, token: UInt64) throws {
+        guard aud_reader_sync(reader, choice, token) == 1 else { throw failure() }
+    }
+
+    func setSpeed(_ percent: UInt32) throws {
+        guard aud_reader_speed(reader, percent) == 1 else { throw failure() }
+    }
+}

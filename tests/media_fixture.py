@@ -1,4 +1,5 @@
 """Self-contained synthetic speech-player fixtures, no external media or credentials."""
+import progress_fixture as sync
 import binascii
 import ctypes as c
 from datetime import datetime, timedelta, timezone
@@ -68,7 +69,9 @@ def respond(h, path, query, body, item, device):
         state.keys.add(key)
 
     def lease(status="active"):
-        return {"session_id": SESSION, "device_id": device, "media_version_id": V,
+        return {"branch_id": sync.BRANCH if state.details==1 else str(uuid.uuid4()), "initial_base_revision": 7,
+                "start_position": state.start_position, "branch_mode": "progress", "sync_deadline_at": "2090-01-02T00:00:00Z",
+                "session_id": SESSION, "device_id": device, "media_version_id": V,
                 "item_id": item, "state": status, "track_selection": True,
                 "active_until": "2090-01-01T00:00:00Z"}
 
@@ -91,7 +94,8 @@ def respond(h, path, query, body, item, device):
 
     if path == "items/" + item:
         assert h.command == "GET"
-        state.details += 1
+        if not state.conflict or state.resolved:
+            state.details += 1
         return h.reply(200, {"item_id": item, "title": "森林来信", "authors": [{"name": "林舟"}],
                              "narrators": [{"name": "闻溪"}], "series": [], "cover": COVER_INFO,
                              "description": "<p>森林 &amp; 海岸</p>", "availability": "available",
@@ -140,6 +144,7 @@ def respond(h, path, query, body, item, device):
         assert data["preference"] == "auto"
         state.starts += 1
         pos = data.get("start_position", {"book_ms": 0, "track_ms": 0, "track_id": TRACK, "media_version_id": V})
+        state.start_position = pos
         if state.details > 2:
             return receipt(201, pos)
         state.pending_position = pos
@@ -163,6 +168,11 @@ def respond(h, path, query, body, item, device):
         state.closes += 1
         return h.reply(200, lease("closed"))
     raise AssertionError("unexpected media request")
+
+
+class Progress(c.Structure):
+    _fields_ = [("state", c.c_int32), ("speed", c.c_uint32), ("local", c.c_int64),
+                ("remote", c.c_int64), ("token", c.c_uint64)]
 
 
 def check(method, reader, item, negative):
@@ -197,12 +207,18 @@ def check(method, reader, item, negative):
             time.sleep(.02)
         raise AssertionError("player timed out")
 
+    speed = method("reader_speed", num, ptr, num)
+    progress = method("reader_progress", Progress, ptr, num)
+    sync_action = method("reader_sync", num, ptr, num, c.c_uint64)
+    assert progress(reader, 0).speed == 100 and not speed(reader, 110)
+    assert speed(reader, 200) and progress(reader, 0).speed == 200
     assert play(reader, -1, 1)
     wait_for(lambda s: s.state == 2 and s.audible > 2400)
     assert control(reader, 1, 0)
     paused = status(reader)
     time.sleep(.08)
     assert status(reader).position == paused.position and paused.state == 3
+    assert speed(reader, 150) and progress(reader, 0).speed == 150
     assert control(reader, 3, 7500) and control(reader, 2, 0)
     wait_for(lambda s: s.position > 8200 and s.audible > paused.audible)
     assert control(reader, 3, 15700)
@@ -210,6 +226,23 @@ def check(method, reader, item, negative):
     assert control(reader, 0, 0)
     assert status(reader).state == 0
     if negative:
+        assert sync_action(reader, 0, 0)
+        for _ in range(200):
+            info=progress(reader, 1)
+            if info.state == 3:
+                assert info.remote == 2000 and info.token
+                assert not sync_action(reader, 1, info.token + 1)
+                assert sync_action(reader, 2, info.token)
+                break
+            time.sleep(.02)
+        else:
+            raise AssertionError("missing conflict")
+        for _ in range(200):
+            if progress(reader, 1).state == 4:
+                break
+            time.sleep(.02)
+        else:
+            raise AssertionError("unresolved conflict")
         for expected in ["暂无播放权限", "音频范围或版本不匹配", "站点拒绝访问"]:
             album = method("reader_album", ptr, ptr, text)(reader, item)
             assert album

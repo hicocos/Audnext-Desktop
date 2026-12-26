@@ -1,6 +1,6 @@
 import AppKit
 
-private func timestamp(_ ms: Int64) -> String {
+func timestamp(_ ms: Int64) -> String {
     let seconds = max(0, ms) / 1000
     return String(format: "%02lld:%02lld:%02lld", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
@@ -24,6 +24,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let elapsed = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let slider = NSSlider()
+    private let speed = NSPopUpButton(frame: .zero, pullsDown: false)
+    private lazy var syncButton = SyncButton(shelf, global: false)
     private lazy var back = NSButton(title: "返回书架", target: self, action: #selector(closePanel))
     private lazy var play = NSButton(title: "播放", target: self, action: #selector(toggle))
     private lazy var rewind = NSButton(title: "快退 15 秒", target: self, action: #selector(earlier))
@@ -98,10 +100,31 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.textColor = .secondaryLabelColor
         play.controlSize = .large
         play.keyEquivalent = " "
-        let controls = NSStackView(views: [rewind, play, advance, stop])
-        let views: [NSView] = [back, artwork, title, credits, summary, scroll, slider, elapsed, controls, status, pick]
+        for percent in stride(from: 50, through: 300, by: 25) {
+            speed.addItem(withTitle: String(format: "%g×", Double(percent) / 100))
+            speed.lastItem?.tag = percent
+        }
+        speed.selectItem(withTag: 100)
+        speed.setAccessibilityLabel("播放倍速")
+        speed.target = self
+        speed.action = #selector(changeSpeed)
+        speed.isEnabled = false
+        syncButton.monitor()
+        Task { [weak self, shelf] in
+            guard let self, let info = try? await shelf.progress(global: false) else { return }
+            speed.selectItem(withTag: Int(info.speed))
+            speed.isEnabled = true
+            if verify {
+                speed.selectItem(withTag: 150)
+                changeSpeed()
+            }
+        }
+        let controls = NSStackView(views: [rewind, play, advance, stop, speed])
+        let views: [NSView] = [back, syncButton, artwork, title, credits, summary, scroll, slider, elapsed, controls, status, pick]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
+            syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
+            syncButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
             back.topAnchor.constraint(equalTo: topAnchor, constant: 14),
             back.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
             artwork.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
@@ -211,6 +234,24 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
+    @objc private func changeSpeed() {
+        guard let value = speed.selectedItem?.tag else { return }
+        Task {
+            do {
+                try await shelf.setSpeed(UInt32(value))
+                if verify {
+                    let result = try await shelf.progress(global: false)
+                    guard result.speed == 150 else { exit(EXIT_FAILURE) }
+                    toggle()
+                }
+            } catch {
+                if verify { exit(EXIT_FAILURE) }
+                status.stringValue = "未能保存倍速，请重试"
+                if let info = try? await shelf.progress(global: false) { speed.selectItem(withTag: Int(info.speed)) }
+            }
+        }
+    }
+
     @objc private func toggle() {
         switch state {
         case 1, 2: command(1)
@@ -237,6 +278,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func closePanel() {
         guard !closing else { return }
         closing = true
+        syncButton.reset()
         playback?.cancel()
         status.stringValue = "正在关闭播放会话…"
         Task {
@@ -248,7 +290,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func checkPlayer() {
         guard verify, album.chapters.count == 2, album.summary == "森林 & 海岸",
               album.artwork != nil, artwork.image != nil, play.isEnabled else { exit(EXIT_FAILURE) }
-        toggle()
     }
 
     private func checkPlayback(_ value: AudStatus) {

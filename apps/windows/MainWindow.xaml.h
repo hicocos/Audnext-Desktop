@@ -6,7 +6,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
-    enum class Action { Login, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back };
+    enum class Action { Login, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back, Progress, Speed, Sync };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -23,6 +23,7 @@ private:
         int32_t command{};
         int64_t at{};
         bool probe{};
+        uint64_t proof{};
     };
     struct Row {
         std::string id;
@@ -40,6 +41,8 @@ private:
         Album album;
         std::vector<uint8_t> png;
         AudStatus audio{};
+        AudProgress progress{};
+        std::string progressText;
         std::vector<Row> rows;
         std::string error;
         bool more{};
@@ -60,6 +63,11 @@ private:
     void display(Request const& job, Result const& result);
     void checkOnline();
     void setupPlayback();
+    void changeProgress(Action action, int32_t choice = 0);
+    void displayProgress(Result const& result);
+    Microsoft::UI::Dispatching::DispatcherQueueTimer progressTimer_{nullptr};
+    bool selectingSpeed_{};
+    uint64_t conflictToken_{};
     static winrt::fire_and_forget showImage(Microsoft::UI::Xaml::Controls::Image image, std::vector<uint8_t> bytes);
     void openAlbum();
     void leaveAlbum();

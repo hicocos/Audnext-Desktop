@@ -3,6 +3,7 @@ mod album;
 mod audio;
 mod ffi;
 pub mod playback;
+mod progress;
 mod reader;
 
 use rusqlite::{Connection, Result, params};

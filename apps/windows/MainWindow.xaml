@@ -4,7 +4,24 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Audnext">
     <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <ScrollViewer x:Name="LoginView" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="SyncPanel" Visibility="Collapsed" Margin="24,10,24,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="SyncText" VerticalAlignment="Center" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" Opacity="0.8"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="RetryProgress" Content="同步进度"/>
+                <Button x:Name="UseLocal" Content="保留本机" Visibility="Collapsed"/>
+                <Button x:Name="UseRemote" Content="保留站点" Visibility="Collapsed"/>
+            </StackPanel>
+        </Grid>
+        <ScrollViewer Grid.Row="1" x:Name="LoginView" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="LoginForm" MaxWidth="400" Margin="32" Spacing="16">
                 <StackPanel Spacing="6">
                     <TextBlock Text="登录 Audnext" Style="{StaticResource TitleTextBlockStyle}" />
@@ -28,7 +45,7 @@
                            Text="登录仅在本次使用期间有效，密码不会保存。" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </ScrollViewer>
-        <Grid x:Name="BrowserView" Padding="28,24" RowSpacing="16" Visibility="Collapsed">
+        <Grid Grid.Row="1" x:Name="BrowserView" Padding="28,24" RowSpacing="16" Visibility="Collapsed">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -80,7 +97,7 @@
                 </StackPanel>
             </Grid>
         </Grid>
-        <Grid x:Name="AlbumView" Visibility="Collapsed" Padding="24,18" RowSpacing="12">
+        <Grid Grid.Row="1" x:Name="AlbumView" Visibility="Collapsed" Padding="24,18" RowSpacing="12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -89,7 +106,25 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Button x:Name="BackToShelf" Content="返回书架"/>
+            <Grid>
+                <Button x:Name="BackToShelf" Content="返回书架"/>
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="倍速" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="PlaybackSpeed" Width="106" SelectedIndex="2" AutomationProperties.Name="播放倍速">
+                    <ComboBoxItem Content="0.5×"/>
+                    <ComboBoxItem Content="0.75×"/>
+                    <ComboBoxItem Content="1×"/>
+                    <ComboBoxItem Content="1.25×"/>
+                    <ComboBoxItem Content="1.5×"/>
+                    <ComboBoxItem Content="1.75×"/>
+                    <ComboBoxItem Content="2×"/>
+                    <ComboBoxItem Content="2.25×"/>
+                    <ComboBoxItem Content="2.5×"/>
+                    <ComboBoxItem Content="2.75×"/>
+                    <ComboBoxItem Content="3×"/>
+                    </ComboBox>
+                </StackPanel>
+            </Grid>
             <Grid Grid.Row="1" ColumnSpacing="20" Height="160">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="140"/>

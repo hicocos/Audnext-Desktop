@@ -43,6 +43,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private var checkStep = 0
 
     private var panel: AlbumPanel?
+    private lazy var syncButton = SyncButton(shelf, global: true)
     private var thumbnails: [String: NSImage] = [:]
     private var images: [String: Task<Void, Never>] = [:]
     private lazy var details = NSButton(title: "专辑详情", target: self, action: #selector(openAlbum))
@@ -220,7 +221,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let buttons = NSStackView(views: [details, favorite, retry, back, forward])
-        let views: [NSView] = [heading, identity, sections, search, exitButton, scroll, status, buttons]
+        let views: [NSView] = [heading, identity, sections, search, syncButton, exitButton, scroll, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -230,7 +231,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             heading.leadingAnchor.constraint(equalTo: browser.leadingAnchor, constant: 24),
             identity.leadingAnchor.constraint(equalTo: heading.trailingAnchor, constant: 14),
             identity.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
-            identity.trailingAnchor.constraint(lessThanOrEqualTo: exitButton.leadingAnchor, constant: -12),
+            identity.trailingAnchor.constraint(lessThanOrEqualTo: syncButton.leadingAnchor, constant: -12),
+            syncButton.trailingAnchor.constraint(equalTo: exitButton.leadingAnchor, constant: -10),
+            syncButton.centerYAnchor.constraint(equalTo: exitButton.centerYAnchor),
             exitButton.trailingAnchor.constraint(equalTo: browser.trailingAnchor, constant: -24),
             exitButton.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
             sections.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
@@ -256,6 +259,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     private func showLogin(_ message: String = "") {
+        syncButton.reset()
         cancelImages()
         panel?.removeFromSuperview()
         panel = nil
@@ -305,6 +309,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     private func openBrowser(demo: Bool, label: String) {
         self.demo = demo
+        syncButton.isHidden = demo
+        if !demo { syncButton.monitor() }
         transitioning = false
         password.stringValue = ""
         user.stringValue = ""
@@ -376,6 +382,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         guard !demo, !transitioning, panel == nil, books.indices.contains(row) else { return }
         let id = books[row].id
         transitioning = true
+        syncButton.reset()
         cancelImages()
         status.stringValue = "正在读取专辑…"
         for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
@@ -412,7 +419,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         }
         if let error { handleError(error) }
         else if verifySite { logout() }
-        else { load(pageIndex) }
+        else { syncButton.monitor(); load(pageIndex) }
     }
 
     private func lockPage() {

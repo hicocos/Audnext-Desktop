@@ -1,6 +1,7 @@
 """Local HTTPS fixture for the real Swift, C++ and Rust front ends. No site credentials."""
 import ctypes as c
 import media_fixture as media
+import progress_fixture as sync
 import json
 import os
 from pathlib import Path
@@ -101,7 +102,7 @@ class Fixture(BaseHTTPRequestHandler):
             state.logins += 1
             state.expired = False
             return self.auth(False)
-        if not path.startswith("playback/"):
+        if not path.startswith(("playback/", "sync/")):
             assert not body
         if path == "auth/refresh":
             assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
@@ -123,6 +124,8 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if path.startswith("sync/") or path == "me":
+            return sync.respond(self, path, body, DEVICE, ITEM, media)
         if path.startswith(("playback/", "media/")) or path == "items/" + ITEM:
             return media.respond(self, path, query, body, ITEM, DEVICE)
         if path == "me/shelf/" + ITEM:
@@ -214,6 +217,8 @@ def smoke_library(library, origin):
         try:
             assert login(reader, origin.encode(), b"fixture-reader", b"fixture-password"), error(reader).decode()
             assert active(reader) and load(0)[2] == 1
+            if attempt == 1:
+                assert method("reader_progress", media.Progress, ptr, num)(reader, 1).speed == 150
             assert load(1)[2] == -1
             assert load(2)[2] == 0
             assert not favorite(reader, OTHER.encode(), 1)
@@ -264,6 +269,8 @@ def main(folder, program, codec=None):
     server.shelves = server.listening = server.deep = server.added = 0
     server.saved = server.failed = False
     server.codec = codec
+    server.exercise_conflict = program.endswith(".so") and not codec
+    sync.setup(server)
     server.keys, server.images = set(), set()
     server.conditional = 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0
@@ -291,6 +298,7 @@ def main(folder, program, codec=None):
         assert 480 in server.images and server.renewed
         if program.endswith(".so"):
             assert server.conditional and 120 in server.images
+        sync.verify(server)
         print("Album, artwork, PCM, seek and playback session cleanup passed")
         print("HTTPS login, rotation, favorites, listening, Unicode search, cursor paging and logout passed")
     finally:

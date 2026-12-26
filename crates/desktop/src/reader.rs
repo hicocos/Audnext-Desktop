@@ -141,6 +141,7 @@ impl Pages {
 }
 
 pub(crate) struct Reader {
+    sync: Option<crate::progress::Service>,
     rt: Runtime,
     session: Option<Arc<Mutex<Session>>>,
     edition: Option<Edition>,
@@ -156,6 +157,7 @@ impl Reader {
                 .enable_all()
                 .build()
                 .map_err(|_| "无法启动网络服务")?,
+            sync: None,
             session: None,
             edition: None,
             player: None,
@@ -174,6 +176,7 @@ impl Reader {
             return Err("请先退出当前账号");
         }
         self.player.take();
+        self.sync.take();
         self.edition = None;
         self.session = None;
         self.pages = Pages::default();
@@ -193,7 +196,18 @@ impl Reader {
             self.rt.block_on(session.logout())?;
             return Err(error);
         }
-        self.session = Some(Arc::new(Mutex::new(session)));
+        let account = Arc::new(Mutex::new(session));
+        let dir = directory()?.with_file_name("progress");
+        match crate::progress::Service::new(self.rt.handle().clone(), account.clone(), &dir) {
+            Ok(service) => self.sync = Some(service),
+            Err(e) => {
+                if let Ok(s) = Arc::try_unwrap(account) {
+                    self.rt.block_on(s.into_inner().logout())?;
+                }
+                return Err(e);
+            }
+        }
+        self.session = Some(account);
         Ok(())
     }
 
@@ -286,14 +300,52 @@ impl Reader {
         self.stop()?;
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let session = self.session.as_ref().ok_or(SIGN_IN)?.clone();
+        let service = self.sync.as_ref().ok_or(SIGN_IN)?;
+        let mut log = service.log.clone();
+        // The diagnostic sink must never submit progress to a production site.
+        if probe {
+            log.enabled = self.rt.block_on(async {
+                session
+                    .lock()
+                    .await
+                    .identity()
+                    .0
+                    .starts_with("https://127.0.0.1:")
+            });
+        }
+        if log.enabled {
+            service.flush();
+        }
         self.player = Some(Player::start(
             self.rt.handle().clone(),
             session,
             edition,
             at,
             probe,
+            service.speed(),
+            log,
         )?);
         Ok(())
+    }
+    pub fn set_speed(&mut self, speed: u32) -> Result<()> {
+        if !crate::audio::tempo::valid(speed) {
+            return Err("倍速须为 0.5 至 3 倍，每档 0.25 倍");
+        }
+        self.sync.as_ref().ok_or(SIGN_IN)?.set_speed(speed)?;
+        if let Some(player) = self.player.as_ref() {
+            player.set_speed(speed);
+        }
+        Ok(())
+    }
+    pub fn sync_info(&self, global: bool) -> Result<(crate::progress::Info, String)> {
+        self.sync.as_ref().ok_or(SIGN_IN)?.info(if global {
+            None
+        } else {
+            self.edition.as_ref().map(|e| e.item)
+        })
+    }
+    pub fn sync_action(&self, choice: i32, proof: u64) -> Result<()> {
+        self.sync.as_ref().ok_or(SIGN_IN)?.action(choice, proof)
     }
     pub fn control(&mut self, action: i32, at: i64) -> Result<()> {
         if action == 0 {
@@ -314,12 +366,21 @@ impl Reader {
             .map_or(Ok(Status::default()), Player::status)
     }
     fn stop(&mut self) -> Result<()> {
-        self.player.take().map_or(Ok(()), Player::stop)
+        if let Some(player) = self.player.take() {
+            let result = player.stop();
+            if let Some(service) = &self.sync {
+                service.flush();
+            }
+            result
+        } else {
+            Ok(())
+        }
     }
 
     fn discard_expired(&mut self) {
         if !self.active() {
             self.player.take();
+            self.sync.take();
             self.edition = None;
             self.session = None;
             self.pages = Pages::default();
@@ -328,6 +389,7 @@ impl Reader {
 
     pub fn logout(&mut self) -> Result<()> {
         let stopped = self.stop();
+        self.sync.take();
         self.pages = Pages::default();
         self.edition = None;
         if let Some(session) = self.session.take() {
@@ -343,6 +405,7 @@ impl Reader {
 impl Drop for Reader {
     fn drop(&mut self) {
         self.player.take();
+        self.sync.take();
         if let Some(session) = self
             .session
             .take()

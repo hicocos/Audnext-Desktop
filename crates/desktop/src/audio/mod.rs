@@ -3,9 +3,11 @@
 mod decode;
 mod output;
 mod source;
+pub(crate) mod tempo;
 use crate::{
     album::{self, Edition},
     playback::{Position, Resource, Source, Target, Timeline},
+    progress::{Action, Journal, Log, Mark},
 };
 use audnext_site::{
     Result, Session,
@@ -39,12 +41,22 @@ pub(crate) struct Status {
 }
 
 struct Frame {
+    percent: u32,
     samples: [f32; 2],
     at: i64,
 }
 #[derive(Default)]
 struct Flow {
     queue: VecDeque<Frame>,
+    source: VecDeque<Frame>,
+    marks: VecDeque<Mark>,
+    rendered: u64,
+    last_mark: u64,
+    last_speed: u32,
+    percent: u32,
+    epoch: u64,
+    stretching: bool,
+    draining: bool,
     stop: bool,
     paused: bool,
     buffering: bool,
@@ -55,6 +67,24 @@ struct Flow {
     error: Option<&'static str>,
     source_error: Option<&'static str>,
 }
+impl Flow {
+    fn mark(&mut self, action: Action) {
+        self.marks.push_back(Mark {
+            action,
+            at: self.position,
+            rendered: self.rendered,
+        });
+        self.last_mark = self.rendered;
+    }
+    fn clear_pcm(&mut self) {
+        self.queue.clear();
+        self.source.clear();
+        self.epoch = self.epoch.wrapping_add(1);
+        self.stretching = false;
+        self.draining = false;
+    }
+}
+
 #[derive(Default)]
 struct Control {
     flow: Mutex<Flow>,
@@ -67,7 +97,7 @@ impl Control {
     fn media_error(&self, error: &'static str) -> std::io::Error {
         let mut f = self.flow.lock().unwrap();
         f.source_error = Some(error);
-        f.queue.clear();
+        f.clear_pcm();
         std::io::Error::other(error)
     }
 
@@ -99,6 +129,8 @@ impl Player {
         edition: Edition,
         at: i64,
         probe: bool,
+        percent: u32,
+        log: Log,
     ) -> Result<Self> {
         let duration = edition.layout.duration_ms;
         if at < -1 || at >= duration {
@@ -110,6 +142,8 @@ impl Player {
             let mut flow = state.flow.lock().unwrap();
             flow.buffering = true;
             flow.position = at.max(0);
+            flow.percent = percent;
+            flow.marks.reserve(64);
         }
         let task = thread::Builder::new()
             .name("audnext-decoder".into())
@@ -120,11 +154,11 @@ impl Player {
                     state: state.clone(),
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    play(connection, edition, at, probe)
+                    play(connection, edition, at, probe, log)
                 }))
                 .unwrap_or(Err(DECODE));
                 let mut flow = state.flow.lock().unwrap_or_else(|e| e.into_inner());
-                flow.queue.clear();
+                flow.clear_pcm();
                 if let Err(e) = result {
                     if !flow.stop || e != INTERRUPTED {
                         flow.error = Some(e);
@@ -142,16 +176,30 @@ impl Player {
             duration,
         })
     }
+    pub fn set_speed(&self, percent: u32) {
+        self.control.flow.lock().unwrap().percent = percent;
+    }
     pub fn control(&self, action: i32, at: i64) -> Result<()> {
         let mut flow = self.control.flow.lock().unwrap();
         if flow.ended || flow.error.is_some() {
             return Err("播放已结束");
         }
         match action {
-            1 => flow.paused = true,
-            2 => flow.paused = false,
+            1 => {
+                if !flow.paused {
+                    flow.mark(Action::Pause);
+                }
+                flow.paused = true;
+            }
+            2 => {
+                if flow.paused {
+                    flow.mark(Action::Resume);
+                }
+                flow.paused = false;
+            }
             3 if (0..self.duration).contains(&at) => {
-                flow.queue.clear();
+                flow.mark(Action::Seek(at));
+                flow.clear_pcm();
                 flow.position = at;
                 flow.seek = Some(at);
                 flow.buffering = true;
@@ -186,7 +234,7 @@ impl Player {
             {
                 let mut f = self.control.flow.lock().unwrap();
                 f.stop = true;
-                f.queue.clear();
+                f.clear_pcm();
             }
             if let Ok(Err(CLOSE_FAILED)) = task.join() {
                 return Err(CLOSE_FAILED);
@@ -229,8 +277,9 @@ fn point(position: Position) -> Point {
 }
 
 const CLOSE_FAILED: &str = "未能确认播放会话关闭，请检查站点的播放设备";
-fn play(c: Connection, edition: Edition, at: i64, probe: bool) -> Result<()> {
+fn play(c: Connection, edition: Edition, at: i64, probe: bool, log: Log) -> Result<()> {
     let output = output::Output::open(&c.state, probe)?;
+    let _stage = tempo::Stage::start(&c.state, output.rate)?;
     let timeline = album::timeline(&edition.layout)?;
     let start = (at >= 0).then(|| point(timeline.position(at)));
     let device = c.call(async |s| Ok(s.device_id()))?;
@@ -242,7 +291,15 @@ fn play(c: Connection, edition: Edition, at: i64, probe: bool) -> Result<()> {
     if id.is_nil() || first.session.device_id != device || first.session.item_id != edition.item {
         return Err(INVALID);
     }
+    let journal = match Journal::open(log, &first.session, &timeline, output.rate) {
+        Ok(j) => j,
+        Err(e) => {
+            let _ = c.call(async |s| s.close_playback(id).await);
+            return Err(e);
+        }
+    };
     let mut engine = Engine {
+        journal,
         c: c.clone(),
         id,
         device,
@@ -254,12 +311,15 @@ fn play(c: Connection, edition: Edition, at: i64, probe: bool) -> Result<()> {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.run(first)))
         .unwrap_or(Err(DECODE));
     drop(output);
+    let recorded = engine.record(true);
     c.call(async |s| s.close_playback(id).await)
         .map_err(|_| CLOSE_FAILED)?;
+    recorded?;
     result
 }
 
 struct Engine {
+    journal: Journal,
     c: Connection,
     id: Uuid,
     device: Uuid,
@@ -270,6 +330,24 @@ struct Engine {
 }
 
 impl Engine {
+    fn record(&mut self, stop: bool) -> Result<()> {
+        if stop {
+            self.c.state.flow.lock().unwrap().mark(Action::Stop);
+        }
+        loop {
+            let next = {
+                let mut flow = self.c.state.flow.lock().unwrap();
+                if flow.rendered.saturating_sub(flow.last_mark) >= u64::from(self.rate) * 10 {
+                    flow.mark(Action::Checkpoint);
+                }
+                flow.marks.pop_front()
+            };
+            let Some(m) = next else {
+                return Ok(());
+            };
+            self.journal.mark(&self.timeline, m)?;
+        }
+    }
     fn bind(&mut self, lease: &Lease) -> Result<()> {
         if lease.session_id != self.id
             || lease.device_id != self.device
@@ -283,6 +361,7 @@ impl Engine {
     }
 
     fn check(&mut self) -> Result<()> {
+        self.record(false)?;
         self.c.state.check()?;
         if Instant::now() >= self.renew {
             let lease = self.c.call(async |s| s.renew(self.id).await)?;
@@ -436,7 +515,7 @@ impl Engine {
             {
                 let start = {
                     let mut f = self.c.state.flow.lock().unwrap();
-                    f.queue.clear();
+                    f.clear_pcm();
                     f.position.max(at).min(end - 1)
                 };
                 let p = point(self.timeline.position(start));
@@ -453,7 +532,16 @@ impl Engine {
                 || media.kind == "manifests"
                 || end == self.edition.layout.duration_ms
             {
-                while !self.c.state.flow.lock().unwrap().queue.is_empty() {
+                self.c.state.flow.lock().unwrap().draining = true;
+                loop {
+                    self.check()?;
+                    {
+                        let mut f = self.c.state.flow.lock().unwrap();
+                        if f.queue.is_empty() && f.source.is_empty() && !f.stretching {
+                            f.draining = false;
+                            break;
+                        }
+                    }
                     self.wait(Duration::from_millis(10))?;
                 }
                 if end == self.edition.layout.duration_ms {

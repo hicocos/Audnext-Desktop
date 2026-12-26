@@ -1,0 +1,338 @@
+//! Durable, account-scoped progress. Events are produced outside the audio
+//! callback, batched locally, and sent by a separate, serialized worker.
+mod journal;
+mod store;
+use audnext_site::{Result, Session, media::Lease, sync};
+pub(crate) use journal::{Action, Journal, Mark};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::Duration,
+};
+use store::{Branch, Store, parse};
+use tokio::runtime::Handle;
+use uuid::Uuid;
+
+const DISK: &str = "无法读写本机收听记录";
+const BAD: &str = "同步响应不符合当前账号或书目";
+type Account = Arc<tokio::sync::Mutex<Session>>;
+
+#[derive(Clone)]
+pub(crate) struct Log {
+    store: Store,
+    tx: mpsc::Sender<Signal>,
+    pub enabled: bool,
+}
+
+enum Signal {
+    Wake,
+    Flush(mpsc::SyncSender<()>),
+    Quit,
+}
+pub(crate) struct Service {
+    pub log: Log,
+    worker: Option<thread::JoinHandle<()>>,
+    labels: Arc<Mutex<HashMap<Uuid, String>>>,
+}
+
+#[derive(Default, Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Info {
+    pub state: i32,
+    pub speed: u32,
+    pub local_ms: i64,
+    pub remote_ms: i64,
+    pub token: u64,
+}
+
+fn token(key: &str, snapshot: &str) -> u64 {
+    let hash = store::hex(format!("{key}:{snapshot}").as_bytes());
+    u64::from_str_radix(&hash[..16], 16).unwrap_or_default()
+}
+
+struct Worker {
+    rt: Handle,
+    session: Account,
+    store: Store,
+    labels: Arc<Mutex<HashMap<Uuid, String>>>,
+    limit: Option<usize>,
+}
+
+impl Worker {
+    fn run(mut self, rx: mpsc::Receiver<Signal>) {
+        self.pump();
+        loop {
+            match rx.recv_timeout(Duration::from_secs(15)) {
+                Ok(Signal::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(Signal::Flush(done)) => {
+                    self.pump();
+                    let _ = done.send(());
+                }
+                Ok(Signal::Wake) | Err(mpsc::RecvTimeoutError::Timeout) => self.pump(),
+            }
+        }
+    }
+
+    fn call<T>(&self, f: impl AsyncFnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        self.rt.block_on(async {
+            let mut s = self.session.lock().await;
+            f(&mut s).await
+        })
+    }
+
+    fn pump(&mut self) {
+        let Ok(branches) = self.store.branches() else {
+            return;
+        };
+        for b in branches {
+            if let Err(e) = self.transfer(&b) {
+                self.store.report(&b.key, e);
+            }
+        }
+    }
+
+    fn transfer(&mut self, b: &Branch) -> Result<()> {
+        if let Some(id) = b.conflict
+            && !self.conflict(b, id)?
+        {
+            return Ok(());
+        }
+        for _ in 0..16 {
+            let limit = if let Some(n) = self.limit {
+                n
+            } else {
+                let n = self.call(async |s| s.sync_limit().await)?;
+                self.limit = Some(n);
+                n
+            };
+            let Some(batch) = self.store.batch(b, limit)? else {
+                break;
+            };
+            let receipt = self.call(async |s| {
+                if batch.recovery {
+                    if let Some(receipt) = s.receipt(batch.id).await? {
+                        return Ok(receipt);
+                    }
+                    if batch.expired {
+                        return Err(sync::ARCHIVED);
+                    }
+                    s.verify_playable(batch.item).await?;
+                }
+                s.submit(&batch.body).await
+            })?;
+            self.store.accept(&batch, &receipt)?;
+            if receipt["outcome"] == "conflict_pending" {
+                let id = receipt["conflict_id"]
+                    .as_str()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or(BAD)?;
+                self.conflict(b, id)?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn conflict(&self, b: &Branch, id: Uuid) -> Result<bool> {
+        let candidate = self.call(async |s| s.conflict(id).await)?;
+        if candidate["conflict_id"] != id.to_string()
+            || candidate["branch_id"] != b.key
+            || candidate["item_id"] != b.item.to_string()
+            || candidate["current"]["item_id"] != b.item.to_string()
+        {
+            return Err(BAD);
+        }
+        if candidate["state"] == "resolved" {
+            self.store.resolve(&b.key, &candidate["resolution"])?;
+            return Ok(true);
+        }
+        if candidate["state"] != "pending" {
+            return Err(BAD);
+        }
+        if let Some(request) = &b.decision {
+            let data = parse(request)?;
+            let key = data["id"]
+                .as_str()
+                .and_then(|k| k.parse().ok())
+                .ok_or(DISK)?;
+            let body = &data["body"];
+            if body["expected_revision"] != candidate["current"]["revision"]
+                || body["expected_media_version_id"] != candidate["current_media_version_id"]
+            {
+                self.store.reset_choice(&b.key)?;
+                self.store.candidate(&b.key, &candidate)?;
+                return Err(store::STALE);
+            }
+            let result = self.call(async |s| s.resolve(id, &body.to_string(), key).await);
+            match result {
+                Ok(response)
+                    if response["conflict_id"] == id.to_string()
+                        && response["choice"] == body["choice"] =>
+                {
+                    self.store.resolve(&b.key, &response)?;
+                    return Ok(true);
+                }
+                Ok(_) => return Err(BAD),
+                Err(sync::CHANGED | "专辑版本已更新，请重新打开详情") => {
+                    self.store.reset_choice(&b.key)?;
+                    return Err(store::STALE);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if !self.labels.lock().unwrap().contains_key(&b.item)
+            && let Ok(title) = self.call(async |s| s.album(b.item).await.map(|a| a.title))
+        {
+            self.labels.lock().unwrap().insert(b.item, title);
+        }
+        self.store.candidate(&b.key, &candidate)?;
+        Ok(false)
+    }
+}
+
+impl Service {
+    pub fn new(rt: Handle, session: Account, dir: &std::path::Path) -> Result<Self> {
+        let identity = rt.block_on(async {
+            let s = session.lock().await;
+            let (origin, user, device) = s.identity();
+            (origin.to_owned(), user, device)
+        });
+        let store = Store::open(dir, (&identity.0, identity.1, identity.2))?;
+        let (tx, rx) = mpsc::channel();
+        let labels = Arc::new(Mutex::new(HashMap::new()));
+        let worker = Worker {
+            rt,
+            session,
+            store: store.clone(),
+            labels: labels.clone(),
+            limit: None,
+        };
+        let thread = thread::Builder::new()
+            .name("audnext-progress".into())
+            .spawn(move || worker.run(rx))
+            .map_err(|_| DISK)?;
+        Ok(Self {
+            log: Log {
+                store,
+                tx,
+                enabled: true,
+            },
+            worker: Some(thread),
+            labels,
+        })
+    }
+
+    pub fn speed(&self) -> u32 {
+        self.log
+            .store
+            .speed()
+            .ok()
+            .filter(|v| crate::audio::tempo::valid(*v))
+            .unwrap_or(100)
+    }
+    pub fn set_speed(&self, speed: u32) -> Result<()> {
+        self.log.store.set_speed(speed)
+    }
+
+    pub fn flush(&self) {
+        let (tx, rx) = mpsc::sync_channel(1);
+        if self.log.tx.send(Signal::Flush(tx)).is_ok() {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+        }
+    }
+
+    pub fn info(&self, item: Option<Uuid>) -> Result<(Info, String)> {
+        let mut info = Info {
+            speed: self.speed(),
+            local_ms: -1,
+            remote_ms: -1,
+            ..Info::default()
+        };
+        let db = self.log.store.0.lock().unwrap();
+        let filter = item.map(|v| v.to_string());
+        let mut q=db.prepare("SELECT branch,item,mode,error,blocked,conflict,candidate,decision,
+            EXISTS(SELECT 1 FROM events WHERE events.branch=b.branch) AS pending
+            FROM branches b WHERE (?1 IS NULL OR item=?1) ORDER BY (conflict IS NOT NULL) DESC,pending DESC,rowid DESC").map_err(|_|DISK)?;
+        let mut rows = q.query([filter]).map_err(|_| DISK)?;
+        let Some(r) = rows.next().map_err(|_| DISK)? else {
+            return Ok((info, "进度同步已开启".into()));
+        };
+        let key: String = r.get(0).map_err(|_| DISK)?;
+        let id: String = r.get(1).map_err(|_| DISK)?;
+        let error: Option<String> = r.get(3).map_err(|_| DISK)?;
+        let conflict: Option<String> = r.get(5).map_err(|_| DISK)?;
+        let pending: bool = r.get(8).map_err(|_| DISK)?;
+        let snapshot: Option<String> = r.get(6).map_err(|_| DISK)?;
+        let decision: Option<String> = r.get(7).map_err(|_| DISK)?;
+        if conflict.is_some()
+            && decision.is_none()
+            && let Some(snapshot) = snapshot
+        {
+            let v = parse(&snapshot)?;
+            if v["current_media_version_id"].is_null() {
+                return Ok((
+                    Info { state: 2, ..info },
+                    "媒体版本暂不可用，等待重新确认".into(),
+                ));
+            }
+            info.state = 3;
+            info.token = token(&key, &snapshot);
+            info.local_ms = v["branch_position"]["book_ms"].as_i64().ok_or(BAD)?;
+            info.remote_ms = v["current"]["position"]["book_ms"].as_i64().unwrap_or(-1);
+            let name = self
+                .labels
+                .lock()
+                .unwrap()
+                .get(&id.parse().map_err(|_| DISK)?)
+                .cloned()
+                .unwrap_or_else(|| "待确认专辑".into());
+            return Ok((info, format!("进度冲突 · {name}")));
+        }
+        let message = if let Some(error) = error {
+            info.state = 2;
+            format!("进度已暂存 · {error}")
+        } else if pending || conflict.is_some() {
+            info.state = 1;
+            "正在同步进度…".into()
+        } else if r.get::<_, String>(2).map_err(|_| DISK)? == "history_only" {
+            info.state = 4;
+            "仅同步收听历史".into()
+        } else {
+            "进度已同步".into()
+        };
+        Ok((info, message))
+    }
+
+    pub fn action(&self, choice: i32, proof: u64) -> Result<()> {
+        if choice != 0 {
+            let name = match choice {
+                1 => "branch",
+                2 => "current",
+                _ => return Err(BAD),
+            };
+            let (branch, data) = self
+                .log
+                .store
+                .branches()?
+                .into_iter()
+                .find_map(|b| {
+                    let snap = b.snapshot?;
+                    (token(&b.key, &snap) == proof).then_some((b.key, snap))
+                })
+                .ok_or(store::STALE)?;
+            self.log.store.decision(&branch, &data, name)?;
+        }
+        self.log.tx.send(Signal::Wake).map_err(|_| DISK)
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.log.tx.send(Signal::Quit);
+        if let Some(task) = self.worker.take() {
+            let _ = task.join();
+        }
+    }
+}

@@ -33,6 +33,11 @@ MainWindow::MainWindow() {
             if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
             if (job.action == Action::Login && !reader) reader.reset(aud_reader_new());
             auto result = execute(reader.get(), shelf.get(), job);
+            if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
+                job.action != Action::Login && job.action != Action::Poll) {
+                result.progress = aud_reader_progress(reader.get(), 1);
+                if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
+            }
             if (job.action == Action::Logout || result.signedOut) {
                 shelf.reset();
                 reader.reset();
@@ -128,6 +133,10 @@ void MainWindow::login() {
 
 void MainWindow::showLogin(hstring const& message) {
     resetAlbum();
+    progressTimer_.Stop();
+    SyncPanel().Visibility(Visibility::Collapsed);
+    SyncText().Text(L"");
+    conflictToken_ = 0;
     switching_ = true;
     BrowserView().Visibility(Visibility::Collapsed);
     LoginView().Visibility(Visibility::Visible);
@@ -156,6 +165,7 @@ void MainWindow::logout() {
 void MainWindow::openBrowser(bool demo) {
     switching_ = true;
     demo_ = demo;
+    if (!demo) progressTimer_.Start();
     busy_ = false;
     LoginView().Visibility(Visibility::Collapsed);
     BrowserView().Visibility(Visibility::Visible);
@@ -248,6 +258,11 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (reader && !aud_reader_logout(reader)) fail();
         return result;
     }
+    if (job.action == Action::Speed || job.action == Action::Sync || job.action == Action::Progress) {
+        if (job.action == Action::Speed && !aud_reader_speed(reader, job.command)) fail();
+        if (job.action == Action::Sync && !aud_reader_sync(reader, job.command, job.proof)) fail();
+        return result;
+    }
     if (job.action >= Action::Thumbnail) return media(reader, job);
     if (job.action == Action::Favorite && !aud_reader_favorite(reader, job.item.c_str(), job.save)) {
         fail();
@@ -280,8 +295,20 @@ void MainWindow::display(Request const& job, Result const& result) {
             showImage(covers_[job.index], result.png);
         return;
     }
+    if (!result.progressText.empty()) displayProgress(result);
+    if (job.action == Action::Progress) return;
     polling_ = false;
     busy_ = false;
+    if (job.action == Action::Sync || job.action == Action::Speed) {
+        PlaybackSpeed().IsEnabled(true);
+        if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+        if (!result.error.empty()) SyncText().Text(winrt::to_hstring(result.error));
+        if (siteSmoke_ && job.action == Action::Speed) {
+            if (!result.error.empty() || result.progress.speed != 150) ExitProcess(53);
+            audio(Action::Play, 0, -1);
+        }
+        return;
+    }
     if (job.action == Action::Favorite) {
         Sections().IsEnabled(true);
         SignOut().IsEnabled(true);

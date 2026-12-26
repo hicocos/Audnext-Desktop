@@ -140,6 +140,10 @@ impl Session {
     pub fn web_playback(&self) -> bool {
         self.site.rules.web_playback
     }
+    pub fn identity(&self) -> (&str, Uuid, Uuid) {
+        (self.site.origin(), self.tokens.user, self.tokens.device)
+    }
+
     pub fn device_id(&self) -> Uuid {
         self.tokens.device
     }
