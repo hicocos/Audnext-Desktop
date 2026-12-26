@@ -136,13 +136,23 @@ final class PlaybackController {
         }
     }
 
-    func command(_ action: Int32, at: Int64 = 0, start: Album? = nil, probe: Bool = false) {
+    func isPlayingBook(_ id: String) -> Bool {
+        active && album?.key.hasPrefix(id + "/") == true
+    }
+
+    func followShelf(_ item: Album, current: AudStatus) {
+        // The actor has already opened the source. Attach the existing poll
+        // loop and media keys without a second play request.
+        command(-1, start: item, current: current)
+    }
+    func command(_ action: Int32, at: Int64 = 0, start: Album? = nil, probe: Bool = false,
+                 current: AudStatus? = nil) {
         if let start {
             substituted = false
             delivery = AudDelivery()
             album = start
             artwork = start.artwork.flatMap { NSImage(data: $0) }
-            status = AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
+            status = current ?? AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
             display(status)
         } else if !active && action != -3 { return }
         task?.cancel()
@@ -152,7 +162,9 @@ final class PlaybackController {
                 var newAlbum: Album?
                 if action == -3 { newAlbum = try await shelf.nextAlbum(false) }
                 else if action == -2 { try await shelf.chapter(at, probe: probe) }
-                else if action == -1 { try await shelf.play(at, probe: probe) }
+                else if action == -1 {
+                    if current == nil { try await shelf.play(at, probe: probe) }
+                }
                 else {
                     do { try await shelf.control(action, at) }
                     catch {

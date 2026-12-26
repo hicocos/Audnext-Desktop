@@ -614,14 +614,16 @@ impl Catalog {
                     subtitle,
                     resume,
                     quick_play,
+                    duration,
                 ))
             },
         ))?;
         let mut items = Vec::new();
         for r in rows {
-            let (key, title, subtitle, resume, quick_play) = db(r)?;
+            let (key, title, subtitle, resume, quick_play, duration) = db(r)?;
             items.push(Book {
                 home_group: Default::default(),
+                duration_ms: duration.try_into().ok(),
                 id: key.parse().map_err(|_| DISK)?,
                 title,
                 subtitle,

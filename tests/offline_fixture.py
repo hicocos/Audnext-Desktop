@@ -156,6 +156,7 @@ def check_api(lib, folder, server, item, media):
     progress = method("reader_progress", media.Progress, ptr, num)
     play = method("reader_play", num, ptr, ms, num)
     control = method("reader_control", num, ptr, num, ms)
+    start_row = method("reader_play_shelf", ptr, ptr, text, num)
     audio = method("reader_status", Status, ptr)
     options = method("reader_timer_options", TimerOptions, ptr)
     arm = method("reader_set_sleep", num, ptr, num, num, num, num)
@@ -367,6 +368,22 @@ def check_api(lib, folder, server, item, media):
             finally:
                 method("page_free", None, ptr)(page)
         assert local_view(64 | 128)[1] == 4
+        assert not start_row(client, b"bbbbbbbb-bbbb-4bbb-bbbb-000000000000", 1)
+        playing = start_row(client, item, 1)
+        assert playing and not method("reader_is_current", num, ptr)(client)
+        method("album_free", None, ptr)(playing)
+        wait(lambda: audio(client).audible > 0)
+        assert control(client, 1, 0) and control(client, 3, 4500)
+        wait(lambda: audio(client).position == 4500)
+        assert not read(3, "missing") and not start_row(client, item, 1)
+        assert audio(client).state == 3 and audio(client).position == 4500
+        assert read(3, "林舟") == item
+        replay = start_row(client, item, 1)
+        assert replay
+        method("album_free", None, ptr)(replay)
+        wait(lambda: 4500 < audio(client).position < 6000)
+        assert control(client, 0, 0) and server.requests == before
+        print("Offline one-click play and resume stayed on the shelf and rejected stale rows")
         select()
         # A stale row must never be applied to a new sort order or a changed note.
         def notebook_action(view, action, value="", row=None):

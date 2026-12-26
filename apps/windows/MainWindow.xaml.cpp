@@ -292,7 +292,8 @@ MainWindow::MainWindow() {
 void MainWindow::enqueue(Request job) {
     {
         std::lock_guard lock{mutex_};
-        if (job.action == Action::Control || job.action == Action::Speed ||
+        if ((job.action == Action::Detail && job.command == 2) ||
+            job.action == Action::Control || job.action == Action::Speed ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
             job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions || job.action == Action::Display) {
             job.serial = serial_;
@@ -718,7 +719,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         auto id = aud_page_item_id(page.get(), i);
         result.rows.push_back({id ? id : "", aud_page_title(page.get(), i),
                                aud_page_author(page.get(), i), aud_page_favorite(page.get(), i), aud_page_progress(page.get(),i),
-                               aud_page_quick_play(page.get(),i) != 0,aud_page_home_group(page.get(),i)});
+                               aud_page_quick_play(page.get(),i) != 0,aud_page_home_group(page.get(),i),
+                               aud_page_duration(page.get(),i)});
     }
     return result;
 }
@@ -970,8 +972,22 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Detail || job.action == Action::Reopen) {
         BrowserView().IsHitTestVisible(true);
+        if (job.command == 2) SearchBox().IsEnabled(true);
         if (!result.error.empty()) {
             Status().Text(winrt::to_hstring(result.error));
+            return;
+        }
+        if (job.action == Action::Detail && job.command == 2) {
+            audio_ = result.audio;
+            playing_ = result.album;
+            mediaChapter_ = -2;
+            follows_ = false;
+            markUntil_ = 0;
+            NowCover().Source(nullptr);
+            NowFallback().Visibility(playing_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
+            if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
+            Status().Text(winrt::to_hstring(job.query));
+            renderTransport();
             return;
         }
         if (job.action == Action::Reopen && job.command == 1) {
@@ -982,10 +998,6 @@ void MainWindow::display(Request const& job, Result const& result) {
             if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
         }
         displayAlbum(result);
-        if (job.action == Action::Detail && job.command == 2 && playable()) {
-            if (!follows_) audio(Action::Play,0,-1);
-            else if (audio_.state == 3) audio(Action::Control,2);
-        }
         return;
     }
     if (job.action == Action::Play || job.action == Action::Chapter || job.action == Action::Control || job.action == Action::Poll) {

@@ -8,6 +8,7 @@ struct Book: Sendable {
     let progress: Int32
     let quickPlay: Bool
     let group: UInt32
+    let duration: Int64
 }
 
 struct BookPage: Sendable {
@@ -179,7 +180,8 @@ actor Shelf {
             let state = aud_page_favorite(page, row)
             return Book(id: id, title: String(cString: title), subtitle: String(cString: author),
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row),
-                        quickPlay: aud_page_quick_play(page, row) == 1, group: aud_page_home_group(page,row))
+                        quickPlay: aud_page_quick_play(page, row) == 1, group: aud_page_home_group(page,row),
+                        duration: aud_page_duration(page, row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
         return BookPage(style: aud_reader_display(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
@@ -290,12 +292,17 @@ extension Shelf {
         }
         return try album(nil, snapshot: true)
     }
-    func album(_ id: String?, snapshot: Bool = false) throws -> Album {
+    func startOnShelf(_ id: String, probe: Bool) throws -> (Album, AudStatus) {
+        let started = try album(id, quick: true, probe: probe)
+        return (started, try playback())
+    }
+    func album(_ id: String?, snapshot: Bool = false, quick: Bool = false, probe: Bool = false) throws -> Album {
         try Task.checkCancellation()
         let token = UUID()
-        if !snapshot { selection = token }
+        if !snapshot { selection = quick ? nil : token }
         let value: OpaquePointer?
-        if snapshot { value = aud_reader_playing(reader) }
+        if quick, let id { value = aud_reader_play_shelf(reader, id, probe ? 1 : 0) }
+        else if snapshot { value = aud_reader_playing(reader) }
         else if let id { value = aud_reader_album(reader, id) } else { value = aud_reader_reopen(reader) }
         guard let a = value else { throw failure() }
         defer { aud_album_free(a) }

@@ -149,6 +149,7 @@ struct Pages {
     visible: Vec<(Uuid, bool)>,
     items: Vec<(Uuid, Option<Cover>)>,
     first_row: Vec<Uuid>,
+    playable: Vec<Uuid>,
     link: Option<audnext_site::share::BookLink>,
 }
 
@@ -184,6 +185,12 @@ impl Pages {
             .items
             .iter()
             .map(|b| (b.id, b.cover.clone()))
+            .collect();
+        self.playable = books
+            .items
+            .iter()
+            .filter(|book| book.quick_play)
+            .map(|book| book.id)
             .collect();
         self.first_row.clear();
         if section == Section::Home {
@@ -571,6 +578,7 @@ impl Reader {
         self.selected = None;
         self.thumbnails.reset();
         self.pages.items.clear();
+        self.pages.playable.clear();
         self.browse.token = 0;
         self.captions = None;
         let query = query.trim();
@@ -627,6 +635,7 @@ impl Reader {
                     link,
                     audnext_site::Book {
                         home_group: Default::default(),
+                        duration_ms: a.duration_ms.and_then(|ms| ms.try_into().ok()),
                         id: a.item_id,
                         title: a.title,
                         subtitle,
@@ -719,11 +728,56 @@ impl Reader {
     }
 
     pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.open_detail(item, false)
+    }
+
+    /// Start a visible row without navigating away. Do not interrupt the
+    /// previous book if validation fails, or cancel this page's thumbnails.
+    pub fn play_shelf(&mut self, item: &str, probe: bool) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.discard_expired();
+        let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
+        let local = matches!(self.pages.scope, Some((Section::Downloads, _)));
+        if !self.pages.playable.contains(&id)
+            || (!local && !self.web_playback)
+            || self.selected.is_some()
+        {
+            return Err(INVALID_PAGE);
+        }
+        let result = self.start_row(item, probe);
+        // Return to the same browsing context as Reader::page. The transport
+        // owns a separate snapshot and can reopen it at any time.
+        self.edition = None;
+        self.selected = None;
+        result
+    }
+
+    fn start_row(&mut self, item: &str, probe: bool) -> Result<(Detail, Option<Vec<u8>>)> {
+        let album = self.open_detail(item, true)?;
+        if !album.0.unavailable.is_empty() {
+            return Err(album.0.unavailable);
+        }
+        if self.current_selected() {
+            match self.status()?.state {
+                1 | 2 => return Ok(album),
+                3 => {
+                    self.control(2, 0)?;
+                    return Ok(album);
+                }
+                _ => (),
+            }
+        }
+        self.start(-1, probe)?;
+        Ok(album)
+    }
+
+    fn open_detail(&mut self, item: &str, stay: bool) -> Result<(Detail, Option<Vec<u8>>)> {
         self.discard_expired();
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
-        self.thumbnails.reset();
-        let panel_selection = self.discovery.next.take() == Some(id);
+        if !stay {
+            self.thumbnails.reset();
+        }
+        let panel_selection = !stay && self.discovery.next.take() == Some(id);
         if !panel_selection && !self.pages.items.iter().any(|(v, _)| *v == id) {
             return Err(INVALID_PAGE);
         }

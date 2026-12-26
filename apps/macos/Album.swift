@@ -710,12 +710,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         leave(nil)
     }
 
-    func resumeFromHome() {
-        guard canPlay else { return }
-        if follows {
-            if state == 3 { command(2) }
-        } else { command(-1, at: -1) }
-    }
     func checkPlayer() {
         guard verify, album.chapters.count == 2, album.summary == "森林 & 海岸",
               album.artwork != nil, artwork.image != nil, play.isEnabled else { exit(EXIT_FAILURE) }

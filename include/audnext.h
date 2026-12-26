@@ -110,6 +110,7 @@ uint64_t aud_page_token(const AudPage *page); // Same nonzero value = identical 
 uint32_t aud_page_people(const AudPage *page); // 0 books, 256 authors, 512 narrators
 uint32_t aud_page_order(const AudPage *page); // 0 relevance, 4 title, 16 recent
 int32_t aud_page_grid(const AudPage *page); // Current profile and section, 0 list / 1 covers
+int64_t aud_page_duration(const AudPage *page, uint32_t index); // whole book ms, 0 if unknown
 // Group in the homepage response. 0 ordinary page or legacy fallback,
 // 1 listening, 2 recently added, 3 continue a series.
 uint32_t aud_page_home_group(const AudPage *page, uint32_t index);
@@ -130,6 +131,9 @@ typedef struct AudImage AudImage;
 const char *aud_reader_avatar_preview(AudReader *reader, const char *key, const uint8_t *bytes, uint32_t length);
 AudImage *aud_reader_avatar(const AudReader *reader); // owned PNG/JPEG copy, release with aud_image_free
 AudAlbum *aud_reader_album(AudReader *reader, const char *item_id);
+// Play an eligible visible row, preserving the current page. Own and free
+// the returned playback snapshot with aud_album_free. Probe is for tests.
+AudAlbum *aud_reader_play_shelf(AudReader *reader, const char *item_id, int32_t probe);
 // Browsing and search leave the current player running. Reopen the current
 // playback snapshot in the detail view without starting another session.
 typedef struct AudQueue {

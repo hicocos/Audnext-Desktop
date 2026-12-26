@@ -258,6 +258,7 @@ impl Reader {
                         .into_iter()
                         .map(|e| audnext_site::Book {
                             home_group: Default::default(),
+                            duration_ms: None,
                             id: e.entity_id,
                             title: e.name,
                             subtitle: format!("{} 本作品", e.item_count),

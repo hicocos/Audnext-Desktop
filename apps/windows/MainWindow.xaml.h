@@ -39,6 +39,7 @@ private:
         int32_t progress{-1};
         bool quickPlay{};
         uint32_t group{};
+        int64_t duration{};
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {

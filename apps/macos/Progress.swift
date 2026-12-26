@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class SyncButton: NSButton {
+final class SyncButton: DeskButton {
     private let shelf: Shelf
     private let global: Bool
     private var poll: Task<Void, Never>?
@@ -10,9 +10,8 @@ final class SyncButton: NSButton {
     init(_ shelf: Shelf, global: Bool) {
         self.shelf = shelf
         self.global = global
-        super.init(frame: .zero)
-        title = "同步进度"
-        bezelStyle = .rounded
+        super.init(title: "同步进度", target: nil, action: nil, glyph: "rotate-cw")
+        iconSize = 16
         target = self
         action = #selector(clicked)
         setAccessibilityLabel("收听进度同步")
@@ -30,13 +29,10 @@ final class SyncButton: NSButton {
     }
 
     func useCompactIcon(_ compact: Bool) {
-        if compact {
-            image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "收听进度同步")
-            imagePosition = .imageOnly
-        } else {
-            image = nil
-            imagePosition = .noImage
-        }
+        imagePosition = compact ? .imageOnly : .noImage
+        inset = compact ? 0 : 10
+        kind = compact ? .plain : .soft
+        invalidateIntrinsicContentSize()
     }
 
     func monitor() {
@@ -56,6 +52,8 @@ final class SyncButton: NSButton {
     private func display(_ info: ProgressSnapshot) {
         snapshot = info
         toolTip = info.text
+        iconInk = info.state == 2 || info.state == 3 ? .systemOrange : nil
+        setAccessibilityLabel("收听进度同步，" + info.text)
         switch info.state {
         case 1: title = "同步中…"
         case 2: title = "进度暂存 · 重试"

@@ -26,6 +26,7 @@ pub enum HomeGroup {
 #[derive(Clone)]
 pub struct Book {
     pub home_group: HomeGroup,
+    pub duration_ms: Option<u64>,
     pub id: Uuid,
     pub title: String,
     pub subtitle: String,
@@ -136,6 +137,7 @@ impl From<Item> for Book {
         }
         Self {
             home_group: HomeGroup::Other,
+            duration_ms: item.duration_ms,
             id: item.item_id,
             title: item.title,
             subtitle: parts.join(" · "),
@@ -165,6 +167,7 @@ impl From<Recent> for Book {
     fn from(item: Recent) -> Self {
         Self {
             home_group: HomeGroup::Other,
+            duration_ms: item.preview.as_ref().and_then(|p| p.duration_ms),
             id: item.item_id,
             title: item.title,
             subtitle: progress(
@@ -543,6 +546,7 @@ impl Session {
                 }
                 items.push(Book {
                     home_group: group,
+                    duration_ms: entry.duration_ms,
                     id: entry.item_id,
                     title: entry.title,
                     subtitle,

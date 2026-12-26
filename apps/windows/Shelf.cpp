@@ -201,10 +201,19 @@ void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {
 
 void MainWindow::openBook(std::string const& item, bool autoplay) {
     if (busy_ || demo_ || item.empty()) return;
+    if (autoplay && activePlayer() && playing_.key.starts_with(item + "/")) {
+        audio(Action::Control, audio_.state == 3 ? 2 : 1);
+        return;
+    }
     busy_=true;
     BrowserView().IsHitTestVisible(false);
-    Status().Text(L"正在读取专辑…");
     Request job;
+    if (autoplay) {
+        job.probe = offlineSmoke_ || siteSmoke_;
+        job.query = winrt::to_string(Status().Text());
+        SearchBox().IsEnabled(false);
+    }
+    Status().Text(autoplay ? L"正在准备播放…" : L"正在读取专辑…");
     job.action=Action::Detail;
     job.item=item;
     job.command=autoplay ? 2 : 0;
@@ -270,22 +279,22 @@ void MainWindow::sizeHome() {
     const auto width = BrowserView().ActualWidth() -
         (Sidebar().Visibility() == Visibility::Visible ? Sidebar().Width() : 0);
     const bool compact = height > 0 && height < 615;
-    const bool small = (height > 0 && height < 505) || (width > 0 && width < 575);
-    const auto hero = small ? 126.0 : compact ? 154.0 : 192.0;
+    const bool tight = (height > 0 && height < 505) || (width > 0 && width < 575);
+    const auto hero = tight ? 126.0 : compact ? 154.0 : 192.0;
     ContinuePanel().Height(hero);
     BayScene().Width((std::min)(hero * 2.69565, (std::max)(width * 0.63, 230.0)));
     BayScene().Stretch(Microsoft::UI::Xaml::Media::Stretch::UniformToFill);
-    ContinueCoverFrame().Width(small ? 67 : compact ? 92 : 114);
-    ContinueCoverFrame().Height(small ? 88 : compact ? 116 : 144);
-    FeatureBody().Margin(small ? Thickness{14,0,14,0} : Thickness{24,0,24,0});
-    FeatureBody().ColumnSpacing(small ? 13 : 22);
-    FeatureText().MaxWidth((std::clamp)(width * 0.46 - (small ? 51 : 84), 210.0, 435.0));
-    FeatureText().Spacing(small ? 3 : compact ? 4 : 6);
-    FeatureActions().Margin(small || compact ? Thickness{0,2,0,0} : Thickness{0,6,0,0});
-    FeatureLabel().Visibility(small ? Visibility::Collapsed : Visibility::Visible);
-    ContinueTitle().FontSize((std::min)(readingSize(small ? 19 : compact ? 22 : 26), small ? 21.0 : compact ? 24.0 : 31.0));
-    ContinueSubtitle().FontSize((std::min)(readingSize(13), compact || small ? 14.0 : 16.0));
-    HomeStack().Spacing(compact || small ? 6 : 12);
+    ContinueCoverFrame().Width(tight ? 67 : compact ? 92 : 114);
+    ContinueCoverFrame().Height(tight ? 88 : compact ? 116 : 144);
+    FeatureBody().Margin(tight ? Thickness{14,0,14,0} : Thickness{24,0,24,0});
+    FeatureBody().ColumnSpacing(tight ? 13 : 22);
+    FeatureText().MaxWidth((std::clamp)(width * 0.46 - (tight ? 51 : 84), 210.0, 435.0));
+    FeatureText().Spacing(tight ? 3 : compact ? 4 : 6);
+    FeatureActions().Margin(tight || compact ? Thickness{0,2,0,0} : Thickness{0,6,0,0});
+    FeatureLabel().Visibility(tight ? Visibility::Collapsed : Visibility::Visible);
+    ContinueTitle().FontSize((std::min)(readingSize(tight ? 19 : compact ? 22 : 26), tight ? 21.0 : compact ? 24.0 : 31.0));
+    ContinueSubtitle().FontSize((std::min)(readingSize(13), compact || tight ? 14.0 : 16.0));
+    HomeStack().Spacing(compact || tight ? 6 : 12);
 }
 
 void MainWindow::presentHome(Result const& data) {

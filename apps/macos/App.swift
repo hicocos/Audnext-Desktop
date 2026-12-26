@@ -64,6 +64,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var request: Task<Void, Never>?
     private var books: [Book] = []
     private var pageIndex: UInt32 = 0
+    private var hadNextPage = false
     private var demo = false
     private var offline = false
     private var transfers: Task<Void, Never>?
@@ -333,9 +334,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func updateTransport() {
         let show = player.active && panel?.follows != true
         if show { dock.render() }
-        dock.isHidden = !show
-        bottom.constant = show ? -90 : 0
-        if !browser.isHidden { sizeHome() }
+        if dock.isHidden == show {
+            dock.isHidden = !show
+            bottom.constant = show ? -90 : 0
+            if !browser.isHidden { sizeHome() }
+        }
         if mini.isVisible || mini.isMiniaturized {
             if player.active { small.render() }
             else { showMain() }
@@ -537,6 +540,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let scroll = shelfScroll
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
         table.style = .plain
         table.backgroundColor = Palette.paper
         scroll.drawsBackground = false
@@ -568,6 +572,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         wall.backgroundColors = [Palette.paper]
         coverScroll.hasVerticalScroller = true
         coverScroll.autohidesScrollers = true
+        coverScroll.scrollerStyle = .overlay
         coverScroll.wantsLayer = true
         coverScroll.layer?.cornerRadius = 12
         coverScroll.layer?.masksToBounds = true
@@ -674,6 +679,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         clip.drawsBackground = false
         clip.hasVerticalScroller = true
         clip.autohidesScrollers = true
+        clip.scrollerStyle = .overlay
         let doc = TopAlignedList()
         doc.translatesAutoresizingMaskIntoConstraints = false
         clip.documentView = doc
@@ -841,8 +847,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     @objc private func openLists() { libraryTools.show(window, action: "lists") }
     @objc private func openTracks() { libraryTools.show(window, action: "tracks") }
     @objc private func playFeatured() {
-        guard !transitioning, let item = featured else { return }
-        loadAlbum(item.id, autoplay: true)
+        guard !transitioning, let item = featured, item.quickPlay else { return }
+        playOnShelf(item.id)
     }
     @objc private func showFeaturedDetails() {
         guard !transitioning, let item = featured else { return }
@@ -1408,7 +1414,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let row = selectedBook
         guard !demo, !transitioning, !browser.isHidden, retry.isEnabled, panel == nil,
               peopleMode == 0, books.indices.contains(row), books[row].quickPlay else { return }
-        loadAlbum(books[row].id, autoplay: true)
+        playOnShelf(books[row].id)
     }
 
     @objc private func openAlbum() {
@@ -1421,7 +1427,52 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
-    private func loadAlbum(_ id: String?, autoplay: Bool = false) {
+    private func playOnShelf(_ id: String) {
+        guard !demo, !transitioning, !browser.isHidden, panel == nil, retry.isEnabled,
+              window.attachedSheet == nil, !id.isEmpty else { return }
+        if player.isPlayingBook(id) {
+            player.toggle()
+            return
+        }
+        let prior = status.stringValue
+        request?.cancel()
+        transfers?.cancel()
+        transitioning = true
+        status.stringValue = "正在准备播放…"
+        let inputs: [NSControl] = [search, sections, retry, favorite, details, playSelected,
+                                   back, forward, exitButton, table, localStatus, localOrder]
+        for v in inputs { v.isEnabled = false }
+        request = Task {
+            defer {
+                if !Task.isCancelled {
+                    transitioning = false
+                    for v in inputs { v.isEnabled = true }
+                    back.isEnabled = pageIndex > 0
+                    forward.isEnabled = hadNextPage
+                    updateSelection()
+                }
+            }
+            do {
+                let (book,state) = try await shelf.startOnShelf(id, probe: verifySite || verifyOffline)
+                try Task.checkCancellation()
+                player.followShelf(book, current: state)
+                status.stringValue = prior
+            } catch {
+                guard !Task.isCancelled else { return }
+                if (error as? ShelfError)?.signedOut == true {
+                    showLogin((error as? ShelfError)?.message ?? "请重新登录")
+                    return
+                }
+                status.stringValue = (error as? ShelfError)?.message ?? "无法播放这本书"
+                status.toolTip = status.stringValue
+            }
+            if !verifySite && !verifyOffline {
+                monitorDownloads(currentSection == 3, query: search.stringValue, index: pageIndex)
+            }
+        }
+    }
+
+    private func loadAlbum(_ id: String?) {
         request?.cancel()
         transitioning = true
         transfers?.cancel()
@@ -1455,7 +1506,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if verifySite { returnToShelf(nil) } else { NSApp.terminate(nil) }
                     return
                 }
-                if autoplay { view.resumeFromHome() }
                 if verifyDownload { view.checkDownload() }
                 if verifySite || verifyOffline { view.checkPlayer() }
             } catch {
@@ -1638,6 +1688,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
                 }
                 back.isEnabled = pageIndex > 0
+                hadNextPage = page.hasNext
                 forward.isEnabled = page.hasNext
                 back.isHidden = pageIndex == 0 && !page.hasNext && section != 3
                 forward.isHidden = back.isHidden
@@ -1759,6 +1810,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                             load(index, preserve: true)
                             return
                         }
+                        hadNextPage = page.hasNext
                         forward.isEnabled = page.hasNext
                         for row in books.indices {
                             let book = page.books[row]

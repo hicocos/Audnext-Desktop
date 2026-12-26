@@ -265,10 +265,15 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
     }
     if (job.action == Action::Detail || job.action == Action::Reopen) {
         std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{
-            job.action == Action::Reopen ? aud_reader_reopen(reader) : aud_reader_album(reader, job.item.c_str()), aud_album_free};
+            job.action == Action::Reopen ? aud_reader_reopen(reader) :
+            job.command == 2 ? aud_reader_play_shelf(reader, job.item.c_str(), job.probe) :
+            aud_reader_album(reader, job.item.c_str()), aud_album_free};
         if (!a) { fail(); return result; }
         copyAlbum(result, reader, a.get());
-        if (job.command == 1) result.audio = aud_reader_status(reader);
+        if (job.command == 1 || job.command == 2) {
+            result.audio = aud_reader_status(reader);
+            if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
+        }
         return result;
     }
     if (job.action == Action::Chapter && !aud_reader_chapter(reader, job.at, job.probe)) {
