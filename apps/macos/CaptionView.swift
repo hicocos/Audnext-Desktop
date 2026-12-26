@@ -54,6 +54,13 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
     private var changedByClock = false
     private var revision: UInt64 = 0
     var onExit: () -> Void = {}
+    var onDocument: () -> Void = {}
+    private(set) var presented = false
+    var transcript: Transcript? { loading ? nil : file }
+    func showEditor(_ visible: Bool) {
+        isHidden = !visible || !presented
+        if visible { update(position) }
+    }
 
     private func button(_ title: String, _ action: Selector) -> NSButton {
         NSButton(title: title, target: self, action: action)
@@ -149,14 +156,16 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         bounds.fill()
     }
 
-    func start(_ at: Int64) {
-        isHidden = false
+    func start(_ at: Int64, editor: Bool = true) {
+        presented = true
+        isHidden = !editor
         position = at
         search.stringValue = ""
         following = true
         load(0,-1)
     }
     func end() {
+        presented = false
         revision &+= 1
         task?.cancel()
         task = nil
@@ -190,7 +199,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
     }
 
     private func load(_ op: Int32, _ arg: Int64 = 0, url: URL? = nil, fixture: Data? = nil) {
-        guard !loading, !isHidden else { return }
+        guard !loading, presented else { return }
         let key = op == 0 ? album.key : file?.token ?? ""
         revision &+= 1
         let serial = revision
@@ -215,11 +224,13 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
                 notice.toolTip = notice.stringValue
                 if op != 4 { search.stringValue = ""; following = true }
                 rebuild()
+                onDocument()
             } catch {
                 guard let self, revision == serial, !Task.isCancelled else { return }
                 loading = false
                 notice.textColor = .systemRed
                 notice.stringValue = (error as? ShelfError)?.message ?? "无法读取文件，请重新选择"
+                onDocument()
                 updateControls()
                 if (error as? ShelfError)?.signedOut == true { player.failure(error) }
             }
@@ -316,13 +327,14 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
 
     func update(_ at: Int64, detectTrack: Bool = false) {
         position = at
-        guard !isHidden, !loading, let file else { return }
+        guard presented, !loading, let file else { return }
         if detectTrack, file.track != 0, at < file.origin || at >= file.limit {
             search.stringValue = ""
             following = true
             load(0,1)
             return
         }
+        guard !isHidden else { return }
         let next = file.line(at).flatMap { line -> Int? in
             if matches.count == file.lines.count { return line }
             return matches.firstIndex(of: line)
@@ -377,6 +389,5 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         for _ in 0..<120 where loading { try? await Task.sleep(nanoseconds: 20_000_000) }
         guard file?.preview == false, matches.count == 4 else { exit(111) }
         await withCheckedContinuation { done in snapshot(window,"captions") { done.resume() } }
-        closeReader()
     }
 }

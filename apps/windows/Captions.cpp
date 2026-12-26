@@ -205,6 +205,7 @@ void MainWindow::openCaptions() {
 }
 
 void MainWindow::closeCaptions() {
+    if (room_) hideRoom();
     arrangingCues_=true;
     CaptionPanel().Visibility(Visibility::Collapsed);
     AlbumHeader().Opacity(1);
@@ -226,7 +227,7 @@ void MainWindow::closeCaptions() {
 
 void MainWindow::loadCaptions(int op, int64_t value, std::wstring path) {
     if (loadingCues_ || busy_ || !follows_ || !activePlayer() ||
-        CaptionPanel().Visibility()!=Visibility::Visible || (op && !captions_)) return;
+        (!room_ && CaptionPanel().Visibility()!=Visibility::Visible) || (op && !captions_)) return;
     Request job;
     job.action=Action::Captions;
     job.item=op ? captions_->token : album_.key;
@@ -255,10 +256,11 @@ void MainWindow::loadCaptions(int op, int64_t value, std::wstring path) {
 void MainWindow::displayCaptions(Request const& job, Result const& result) {
     loadingCues_=false;
     if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
-    if (CaptionPanel().Visibility()!=Visibility::Visible) return;
+    if (!room_ && CaptionPanel().Visibility()!=Visibility::Visible) return;
     if (!result.captions) {
         if (offlineSmoke_) ExitProcess(107);
         CaptionNote().Text(winrt::to_hstring(result.error));
+        if (room_) renderRoom(true);
         captionControls();
         return;
     }
@@ -280,6 +282,11 @@ void MainWindow::displayCaptions(Request const& job, Result const& result) {
         followingCues_=true;
     }
     arrangingCues_=false;
+    if (room_) {
+        roomManual_=-1;
+        renderRoom(true);
+        return;
+    }
     filterCaptions();
     if (offlineSmoke_ && captionTest_==1 && job.command==0) {
         ++captionTest_;
@@ -416,11 +423,12 @@ void MainWindow::showCaptionPage(size_t group) {
 }
 
 void MainWindow::highlightCue(int64_t at,bool detectTrack) {
-    if (!captions_ || loadingCues_ || CaptionPanel().Visibility()!=Visibility::Visible) return;
+    if (!captions_ || loadingCues_ || (!room_ && CaptionPanel().Visibility()!=Visibility::Visible)) return;
     if (captions_->track && detectTrack && (at<captions_->origin || at>=captions_->limit)) {
         loadCaptions(0,1);
         return;
     }
+    if (room_) return;
     auto const& lines=captions_->lines;
     auto it=std::upper_bound(lines.begin(),lines.end(),at,[](int64_t pos,Cue const& c){return pos<c.start;});
     int64_t active=it!=lines.begin() && at<(it-1)->end ? (it-lines.begin())-1 : -1;

@@ -447,16 +447,27 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
+            <Border x:Name="RoomField" Grid.RowSpan="3" Margin="-27,-14,-27,-16" Background="#102632" Visibility="Collapsed" IsHitTestVisible="False">
+                <Image x:Name="RoomImage" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
+            </Border>
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Button x:Name="BackToShelf" Style="{StaticResource Quiet}" ToolTipService.ToolTip="返回书架，收听不间断">
-                    <StackPanel Orientation="Horizontal" Spacing="9">
-                        <BitmapIcon UriSource="ms-appx:///Controls/arrow-left.png" Width="17" Height="17"/>
-                        <TextBlock Text="返回书架"/>
-                    </StackPanel>
-                </Button>
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Button x:Name="BackToShelf" Style="{StaticResource Quiet}" ToolTipService.ToolTip="返回书架，收听不间断">
+                        <StackPanel Orientation="Horizontal" Spacing="9">
+                            <BitmapIcon UriSource="ms-appx:///Controls/arrow-left.png" Width="17" Height="17"/>
+                            <TextBlock Text="返回书架"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FocusButton" Style="{StaticResource SoftAction}" ToolTipService.ToolTip="专注收听 (Ctrl+I)">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <BitmapIcon UriSource="ms-appx:///Controls/headphones.png" Width="17" Height="17"/>
+                            <TextBlock x:Name="FocusTitle" Text="专注收听"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
                 <Button x:Name="SharedPoint" Grid.Column="1" Style="{StaticResource SoftAction}" Visibility="Collapsed"
                         ToolTipService.ToolTip="跳到分享位置，暂停时保持暂停"/>
                 <StackPanel x:Name="AlbumTools" Grid.Column="2" Orientation="Horizontal" Spacing="6">
@@ -763,6 +774,44 @@
                         <Button x:Name="ResetCues" Content="归零"/>
                     </StackPanel>
                 </ScrollViewer>
+            </Grid>
+            <Grid x:Name="RoomBody" Visibility="Collapsed" Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="42*"/><ColumnDefinition Width="58*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="RoomBook" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
+                    <Border x:Name="RoomFrame" Width="260" Height="325" CornerRadius="16" HorizontalAlignment="Left"
+                            BorderBrush="#35FFFFFF" BorderThickness="1" Background="#26FFFFFF" Margin="0,0,0,9">
+                        <Grid>
+                            <BitmapIcon x:Name="RoomFallback" UriSource="ms-appx:///Controls/book-open.png" Width="38" Height="38" Opacity="0.5"/>
+                            <Image x:Name="RoomCover" AutomationProperties.Name="专辑封面" Stretch="UniformToFill"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="RoomTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="RoomCredits" FontSize="14" TextTrimming="CharacterEllipsis" Opacity="0.74"/>
+                </StackPanel>
+                <Grid x:Name="RoomContext" Grid.Column="1" Margin="0,0,25,0" MaxHeight="552" RowSpacing="6" Background="Transparent">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Button x:Name="RoomHeading" Style="{StaticResource Quiet}" ToolTipService.ToolTip="返回当前播放位置">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="17" Height="17" Foreground="#97EBD7"/>
+                            <TextBlock x:Name="RoomLabel" Text="专注收听"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel x:Name="RoomLines" Grid.Row="1" VerticalAlignment="Center" Spacing="2"/>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="RoomSource" Content="看章节" Style="{StaticResource SoftAction}" CornerRadius="18" Visibility="Collapsed"/>
+                        <Button x:Name="RoomEdit" Style="{StaticResource Quiet}">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <BitmapIcon UriSource="ms-appx:///Controls/book-open.png" Width="16" Height="16"/>
+                                <TextBlock x:Name="RoomEditLabel" Text="管理字幕"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RoomLocate" Content="回到当前" Style="{StaticResource SoftAction}" CornerRadius="18" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Grid>
             </Grid>
             <Grid Grid.Row="2" RowSpacing="6">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

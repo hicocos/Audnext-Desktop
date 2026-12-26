@@ -35,12 +35,12 @@ void MainWindow::setupShortcuts() {
     Root().KeyboardAccelerators().Append(mark);
     AddInstant().Click([this](auto&&,auto&&) { addInstant(); });
     NowMark().Click([this](auto&&,auto&&) { addInstant(); });
-    for (Key key : {Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::V,Key::R,Key::M,
+    for (Key key : {Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,
                     Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
         binding.Key(key);
-        auto simple = key==Key::F || key==Key::K || key==Key::J || key==Key::L || key==Key::B || key==Key::P;
-        if (key!=Key::F1) binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
+        auto simple = key==Key::F || key==Key::K || key==Key::J || key==Key::L || key==Key::B || key==Key::P || key==Key::I;
+        if (key!=Key::F1 && key!=Key::Escape) binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
         binding.Invoked([weak=get_weak(), key](auto&&,auto&& args){
             if (auto self = weak.get(); self && self->shortcut(key)) args.Handled(true);
         });
@@ -70,8 +70,20 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     if (login) return false;
     const bool album = !compact_ && AlbumView().Visibility()==Visibility::Visible;
     switch (key) {
+    case Key::I:
+        if (!album) return false;
+        toggleRoom();
+        return true;
+    case Key::Escape:
+        if (!album) return false;
+        if (room_) exitRoom(roomEditor_);
+        else if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
+        else if (!ChapterQuery().Text().empty()) ChapterQuery().Text(L"");
+        else leaveAlbum();
+        return true;
     case Key::F:
         if (compact_) return false;
+        if (room_) exitRoom(roomReading_ || roomEditor_);
         if (CaptionPanel().Visibility() == Visibility::Visible) { CaptionSearch().Focus(FocusState::Keyboard); CaptionSearch().SelectAll(); }
         else if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
         else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
@@ -92,6 +104,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         return true;
     case Key::J:
         if (!album || !JumpTime().IsEnabled()) return false;
+        if (room_) exitRoom(false);
+        if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
         JumpOptions().ShowAt(JumpTime());
         return true;
     case Key::V:
@@ -115,7 +129,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::M: setCompact(!compact_); break;
     case Key::L:
         if (!album || !follows_) return false;
-        if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
+        if (room_) followRoom();
+        else if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
         else showChapter(highlighted_,true);
         break;
     case Key::R:

@@ -364,6 +364,7 @@ void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
         result.album.chapters.push_back({aud_album_chapter(album, i), aud_album_offset(album, i), aud_album_chapter_end(album,i)});
     }
     result.album.artwork = copyImage(aud_album_cover(album));
+    result.album.backdrop = copyImage(aud_album_backdrop(album));
     result.current = aud_reader_is_current(reader) != 0;
 }
 
@@ -607,6 +608,7 @@ void MainWindow::setupPlayback() {
     ForwardAudio().Click([this](auto&&, auto&&) { skipSeconds(1); });
     StopAudio().Click([this](auto&&, auto&&) { audio(Action::Control, 0); });
     setupChapters();
+    setupRoom();
 }
 
 void MainWindow::openAlbum() {
@@ -674,6 +676,8 @@ void MainWindow::sizeAlbum(double width, double height) {
     AlbumView().RowSpacing(tight ? 7 : 13);
     const double pad=narrow ? 18 : 27;
     AlbumView().Padding(Thickness{pad,tight ? 8.0 : 14.0,pad,tight ? 9.0 : 16.0});
+    RoomField().Margin(Thickness{-pad,tight ? -8.0 : -14.0,-pad,tight ? -9.0 : -16.0});
+    sizeRoom();
     AlbumTitle().FontSize((std::min)(readingSize(tight ? 20 : 23), 26.0));
     Summary().FontSize((std::min)(readingSize(13),16.0));
     Credits().FontSize((std::min)(readingSize(13),17.0));
@@ -786,7 +790,15 @@ void MainWindow::renderStatus(AudStatus status) {
     JumpTime().IsEnabled(allowed && album_.duration > 0);
     LocateChapter().IsEnabled(active);
     ReadAlong().IsEnabled(active);
-    if (!active && CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
+    FocusButton().IsEnabled(allowed || room_);
+    if (!active && (room_ || CaptionPanel().Visibility()==Visibility::Visible)) {
+        if (room_) {
+            // Keep the room open at the end of a book; invalidate the
+            // active track's subtitle view until the next play.
+            roomRequested_=roomEditor_=false;
+            captions_.reset();
+        } else closeCaptions();
+    }
     SeekBar().IsEnabled(allowed);
     auto start = download_.local ? L"本机播放" : download_.state == 4 ? L"在线播放" : L"播放";
     const bool paused = !active || status.state == 3;
@@ -817,6 +829,7 @@ void MainWindow::renderStatus(AudStatus status) {
     auto at = active && queue_.track && repeat_.upper>0 ?
         (std::min)(status.position,repeat_.upper-1) : status.position;
     if (active) highlightCue(at);
+    if (room_) renderRoom();
     auto found = std::upper_bound(album_.chapters.begin(), album_.chapters.end(), at,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
     int32_t row = static_cast<int32_t>(found - album_.chapters.begin()) - 1;

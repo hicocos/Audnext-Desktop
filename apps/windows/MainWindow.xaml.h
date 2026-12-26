@@ -44,7 +44,7 @@ private:
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
         std::string title, credits, summary, restriction, key;
-        std::vector<uint8_t> artwork;
+        std::vector<uint8_t> artwork, backdrop;
         int64_t duration{};
         uint32_t tint{};
         int64_t target{-1};
@@ -319,6 +319,23 @@ private:
     bool backgroundQuery_{};
     bool searchPending_{};
     static constexpr size_t chapterGroupSize = 100;
+    void setupRoom();
+    void toggleRoom();
+    void exitRoom(bool editor);
+    void hideRoom();
+    void sizeRoom();
+    void renderRoom(bool force=false);
+    void hearLine(size_t row);
+    void followRoom();
+    bool room_{}, roomEditor_{}, roomText_{true}, roomRequested_{};
+    int roomManual_{-1}, roomAnchor_{}, roomCurrent_{-1}, roomCount_{}, wheel_{};
+    bool roomReading_{};
+    struct RoomLine {
+        Microsoft::UI::Xaml::Controls::Button button;
+        Microsoft::UI::Xaml::Controls::TextBlock text;
+        int64_t time{-1};
+    };
+    std::vector<RoomLine> roomLines_;
     void setupCaptions();
     static Result executeCaption(AudReader* reader, Request& job);
     void openCaptions();

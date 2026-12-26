@@ -1258,6 +1258,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         openCaptions();
     }
     else if (name == L"captions") {
+        toggleRoom();
+        if (!room_ || !roomReading_ || audio_.state!=3) ExitProcess(112);
+        snapshot(L"focus");
+    }
+    else if (name == L"focus") {
+        exitRoom(true);
+        if (room_ || CaptionPanel().Visibility()!=Visibility::Visible || audio_.state!=3) ExitProcess(113);
         closeCaptions();
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);

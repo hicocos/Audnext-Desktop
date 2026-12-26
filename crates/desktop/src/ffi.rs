@@ -436,6 +436,8 @@ struct Album {
     target: i64,
     key: CString,
     cover: Option<Image>,
+    tint: u32,
+    backdrop: Option<Image>,
 }
 
 fn text(s: &str) -> CString {
@@ -476,7 +478,14 @@ extern "C" fn aud_reader_is_current(client: Option<&Client>) -> i32 {
 }
 
 fn export_album((a, cover): (crate::album::Detail, Option<Vec<u8>>)) -> *mut Album {
+    let (tint, backdrop) = cover
+        .as_deref()
+        .and_then(crate::album::appearance)
+        .map(|(tint, field)| (tint, Some(Image(field))))
+        .unwrap_or((0x228d93, None));
     Box::into_raw(Box::new(Album {
+        tint,
+        backdrop,
         title: text(&a.title),
         credits: text(&a.credits),
         description: text(&a.description),
@@ -552,9 +561,12 @@ unsafe extern "C" fn aud_chapter_matches(
 
 #[unsafe(no_mangle)]
 extern "C" fn aud_album_tint(a: Option<&Album>) -> u32 {
-    a.and_then(|v| v.cover.as_ref())
-        .and_then(|i| crate::album::tint(&i.0))
-        .unwrap_or(0x228d93)
+    a.map_or(0x228d93, |v| v.tint)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_backdrop(a: Option<&Album>) -> *const Image {
+    a.and_then(|a| a.backdrop.as_ref())
+        .map_or(null(), std::ptr::from_ref)
 }
 #[unsafe(no_mangle)]
 extern "C" fn aud_album_cover(a: Option<&Album>) -> *const Image {

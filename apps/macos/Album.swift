@@ -49,6 +49,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var selected = -1
     private var closing = false
     private let backdrop = AlbumBackdrop()
+    private lazy var focusButton = DeskButton(title: "专注收听", target: self, action: #selector(toggleFocus), kind: .soft, glyph: "headphones")
+    private lazy var room = ListeningRoom(album,artwork: artwork.image)
+    private lazy var roomArt = album.backdrop.flatMap { NSImage(data: $0) }
+    private var returnToEditor = false
+    private var focusing: Bool { !room.isHidden }
+    override var acceptsFirstResponder: Bool { true }
     private let scroll = NSScrollView()
     private let emptyDirectory = NSTextField(labelWithString: "")
     private let divider = PaintedView(Palette.rule)
@@ -57,8 +63,17 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var narrowLayout: Bool?
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        Palette.paper.setFill()
-        bounds.fill()
+        if focusing {
+            Palette.color(0x102632).setFill()
+            bounds.fill()
+            if !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+                roomArt?.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1,
+                              respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            }
+        } else {
+            Palette.paper.setFill()
+            bounds.fill()
+        }
     }
     private let bookName = NSTextField(labelWithString: "")
     private let bookCredits = NSTextField(labelWithString: "")
@@ -132,8 +147,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             b.frame = NSRect(x: right, y: headerY, width: width, height: 34)
             right -= narrow ? 3 : 6
         }
+        let focusWidth: CGFloat = narrow && !shared.isHidden ? 34 : 116
+        focusButton.iconOnly = focusWidth == 34
+        focusButton.frame = NSRect(x: pad+109, y: headerY, width: focusWidth, height: 34)
         if !shared.isHidden {
-            shared.frame = NSRect(x: pad+111, y: headerY, width: max(0,min(197,right-pad-115)), height: 34)
+            let start = focusButton.frame.maxX + 8
+            shared.frame = NSRect(x: start, y: headerY, width: max(0,min(197,right-start-6)), height: 34)
         }
         backdrop.frame = NSRect(x: pad, y: top, width: side, height: room)
         layoutBookInfo(side, room)
@@ -153,6 +172,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         divider.frame = NSRect(x: start, y: scroll.frame.minY-3, width: space, height: 1)
         emptyDirectory.frame = NSRect(x: start, y: scroll.frame.midY-10, width: space, height: 24)
         captions.frame = NSRect(x: pad, y: top, width: w-2*pad, height: room)
+        room.frame = captions.frame
         layoutPlayback(w, h, pad, footer)
     }
 
@@ -256,6 +276,20 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         readButton.iconSize = 16
         readButton.toolTip = "导入本机字幕并跟随播放"
         captions.onExit = { [weak self] in self?.setCaptionMode(false) }
+        captions.onDocument = { [weak self] in self?.refreshRoom(force: true) }
+        focusButton.toolTip = "专注收听 (⌘I)"
+        focusButton.inset = 10
+        room.manage = { [weak self] in self?.leaveFocus(editor: true) }
+        room.hear = { [weak self] at, text in
+            guard let self, self.focusing, !self.closing, self.canPlay else { return }
+            if text {
+                guard follows && controller.active, captions.transcript?.preview == false else { return }
+                controller.command(6,at: at)
+            } else {
+                directory.choose()
+                command(-2,at: at)
+            }
+        }
         directory.jump.target = self
         directory.jump.action = #selector(jumpTime)
         directory.locate.isEnabled = false
@@ -354,9 +388,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         emptyDirectory.alignment = .center
         emptyDirectory.textColor = Palette.secondary
         updateEmptyDirectory()
-        for v: NSView in [back, shared, more, effects, marks, love, skip, timer, syncButton, backdrop,
+        for v: NSView in [back, focusButton, shared, more, effects, marks, love, skip, timer, syncButton, backdrop,
                           heading, directory.tools, readButton, divider, scroll, emptyDirectory,
-                          queue, pick, actionsButton, captions, slider, status, elapsed,
+                          queue, pick, actionsButton, captions, room, slider, status, elapsed,
                           previousChapter, rewind, play, advance, nextChapter, speed, level, segment, instant, stop, mini] {
             addSubview(v)
         }
@@ -501,7 +535,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         refreshSelection()
         directory.jump.isEnabled = allowed && album.duration > 0
         readButton.isEnabled = active
-        if !active && !captions.isHidden { clearCaptions() }
+        focusButton.isEnabled = allowed || focusing
+        if !active && captions.presented {
+            captions.end()
+            returnToEditor = false
+            if !focusing { setCaptionMode(false) }
+        }
         let start = download.local ? "本机播放" : (download.state == 4 ? "在线播放" : "播放")
         play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : start))
         play.glyph = active && state != 3 ? "pause-fill" : "play-fill"
@@ -520,7 +559,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
         let anchor = active && controller.queue.track != 0 && controller.segment.upper > 0 ?
             min(current, controller.segment.upper-1) : current
-        if active && !captions.isHidden { captions.update(anchor,detectTrack:true) }
+        if active && focusing && !captions.presented { captions.start(anchor,editor: false) }
+        if active && captions.presented { captions.update(anchor,detectTrack:true) }
+        if focusing { refreshRoom() }
         let row = album.chapters.lastIndex(where: { $0.offset <= anchor }) ?? -1
         renderTime(chapter: row)
         let sound = active ? row : -1
@@ -535,7 +576,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         previousChapter.isEnabled = active
         let order = controller.queue
-        queue.isHidden = !active || order.total == 0 || !captions.isHidden
+        queue.isHidden = !active || order.total == 0 || !captions.isHidden || focusing
         if oldHidden != [mini.isHidden,love.isHidden,queue.isHidden] { needsLayout = true }
         if !queue.isHidden { queue.title = "队列 \(order.number)/\(order.total)" }
         let tracks = active && order.track != 0
@@ -579,6 +620,53 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.toolTip = status.stringValue + (active ? String(format: "  ·  已解码约 %.1f 秒的音频", Double(controller.delivery.buffered_ms) / 1000) : "")
     }
 
+    override func cancelOperation(_ sender: Any?) {
+        if focusing { leaveFocus(editor: returnToEditor) }
+        else if captions.presented { clearCaptions() }
+        else { closePanel() }
+    }
+
+    private func refreshRoom(force: Bool = false) {
+        guard focusing else { return }
+        let anchor = controller.queue.track != 0 && controller.segment.upper > 0 && follows ?
+            min(current,controller.segment.upper-1) : current
+        room.update(at: anchor, transcript: captions.transcript, active: follows && controller.active, force: force)
+    }
+
+    @objc private func toggleFocus() {
+        guard !closing else { return }
+        if focusing { leaveFocus(editor: returnToEditor); return }
+        guard canPlay else { return }
+        returnToEditor = captions.presented
+        if returnToEditor { captions.showEditor(false) }
+        else if follows && controller.active { captions.start(current,editor: false) }
+        setCaptionMode(true)
+        appearance = NSAppearance(named: .darkAqua)
+        focusButton.title = "退出专注"
+        focusButton.selected = true
+        focusButton.toolTip = "退出专注 (Esc)"
+        room.isHidden = false
+        refreshRoom(force: true)
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+        needsLayout = true
+    }
+
+    private func leaveFocus(editor: Bool) {
+        room.end()
+        appearance = nil
+        focusButton.title = "专注收听"
+        focusButton.selected = false
+        focusButton.toolTip = "专注收听 (⌘I)"
+        if editor && captions.presented { captions.showEditor(true) }
+        else { captions.end() }
+        setCaptionMode(captions.presented)
+        returnToEditor = false
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+        needsLayout = true
+    }
+
     private func setCaptionMode(_ visible: Bool) {
         pick.isHidden = visible
         actionsButton.isHidden = visible
@@ -599,6 +687,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
     func clearCaptions() { captions.end(); setCaptionMode(false) }
     func shortcut(_ action: String) {
+        if action == "focus" { toggleFocus(); return }
+        if action == "back" { cancelOperation(nil); return }
+        if focusing && action == "locate" { room.follow(); return }
+        if focusing && action == "find" { leaveFocus(editor: room.showsText || returnToEditor) }
         if !captions.isHidden {
             if action == "find" { captions.find(); return }
             if action == "locate" { clearCaptions() }
@@ -727,6 +819,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     func cancelTasks() {
         captions.end()
+        room.end()
         skip.reset()
         timer.dismiss()
         speed.dismiss()
@@ -780,6 +873,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                     } catch { exit(98) }
                     readAlong()
                     await captions.preview()
+                    toggleFocus()
+                    guard focusing, room.showsText, controller.status.state == 3 else { exit(112) }
+                    await withCheckedContinuation { done in snapshot(window,"focus") { done.resume() } }
+                    cancelOperation(nil)
+                    guard !focusing, !captions.isHidden, controller.status.state == 3 else { exit(113) }
+                    clearCaptions()
                     await speed.preview()
                     await level.preview()
                     await segment.preview()

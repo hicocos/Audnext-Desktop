@@ -250,7 +250,7 @@ pub(crate) fn png(bytes: Vec<u8>, size: u32) -> Result<Vec<u8>> {
 
 /// Sample only the sanitized, bounded PNG. Favor saturated midtones over
 /// paper, dark borders and transparent areas when tinting the native player.
-pub(crate) fn tint(bytes: &[u8]) -> Option<u32> {
+pub(crate) fn appearance(bytes: &[u8]) -> Option<(u32, Vec<u8>)> {
     let mut reader = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(480);
@@ -275,13 +275,71 @@ pub(crate) fn tint(bytes: &[u8]) -> Option<u32> {
         }
     }
     let [n, r, g, b] = bins.into_iter().max_by_key(|v| v[0])?;
-    (n > 0).then(|| (((r / n) << 16) | ((g / n) << 8) | (b / n)) as u32)
+    let color = if n > 0 {
+        [r, g, b].map(|v| (v / n) as u8)
+    } else {
+        [0x22, 0x8d, 0x93]
+    };
+    let tint = u32::from_be_bytes([0, color[0], color[1], color[2]]);
+    Some((tint, backdrop(&frame, color)?))
+}
+
+/// Diffuse a tiny thumbnail for the listening room. Keep text areas dark
+/// even on a white cover. Nothing here is cached or sent over the network.
+fn backdrop(frame: &image::RgbaImage, color: [u8; 3]) -> Option<Vec<u8>> {
+    use image::imageops;
+    let (width, height) = (64, 42);
+    let miniature = imageops::thumbnail(frame, width, height);
+    let diffuse = imageops::blur(&miniature, 6.2);
+    let field = image::RgbImage::from_fn(width, height, |x, y| {
+        let [r, g, b, a] = diffuse.get_pixel(x, y).0;
+        let sample = [r, g, b].map(f32::from);
+        let luma = sample[0] * 0.25 + sample[1] * 0.65 + sample[2] * 0.10;
+        let contrast = (105.0 / luma.max(1.0)).min(1.0) * f32::from(a) / 255.0;
+        let u = x as f32 / width as f32;
+        let v = y as f32 / height as f32;
+        let glow = (1.0 - (u - 0.26).powi(2) * 1.3 - (v - 0.35).powi(2) * 1.9).max(0.0);
+        let depth = 1.0 - (v * v * 0.61);
+        image::Rgb(std::array::from_fn(|i| {
+            let channel = (sample[i] * 1.35 - luma * 0.35).max(0.0);
+            let base = [10.0, 17.0, 25.0][i];
+            let wash = f32::from(color[i]) * (0.085 + 0.18 * glow);
+            (base + (channel * contrast * 0.38 + wash) * depth) as u8
+        }))
+    });
+    let mut out = Cursor::new(Vec::new());
+    field.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use audnext_site::media::{Chapter, Track};
+
+    #[test]
+    fn cover_appearance_is_bounded_and_handles_plain_or_malformed_covers() {
+        for (rgba, tint) in [
+            ([255, 255, 255, 255], 0x228d93),
+            ([8, 120, 107, 255], 0x08786b),
+            ([230, 55, 90, 0], 0x228d93),
+        ] {
+            let mut data = Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(11, 9, image::Rgba(rgba))
+                .write_to(&mut data, image::ImageFormat::Png)
+                .unwrap();
+            let (actual, field) = appearance(data.get_ref()).unwrap();
+            assert_eq!(actual, tint);
+            let pixels = image::load_from_memory(&field).unwrap().to_rgb8();
+            assert_eq!(pixels.dimensions(), (64, 42));
+            assert!(
+                pixels
+                    .pixels()
+                    .all(|p| p[0] < 120 && p[1] < 120 && p[2] < 120)
+            );
+        }
+        assert!(appearance(&[0; 32]).is_none());
+    }
 
     fn book() -> Album {
         let version = Uuid::from_u128(1);

@@ -159,6 +159,8 @@ int64_t aud_album_chapter_end(const AudAlbum *album, uint32_t index);
 int32_t aud_chapter_matches(uint32_t number, const char *label, const char *query);
 uint32_t aud_album_tint(const AudAlbum *album); // packed 0xRRGGBB, read on the background queue
 const AudImage *aud_album_cover(const AudAlbum *album);
+// Small blurred cover, borrowed until aud_album_free. NULL if no readable cover.
+const AudImage *aud_album_backdrop(const AudAlbum *album);
 void aud_album_free(AudAlbum *album);
 AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);
 // Native UI: nonblocking, page-scoped alternative. First-row warming is a
