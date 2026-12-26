@@ -8,7 +8,7 @@ final class CoverGrid: NSCollectionView {
     func prepare() {
         let flow = NSCollectionViewFlowLayout()
         flow.scrollDirection = .vertical
-        flow.itemSize = NSSize(width: 138, height: 222)
+        flow.itemSize = ReadingStyle.tile
         flow.minimumInteritemSpacing = 6
         flow.minimumLineSpacing = 9
         flow.sectionInset = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -23,6 +23,12 @@ final class CoverGrid: NSCollectionView {
         addGestureRecognizer(click)
         setAccessibilityLabel("封面网格")
     }
+    func changeDensity() {
+        guard let flow = collectionViewLayout as? NSCollectionViewFlowLayout else { return }
+        flow.itemSize = ReadingStyle.tile
+        flow.invalidateLayout()
+    }
+
     @objc private func openBook(_ recognizer: NSClickGestureRecognizer) {
         guard let path = indexPathForItem(at: recognizer.location(in: self)) else { return }
         open(path.item)
@@ -64,6 +70,8 @@ final class CoverTile: NSCollectionViewItem {
     private let meter = DownloadMeter()
     override var isSelected: Bool { didSet { surface.marked = isSelected } }
 
+    private var plateHeight: NSLayoutConstraint!
+
     override func loadView() {
         view = surface
         plate.wantsLayer = true
@@ -99,11 +107,12 @@ final class CoverTile: NSCollectionViewItem {
             child.translatesAutoresizingMaskIntoConstraints = false
             surface.addSubview(child)
         }
+        plateHeight = plate.heightAnchor.constraint(equalToConstant: ReadingStyle.height)
         NSLayoutConstraint.activate([
             plate.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7),
             plate.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8),
-            plate.widthAnchor.constraint(equalToConstant: 124),
-            plate.heightAnchor.constraint(equalToConstant: 152),
+            plate.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7),
+            plateHeight,
             picture.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
             picture.trailingAnchor.constraint(equalTo: plate.trailingAnchor),
             picture.topAnchor.constraint(equalTo: plate.topAnchor),
@@ -132,6 +141,11 @@ final class CoverTile: NSCollectionViewItem {
 
     func display(_ book: Book, cover: NSImage?) {
         _ = view
+        plateHeight.constant = ReadingStyle.height
+        printTitle.preferredMaxLayoutWidth = ReadingStyle.width - 31
+        printTitle.font = .systemFont(ofSize: ReadingStyle.width < 124 ? 15 : 18, weight: .medium)
+        name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
+        subtitle.font = .systemFont(ofSize: ReadingStyle.text(12))
         let hash = book.id.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
         let palette = [0x1b6065, 0x524a7b, 0x30537c, 0x854b41, 0x355e55, 0x744763]
         let rgb = palette[Int(hash) % palette.count]

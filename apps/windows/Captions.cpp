@@ -164,6 +164,11 @@ void MainWindow::setupCaptions() {
         showCaptionPage(static_cast<size_t>(group));
     });
     CaptionSize().SelectionChanged([this](auto&&,auto&&) {
+        auto size=CaptionSize().SelectedIndex();
+        if (size>=0 && size<4 && static_cast<uint32_t>(size)!=style_.caption) {
+            style_.caption=static_cast<uint32_t>(size);
+            rememberDisplay(1,style_.caption);
+        }
         if (captions_) showCaptionPage(captionPage_);
     });
     CaptionLines().SelectionChanged([this](auto&&,auto&&) {

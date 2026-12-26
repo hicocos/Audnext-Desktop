@@ -38,7 +38,7 @@ MainWindow::MainWindow() {
         AlbumView().RowSpacing(compact ? 6 : 10);
         AlbumView().Padding(compact ? Microsoft::UI::Xaml::Thickness{20, 10, 20, 12} :
                                       Microsoft::UI::Xaml::Thickness{28, 18, 28, 18});
-        AlbumTitle().FontSize(compact ? 20 : 28);
+        AlbumTitle().FontSize((std::min)(readingSize(compact ? 20 : 28), compact ? 25.0 : 36.0));
     });
     auto command = std::wstring_view(GetCommandLineW());
     smoke_ = command.ends_with(L" --smoke");
@@ -109,7 +109,10 @@ MainWindow::MainWindow() {
                 if (!pending_) coversPending_.push_front(std::move(job));
                 continue;
             }
+            if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel))
+                result.style=aud_reader_display(reader.get());
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
+                job.action != Action::Display &&
                 job.action > Action::Offline) {
                 if (job.action != Action::Poll && job.action != Action::Volume) {
                     result.progress = aud_reader_progress(reader.get(), 1);
@@ -248,7 +251,7 @@ void MainWindow::enqueue(Request job) {
         std::lock_guard lock{mutex_};
         if (job.action == Action::Control || job.action == Action::Speed ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
-            job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions) {
+            job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions || job.action == Action::Display) {
             job.serial = serial_;
             if (job.action == Action::Volume && !transportPending_.empty() &&
                 transportPending_.back().action == Action::Volume) transportPending_.pop_back();
@@ -318,7 +321,7 @@ void MainWindow::openOffline() {
 
 void MainWindow::showLogin(hstring const& message) {
     downloadsEdited_ = false;
-    timeMode_ = 0;
+    applyStyle({0,100,124,0,1},false);
     closeLibrary();
     volumeTask_.Stop();
     rateTask_.Stop();
@@ -523,6 +526,10 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader);
     };
+    if (job.action == Action::Display) {
+        if (!aud_reader_remember_display(reader,job.command,job.index)) fail();
+        return result;
+    }
     if (job.action == Action::Captions) return executeCaption(reader, job);
     if (job.action == Action::Volume || job.action == Action::Repeat) {
         if (job.action == Action::Volume && !aud_reader_set_volume(reader,job.index,job.save)) fail();
@@ -637,6 +644,13 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (job.action == Action::Display) {
+        if (result.signedOut) showLogin(winrt::to_hstring(result.error));
+        else if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
+        return;
+    }
+    if (result.style.percent && !result.signedOut && !job.demo)
+        applyStyle(result.style,job.action==Action::Panel);
     if (offlineSmoke_ && job.action != Action::Thumbnail) {
         wchar_t directory[MAX_PATH]{};
         auto length = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
@@ -1073,7 +1087,9 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (LibraryBack().Visibility()!=Visibility::Visible) ExitProcess(94);
         requestPanel("panel.back");
     }
-    else if (name == L"transfers") { closeLibrary(); selectSection(AUD_CATALOG); }
+    else if (name == L"transfers") requestPanel("appearance");
+    else if (name == L"appearance") requestPanel("appearance.theme",{},{},2);
+    else if (name == L"night") requestPanel("appearance.reset");
     else if (name == L"shelf" || name == L"catalog") openAlbum();
     else if (name == L"skip") saveSkip();
     else if (name == L"timer") {

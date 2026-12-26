@@ -145,12 +145,13 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         line.ColumnDefinitions().Append(timeColumn);
         TextBlock name,time;
         auto prefix = sounding_ == original ? std::wstring(L"▶  ") : std::to_wstring(original+1)+L"   ";
+        name.FontSize(readingSize(15));
         name.Text(hstring(prefix)+winrt::to_hstring(chapter.name));
         name.TextTrimming(TextTrimming::CharacterEllipsis);
         chapterLabels_.push_back(name);
         time.Text(chapterTime(chapter.offset)+L"   ·   "+chapterTime(chapter.end-chapter.offset));
         time.Opacity(0.72);
-        time.FontSize(13);
+        time.FontSize(readingSize(13));
         time.Margin({12,0,0,0});
         Grid::SetColumn(time,1);
         line.Children().Append(name);

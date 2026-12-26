@@ -321,6 +321,25 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 requestPanel("transfers");
                 return;
             }
+            if (job.operation == "appearance.theme") {
+                requestPanel("appearance.font",{},{},120);
+                return;
+            }
+            if (job.operation == "appearance.font") {
+                requestPanel("appearance.cover",{},{},156);
+                return;
+            }
+            if (job.operation == "appearance.cover") {
+                if (style_.cover!=156 || style_.theme!=2 || style_.percent!=120) ExitProcess(97);
+                closeLibrary();
+                snapshot(L"night");
+                return;
+            }
+            if (job.operation == "appearance.reset") {
+                closeLibrary();
+                selectSection(AUD_CATALOG);
+                return;
+            }
             if (job.operation == "access.open") snapshot(L"access");
             else snapshot(winrt::to_hstring(job.operation).c_str());
         }

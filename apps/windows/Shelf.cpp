@@ -4,6 +4,39 @@
 namespace winrt::Audnext::implementation {
 using Microsoft::UI::Xaml::Visibility;
 
+void MainWindow::rememberDisplay(int32_t kind, uint32_t value) {
+    if (demo_ || LoginView().Visibility() == Visibility::Visible) return;
+    Request job;
+    job.action=Action::Display;
+    job.command=kind;
+    job.index=value;
+    enqueue(std::move(job));
+}
+
+void MainWindow::applyStyle(AudDisplay data, bool refresh) {
+    bool sizes = style_.percent != data.percent || style_.cover != data.cover;
+    if (style_.theme != data.theme) {
+        using Microsoft::UI::Xaml::ElementTheme;
+        Root().RequestedTheme(data.theme==1 ? ElementTheme::Light :
+                              data.theme==2 ? ElementTheme::Dark : ElementTheme::Default);
+    }
+    style_=data;
+    timeMode_=data.clock;
+    if (CaptionSize().SelectedIndex()!=static_cast<int32_t>(data.caption))
+        CaptionSize().SelectedIndex(static_cast<int32_t>(data.caption));
+    if (!sizes) return;
+    const bool compact=AlbumView().ActualHeight() > 0 && AlbumView().ActualHeight() < 600;
+    ContinueTitle().FontSize((std::min)(readingSize(22),30.0));
+    ContinueSubtitle().FontSize((std::min)(readingSize(13),17.0));
+    AlbumTitle().FontSize((std::min)(readingSize(compact ? 20 : 28), compact ? 25.0 : 36.0));
+    Summary().FontSize(readingSize(14));
+    Credits().FontSize((std::min)(readingSize(14),18.0));
+    if (!refresh) return;
+    if (BrowserView().Visibility()==Visibility::Visible && !rows_.empty()) addRows(selectedBook());
+    if (AlbumView().Visibility()==Visibility::Visible && !chapterMatches_.empty())
+        renderChapters(chapterPage_,chosenChapter());
+}
+
 void MainWindow::setupShelf() {
     BrowserView().SizeChanged([this](auto&&,auto&& args) {
         auto size=args.NewSize();

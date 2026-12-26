@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <cmath>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -106,6 +107,8 @@ int MainWindow::selectedBook() {
 
 void MainWindow::addRows(int selection) {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    const double coverWidth=static_cast<double>(style_.cover);
+    const double coverHeight=std::round(coverWidth*152.0/124.0);
     auto old = std::move(covers_);
     covers_.clear();
     subtitles_.clear();
@@ -124,10 +127,10 @@ void MainWindow::addRows(int selection) {
         Grid line;
         line.Padding({7,8,7,8});
         if (grid_) {
-            line.Width(138);
-            line.Height(222);
+            line.Width(coverWidth+14);
+            line.Height(coverHeight+30+readingSize(40));
             RowDefinition artRow, textRow;
-            artRow.Height({152,GridUnitType::Pixel});
+            artRow.Height({coverHeight,GridUnitType::Pixel});
             line.RowDefinitions().Append(artRow);
             line.RowDefinitions().Append(textRow);
             line.RowSpacing(7);
@@ -140,8 +143,8 @@ void MainWindow::addRows(int selection) {
         }
         if (!demo_) {
             Image cover;
-            cover.Width(grid_ ? 124 : 54);
-            cover.Height(grid_ ? 152 : 64);
+            cover.Width(grid_ ? coverWidth : 54);
+            cover.Height(grid_ ? coverHeight : 64);
             cover.Loaded([weak = get_weak(), i](auto&& sender, auto&&) {
                 if (auto window = weak.get(); window && i<window->covers_.size() && window->covers_[i]==sender)
                     window->loadCover(i, window->serial_);
@@ -163,7 +166,10 @@ void MainWindow::addRows(int selection) {
             cover.ImageOpened([placeholder=winrt::make_weak(blank)](auto&&,auto&&) {
                 if (auto view=placeholder.get()) view.Visibility(Visibility::Collapsed);
             });
-            if (!grid_ && i<old.size() && old[i].Source()) cover.Source(old[i].Source());
+            if (i<old.size() && old[i].Source() && (!grid_ || old[i].Width()>54)) {
+                cover.Source(old[i].Source());
+                blank.Visibility(Visibility::Collapsed);
+            }
             covers_.push_back(cover);
             placeholders_.push_back(blank);
             layers.Children().Append(blank);
@@ -178,10 +184,10 @@ void MainWindow::addRows(int selection) {
         TextBlock title, subtitle;
         title.Text(name);
         title.TextTrimming(TextTrimming::CharacterEllipsis);
-        title.FontSize(grid_ ? 15 : 16);
+        title.FontSize(readingSize(grid_ ? 15 : 16));
         subtitle.Text(info);
         subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
-        subtitle.FontSize(grid_ ? 12 : 13);
+        subtitle.FontSize(readingSize(grid_ ? 12 : 13));
         subtitle.Opacity(0.72);
         subtitles_.push_back(subtitle);
         text.Children().Append(title);
@@ -190,7 +196,7 @@ void MainWindow::addRows(int selection) {
             ProgressBar progress;
             progress.Maximum(10000);
             progress.Value(row.progress);
-            progress.Width(grid_ ? 120 : 164);
+            progress.Width(grid_ ? coverWidth-4 : 164);
             progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
             progress.Margin({0,3,0,0});
             text.Children().Append(progress);
@@ -395,6 +401,8 @@ void MainWindow::setupPlayback() {
     FullDescription().Click([this](auto&&,auto&&){ requestPanel("album.description"); });
     TimeMode().Click([this](auto&&,auto&&){
         timeMode_ = (timeMode_+1)%3;
+        style_.clock = timeMode_;
+        rememberDisplay(0,timeMode_);
         renderStatus(follows_ ? audio_ : AudStatus{});
     });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });

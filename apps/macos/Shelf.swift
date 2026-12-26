@@ -9,6 +9,7 @@ struct Book: Sendable {
 }
 
 struct BookPage: Sendable {
+    let style: AudDisplay
     let books: [Book]
     let hasNext: Bool
     let scope, counts: String
@@ -177,7 +178,7 @@ actor Shelf {
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
-        return BookPage(books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
+        return BookPage(style: aud_reader_display(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
                         counts: String(cString: aud_page_counts(page)), recentSort: aud_page_recent_sort(page) != 0,
                         supportsTracks: section != nil && aud_reader_track_support(reader) == 1,
                         grid: aud_page_grid(page) != 0, index: section == nil ? index : aud_page_index(page),
@@ -242,6 +243,12 @@ extension Shelf {
     private func copyImage(_ image: OpaquePointer?) -> Data? {
         guard let image, let ptr = aud_image_bytes(image) else { return nil }
         return Data(bytes: ptr, count: Int(aud_image_size(image)))
+    }
+
+    func displayStyle() -> AudDisplay { aud_reader_display(reader) }
+
+    func rememberDisplay(_ kind: Int32, _ value: UInt32) throws {
+        guard aud_reader_remember_display(reader, kind, value) == 1 else { throw failure() }
     }
 
     func warmHome() {

@@ -91,6 +91,7 @@ impl Reader {
             note: format!("{site}  ·  {origin}"),
             actions: vec![
                 Cmd::new("刷新", "account"),
+                Cmd::new("外观与阅读", "appearance"),
                 Cmd::new("播放设置", "playback"),
                 Cmd::new("消息中心", "inbox"),
                 Cmd::new("意见反馈", "feedback"),

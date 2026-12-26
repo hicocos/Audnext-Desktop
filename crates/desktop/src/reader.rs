@@ -2,6 +2,7 @@
 mod about;
 mod access;
 mod account;
+pub(crate) mod appearance;
 mod artwork;
 mod audio_settings;
 pub(crate) mod avatar;
@@ -208,6 +209,7 @@ pub(crate) struct Reader {
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
     prefs: preferences::Preferences,
+    display: appearance::Display,
     rates: rates::Rates,
     avatar: avatar::Avatar,
     offers: membership::Offers,
@@ -250,6 +252,7 @@ impl Reader {
             discovery: Default::default(),
             timer_defaults: (false, 0),
             prefs: Default::default(),
+            display: Default::default(),
             rates: Default::default(),
             avatar: Default::default(),
             offers: Default::default(),
@@ -997,6 +1000,7 @@ impl Reader {
         Ok(())
     }
     fn load_preferences(&mut self) {
+        self.load_display();
         if let Some(manager) = &self.downloads {
             manager.network.restrict(
                 !self
@@ -1203,6 +1207,7 @@ impl Reader {
             self.clear_artwork();
             self.sequence = Default::default();
             self.prefs = Default::default();
+            self.display = Default::default();
             self.rates = Default::default();
             self.avatar = Default::default();
             self.offers = Default::default();
@@ -1231,6 +1236,7 @@ impl Reader {
         self.clear_artwork();
         self.sequence = Default::default();
         self.prefs = Default::default();
+        self.display = Default::default();
         self.rates = Default::default();
         self.avatar = Default::default();
         self.offers = Default::default();

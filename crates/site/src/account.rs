@@ -5,6 +5,20 @@ use reqwest::Method;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+#[derive(Clone, Copy, Serialize, Deserialize, Eq, PartialEq)]
+pub struct Appearance {
+    pub theme: Theme,
+    pub font_size: u32,
+}
+
 #[derive(Deserialize)]
 pub struct Account {
     pub username: String,
@@ -80,6 +94,38 @@ pub struct Schedule {
 }
 
 impl Session {
+    pub async fn appearance(&mut self, save: Option<Appearance>) -> Result<Appearance> {
+        let prefs = if let Some(value) = save {
+            if !(80..=150).contains(&value.font_size) {
+                return Err(INVALID_RESPONSE);
+            }
+            let returned: Appearance = read(
+                self.authorized(Method::PUT, "me/preferences", StatusCode::OK, |r| {
+                    r.json(&value)
+                })
+                .await?,
+            )
+            .await?;
+            if returned != value {
+                return Err("站点返回的外观与提交内容不一致，请重新读取");
+            }
+            returned
+        } else {
+            #[derive(Deserialize)]
+            struct Profile {
+                preferences: Option<Appearance>,
+            }
+            self.get::<Profile>("me", &[])
+                .await?
+                .preferences
+                .ok_or("此站点尚未提供外观偏好")?
+        };
+        if !(80..=150).contains(&prefs.font_size) {
+            return Err("站点返回的字号超出范围");
+        }
+        Ok(prefs)
+    }
+
     pub async fn account(&mut self) -> Result<Account> {
         let value: Account = self.get("me", &[]).await?;
         if value.username.trim().is_empty() || value.avatar_id.is_some_and(|v| v.is_nil()) {

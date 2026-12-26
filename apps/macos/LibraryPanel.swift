@@ -34,6 +34,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private var changingPassword = false
     private(set) var downloadsEdited = false
     var dismissed: () -> Void = {}
+    var styleChanged: (AudDisplay) -> Void = { _ in }
     var navigate: (PanelData) -> Void = { _ in }
     var failed: (Error) -> Void = { _ in }
 
@@ -121,7 +122,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers"] {
+        for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "appearance"] {
             let nested = ["account", "points", "sound"].contains(op)
             let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0, scroll: nested ? 0 : -1)
             guard !value.rows.isEmpty else { exit(93) }
@@ -184,6 +185,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
+                if action == "appearance" || action.hasPrefix("appearance.") {
+                    let display = await shelf.displayStyle()
+                    try Task.checkCancellation()
+                    styleChanged(display)
+                }
                 if data.navigate == "save" {
                     let picker = NSSavePanel()
                     let records = data.value > 0
@@ -322,7 +328,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         let v = NSTextField(wrappingLabelWithString: text)
         v.preferredMaxLayoutWidth = width
         v.widthAnchor.constraint(equalToConstant: width).isActive = true
-        v.font = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        v.font = .systemFont(ofSize: ReadingStyle.text(size), weight: bold ? .semibold : .regular)
         v.isSelectable = true
         return v
     }

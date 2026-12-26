@@ -85,7 +85,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
             size.addItem(withTitle: name)
             size.lastItem?.tag = value
         }
-        size.selectItem(withTag: 17)
+        size.selectItem(at: Int(ReadingStyle.current.caption))
         size.setAccessibilityLabel("字幕字号")
         size.target = self
         size.action = #selector(changeSize)
@@ -113,7 +113,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(hear)
-        table.rowHeight = 63
+        table.rowHeight = CGFloat(size.selectedItem?.tag ?? 17) * 2.8 + 15
         table.setAccessibilityLabel("字幕内容")
         scroll.documentView = table
         NotificationCenter.default.addObserver(self, selector: #selector(browsing(_:)), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
@@ -272,6 +272,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         rebuild()
     }
     @objc private func changeSize() {
+        if size.indexOfSelectedItem >= 0 { player.rememberDisplay(1, size.indexOfSelectedItem) }
         table.rowHeight = CGFloat(size.selectedItem?.tag ?? 17) * 2.8 + 15
         table.reloadData()
         if following { centerActive() }

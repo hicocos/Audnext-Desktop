@@ -65,10 +65,18 @@ final class PlaybackController {
         sleep = AudSleep()
         transportRate = AudRate()
         selectionRate = AudRate()
-        timeMode = 0
         substituted = false
         delivery = AudDelivery()
         setActivity(false)
+    }
+
+    func rememberDisplay(_ kind: Int32, _ value: Int) {
+        if kind == 1 { ReadingStyle.current.caption = UInt32(value) }
+        if kind == 0 { ReadingStyle.current.clock = UInt32(value) }
+        Task { [weak self, shelf] in
+            do { try await shelf.rememberDisplay(kind, UInt32(value)) }
+            catch { self?.likeError(error) }
+        }
     }
 
     private func setActivity(_ playing: Bool) {

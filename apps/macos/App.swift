@@ -566,6 +566,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 self.loadAlbum(data.next)
             }
         }
+        libraryTools.styleChanged = { [weak self] data in self?.applyDisplay(data, refresh: true) }
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
         libraryTools.dismissed = { [weak self] in
             guard let self else { return }
@@ -776,12 +777,26 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
+    private func applyDisplay(_ value: AudDisplay, refresh: Bool = false) {
+        player.timeMode = Int(value.clock)
+        guard ReadingStyle.apply(value) else { return }
+        wall.changeDensity()
+        table.rowHeight = demo ? 56 : max(76, ReadingStyle.text(47) + 14)
+        featuredCard.name.font = .systemFont(ofSize: min(30, ReadingStyle.text(22)), weight: .bold)
+        featuredCard.detail.font = .systemFont(ofSize: min(17, ReadingStyle.text(12)))
+        if refresh {
+            if !browser.isHidden && !books.isEmpty { displayBooks(asGrid: grid, selected: selectedBook) }
+            panel?.applyDisplay()
+        }
+    }
+
     private func busyLogin(_ value: Bool) {
         transitioning = value
         for control: NSControl in [signIn, local, sample, accountAccess, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
+        applyDisplay(ReadingStyle.standard)
         libraryTools.dismiss()
         notifications?.cancel()
         player.reset()
@@ -1339,6 +1354,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 try Task.checkCancellation()
                 empty.isHidden = true
                 empty.stringValue = ""
+                applyDisplay(page.style)
                 if section == 3 {
                     localStatus.selectItem(at: Int(localFilter))
                     localOrder.selectItem(at: Int(page.order))
@@ -1433,6 +1449,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         guard grid, featured != nil, books.count == 5, wall.numberOfItems(inSection: 0) == 5 else { exit(91) }
                         await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
                         try await libraryTools.preview(window)
+                        _ = try await shelf.panel("appearance.theme",arg: 2)
+                        _ = try await shelf.panel("appearance.font",arg: 120)
+                        _ = try await shelf.panel("appearance.cover",arg: 156)
+                        let night = await shelf.displayStyle()
+                        guard night.percent == 120, night.cover == 156, night.theme == 2 else { exit(97) }
+                        applyDisplay(night,refresh:true)
+                        await withCheckedContinuation { done in snapshot(window, "night") { done.resume() } }
+                        _ = try await shelf.panel("appearance.reset")
+                        applyDisplay(await shelf.displayStyle(), refresh: true)
                         currentSection = 2
                         changeSection()
                     } else {
@@ -1609,6 +1634,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard let key = tableColumn?.identifier, books.indices.contains(row) else { return nil }
         let cell = tableView.makeView(withIdentifier: key, owner: self) as? BookCell ?? BookCell(key: key)
         let book = books[row]
+        cell.name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
+        cell.detail.font = .systemFont(ofSize: ReadingStyle.text(13))
         cell.name.stringValue = book.title
         cell.completion.isHidden = book.progress < 0 || book.progress == 10000
         cell.completion.fraction = CGFloat(max(0, book.progress)) / 10000
@@ -1714,7 +1741,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

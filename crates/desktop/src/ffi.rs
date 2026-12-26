@@ -639,6 +639,17 @@ extern "C" fn aud_reader_control(client: Option<&mut Client>, action: i32, at: i
     )
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_display(c: Option<&Client>) -> crate::reader::appearance::Display {
+    c.map(|c| c.reader.display()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_remember_display(c: Option<&mut Client>, kind: i32, value: u32) -> i32 {
+    i32::from(
+        c.and_then(|c| c.call(|r| r.remember_display(kind, value)))
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_delivery(client: Option<&Client>) -> crate::audio::Delivery {
     client.map(|c| c.reader.delivery()).unwrap_or_default()
 }

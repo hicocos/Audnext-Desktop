@@ -178,7 +178,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
             field.Text(winrt::to_hstring(value));
             field.TextWrapping(TextWrapping::Wrap);
             field.IsTextSelectionEnabled(true);
-            field.FontSize(size);
+            field.FontSize(readingSize(size));
             field.Opacity(opacity);
             content.Children().Append(field);
         };

@@ -47,6 +47,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var closing = false
 
     private let artwork = NSImageView()
+    private let bookName = NSTextField(labelWithString: "")
+    private let bookCredits = NSTextField(labelWithString: "")
+    private let bookSummary = NSTextField(wrappingLabelWithString: "")
     private let chapters = NSTableView()
     private lazy var directory = ChapterBrowser(album.chapters)
     private lazy var actionsButton = NSButton(title: "章节操作", target: self, action: #selector(chapterActions))
@@ -88,23 +91,32 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     required init?(coder: NSCoder) { return nil }
 
+    func applyDisplay() {
+        bookName.font = .systemFont(ofSize: min(30,ReadingStyle.text(23)), weight: .bold)
+        bookCredits.font = .systemFont(ofSize: min(17, ReadingStyle.text(13)))
+        bookSummary.font = .systemFont(ofSize: ReadingStyle.text(13))
+        chapters.rowHeight = max(38, ReadingStyle.text(24) + 9)
+        chapters.reloadData()
+    }
+
     private func install() {
-        let title = NSTextField(labelWithString: album.title)
-        title.font = .systemFont(ofSize: 23, weight: .bold)
+        let title = bookName
+        title.stringValue = album.title
         title.lineBreakMode = .byTruncatingTail
         title.toolTip = album.title
-        let credits = NSTextField(labelWithString: album.credits)
+        let credits = bookCredits
+        credits.stringValue = album.credits
         credits.maximumNumberOfLines = 3
         credits.lineBreakMode = .byTruncatingTail
         credits.textColor = .secondaryLabelColor
         credits.toolTip = album.credits
         let backdrop = AlbumBackdrop()
         backdrop.rgb = album.tint
-        let summary = NSTextField(wrappingLabelWithString: album.summary.isEmpty ? "暂无简介" : album.summary)
+        let summary = bookSummary
+        summary.stringValue = album.summary.isEmpty ? "暂无简介" : album.summary
         summary.maximumNumberOfLines = 4
         summary.lineBreakMode = .byTruncatingTail
         summary.isSelectable = true
-        summary.font = .systemFont(ofSize: 13)
         summary.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         fullInfo.setContentHuggingPriority(.required, for: .horizontal)
         fullInfo.isBordered = false
@@ -125,7 +137,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.layer?.masksToBounds = true
         chapters.style = .inset
         chapters.headerView = nil
-        chapters.rowHeight = 38
+        applyDisplay()
         let heading = directory.heading
         readButton.image = NSImage(systemSymbolName: "captions.bubble", accessibilityDescription: "字幕跟读")
         readButton.imagePosition = .imageLeading
@@ -402,6 +414,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let chapter = album.chapters[index]
         let key = NSUserInterfaceItemIdentifier("chapter")
         let cell = tableView.makeView(withIdentifier: key, owner: self) as? ChapterCell ?? ChapterCell(key: key)
+        cell.name.font = .systemFont(ofSize: ReadingStyle.text(14))
+        cell.time.font = .monospacedDigitSystemFont(ofSize: ReadingStyle.text(12), weight: .regular)
         cell.name.stringValue = (index == playingRow ? "▶  " : "\(index + 1)   ") + chapter.name
         cell.name.textColor = index == playingRow ? .controlAccentColor : .labelColor
         cell.name.toolTip = chapter.name
@@ -535,6 +549,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     @objc private func cycleTime() {
         controller.timeMode = (controller.timeMode + 1) % 3
+        controller.rememberDisplay(0, controller.timeMode)
         update(state, current)
     }
 

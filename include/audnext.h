@@ -177,6 +177,15 @@ int32_t aud_reader_like(AudReader *reader, uint64_t token, int32_t save);
 int32_t aud_reader_media_public(const AudReader *reader);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter, 6 seek and play
 AudStatus aud_reader_status(AudReader *reader);
+typedef struct AudDisplay {
+    uint32_t theme; // 0 system, 1 light, 2 dark
+    uint32_t percent; // 80-150 for reading text
+    uint32_t cover; // grid width in points / effective pixels (100, 124, 156)
+    uint32_t clock; // book, chapter, remaining
+    uint32_t caption; // small, standard, large, extra large
+} AudDisplay;
+AudDisplay aud_reader_display(const AudReader *reader);
+int32_t aud_reader_remember_display(AudReader *reader, int32_t kind, uint32_t value); // 0 clock, 1 caption
 typedef struct AudDelivery {
     int32_t route; // 0 pending, 1 original, 2 remux, 3 HLS, 4 download, 5 HLS decode recovery
     int32_t buffered_ms; // decoded book time beyond the current output position

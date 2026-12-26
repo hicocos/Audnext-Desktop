@@ -7,7 +7,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat, Captions };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat, Captions, Display };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -96,6 +96,7 @@ private:
         bool substituted{};
         bool canStream{};
         AudDelivery delivery{};
+        AudDisplay style{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -143,6 +144,10 @@ private:
     void presentHome(Result const& data);
     void loadFeatured();
     void setupShelf();
+    AudDisplay style_{0,100,124,0,1};
+    void applyStyle(AudDisplay data, bool refresh);
+    void rememberDisplay(int32_t kind, uint32_t value);
+    double readingSize(double base) const { return base * style_.percent / 100.0; }
     void clearPage();
     void selectionChanged();
     void favorite();
