@@ -245,6 +245,36 @@ pub(crate) fn png(bytes: Vec<u8>, size: u32) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+/// Sample only the sanitized, bounded PNG. Favor saturated midtones over
+/// paper, dark borders and transparent areas when tinting the native player.
+pub(crate) fn tint(bytes: &[u8]) -> Option<u32> {
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(480);
+    limits.max_image_height = Some(480);
+    limits.max_alloc = Some(8 * 1024 * 1024);
+    reader.limits(limits);
+    let frame = reader.decode().ok()?.to_rgba8();
+    let mut bins = [[0u64; 4]; 512];
+    for y in (0..frame.height()).step_by(6) {
+        for x in (0..frame.width()).step_by(6) {
+            let [r, g, b, a] = frame.get_pixel(x, y).0.map(u64::from);
+            let hi = r.max(g).max(b);
+            let lo = r.min(g).min(b);
+            if a < 160 || hi < 48 || lo > 217 || hi - lo < 20 {
+                continue;
+            }
+            let i = ((r >> 5) * 64 + (g >> 5) * 8 + (b >> 5)) as usize;
+            let weight = hi - lo + 24;
+            for (sum, value) in bins[i].iter_mut().zip([1, r, g, b]) {
+                *sum += value * weight;
+            }
+        }
+    }
+    let [n, r, g, b] = bins.into_iter().max_by_key(|v| v[0])?;
+    (n > 0).then(|| (((r / n) << 16) | ((g / n) << 8) | (b / n)) as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

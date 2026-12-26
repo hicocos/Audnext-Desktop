@@ -504,6 +504,12 @@ unsafe extern "C" fn aud_chapter_matches(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_album_tint(a: Option<&Album>) -> u32 {
+    a.and_then(|v| v.cover.as_ref())
+        .and_then(|i| crate::album::tint(&i.0))
+        .unwrap_or(0x228d93)
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_album_cover(a: Option<&Album>) -> *const Image {
     a.and_then(|a| a.cover.as_ref())
         .map_or(null(), std::ptr::from_ref)

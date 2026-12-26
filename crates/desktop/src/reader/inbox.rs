@@ -19,7 +19,9 @@ fn uuid(text: &str) -> Result<Uuid> {
 }
 pub(super) fn when(raw: &str) -> String {
     time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339)
-        .map(|t| format!("{} {:02}:{:02} UTC", t.date(), t.hour(), t.minute()))
+        .ok()
+        .and_then(|t| t.checked_to_offset(time::UtcOffset::from_hms(8, 0, 0).ok()?))
+        .map(|t| format!("{} {:02}:{:02} 北京时间", t.date(), t.hour(), t.minute()))
         .unwrap_or_default()
 }
 fn tabs() -> Vec<Command> {

@@ -33,8 +33,8 @@ MainWindow::MainWindow() {
         auto h = args.NewSize().Height;
         if (h < 1) return;
         bool compact = h < 600;
-        AlbumHeader().Height(compact ? 96 : 156);
-        CoverFrame().Width(compact ? 78 : 125);
+        AlbumHeader().Height(compact ? 112 : 174);
+        CoverFrame().Width(compact ? 70 : 120);
         AlbumView().RowSpacing(compact ? 6 : 10);
         AlbumView().Padding(compact ? Microsoft::UI::Xaml::Thickness{20, 10, 20, 12} :
                                       Microsoft::UI::Xaml::Thickness{28, 18, 28, 18});
@@ -277,6 +277,7 @@ void MainWindow::openOffline() {
 
 void MainWindow::showLogin(hstring const& message) {
     downloadsEdited_ = false;
+    timeMode_ = 0;
     closeLibrary();
     volumeTask_.Stop();
     VolumeOptions().Hide();
@@ -679,6 +680,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Sync || job.action == Action::Speed) {
         PlaybackSpeed().IsEnabled(true);
+        if (job.action==Action::Speed && AlbumView().Visibility()==Visibility::Visible)
+            renderStatus(follows_ ? audio_ : AudStatus{});
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (!result.error.empty()) SyncText().Text(winrt::to_hstring(result.error));
         if ((siteSmoke_ || offlineSmoke_) && job.action == Action::Speed) {

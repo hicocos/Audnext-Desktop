@@ -42,6 +42,7 @@ private:
         std::string title, credits, summary, restriction, key;
         std::vector<uint8_t> artwork;
         int64_t duration{};
+        uint32_t tint{};
         int64_t target{-1};
         std::vector<Chapter> chapters;
     };
@@ -209,6 +210,7 @@ private:
     Album album_;
     Album playing_;
     bool follows_{};
+    unsigned timeMode_{};
     bool compact_{};
     bool pinned_{true};
     bool maximized_{};

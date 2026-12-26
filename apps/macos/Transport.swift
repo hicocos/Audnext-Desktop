@@ -26,6 +26,7 @@ final class PlaybackController {
     var likeError: (Error) -> Void = { _ in }
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
+    var timeMode = 0
     private(set) var speed: UInt32 = 100
     private(set) var artwork: NSImage?
     var active: Bool { (1...3).contains(status.state) }
@@ -48,6 +49,7 @@ final class PlaybackController {
         status = AudStatus()
         sleep = AudSleep()
         speed = 100
+        timeMode = 0
         setActivity(false)
     }
 

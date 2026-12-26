@@ -125,6 +125,7 @@ int64_t aud_album_offset(const AudAlbum *album, uint32_t index);
 int64_t aud_album_chapter_end(const AudAlbum *album, uint32_t index);
 // Stateless. Pass the original one-based chapter number, even when sorting in reverse.
 int32_t aud_chapter_matches(uint32_t number, const char *label, const char *query);
+uint32_t aud_album_tint(const AudAlbum *album); // packed 0xRRGGBB, read on the background queue
 const AudImage *aud_album_cover(const AudAlbum *album);
 void aud_album_free(AudAlbum *album);
 AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);

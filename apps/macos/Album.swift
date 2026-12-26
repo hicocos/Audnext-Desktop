@@ -5,6 +5,16 @@ func timestamp(_ ms: Int64) -> String {
     return String(format: "%02lld:%02lld:%02lld", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
 
+private final class AlbumBackdrop: NSView {
+    var rgb: UInt32 = 0x228d93
+    override func draw(_ dirtyRect: NSRect) {
+        let shade = NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
+            green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        let card = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
+        NSGradient(colors: [shade.withAlphaComponent(0.21),shade.withAlphaComponent(0.04)])?.draw(in: card, angle: -24)
+    }
+}
+
 @MainActor
 final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let shelf: Shelf
@@ -40,7 +50,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let chapters = NSTableView()
     private lazy var directory = ChapterBrowser(album.chapters)
     private lazy var actionsButton = NSButton(title: "章节操作", target: self, action: #selector(chapterActions))
-    private let elapsed = NSTextField(labelWithString: "")
+    private lazy var elapsed = NSButton(title: "", target: self, action: #selector(cycleTime))
+    private lazy var fullInfo = NSButton(title: "完整简介", target: self, action: #selector(showInfo))
     private let status = NSTextField(labelWithString: "")
     private let downloadInfo = NSTextField(labelWithString: "")
     private let progress = DownloadMeter(frame: .zero)
@@ -87,18 +98,18 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         credits.lineBreakMode = .byTruncatingTail
         credits.textColor = .secondaryLabelColor
         credits.toolTip = album.credits
-        let summary = NSTextView.scrollableTextView()
-        summary.borderType = .noBorder
-        summary.drawsBackground = false
-        if let text = summary.documentView as? NSTextView {
-            text.isEditable = false
-            text.isRichText = false
-            text.drawsBackground = false
-            text.textContainer?.lineFragmentPadding = 0
-            text.font = .systemFont(ofSize: 13)
-            text.textColor = .labelColor
-            text.string = album.summary.isEmpty ? "暂无简介" : album.summary
-        }
+        let backdrop = AlbumBackdrop()
+        backdrop.rgb = album.tint
+        let summary = NSTextField(wrappingLabelWithString: album.summary.isEmpty ? "暂无简介" : album.summary)
+        summary.maximumNumberOfLines = 4
+        summary.lineBreakMode = .byTruncatingTail
+        summary.isSelectable = true
+        summary.font = .systemFont(ofSize: 13)
+        summary.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        fullInfo.isBordered = false
+        fullInfo.contentTintColor = .controlAccentColor
+        fullInfo.toolTip = "查看完整书名、演职人员和简介"
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
             ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: "暂无封面")
         artwork.imageScaling = .scaleProportionallyUpOrDown
@@ -151,6 +162,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         slider.target = self
         slider.action = #selector(seek)
         slider.setAccessibilityLabel("整书播放位置")
+        elapsed.isBordered = false
+        elapsed.toolTip = "切换全书进度、本章进度和剩余时间。按当前倍速估算，未扣除跳过或静音。"
+        elapsed.setAccessibilityLabel("切换播放时间显示")
         elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         status.lineBreakMode = .byTruncatingTail
         status.textColor = .secondaryLabelColor
@@ -187,6 +201,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             controller.renderSkips(rewind,advance)
             level.refresh()
             speed.selectItem(withTag: Int(info.speed))
+            renderTime(chapter: selected)
             speed.isEnabled = true
             if verify {
                 speed.selectItem(withTag: 150)
@@ -219,7 +234,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let tools = NSStackView(views: [back, mini, timer, skip, love, marks, effects, more])
         tools.spacing = 6
         let choice = NSStackView(views: [pick,actionsButton])
-        let views: [NSView] = [tools, syncButton, artwork, title, credits, summary, downloadInfo, progress, actions,
+        let views: [NSView] = [backdrop, tools, syncButton, artwork, title, fullInfo, credits, summary, downloadInfo, progress, actions,
                                heading, directory.tools, scroll, slider, elapsed, controls, status, choice, captions]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
         NSLayoutConstraint.activate([
@@ -227,37 +242,43 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             syncButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
             tools.topAnchor.constraint(equalTo: topAnchor, constant: 14),
             tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
-            artwork.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
-            artwork.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            artwork.widthAnchor.constraint(equalToConstant: 146),
-            artwork.heightAnchor.constraint(equalToConstant: 158),
+            backdrop.leadingAnchor.constraint(equalTo: back.leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
+            backdrop.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
+            backdrop.heightAnchor.constraint(equalToConstant: 174),
+            artwork.topAnchor.constraint(equalTo: backdrop.topAnchor, constant: 12),
+            artwork.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor, constant: 17),
+            artwork.widthAnchor.constraint(equalToConstant: 120),
+            artwork.heightAnchor.constraint(equalToConstant: 150),
             title.leadingAnchor.constraint(equalTo: artwork.trailingAnchor, constant: 20),
-            title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
+            fullInfo.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            fullInfo.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor, constant: -17),
+            title.trailingAnchor.constraint(equalTo: fullInfo.leadingAnchor, constant: -12),
             title.topAnchor.constraint(equalTo: artwork.topAnchor),
             credits.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 6),
             credits.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            credits.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            credits.trailingAnchor.constraint(equalTo: fullInfo.trailingAnchor),
             summary.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            summary.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            summary.trailingAnchor.constraint(equalTo: fullInfo.trailingAnchor),
             summary.topAnchor.constraint(equalTo: credits.bottomAnchor, constant: 8),
-            summary.bottomAnchor.constraint(equalTo: artwork.bottomAnchor),
-            downloadInfo.topAnchor.constraint(equalTo: artwork.bottomAnchor, constant: 20),
-            downloadInfo.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
+            summary.bottomAnchor.constraint(lessThanOrEqualTo: artwork.bottomAnchor),
+            downloadInfo.topAnchor.constraint(equalTo: backdrop.bottomAnchor, constant: 16),
+            downloadInfo.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             downloadInfo.trailingAnchor.constraint(equalTo: actions.leadingAnchor, constant: -12),
-            actions.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            actions.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             actions.centerYAnchor.constraint(equalTo: downloadInfo.centerYAnchor),
             progress.leadingAnchor.constraint(equalTo: downloadInfo.leadingAnchor),
             progress.trailingAnchor.constraint(equalTo: downloadInfo.trailingAnchor),
             progress.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 5),
             progress.heightAnchor.constraint(equalToConstant: 5),
             heading.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
-            heading.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
+            heading.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             directory.tools.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
-            directory.tools.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            directory.tools.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             heading.trailingAnchor.constraint(lessThanOrEqualTo: directory.tools.leadingAnchor, constant: -12),
             scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
-            scroll.leadingAnchor.constraint(equalTo: artwork.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: back.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -14),
             captions.topAnchor.constraint(equalTo: artwork.topAnchor),
             captions.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
@@ -265,15 +286,15 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             captions.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
             status.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             status.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -6),
-            status.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            status.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             slider.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             slider.trailingAnchor.constraint(equalTo: elapsed.leadingAnchor, constant: -14),
             slider.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -8),
             elapsed.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
-            elapsed.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            elapsed.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             controls.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
-            choice.trailingAnchor.constraint(equalTo: title.trailingAnchor),
+            choice.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             choice.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
         ])
         renderDownload(download)
@@ -397,9 +418,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let allowed = canPlay
         remove.isEnabled = !changingDownload && !active
         if download.state == 4 { save.isEnabled = !changingDownload && !active }
-        let fraction = album.duration > 0 ? 100 * Double(current) / Double(album.duration) : 0
-        let percent = fraction > 0 && fraction < 0.01 ? "<0.01%" : String(format: "%.2f%%", fraction)
-        elapsed.stringValue = "\(timestamp(current)) / \(timestamp(album.duration))  ·  \(percent)"
         slider.doubleValue = Double(position)
         slider.isEnabled = allowed
         rewind.isEnabled = active
@@ -429,6 +447,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             min(current, controller.segment.upper-1) : current
         if active && !captions.isHidden { captions.update(anchor,detectTrack:true) }
         let row = album.chapters.lastIndex(where: { $0.offset <= anchor }) ?? -1
+        renderTime(chapter: row)
         let sound = state == 2 ? row : -1
         if sound != playingRow {
             let rows = [playingRow, sound].compactMap { directory.visible.firstIndex(of: $0) }
@@ -505,14 +524,42 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     @objc private func likeCurrent() { controller.likeCurrent() }
     @objc private func openQueue() { controller.tools("order.current") }
     @objc private func chooseSound() { controller.tools("sound") }
+    @objc private func showInfo() { controller.tools("album.description") }
+
+    @objc private func cycleTime() {
+        controller.timeMode = (controller.timeMode + 1) % 3
+        update(state, current)
+    }
+
+    private func renderTime(chapter row: Int) {
+        let chapter = album.chapters.indices.contains(row) ? album.chapters[row] : nil
+        let end = chapter?.end ?? album.duration
+        if controller.timeMode == 2 {
+            let rate = Int64(speed.selectedItem?.tag ?? Int(controller.speed))
+            func remaining(_ stop: Int64) -> String {
+                timestamp((max(0,stop-current) * 100 + rate - 1) / max(1,rate))
+            }
+            elapsed.title = "预计剩余  ·  本章 \(remaining(end))  /  全书 \(remaining(album.duration))"
+        } else {
+            let local = controller.timeMode == 1 && chapter != nil
+            let start = local ? (chapter?.offset ?? 0) : 0
+            let length = max(0,local ? end-start : album.duration)
+            let at = min(max(0,current-start),length)
+            let fraction = length > 0 ? 100 * Double(at) / Double(length) : 0
+            let percent = fraction > 0 && fraction < 0.01 ? "<0.01%" : String(format: "%.2f%%", fraction)
+            elapsed.title = (local ? "本章  " : "") + "\(timestamp(at)) / \(timestamp(length))  ·  \(percent)"
+        }
+        elapsed.setAccessibilityValue(elapsed.title)
+    }
+
     @objc private func moreTools() { controller.tools("album.tools") }
     @objc private func bookmarks() { controller.tools("marks") }
     @objc private func showMini() { controller.showMini() }
 
     func report(_ value: AudStatus) {
         guard follows, !closing else { return }
-        update(value.state, value.position)
         speed.selectItem(withTag: Int(controller.speed))
+        update(value.state, value.position)
         if verify { checkPlayback(value) }
     }
 
@@ -536,6 +583,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         Task {
             do {
                 try await controller.setSpeed(UInt32(value))
+                if !closing { renderTime(chapter: selected) }
                 if verify {
                     let result = try await shelf.progress(global: false)
                     guard result.speed == 150 else { exit(EXIT_FAILURE) }

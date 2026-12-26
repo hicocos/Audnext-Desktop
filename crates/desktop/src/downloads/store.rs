@@ -124,7 +124,9 @@ pub fn display(s: Status, message: &str) -> String {
     };
     if s.state == READY {
         let date = OffsetDateTime::from_unix_timestamp(s.until)
-            .map(|v| v.date().to_string())
+            .ok()
+            .and_then(|v| v.checked_to_offset(time::UtcOffset::from_hms(8, 0, 0).ok()?))
+            .map(|v| format!("{} {:02}:{:02}", v.date(), v.hour(), v.minute()))
             .unwrap_or_default();
         let extra = if message.is_empty() {
             String::new()
@@ -132,7 +134,7 @@ pub fn display(s: Status, message: &str) -> String {
             format!(" · {message}")
         };
         format!(
-            "{label} · {} · {} 集 · 许可至 {date} UTC{extra}",
+            "{label} · {} · {} 集 · 许可至 {date} 北京时间{extra}",
             size(s.bytes),
             s.count
         )

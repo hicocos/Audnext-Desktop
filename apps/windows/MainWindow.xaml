@@ -396,7 +396,7 @@
                     </ComboBox>
                 </StackPanel>
             </Grid>
-            <Grid x:Name="AlbumHeader" Grid.Row="1" ColumnSpacing="20" Height="156">
+            <Grid x:Name="AlbumHeader" Grid.Row="1" ColumnSpacing="20" Height="174" Padding="17,12" CornerRadius="14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -413,13 +413,17 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <TextBlock x:Name="AlbumTitle" Style="{StaticResource TitleTextBlockStyle}"
-                               TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="AlbumTitle" Style="{StaticResource TitleTextBlockStyle}"
+                                   TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                        <Button Grid.Column="1" x:Name="FullDescription" Content="完整简介" Style="{StaticResource SubtleButtonStyle}"
+                                VerticalAlignment="Center" ToolTipService.ToolTip="查看完整书名、演职人员和简介"/>
+                    </Grid>
                     <TextBlock x:Name="Credits" Grid.Row="1" Opacity="0.75"
                                TextTrimming="CharacterEllipsis" MaxLines="3"/>
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="Summary" IsTextSelectionEnabled="True" TextWrapping="Wrap"/>
-                    </ScrollViewer>
+                    <TextBlock x:Name="Summary" Grid.Row="2" IsTextSelectionEnabled="True" TextWrapping="Wrap" MaxLines="4"
+                               TextTrimming="CharacterEllipsis" Opacity="0.86"/>
                 </Grid>
             </Grid>
             <Grid x:Name="AlbumDirectory" Grid.Row="2" RowSpacing="10">
@@ -563,7 +567,11 @@
                 </Grid.ColumnDefinitions>
                 <Slider x:Name="SeekBar" StepFrequency="1000" IsThumbToolTipEnabled="False"
                         AutomationProperties.Name="整书播放位置" />
-                <TextBlock Grid.Column="1" x:Name="Elapsed" FontFamily="Consolas" VerticalAlignment="Center"/>
+                <Button x:Name="TimeMode" Grid.Column="1" VerticalAlignment="Center" Padding="7,4"
+                        Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="切换播放时间显示"
+                        ToolTipService.ToolTip="切换全书进度、本章进度和剩余时间。按当前倍速估算，未扣除跳过或静音。">
+                    <TextBlock x:Name="Elapsed" FontFamily="Consolas" VerticalAlignment="Center"/>
+                </Button>
             </Grid>
             <ScrollViewer Grid.Row="5" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">

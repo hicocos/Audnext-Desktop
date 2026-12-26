@@ -213,6 +213,7 @@ void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
     result.album.summary = aud_album_text(album, 2);
     result.album.restriction = aud_album_text(album, 3);
     result.album.duration = aud_album_duration(album);
+    result.album.tint = aud_album_tint(album);
     result.album.key = aud_album_text(album, 4);
     result.album.target = aud_album_target(album);
     for (uint32_t i = 0; i < aud_album_count(album); ++i) {
@@ -377,6 +378,11 @@ void MainWindow::displayDownload(Result const& result) {
 }
 
 void MainWindow::setupPlayback() {
+    FullDescription().Click([this](auto&&,auto&&){ requestPanel("album.description"); });
+    TimeMode().Click([this](auto&&,auto&&){
+        timeMode_ = (timeMode_+1)%3;
+        renderStatus(follows_ ? audio_ : AudStatus{});
+    });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
     DownloadButton().Click([this](auto&&, auto&&) {
         download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? 4 : 1);
@@ -487,6 +493,20 @@ void MainWindow::displayAlbum(Result const& result) {
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
     AlbumTitle().Text(winrt::to_hstring(album_.title));
+    auto tint=album_.tint;
+    auto stop=[tint](double offset,uint8_t alpha){
+        Microsoft::UI::Xaml::Media::GradientStop point;
+        point.Offset(offset);
+        point.Color(Windows::UI::Color{alpha,static_cast<uint8_t>(tint>>16),
+            static_cast<uint8_t>(tint>>8),static_cast<uint8_t>(tint)});
+        return point;
+    };
+    Microsoft::UI::Xaml::Media::LinearGradientBrush shade;
+    shade.StartPoint({0,0});
+    shade.EndPoint({1,0.7f});
+    shade.GradientStops().Append(stop(0,53));
+    shade.GradientStops().Append(stop(1,10));
+    AlbumHeader().Background(shade);
     SharedPoint().Visibility(album_.target == -1 ? Visibility::Collapsed : Visibility::Visible);
     SharedPoint().Content(winrt::box_value(album_.target < 0 ? hstring(L"分享位置已失效") :
         hstring(L"分享位置  ·  " + timestamp(album_.target))));
@@ -576,11 +596,6 @@ void MainWindow::renderStatus(AudStatus status) {
         SeekBar().Value(static_cast<double>(status.position));
         moving_ = false;
     }
-    auto percent = album_.duration > 0 ? 100.0 * status.position / album_.duration : 0.0;
-    wchar_t ratio[24]{};
-    swprintf_s(ratio,L"%.2f%%",percent);
-    Elapsed().Text(timestamp(status.position) + L" / " + timestamp(album_.duration) + L"  ·  " +
-        (percent > 0 && percent < 0.01 ? L"<0.01%" : ratio));
     std::wstring label;
     switch (status.state) {
     case 1: label = L"正在缓冲…"; break;
@@ -596,6 +611,25 @@ void MainWindow::renderStatus(AudStatus status) {
     auto found = std::upper_bound(album_.chapters.begin(), album_.chapters.end(), at,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
     int32_t row = static_cast<int32_t>(found - album_.chapters.begin()) - 1;
+    auto chapter = row>=0 ? album_.chapters[row].offset : 0;
+    auto end = row>=0 ? album_.chapters[row].end : album_.duration;
+    auto local = timeMode_ == 1 && row>=0;
+    auto length = local ? end-chapter : album_.duration;
+    int64_t elapsed=(std::clamp)(status.position-(local ? chapter : 0),int64_t{0},(std::max)(int64_t{0},length));
+    auto percent=length>0 ? 100.0*elapsed/length : 0.0;
+    wchar_t ratio[24]{};
+    swprintf_s(ratio,L"%.2f%%",percent);
+    if (timeMode_ == 2) {
+        auto speed=PlaybackSpeed().SelectedIndex();
+        auto rate=speed>=0 ? 50+speed*25 : 100;
+        auto remaining=[&](int64_t limit){
+            return timestamp(((std::max)(int64_t{0},limit-status.position)*100+rate-1)/rate);
+        };
+        Elapsed().Text(L"预计剩余  ·  本章 "+remaining(end)+L"  /  全书 "+remaining(album_.duration));
+    } else {
+        Elapsed().Text(std::wstring(local ? L"本章  " : L"") + timestamp(elapsed) + L" / " + timestamp(length) + L"  ·  " +
+            (percent > 0 && percent < 0.01 ? L"<0.01%" : ratio));
+    }
     PreviousChapter().IsEnabled(active);
     NextChapter().IsEnabled(active && (queue_.track ? queue_.number < queue_.total :
                                         static_cast<size_t>(row+1)<album_.chapters.size()));

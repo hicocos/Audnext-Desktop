@@ -188,6 +188,32 @@ impl Reader {
             op if op == "lists" || op.starts_with("list.") => {
                 self.collection_panel(op, key, value, arg)
             }
+            "album.description" => {
+                let selected = self.selected.as_ref().ok_or(STALE)?;
+                let (book, _) = album::detail(selected.album.clone(), true);
+                let mut note = Vec::new();
+                if book.duration > 0 {
+                    note.push(format!("全书 {}", clock(book.duration)));
+                }
+                if !book.tracks.is_empty() {
+                    note.push(format!("共 {} 章", book.tracks.len()));
+                }
+                Ok(Panel {
+                    title: "专辑简介".into(),
+                    note: note.join("  ·  "),
+                    rows: vec![Entry {
+                        title: book.title,
+                        info: book.credits,
+                        detail: if book.description.is_empty() {
+                            "暂无简介".into()
+                        } else {
+                            book.description
+                        },
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            }
             "album.tools" | "album.save" | "album.done" | "track.save" => {
                 self.album_tools(op, key, arg)
             }
