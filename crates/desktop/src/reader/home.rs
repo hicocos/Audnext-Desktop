@@ -17,6 +17,7 @@ const LINKS: &[(&str, &str, &str, i64)] = &[
     ("downloads", "下载", "section", 3),
     ("inProgress", "在听", "section", 1),
     ("stats", "统计", "listen", 7),
+    ("sync", "同步", "sync.center", 0),
     ("discover", "发现", "discover", 0),
     ("playback", "播放", "playback", 0),
     ("messages", "消息", "inbox", 0),

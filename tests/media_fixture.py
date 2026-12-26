@@ -388,6 +388,17 @@ def check(method, reader, item, negative):
             if info.state == 3:
                 assert info.remote == 2000 and info.token
                 assert not sync_action(reader, 1, info.token + 1)
+                panel = method("reader_panel", text, ptr, text, text, text, ms)
+                summary = json.loads(panel(reader, b"sync.center", b"", b"", 0))
+                assert "本机进度冲突 1 项" in summary["rows"][0]["info"]
+                conflicts = json.loads(panel(reader, b"sync.conflicts", b"", b"", 0))
+                assert "本机" in conflicts["rows"][0]["info"]
+                review = json.loads(panel(reader, b"sync.inspect", sync.CONFLICT.encode(), b"", 0))
+                key = next(a["key"].encode() for a in review["actions"] if a["action"] == "sync.position")
+                assert not panel(reader, b"sync.position", key, b"01:00", 0)
+                draft = json.loads(panel(reader, b"sync.position", key, b"0:12.345", 0))
+                assert "00:00:12.345" in draft["rows"][0]["info"]
+                assert not panel(reader, b"sync.apply", key, b"", 0)
                 assert sync_action(reader, 2, info.token)
                 break
             time.sleep(.02)

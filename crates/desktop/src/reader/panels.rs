@@ -185,15 +185,16 @@ impl Reader {
         if key.len() > 8192 || value.len() > 32768 {
             return Err("输入过长");
         }
-        if !action.starts_with("batch.")
-            && !matches!(action, "badge" | "network" | "home.links" | "home.preview")
-        {
-            self.batch = None;
-        }
-        if !action.starts_with("records.")
-            && !matches!(action, "badge" | "network" | "home.preview" | "home.links")
-        {
-            self.records = None;
+        if !matches!(action, "badge" | "network" | "home.preview" | "home.links") {
+            if !action.starts_with("batch.") {
+                self.batch = None;
+            }
+            if !action.starts_with("records.") {
+                self.records = None;
+            }
+            if !action.starts_with("sync.") {
+                self.sync_view = Default::default();
+            }
         }
         let p = match action {
             op if op.starts_with("access.") => self.access_panel(op, key, value, arg)?,

@@ -173,6 +173,7 @@ impl Reader {
             v if v == "export" || v.starts_with("export.") => self.export_panel(v, key, value),
             "layout" => self.set_layout(key, arg),
             "tools" => self.reader_tools(),
+            v if v.starts_with("sync.") => self.sync_center(v, key, value, arg),
             v if v == "appearance" || v.starts_with("appearance.") => {
                 self.appearance_panel(v, key, arg)
             }
@@ -339,6 +340,7 @@ impl Reader {
         };
         self.queue_shortcut(&mut p);
         self.bedtime_shortcut(&mut p);
+        p.actions.push(Cmd::new("进度同步", "sync.center"));
         p.actions.push(Cmd::new("全部书签", "notebook"));
         p.actions.push(Cmd::new("本机字幕", "subtitles"));
         p.rows.push(Entry {

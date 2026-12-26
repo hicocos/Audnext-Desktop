@@ -36,19 +36,19 @@ impl Route {
         // Only a search field on an explicitly known read can be replayed.
         // Never retain a password, code, feedback body, file path or note.
         let (op, key, value, arg) = match op {
-            "tools" | "home.edit" | "notebook" | "appearance" | "playback" | "sound" | "output"
-            | "storage" | "subtitles" | "about" | "about.help" | "account" | "account.devices"
-            | "account.revoked" | "account.email" | "account.telegram" | "points" | "discover"
-            | "library" | "album.tools" | "album.description" | "marks" | "lists"
-            | "order.current" => (op, "", "", 0),
-            "transfers" | "search.history" | "listen" | "local.days" | "account.security" => {
-                (op, "", "", arg)
+            "tools" | "home.edit" | "notebook" | "notebook.problems" | "appearance"
+            | "playback" | "sound" | "output" | "storage" | "subtitles" | "about"
+            | "about.help" | "account" | "account.devices" | "account.revoked"
+            | "account.email" | "account.telegram" | "points" | "discover" | "library"
+            | "album.tools" | "album.description" | "marks" | "lists" | "order.current" => {
+                (op, "", "", 0)
             }
-            "inbox" | "feedback" | "history" | "recent" | "tracks" | "tracks.album"
-            | "tracks.albums" | "goal" | "chapter.tools" | "cue.tools" | "list.view"
-            | "discover.related" | "discover.people" | "order.page" | "feedback.album" => {
-                (op, key, "", arg)
-            }
+            "transfers" | "sync.center" | "search.history" | "listen" | "local.days"
+            | "account.security" => (op, "", "", arg),
+            "inbox" | "sync.conflicts" | "feedback" | "history" | "recent" | "tracks"
+            | "tracks.album" | "tracks.albums" | "goal" | "chapter.tools" | "cue.tools"
+            | "list.view" | "discover.related" | "discover.people" | "order.page"
+            | "feedback.album" => (op, key, "", arg),
             "marks.search" | "marks.page" | "discover.search" | "discover.page" => {
                 (op, key, value.trim(), arg)
             }
@@ -96,9 +96,8 @@ impl Route {
             && match self.group() {
                 "list.view" | "discover.related" | "tracks.album" => self.key == other.key,
                 // Older pages only expose a forward cursor. Keep a way back.
-                "inbox" | "feedback" | "history" | "recent" | "tracks" | "tracks.albums" => {
-                    self == other
-                }
+                "inbox" | "sync.conflicts" | "feedback" | "history" | "recent" | "tracks"
+                | "tracks.albums" => self == other,
                 _ => true,
             }
     }

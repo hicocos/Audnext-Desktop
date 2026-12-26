@@ -1,5 +1,6 @@
 //! Same-origin synchronization. A retry always refers to the original JSON and device.
 use super::*;
+use crate::{library::Page, media::Point};
 use reqwest::Method;
 use serde_json::Value;
 
@@ -7,7 +8,131 @@ pub const MISSING: &str = "记录不存在或暂无访问权限";
 pub const ARCHIVED: &str = "同步期限已过，本机保留未确认记录";
 pub const CHANGED: &str = "进度已变化，请重新确认";
 
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub struct Conflict {
+    pub conflict_id: Uuid,
+    pub branch_id: Uuid,
+    pub item_id: Uuid,
+    pub branch_position: Point,
+    pub current_media_version_id: Option<Uuid>,
+    pub current: Current,
+    state: String,
+}
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub struct Current {
+    item_id: Uuid,
+    revision: i64,
+    pub position: Option<Point>,
+}
+#[derive(Clone, Copy)]
+pub enum Choice {
+    Branch,
+    Current,
+    Position(Point),
+}
+
+impl Conflict {
+    fn valid(&self) -> bool {
+        let point = |p: Point| {
+            !p.media_version_id.is_nil()
+                && !p.track_id.is_nil()
+                && (0..=9_007_199_254_740_991).contains(&p.book_ms)
+                && (0..=p.book_ms).contains(&p.track_ms)
+        };
+        self.state == "pending"
+            && !self.conflict_id.is_nil()
+            && !self.branch_id.is_nil()
+            && !self.item_id.is_nil()
+            && self.current.item_id == self.item_id
+            && (0..=9_007_199_254_740_991).contains(&self.current.revision)
+            && self.current_media_version_id.is_none_or(|v| !v.is_nil())
+            && point(self.branch_position)
+            && self.current.position.is_none_or(point)
+    }
+}
 impl Session {
+    pub async fn pending_conflicts(&mut self, cursor: &str) -> Result<Page<Conflict>> {
+        if cursor.len() > 2048 || cursor.contains('\0') {
+            return Err(BAD_QUERY);
+        }
+        let mut params = vec![("state", "pending"), ("limit", "24")];
+        if !cursor.is_empty() {
+            params.push(("cursor", cursor))
+        }
+        let page: Page<Conflict> = self.get("sync/conflicts", &params).await?;
+        let mut seen = std::collections::HashSet::new();
+        if page.items.len() > 24
+            || page
+                .items
+                .iter()
+                .any(|c| !c.valid() || !seen.insert(c.conflict_id))
+            || page.next_cursor.as_ref().is_some_and(|s| {
+                s.len() > 2048
+                    || s.is_empty()
+                    || s.contains('\0')
+                    || s == cursor
+                    || page.items.is_empty()
+            })
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(page)
+    }
+    pub async fn pending_conflict(&mut self, id: Uuid) -> Result<Conflict> {
+        let row: Conflict =
+            serde_json::from_value(self.conflict(id).await?).map_err(|_| INVALID_RESPONSE)?;
+        if row.state == "resolved" {
+            return Err(CHANGED);
+        }
+        if row.conflict_id != id || !row.valid() {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(row)
+    }
+    pub async fn choose_position(
+        &mut self,
+        shown: &Conflict,
+        choice: Choice,
+        request_id: Uuid,
+    ) -> Result<Value> {
+        if request_id.is_nil() || !shown.valid() {
+            return Err(CHANGED);
+        }
+        let version = shown.current_media_version_id.ok_or(CHANGED)?;
+        let (name, mode, selected) = match choice {
+            Choice::Branch if shown.branch_position.media_version_id == version => {
+                ("branch", "progress", Some(shown.branch_position))
+            }
+            Choice::Current => ("current", "history_only", None),
+            Choice::Position(point) if point.media_version_id == version => {
+                ("position", "history_only", Some(point))
+            }
+            _ => return Err(CHANGED),
+        };
+        let id = shown.conflict_id;
+        if self.pending_conflict(id).await? != *shown {
+            return Err(CHANGED);
+        }
+        let mut body = serde_json::json!({"choice":name,"expected_revision":shown.current.revision,"expected_media_version_id":version});
+        if let Choice::Position(point) = choice {
+            body["position"] = serde_json::json!(point)
+        }
+        let value = self.resolve(id, &body.to_string(), request_id).await?;
+        let progress = &value["progress"];
+        if value["conflict_id"] != id.to_string()
+            || value["state"] != "resolved"
+            || value["choice"] != name
+            || value["branch_mode"] != mode
+            || progress["item_id"] != shown.item_id.to_string()
+            || progress["revision"] != shown.current.revision + 1
+            || value["next_base_revision"] != progress["revision"]
+            || selected.is_some_and(|p| progress["position"] != serde_json::json!(p))
+        {
+            return Err("站点回执与选择不符，请重新检查进度");
+        }
+        Ok(value)
+    }
+
     pub async fn sync_limit(&mut self) -> Result<usize> {
         let me = self.sync_request("me", None, None).await?;
         let limit = me["limits"]["sync_batch"]

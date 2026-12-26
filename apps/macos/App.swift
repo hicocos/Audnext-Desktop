@@ -578,6 +578,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 self.loadAlbum(data.next)
             }
         }
+        libraryTools.playbackStopped = { [weak self] in
+            guard let self else { return }
+            self.player.reset()
+            self.panel?.report(AudStatus())
+            self.updateTransport()
+        }
         libraryTools.shortcutsChanged = { [weak self] links in
             guard let self, !self.demo, !self.offline, self.currentSection == 4,
                   !self.browser.isHidden else { return }
@@ -792,7 +798,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let symbols = [
             "favorites": "heart", "lists": "text.badge.plus", "marks": "bookmark", "history": "clock",
             "journal": "calendar", "downloads": "arrow.down.circle", "inProgress": "headphones",
-            "stats": "chart.bar", "discover": "safari", "playback": "play.circle", "messages": "envelope",
+            "stats": "chart.bar", "sync": "arrow.triangle.2.circlepath", "discover": "safari", "playback": "play.circle", "messages": "envelope",
             "servers": "person.crop.circle", "preferences": "gearshape"
         ]
         let buttons = NSStackView()
@@ -1828,7 +1834,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "catalog", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

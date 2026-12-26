@@ -285,7 +285,9 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
             "播放名额已满，请先停止其他设备播放"
         }
         Some("SYNC_RECEIPT_EXPIRED" | "SYNC_WINDOW_EXPIRED") => sync::ARCHIVED,
-        Some("REVISION_MISMATCH") if status == StatusCode::CONFLICT => sync::CHANGED,
+        Some("REVISION_MISMATCH" | "CONFLICT_RESOLVED") if status == StatusCode::CONFLICT => {
+            sync::CHANGED
+        }
         _ if status == StatusCode::NOT_FOUND => sync::MISSING,
         Some("DOWNLOAD_NOT_READY") => "下载资源尚未就绪，请稍后重试",
         Some("MEDIA_GONE") => "下载文件已失效",

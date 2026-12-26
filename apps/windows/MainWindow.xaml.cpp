@@ -1120,7 +1120,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"transfers") requestPanel("recent");
     else if (name == L"recent") requestPanel("home.edit");
-    else if (name == L"shortcuts") requestPanel("appearance");
+    else if (name == L"shortcuts") requestPanel("sync.center");
+    else if (name == L"sync") requestPanel("appearance");
     else if (name == L"appearance") requestPanel("appearance.theme",{},{},2);
     else if (name == L"night") requestPanel("appearance.reset");
     else if (name == L"shelf" || name == L"catalog") openAlbum();

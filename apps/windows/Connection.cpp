@@ -330,7 +330,11 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         enqueue(std::move(reopen));
     } else {
         if (job.operation.starts_with("transfers.") || job.operation=="list.download") downloadsEdited_=true;
-        if (job.operation=="records.remove" || job.operation=="records.confirm") recordsEdited_=true;
+        if (job.operation=="records.remove" || job.operation=="records.confirm" || job.operation=="sync.apply") recordsEdited_=true;
+        if (job.operation=="sync.apply" && p.flags==51) {
+            clearTransport();
+            if (AlbumView().Visibility()==Visibility::Visible) renderStatus(AudStatus{});
+        }
         renderLibrary(p);
         if (downloadSmoke_) {
             if (p.rows.empty()) ExitProcess(93);
@@ -358,8 +362,17 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 selectSection(AUD_CATALOG);
                 return;
             }
-            if (job.operation == "home.edit") snapshot(L"shortcuts");
-            else if (job.operation == "access.open") snapshot(L"access");
+            if (job.operation == "sync.center") snapshot(L"sync");
+            else if (job.operation == "home.edit") snapshot(L"shortcuts");
+            else if (job.operation == "access.open") {
+                for (auto key : {"access.prepare","access.existing","access.wallet","access.preview","access.recover"}) {
+                    bool found=false;
+                    for (auto const& row : p.rows)
+                        for (auto const& action : row.actions) if (action.action==key) found=true;
+                    if (!found || p.flags!=41) ExitProcess(96);
+                }
+                snapshot(L"access");
+            }
             else snapshot(winrt::to_hstring(job.operation).c_str());
         }
     }

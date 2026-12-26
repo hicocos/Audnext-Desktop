@@ -28,6 +28,7 @@ mod search;
 pub(crate) mod sequence;
 mod signin;
 mod subtitles;
+mod sync_center;
 mod transfers;
 use crate::{
     album::{self, Detail, Edition},
@@ -221,6 +222,7 @@ pub(crate) struct Reader {
     records: Option<records::Records>,
     notebook: Option<notebook::Notebook>,
     batch: Option<batch::Batch>,
+    sync_view: sync_center::View,
     export: Option<export::Pending>,
     captions: Option<crate::captions::Document>,
     attempt: Option<signin::Attempt>,
@@ -267,6 +269,7 @@ impl Reader {
             records: None,
             notebook: None,
             batch: None,
+            sync_view: Default::default(),
             export: None,
             captions: None,
             attempt: None,
@@ -911,6 +914,7 @@ impl Reader {
         self.stop()?;
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
+        service.remember_name(selected.album.item_id, &selected.album.title);
         let mut log = service.log.clone();
         // The diagnostic sink must never submit progress to a production site.
         if probe && !self.loopback {
@@ -1225,6 +1229,7 @@ impl Reader {
             self.records = None;
             self.notebook = None;
             self.batch = None;
+            self.sync_view = Default::default();
             self.export = None;
             self.cancel_login();
             self.captions = None;
@@ -1257,6 +1262,7 @@ impl Reader {
         self.records = None;
         self.notebook = None;
         self.batch = None;
+        self.sync_view = Default::default();
         self.export = None;
         self.cancel_login();
         self.captions = None;

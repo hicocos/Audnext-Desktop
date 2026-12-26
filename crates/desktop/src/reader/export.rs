@@ -155,6 +155,7 @@ impl Reader {
             actions: vec![
                 Cmd::new("账号中心", "account"),
                 Cmd::new("刷新状态", "export"),
+                Cmd::new("检查同步状态", "sync.center"),
             ],
             ..Default::default()
         };

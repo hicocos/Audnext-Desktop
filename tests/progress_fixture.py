@@ -29,6 +29,10 @@ def respond(h, path, body, device, item, media):
         if key not in state.receipts:
             return h.reply(404, {"code": "NOT_FOUND"})
         return h.reply(200, state.receipts[key])
+    if path == "sync/conflicts":
+        assert h.command == "GET" and "state=pending" in h.path and "limit=24" in h.path
+        return h.reply(200, {"items": [state.conflict] if state.conflict and not state.resolved else [],
+                             "next_cursor": None})
     if path == "sync/conflicts/" + CONFLICT:
         assert h.command == "GET" and state.conflict
         return h.reply(200, state.conflict)

@@ -4,6 +4,7 @@ pub(crate) mod daily;
 pub(crate) mod hearts;
 mod journal;
 mod store;
+mod summary;
 #[cfg(test)]
 mod tests;
 use audnext_site::{Result, Session, media::Lease, sync};
@@ -374,6 +375,12 @@ impl Service {
                 return Ok((
                     Info { state: 2, ..info },
                     "媒体版本暂不可用，等待重新确认".into(),
+                ));
+            }
+            if v["branch_position"]["media_version_id"] != v["current_media_version_id"] {
+                return Ok((
+                    Info { state: 2, ..info },
+                    "旧版进度待核对，请打开「我的收听 → 进度同步」".into(),
                 ));
             }
             info.state = 3;

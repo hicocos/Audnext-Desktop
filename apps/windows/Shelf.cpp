@@ -213,6 +213,7 @@ void MainWindow::showHomeLinks(std::vector<PanelCommand> const& links) {
         if (key=="journal") return L"\xE787";
         if (key=="downloads") return L"\xE896";
         if (key=="inProgress") return L"\xE7F6";
+        if (key=="sync") return L"\xE895";
         if (key=="stats") return L"\xE9D9";
         if (key=="discover") return L"\xE721";
         if (key=="playback") return L"\xE768";

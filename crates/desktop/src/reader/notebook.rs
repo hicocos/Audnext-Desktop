@@ -70,7 +70,9 @@ impl Reader {
         let store = Store(self.sync.as_ref().ok_or(SIGN_IN)?.database());
         let mut f = Filter::default();
         let mut notice = String::new();
-        if op != "notebook" {
+        if op == "notebook.problems" {
+            f.pending = true;
+        } else if op != "notebook" {
             let view = self
                 .notebook
                 .as_ref()
