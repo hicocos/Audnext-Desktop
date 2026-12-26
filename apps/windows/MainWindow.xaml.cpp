@@ -804,8 +804,10 @@ void MainWindow::display(Request const& job, Result const& result) {
             auto step = std::to_wstring(jumpSeconds_) + L" 秒";
             RewindAudio().Content(winrt::box_value(hstring(L"快退 " + step)));
             ForwardAudio().Content(winrt::box_value(hstring(L"快进 " + step)));
-            NowRewind().Content(winrt::box_value(hstring(L"−" + step)));
-            NowForward().Content(winrt::box_value(hstring(L"+" + step)));
+            NowRewindStep().Text(hstring(std::to_wstring(jumpSeconds_)));
+            NowForwardStep().Text(hstring(std::to_wstring(jumpSeconds_)));
+            desk::tip(NowRewind(),hstring(L"快退 " + step));
+            desk::tip(NowForward(),hstring(L"快进 " + step));
         }
         showSleep(result.sleep);
     }

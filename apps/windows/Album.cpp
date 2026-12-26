@@ -565,15 +565,20 @@ void MainWindow::setupPlayback() {
     scrub_.IsRepeating(false);
     scrub_.Tick([weak = get_weak()](auto&&, auto&&) {
         if (auto self = weak.get()) {
-            if (self->scrubbingBar_) self->seekNow(static_cast<int64_t>(self->NowSeek().Value()));
-            else self->jump(static_cast<int64_t>(self->SeekBar().Value()));
+            // A pause while dragging is not a seek. A queue change must
+            // not apply a stale thumb position to the following episode.
+            if (self->seekPressed_) { self->scrub_.Start(); return; }
+            if (self->scrubbingBar_) {
+                self->previewBar_ = false;
+                if (self->playing_.key == self->scrubKey_ && self->transportStart() == self->scrubFrom_ &&
+                    self->transportEnd() == self->scrubTo_)
+                    self->seekNow(static_cast<int64_t>(self->NowSeek().Value()));
+            } else {
+                self->previewAlbum_ = false;
+                if (self->album_.key == self->scrubKey_ && self->AlbumView().Visibility()==Visibility::Visible)
+                    self->jump(static_cast<int64_t>(self->SeekBar().Value()));
+            }
         }
-    });
-    SeekBar().ValueChanged([this](auto&&, auto&&) {
-        if (moving_ || busy_ || AlbumView().Visibility() != Visibility::Visible) return;
-        scrubbingBar_ = false;
-        scrub_.Stop();
-        scrub_.Start();
     });
     BookList().DoubleTapped([this](auto&&, auto&&) { openAlbum(); });
     DetailButton().Click([this](auto&&, auto&&) { openAlbum(); });
@@ -642,6 +647,7 @@ void MainWindow::displayAlbum(Result const& result) {
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
     AlbumTitle().Text(winrt::to_hstring(album_.title));
+    previewAlbum_ = false;
     auto tint=album_.tint;
     auto stop=[tint](double offset,uint8_t alpha){
         Microsoft::UI::Xaml::Media::GradientStop point;
@@ -769,7 +775,9 @@ void MainWindow::renderStatus(AudStatus status) {
     auto percent=length>0 ? 100.0*elapsed/length : 0.0;
     wchar_t ratio[24]{};
     swprintf_s(ratio,L"%.2f%%",percent);
-    if (timeMode_ == 2) {
+    if (previewAlbum_ || (!scrubbingBar_ && scrub_.IsRunning())) {
+        // Keep the pointer preview visible while the sound continues.
+    } else if (timeMode_ == 2) {
         auto rate=selectionRate_.percent ? selectionRate_.percent : 100u;
         auto remaining=[&](int64_t limit){
             return timestamp(((std::max)(int64_t{0},limit-status.position)*100+rate-1)/rate);

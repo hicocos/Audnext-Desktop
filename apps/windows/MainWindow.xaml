@@ -748,7 +748,7 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Slider x:Name="SeekBar" StepFrequency="1000" IsThumbToolTipEnabled="False"
+                <Slider x:Name="SeekBar" StepFrequency="1" SmallChange="1000" LargeChange="15000" IsThumbToolTipEnabled="False"
                         AutomationProperties.Name="整书播放位置" />
                 <Button x:Name="TimeMode" Grid.Column="1" VerticalAlignment="Center" Padding="7,4"
                         Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="切换播放时间显示"
@@ -832,87 +832,131 @@
             </ScrollViewer>
         </Grid>
         </Grid>
-        <Border x:Name="TransportBar" Grid.Row="1" Padding="20,12" Visibility="Collapsed"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid x:Name="TransportGrid" RowSpacing="8" ColumnSpacing="18" VerticalAlignment="Center">
+        <Border x:Name="TransportBar" Grid.Row="1" Visibility="Collapsed" Background="{ThemeResource DeskPaper}"
+                BorderBrush="{ThemeResource DeskRule}" BorderThickness="0,1,0,0">
+            <Grid x:Name="TransportGrid" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <Grid x:Name="NowDetails" ColumnSpacing="14">
+                <Grid x:Name="NowDetails" Grid.Row="1" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="NowFrame" Width="53" Height="66" CornerRadius="8" Background="{ThemeResource DeskChip}"
+                            ToolTipService.ToolTip="打开正在收听的专辑">
+                        <Grid>
+                            <FontIcon x:Name="NowFallback" Glyph="&#xE736;" Opacity="0.6"/>
+                            <Image x:Name="NowCover" Stretch="UniformToFill" AutomationProperties.Name="正在收听的专辑"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="NowTitle" FontSize="16" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="打开正在收听的专辑"/>
+                        <TextBlock x:Name="NowChapter" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="NowClock" Style="{StaticResource Quiet}" Padding="0" MinHeight="0" BorderThickness="0"
+                                HorizontalContentAlignment="Left" ToolTipService.ToolTip="切换全书、本章和预计剩余时间">
+                            <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Slider x:Name="NowSeek" Grid.ColumnSpan="3" VerticalAlignment="Center" IsThumbToolTipEnabled="False"
+                        AutomationProperties.Name="当前播放位置" StepFrequency="1" SmallChange="1000" LargeChange="15000" Height="24" MinHeight="0"/>
+                <StackPanel x:Name="TransportActions" Grid.Row="1" Grid.Column="1" Orientation="Horizontal"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="11">
+                    <Button x:Name="NowPrevious" Style="{StaticResource IconAction}" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章">
+                        <BitmapIcon UriSource="ms-appx:///Controls/skip-back-fill.png" Width="19" Height="19"/>
+                    </Button>
+                    <Button x:Name="NowRewind" Style="{StaticResource IconAction}" AutomationProperties.Name="快退 15 秒" ToolTipService.ToolTip="快退 15 秒">
+                        <Grid Width="24" Height="24">
+                            <Path Data="M 9,4 A 9.3,9.3 0 1 1 4,8 M 5,4 L 10,4 L 10,0" Stroke="{ThemeResource DeskMuted}" StrokeThickness="1.65" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform><ScaleTransform ScaleX="1"/></Path.RenderTransform>
+                            </Path>
+                            <TextBlock x:Name="NowRewindStep" Text="15" FontSize="9" FontWeight="Bold" Margin="0,1,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NowToggle" Style="{StaticResource PlayDisc}" AutomationProperties.Name="暂停" ToolTipService.ToolTip="暂停">
+                        <BitmapIcon x:Name="NowToggleGlyph" UriSource="ms-appx:///Controls/pause-fill.png" Width="21" Height="21"/>
+                    </Button>
+                    <Button x:Name="NowForward" Style="{StaticResource IconAction}" AutomationProperties.Name="快进 15 秒" ToolTipService.ToolTip="快进 15 秒">
+                        <Grid Width="24" Height="24">
+                            <Path Data="M 9,4 A 9.3,9.3 0 1 1 4,8 M 5,4 L 10,4 L 10,0" Stroke="{ThemeResource DeskMuted}" StrokeThickness="1.65" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform><ScaleTransform ScaleX="-1"/></Path.RenderTransform>
+                            </Path>
+                            <TextBlock x:Name="NowForwardStep" Text="15" FontSize="9" FontWeight="Bold" Margin="0,1,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NowNext" Style="{StaticResource IconAction}" AutomationProperties.Name="下一章" ToolTipService.ToolTip="下一章">
+                        <BitmapIcon UriSource="ms-appx:///Controls/skip-forward-fill.png" Width="19" Height="19"/>
+                    </Button>
+                </StackPanel>
+                <Grid x:Name="DockTools" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border Width="56" Height="70" CornerRadius="6" Background="{ThemeResource CardStrokeColorDefaultBrush}">
-                        <Grid>
-                            <FontIcon x:Name="NowFallback" Glyph="&#xE736;" Opacity="0.6"/>
-                            <Image x:Name="NowCover" Stretch="Uniform" AutomationProperties.Name="正在收听的专辑"/>
-                        </Grid>
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
-                        <TextBlock x:Name="NowTitle" FontSize="16" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="打开正在收听的专辑"/>
-                        <TextBlock x:Name="NowChapter" FontSize="13" TextTrimming="CharacterEllipsis" Opacity="0.76"/>
-                        <Button x:Name="NowClock" Style="{StaticResource SubtleButtonStyle}" Padding="0" MinHeight="0"
-                                HorizontalContentAlignment="Left" ToolTipService.ToolTip="切换全书、本章和预计剩余时间">
-                            <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" Opacity="0.82" TextTrimming="CharacterEllipsis"/>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="DockRate" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                        <Button x:Name="NowSpeed" Width="60" Height="30" Content="1×" Style="{StaticResource SoftAction}"
+                                CornerRadius="15" Padding="4,2" AutomationProperties.Name="当前播放倍速"/>
+                        <Button x:Name="NowStop" Style="{StaticResource IconAction}" AutomationProperties.Name="停止播放" ToolTipService.ToolTip="停止播放">
+                            <BitmapIcon UriSource="ms-appx:///Controls/stop-fill.png" Width="15" Height="15"/>
                         </Button>
                     </StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
-                        <Button x:Name="ExpandPlayer" Content="展开" AutomationProperties.Name="展开播放器" HorizontalAlignment="Stretch"/>
-                        <ToggleButton x:Name="PinMini" Content="置顶" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
+                    <StackPanel x:Name="DockSound" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="NowVolume" ToolTipService.ToolTip="应用音量与输出设备" AutomationProperties.Name="应用音量与输出设备" Style="{StaticResource IconAction}">
+                            <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="17"/>
+                        </Button>
+                        <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Style="{StaticResource IconAction}">
+                            <BitmapIcon UriSource="ms-appx:///Controls/timer.png" Width="18" Height="18"/>
+                            <Button.Flyout>
+                                <MenuFlyout x:Name="QuickSleep">
+                                    <MenuFlyoutItem x:Name="QuickLast" Text="沿用上次" Visibility="Collapsed"/>
+                                    <MenuFlyoutItem x:Name="Quick15" Text="15 分钟"/>
+                                    <MenuFlyoutItem x:Name="Quick30" Text="30 分钟"/>
+                                    <MenuFlyoutItem x:Name="Quick60" Text="60 分钟"/>
+                                    <MenuFlyoutItem x:Name="QuickChapter" Text="本章结束"/>
+                                    <MenuFlyoutItem x:Name="QuickExtend" Text="延长 5 分钟"/>
+                                    <MenuFlyoutItem x:Name="QuickExtraTen" Text="延长 10 分钟" Visibility="Collapsed"/>
+                                    <MenuFlyoutItem x:Name="QuickExtraFifteen" Text="延长 15 分钟" Visibility="Collapsed"/>
+                                    <MenuFlyoutItem x:Name="QuickCancel" Text="取消定时"/>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel x:Name="DockWindow" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <Button x:Name="NowLike" Style="{StaticResource IconAction}" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
+                            <BitmapIcon x:Name="NowLikeIcon" UriSource="ms-appx:///Controls/heart.png" Width="18" Height="18"/>
+                        </Button>
+                        <Button x:Name="NowMark" Style="{StaticResource IconAction}" AutomationProperties.Name="在当前播放位置加书签 (Ctrl+Alt+B)" ToolTipService.ToolTip="在当前播放位置加书签 (Ctrl+Alt+B)">
+                            <BitmapIcon UriSource="ms-appx:///Controls/bookmark.png" Width="18" Height="18"/>
+                        </Button>
+                        <Button x:Name="NowMini" Style="{StaticResource IconAction}" AutomationProperties.Name="迷你播放器" ToolTipService.ToolTip="迷你播放器">
+                            <BitmapIcon UriSource="ms-appx:///Controls/picture-in-picture.png" Width="18" Height="18"/>
+                        </Button>
+                        <ToggleButton x:Name="PinMini" Visibility="Collapsed" Padding="8" Width="35" Height="35" CornerRadius="18" BorderThickness="0"
+                                      AutomationProperties.Name="窗口置顶" ToolTipService.ToolTip="窗口置顶">
+                            <BitmapIcon UriSource="ms-appx:///Controls/pin.png" Width="17" Height="17"/>
+                        </ToggleButton>
+                        <Button x:Name="ExpandPlayer" Style="{StaticResource IconAction}" AutomationProperties.Name="展开播放器" ToolTipService.ToolTip="展开播放器">
+                            <BitmapIcon UriSource="ms-appx:///Controls/expand.png" Width="17" Height="17"/>
+                        </Button>
                     </StackPanel>
                 </Grid>
-                <Slider x:Name="NowSeek" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center" IsThumbToolTipEnabled="False"
-                        AutomationProperties.Name="当前播放位置" StepFrequency="1000"/>
-                <StackPanel x:Name="TransportActions" Grid.Column="1" Orientation="Horizontal"
-                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="5">
-                    <Button x:Name="NowPrevious" Padding="7,6" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章">
-                        <FontIcon Glyph="&#xE892;" FontSize="14"/>
-                    </Button>
-                    <Button x:Name="NowRewind" Padding="7,5" Content="−15 秒" AutomationProperties.Name="快退 15 秒"/>
-                    <Button x:Name="NowToggle" Content="暂停" Style="{StaticResource AccentButtonStyle}" MinWidth="68"/>
-                    <Button x:Name="NowForward" Padding="7,5" Content="+15 秒" AutomationProperties.Name="快进 15 秒"/>
-                    <Button x:Name="NowNext" Padding="7,6" AutomationProperties.Name="下一章" ToolTipService.ToolTip="下一章">
-                        <FontIcon Glyph="&#xE893;" FontSize="14"/>
-                    </Button>
-                    <Button x:Name="NowStop" Padding="8,5" Content="停止"/>
-                    <Button x:Name="NowLike" Padding="7,6" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
-                        <FontIcon x:Name="NowLikeIcon" FontSize="15" Glyph="&#xEB51;"/>
-                    </Button>
-                    <Button x:Name="NowMark" Padding="6,5" AutomationProperties.Name="在播放处添加书签" ToolTipService.ToolTip="在当前播放位置加书签 (Ctrl+Alt+B)">
-                        <Path Width="16" Height="16" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round" Data="M 3,1 L 13,1 L 13,15 L 8,11 L 3,15 Z M 5,6 L 11,6 M 8,3 L 8,9"/>
-                    </Button>
-                    <Button x:Name="NowSpeed" Width="72" Content="1×" Padding="6,4" AutomationProperties.Name="当前播放倍速"/>
-                    <Button x:Name="NowVolume" ToolTipService.ToolTip="应用音量与输出设备" AutomationProperties.Name="应用音量与输出设备" Padding="8,6">
-                        <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
-                    </Button>
-                    <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Padding="8,6">
-                        <FontIcon Glyph="&#xE916;" FontSize="16"/>
-                        <Button.Flyout>
-                            <MenuFlyout x:Name="QuickSleep">
-                                <MenuFlyoutItem x:Name="QuickLast" Text="沿用上次" Visibility="Collapsed"/>
-                                <MenuFlyoutItem x:Name="Quick15" Text="15 分钟"/>
-                                <MenuFlyoutItem x:Name="Quick30" Text="30 分钟"/>
-                                <MenuFlyoutItem x:Name="Quick60" Text="60 分钟"/>
-                                <MenuFlyoutItem x:Name="QuickChapter" Text="本章结束"/>
-                                <MenuFlyoutItem x:Name="QuickExtend" Text="延长 5 分钟"/>
-                                <MenuFlyoutItem x:Name="QuickExtraTen" Text="延长 10 分钟" Visibility="Collapsed"/>
-                                <MenuFlyoutItem x:Name="QuickExtraFifteen" Text="延长 15 分钟" Visibility="Collapsed"/>
-                                <MenuFlyoutItem x:Name="QuickCancel" Text="取消定时"/>
-                            </MenuFlyout>
-                        </Button.Flyout>
-                    </Button>
-                    <Button x:Name="NowMini" Padding="7,5" Content="迷你" AutomationProperties.Name="迷你播放器"/>
-                </StackPanel>
             </Grid>
         </Border>
         <Grid x:Name="LibraryOverlay" TabFocusNavigation="Cycle" Grid.RowSpan="2" Visibility="Collapsed" Background="#68000000" Padding="26">

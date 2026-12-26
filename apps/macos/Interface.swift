@@ -66,11 +66,11 @@ enum Artwork {
 /// native target/action path. Only its presentation is customized.
 @MainActor
 class DeskButton: NSButton {
-    enum Kind { case plain, soft, primary, light, glass, link, rail, round, main, inverse }
+    enum Kind { case plain, soft, primary, light, glass, link, rail, round, main, inverse, heading, caption }
     var kind: Kind = .plain { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var selected = false { didSet { needsDisplay = true } }
+    var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     var glyph: String? { didSet { if glyph != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
-    var iconInk: NSColor?
+    var iconInk: NSColor? { didSet { if oldValue != iconInk { needsDisplay = true } } }
     var iconSize: CGFloat = 17 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var controlHeight: CGFloat = 34 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var inset: CGFloat = 13 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
@@ -140,6 +140,8 @@ class DeskButton: NSButton {
         case .inverse: bg = .white.withAlphaComponent(hot ? 0.22 : 0); ink = .white
         case .soft: bg = hot ? Palette.hover : Palette.chip
         case .link: ink = Palette.accent
+        case .heading: bg = .clear; ink = hot ? Palette.accent : Palette.ink
+        case .caption: bg = .clear; ink = hot ? Palette.accent : Palette.secondary
         case .rail: ink = selected ? Palette.accent : Palette.ink
         case .plain, .round: ink = hot ? Palette.accent : Palette.secondary
         }

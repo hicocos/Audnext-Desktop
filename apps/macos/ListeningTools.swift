@@ -40,7 +40,7 @@ private func present(_ popup: NSPopover, from button: NSButton, views: [NSView])
 }
 
 @MainActor
-final class SleepButton: NSButton {
+final class SleepButton: DeskButton {
     private let player: PlaybackController
     private let popup = NSPopover()
     private let compact: Bool
@@ -59,12 +59,11 @@ final class SleepButton: NSButton {
     init(_ controller: PlaybackController, iconOnly: Bool) {
         player = controller
         compact = iconOnly
-        super.init(frame: .zero)
-        bezelStyle = .rounded
+        super.init(title: iconOnly ? "" : "定时关闭", target: nil, action: nil, kind: iconOnly ? .round : .plain, glyph: "timer")
+        inset = iconOnly ? 0 : 9
+        iconSize = iconOnly ? 19 : 16
         target = self
         action = #selector(open)
-        image = NSImage(systemSymbolName: "timer", accessibilityDescription: "定时关闭")
-        imagePosition = iconOnly ? .imageOnly : .imageLeading
         plan.addItems(withTitles: ["本章结束", "听完 2 章", "听完 3 章", "听完 5 章", "听完 10 章"])
         for seconds in [0,5,10,30,60,120] {
             fade.addItem(withTitle: seconds == 0 ? "关闭" : "\(seconds) 秒")
@@ -92,7 +91,7 @@ final class SleepButton: NSButton {
         title = compact ? "" : (text.isEmpty ? "定时关闭" : text)
         toolTip = text.isEmpty ? "定时关闭" : "定时关闭 · \(text)"
         setAccessibilityLabel(toolTip ?? "定时关闭")
-        contentTintColor = s.mode == 1 || s.mode == 2 ? .controlAccentColor : nil
+        selected = s.mode == 1 || s.mode == 2
         if popup.isShown {
             if !player.active { dismiss(); return }
             updateNote()
@@ -236,7 +235,7 @@ final class SleepButton: NSButton {
 }
 
 @MainActor
-final class SkipButton: NSButton {
+final class SkipButton: DeskButton {
     private let shelf: Shelf
     private let offline: Bool
     private let token: UUID
@@ -253,12 +252,10 @@ final class SkipButton: NSButton {
         token = album.token
         rule = album.rule
         self.offline = offline
-        super.init(frame: .zero)
+        super.init(title: "片头片尾", target: nil, action: nil, glyph: "skip-forward", height: 34)
+        inset = 9
         target = self
         action = #selector(open)
-        bezelStyle = .rounded
-        image = NSImage(systemSymbolName: "forward.end", accessibilityDescription: nil)
-        imagePosition = .imageLeading
         isHidden = rule.state < 0
         for (field, name) in [(intro, "片头秒数"), (outro, "片尾秒数")] {
             field.widthAnchor.constraint(equalToConstant: 90).isActive = true
@@ -369,7 +366,7 @@ func preciseTime(_ at: Int64) -> String {
 }
 
 @MainActor
-final class VolumeButton: NSButton {
+final class VolumeButton: DeskButton {
     private let player: PlaybackController
     private let popup = NSPopover()
     private let slider = NSSlider()
@@ -379,8 +376,8 @@ final class VolumeButton: NSButton {
 
     init(_ player: PlaybackController) {
         self.player = player
-        super.init(frame: .zero)
-        bezelStyle = .rounded
+        super.init(title: "", target: nil, action: nil, kind: .round, glyph: "volume")
+        iconSize = 19
         target = self
         action = #selector(open)
         imagePosition = .imageOnly
@@ -399,7 +396,9 @@ final class VolumeButton: NSButton {
         let muted = value.muted == 1 || value.percent == 0
         let symbol = value.disconnected == 1 ? "exclamationmark.triangle" : muted ? "speaker.slash.fill" :
             (value.percent > 60 ? "speaker.wave.3.fill" : "speaker.wave.1.fill")
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: "音量和输出设备")
+        glyph = muted || value.disconnected == 1 ? nil : "volume"
+        image = glyph == nil ? NSImage(systemSymbolName: symbol, accessibilityDescription: "音量和输出设备") : nil
+        iconInk = value.disconnected == 1 ? .systemOrange : nil
         toolTip = value.disconnected == 1 ? "音频设备已断开" : "应用音量 · \(value.percent)%"
         setAccessibilityLabel(toolTip ?? "音量和输出设备")
         current.stringValue = value.disconnected == 1 ? "输出设备已断开，已暂停" :
@@ -440,7 +439,7 @@ final class VolumeButton: NSButton {
 }
 
 @MainActor
-final class RepeatButton: NSButton {
+final class RepeatButton: DeskButton {
     private let player: PlaybackController
     private let popup = NSPopover()
     private let a = NSTextField()
@@ -452,12 +451,10 @@ final class RepeatButton: NSButton {
 
     init(_ controller: PlaybackController) {
         player = controller
-        super.init(frame: .zero)
-        bezelStyle = .rounded
+        super.init(title: "", target: nil, action: nil, kind: .round, glyph: "repeat")
+        iconSize = 18
         target = self
         action = #selector(open)
-        image = NSImage(systemSymbolName: "repeat", accessibilityDescription: "片段复听")
-        imagePosition = .imageOnly
         times.addItems(withTitles: ["2 遍","3 遍","5 遍","10 遍","循环"])
         for (field, name) in [(a, "起点 A"),(b, "终点 B")] {
             field.widthAnchor.constraint(equalToConstant: 124).isActive = true
@@ -473,7 +470,7 @@ final class RepeatButton: NSButton {
     func refresh() {
         let s = player.segment
         end.isEnabled = s.current > 0
-        contentTintColor = s.current == 0 ? nil : .controlAccentColor
+        selected = s.current != 0
         toolTip = end.isEnabled ? repeatLabel(s) + "  ·  " + preciseTime(s.start) + " – " + preciseTime(s.end) : "片段复听"
         if !isEnabled { dismiss() }
     }
@@ -536,7 +533,7 @@ final class RepeatButton: NSButton {
 }
 
 @MainActor
-final class RateButton: NSButton {
+final class RateButton: DeskButton {
     private let player: PlaybackController
     private let transport: Bool
     private let popup = NSPopover()
@@ -556,9 +553,9 @@ final class RateButton: NSButton {
     init(_ player: PlaybackController, transport: Bool) {
         self.player = player
         self.transport = transport
-        super.init(frame: .zero)
-        bezelStyle = .rounded
-        title = "1×"
+        super.init(title: "1×", target: nil, action: nil, kind: .soft, height: 30, size: 13)
+        inset = 6
+        radius = 14
         target = self
         action = #selector(open)
         setAccessibilityLabel("播放倍速")
@@ -615,7 +612,7 @@ final class RateButton: NSButton {
         if pending != nil { return }
         editing = value
         title = Self.name(value.percent > 0 ? value.percent : 100)
-        contentTintColor = value.independent != 0 ? .controlAccentColor : nil
+        selected = value.independent != 0
         toolTip = (value.independent != 0 ? "本书独立倍速 " : "默认倍速 ") + title
         setAccessibilityValue(toolTip ?? title)
         separate.state = value.independent != 0 ? .on : .off

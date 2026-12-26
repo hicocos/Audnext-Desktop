@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
 #include <cmath>
 
 namespace winrt::Audnext::implementation {
@@ -51,6 +52,8 @@ void MainWindow::showSleep(AudSleep s) {
     else if (s.mode == 3) hint = L"定时结束，已暂停";
     if (repeat_.current) hint = hint + L"  设置按章定时将结束复听。";
     SleepHint().Text(hint);
+    desk::tip(NowTimer(),s.mode ? hint : hstring(L"定时关闭"));
+    NowTimer().Background(desk::color(0x20BA9A,s.mode==1 || s.mode==2 ? 42 : 0));
     auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
     auto canExtend = s.mode == 1 || (s.mode == 2 && (queue_.track ? queue_.can_extend != 0 : s.end_ms < audio_.duration));
     QuickChapter().Text(queue_.track ? L"本集结束" : L"本章结束");
@@ -122,7 +125,7 @@ void MainWindow::updateHeart() {
     NowLike().Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
     auto glyph = heart_.state == 1 ? L"\uEB52" : L"\uEB51";
     LikeIcon().Glyph(glyph);
-    NowLikeIcon().Glyph(glyph);
+    NowLikeIcon().UriSource(desk::symbol(heart_.state == 1 ? L"heart-fill" : L"heart"));
     auto label = box_value(hstring(heart_.state == 1 ? L"取消音频收藏" : L"收藏当前音频"));
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(LikeTrack(), label);
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(NowLike(), label);

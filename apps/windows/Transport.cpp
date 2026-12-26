@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
+#include <winrt/Microsoft.UI.Input.h>
 #include <microsoft.ui.xaml.window.h>
 #include <SystemMediaTransportControlsInterop.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
@@ -125,14 +127,69 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     return true;
 }
 
-void MainWindow::setupTransport() {
-    setupRates();
-    NowSeek().ValueChanged([this](auto&&,auto&&) {
-        if (moving_ || busy_ || !activePlayer() || TransportBar().Visibility() != Visibility::Visible) return;
-        scrubbingBar_ = true;
+void MainWindow::scrubPreview(bool dock, int64_t position) {
+    const auto& chapters = dock ? playing_.chapters : album_.chapters;
+    auto at = std::upper_bound(chapters.begin(),chapters.end(),position,
+        [](int64_t p, Chapter const& c){ return p < c.offset; });
+    auto stamp = hstring(L"定位到 " + displayTime(position - (dock ? transportStart() : 0)));
+    if (dock) NowTime().Text(stamp);
+    else {
+        if (at != chapters.begin()) {
+            const auto index = at - chapters.begin();
+            stamp = hstring(L"第 " + std::to_wstring(index) + L" 章  ·  ") + stamp;
+        }
+        Elapsed().Text(stamp);
+    }
+}
+
+void MainWindow::setupTimeline(Slider const& slider, bool dock) {
+    using Input::PointerEventHandler;
+    slider.AddHandler(UIElement::PointerPressedEvent(),PointerEventHandler([this](auto&&,auto&&) {
+        seekPressed_ = true;
+    }),true);
+    auto release = PointerEventHandler([this](auto&&,auto&&) { seekPressed_ = false; });
+    slider.AddHandler(UIElement::PointerReleasedEvent(),release,true);
+    slider.AddHandler(UIElement::PointerCaptureLostEvent(),release,true);
+    slider.AddHandler(UIElement::PointerCanceledEvent(),PointerEventHandler([this,dock](auto&&,auto&&) {
+        seekPressed_ = false;
+        if (scrubbingBar_ == dock) scrub_.Stop();
+    }),true);
+    slider.PointerMoved([this,dock](auto&& object, auto&& args) {
+        if (busy_ || moving_ || seekPressed_ || scrub_.IsRunning()) return;
+        auto view = object.template as<Slider>();
+        const auto w = view.ActualWidth() - 20;
+        if (!view.IsEnabled() || w < 1) return;
+        const double x = args.GetCurrentPoint(view).Position().X - 10;
+        auto value = view.Minimum() + (view.Maximum()-view.Minimum())*(std::clamp)(x/w,0.0,1.0);
+        if (dock) previewBar_ = true;
+        else previewAlbum_ = true;
+        scrubPreview(dock, static_cast<int64_t>(value));
+    });
+    slider.PointerExited([this,dock](auto&&,auto&&) {
+        if (dock) previewBar_ = false;
+        else previewAlbum_ = false;
+        if (busy_ || scrub_.IsRunning()) return;
+        if (dock) renderTransport();
+        else if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
+    });
+    slider.ValueChanged([this,dock](auto&&,auto&& event) {
+        if (moving_ || busy_) return;
+        if (dock ? (!activePlayer() || TransportBar().Visibility()!=Visibility::Visible) :
+                   AlbumView().Visibility()!=Visibility::Visible) return;
+        scrubbingBar_ = dock;
+        scrubKey_ = dock ? playing_.key : album_.key;
+        scrubFrom_ = dock ? transportStart() : 0;
+        scrubTo_ = dock ? transportEnd() : album_.duration;
+        scrubPreview(dock, static_cast<int64_t>(event.NewValue()));
         scrub_.Stop();
         scrub_.Start();
     });
+}
+
+void MainWindow::setupTransport() {
+    setupRates();
+    setupTimeline(NowSeek(),true);
+    setupTimeline(SeekBar(),false);
     NowToggle().Click([this](auto&&,auto&&) { audio(Action::Control, audio_.state == 3 ? 2 : 1); });
     TransportBar().SizeChanged([this](auto&&,auto&&) { layoutTransport(); });
     NowPrevious().Click([this](auto&&,auto&&) { audio(Action::Control,4); });
@@ -155,7 +212,7 @@ void MainWindow::setupTransport() {
     });
     ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
     NowTitle().Tapped([this](auto&&,auto&&) { expandPlayer(); });
-    NowCover().Tapped([this](auto&&,auto&&) { expandPlayer(); });
+    NowFrame().Tapped([this](auto&&,auto&&) { expandPlayer(); });
     AppWindow().Closing([weak = get_weak()](auto&&,auto&& args) {
         if (auto self = weak.get(); self && self->activePlayer() && !self->compact_ && !self->leavingTest_) {
             args.Cancel(true);
@@ -167,15 +224,35 @@ void MainWindow::setupTransport() {
 // The mini player uses the same window, worker and transport controls. Switching
 // presenters must never create another device, output stream or playback branch.
 void MainWindow::layoutTransport() {
-    const bool stacked=compact_ || (TransportBar().ActualWidth()>0 && TransportBar().ActualWidth()<855);
-    Grid::SetColumn(TransportActions(),stacked ? 0 : 1);
-    Grid::SetRow(TransportActions(),stacked ? 2 : 0);
-    Grid::SetColumnSpan(TransportActions(),stacked ? 2 : 1);
-    Grid::SetColumnSpan(NowDetails(),stacked ? 2 : 1);
-    TransportActions().Spacing(compact_ ? 3 : 5);
-    TransportGrid().ColumnSpacing(stacked ? 0 : 14);
-    TransportGrid().RowSpacing(compact_ ? 8 : 0);
-    TransportBar().Padding(compact_ ? Thickness{15,12,15,12} : Thickness{14,6,14,6});
+    const auto width = TransportBar().ActualWidth();
+    const bool tight = !compact_ && width > 0 && width < 860;
+    const bool stacked = compact_ || (width > 0 && width < 700);
+    Grid::SetRow(NowDetails(),stacked ? 0 : 1);
+    Grid::SetColumnSpan(NowDetails(),stacked ? 3 : 1);
+    NowDetails().Margin(stacked ? Thickness{0,0,155,0} : Thickness{0,0,12,0});
+    NowFrame().Width(stacked ? 62 : 53);
+    NowFrame().Height(stacked ? 77 : 66);
+    NowTitle().FontSize(stacked ? 18 : 16);
+    Grid::SetRow(NowSeek(),stacked ? 1 : 0);
+    NowSeek().Margin(stacked ? Thickness{0,5,0,4} : Thickness{-7,-3,-7,0});
+    Grid::SetRow(TransportActions(),stacked ? 2 : 1);
+    TransportActions().Spacing(stacked ? 7 : tight ? 4 : 11);
+    Grid::SetColumn(DockTools(),stacked ? 0 : 2);
+    Grid::SetColumnSpan(DockTools(),stacked ? 3 : 1);
+    Grid::SetRow(DockTools(),stacked ? 0 : 1);
+    Grid::SetRowSpan(DockTools(),stacked ? 3 : 1);
+    DockTools().HorizontalAlignment(stacked ? HorizontalAlignment::Stretch : HorizontalAlignment::Right);
+    DockTools().VerticalAlignment(stacked ? VerticalAlignment::Stretch : VerticalAlignment::Center);
+    Grid::SetRow(DockRate(),stacked ? 2 : 0);
+    Grid::SetRow(DockSound(),stacked ? 2 : 0);
+    Grid::SetColumn(DockSound(),stacked ? 2 : 1);
+    DockSound().HorizontalAlignment(HorizontalAlignment::Right);
+    ExpandPlayer().Visibility(stacked ? Visibility::Visible : Visibility::Collapsed);
+    DockWindow().Margin(stacked ? Thickness{0,0,0,0} : Thickness{1,0,0,0});
+    for (auto control : {NowStop(),NowVolume(),NowTimer(),NowLike(),NowMark(),NowMini()})
+        control.Width(tight ? 31 : 35);
+    TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
+    TransportGrid().Background(compact_ ? desk::color(playing_.tint,24) : desk::color(0,0));
 }
 
 void MainWindow::setCompact(bool value) {
@@ -269,6 +346,8 @@ void MainWindow::clearTransport() {
     updateHeart();
     releaseMediaKeys();
     playing_ = {};
+    previewBar_ = seekPressed_ = false;
+    tintedKey_.clear();
     updateBookActions();
     markUntil_=0;
     markResult_=L"";
@@ -291,13 +370,17 @@ void MainWindow::renderTransport() {
     else if (!active) timer_.Stop();
     if (!show) return;
     NowTitle().Text(winrt::to_hstring(playing_.title));
-    auto label = audio_.state == 3 ? L"已暂停" : audio_.state == 1 ? L"缓冲中" : L"正在播放";
+    const hstring label(audio_.state == 3 ? L"已暂停" : audio_.state == 1 ? L"缓冲中" : L"");
+    if (tintedKey_ != playing_.key) {
+        tintedKey_ = playing_.key;
+        layoutTransport();
+    }
     const auto start = transportStart(), end = transportEnd();
     const auto pos = (std::clamp)(audio_.position,start,(std::max)(start,end-1));
     auto next = std::upper_bound(playing_.chapters.begin(), playing_.chapters.end(), pos,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
-    if (next == playing_.chapters.begin()) NowChapter().Text(label);
-    else NowChapter().Text(hstring(label) + L"  ·  " + winrt::to_hstring((next - 1)->name));
+    if (next == playing_.chapters.begin()) NowChapter().Text(label.empty() ? hstring(L"正在播放") : label);
+    else NowChapter().Text((label.empty() ? label : label + L"  ·  ") + winrt::to_hstring((next - 1)->name));
     if (queue_.total) NowChapter().Text(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total)) + L"  ·  " + NowChapter().Text());
     if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
     if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
@@ -314,18 +397,24 @@ void MainWindow::renderTransport() {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(NowPrevious(),before);
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(NowNext(),after);
     }
-    if (timeMode_==2) {
-        auto speed=transportRate_.percent ? transportRate_.percent : 100u;
-        NowTime().Text(L"预计剩余 " + displayTime((end-pos)*100/speed));
-    } else if (timeMode_==1 && next!=playing_.chapters.begin()) {
-        const auto& chapter=*(next-1);
-        auto from=(std::max)(start,chapter.offset), until=(std::min)(end,chapter.end);
-        NowTime().Text(L"本章 " + displayTime(pos-from) + L" / " + displayTime(until-from));
-    } else {
-        auto timeLabel=std::wstring(single ? L"本集 " : L"") + displayTime(pos-start) + L" / " + displayTime(end-start);
-        NowTime().Text(timeLabel);
+    if (!previewBar_ && !(scrubbingBar_ && scrub_.IsRunning())) {
+        if (timeMode_==2) {
+            auto speed=transportRate_.percent ? transportRate_.percent : 100u;
+            NowTime().Text(L"预计剩余 " + displayTime((end-pos)*100/speed));
+        } else if (timeMode_==1 && next!=playing_.chapters.begin()) {
+            const auto& chapter=*(next-1);
+            auto from=(std::max)(start,chapter.offset), until=(std::min)(end,chapter.end);
+            NowTime().Text(L"本章 " + displayTime(pos-from) + L" / " + displayTime(until-from));
+        } else {
+            auto timeLabel=std::wstring(single ? L"本集 " : L"") + displayTime(pos-start) + L" / " + displayTime(end-start);
+            NowTime().Text(timeLabel);
+        }
     }
-    NowToggle().Content(winrt::box_value(hstring(audio_.state == 3 ? L"继续" : L"暂停")));
+    if (lastToggle_ != audio_.state) {
+        lastToggle_ = audio_.state;
+        NowToggleGlyph().UriSource(desk::symbol(audio_.state == 3 ? L"play-fill" : L"pause-fill"));
+        desk::tip(NowToggle(),audio_.state == 3 ? L"继续播放" : L"暂停");
+    }
     if (!scrub_.IsRunning()) {
         moving_ = true;
         if (NowSeek().Minimum()!=start || NowSeek().Maximum()!=end) {

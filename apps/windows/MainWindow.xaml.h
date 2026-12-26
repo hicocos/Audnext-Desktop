@@ -203,6 +203,16 @@ private:
     void setupTransport();
     void renderTransport();
     void layoutTransport();
+    void setupTimeline(Microsoft::UI::Xaml::Controls::Slider const& slider, bool dock);
+    void scrubPreview(bool dock, int64_t position);
+    bool seekPressed_{};
+    bool previewBar_{};
+    bool previewAlbum_{};
+    std::string scrubKey_;
+    int64_t scrubFrom_{};
+    int64_t scrubTo_{};
+    std::string tintedKey_;
+    int lastToggle_{-1};
     int64_t transportStart() const;
     int64_t transportEnd() const;
     void publishTimeline();

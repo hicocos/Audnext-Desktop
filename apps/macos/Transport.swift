@@ -235,6 +235,7 @@ final class PlaybackController {
         for (button, symbol, action) in [(earlier,"gobackward","快退"),(later,"goforward","快进")] {
             let label = "\(action) \(jump) 秒"
             guard button.toolTip != label else { continue }
+            button.imagePosition = .imageOnly
             button.image = NSImage(systemSymbolName: "\(symbol).\(jump)", accessibilityDescription: label)
                 ?? NSImage(systemSymbolName: symbol, accessibilityDescription: label)
             button.toolTip = label
@@ -261,9 +262,14 @@ final class PlaybackController {
     func renderHeart(_ button: NSButton) {
         button.isHidden = !active || heart.token == 0
         let name = heart.state == 1 ? "取消音频收藏" : "收藏当前音频"
-        button.image = NSImage(systemSymbolName: heart.state == 1 ? "heart.fill" : "heart", accessibilityDescription: name)
-        button.imagePosition = .imageOnly
-        button.contentTintColor = heart.state == 1 ? .systemRed : nil
+        if let b = button as? DeskButton {
+            b.glyph = heart.state == 1 ? "heart-fill" : "heart"
+            b.iconInk = heart.state == 1 ? .systemRed : nil
+        } else {
+            button.image = NSImage(systemSymbolName: heart.state == 1 ? "heart.fill" : "heart", accessibilityDescription: name)
+            button.imagePosition = .imageOnly
+            button.contentTintColor = heart.state == 1 ? .systemRed : nil
+        }
         button.toolTip = name
         button.setAccessibilityLabel(name)
     }
@@ -322,23 +328,32 @@ final class PlaybackController {
 
 @MainActor
 final class TransportView: NSView {
+    static let height: CGFloat = 96
     private let player: PlaybackController
     private let compact: Bool
-    private let cover = NSImageView()
-    private let name = NSButton(title: "", target: nil, action: nil)
+    private let cover = CoverArt()
+    private let name = DeskButton(title: "", target: nil, action: nil, kind: .heading)
     private let chapter = NSTextField(labelWithString: "")
-    private let clock = NSButton(title: "", target: nil, action: nil)
-    private let position = NSSlider()
+    private let clock = DeskButton(title: "", target: nil, action: nil, kind: .caption)
+    private let position = Timeline()
+    private var preview: Int64?
+    private var lastKey: String?
+    private var timeText = ""
     private lazy var speed = RateButton(player, transport: true)
-    private lazy var play = button("pause.fill", "暂停", #selector(toggle))
+    private lazy var play = button("pause-fill", "暂停", #selector(toggle))
     private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
-    private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
+    private lazy var pin = button("pin-fill", "取消置顶", #selector(togglePin))
     private lazy var timer = SleepButton(player, iconOnly: true)
     private lazy var level = VolumeButton(player)
-    private lazy var previous = button("backward.end.fill", "上一章", #selector(previousChapter))
-    private lazy var next = button("forward.end.fill", "下一章", #selector(nextChapter))
-    private lazy var earlier = button("gobackward.15", "快退 15 秒", #selector(rewind))
-    private lazy var later = button("goforward.15", "快进 15 秒", #selector(advance))
+    private lazy var previous = button("skip-back-fill", "上一章", #selector(previousChapter))
+    private lazy var next = button("skip-forward-fill", "下一章", #selector(nextChapter))
+    private lazy var earlier = button(nil, "快退", #selector(rewind))
+    private lazy var later = button(nil, "快进", #selector(advance))
+    private lazy var stop = button("stop-fill", "停止播放", #selector(stopPlaying))
+    private lazy var instant = button("bookmark", "在播放处加书签 (⌘⌥B)", #selector(markNow))
+    private lazy var full = button("expand", "展开播放器", #selector(expand))
+    private lazy var mini = button("picture-in-picture", "迷你播放器", #selector(openMini))
+    override var isFlipped: Bool { true }
 
     init(_ player: PlaybackController, compact: Bool) {
         self.player = player
@@ -346,127 +361,124 @@ final class TransportView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        cover.imageScaling = .scaleProportionallyUpOrDown
-        cover.wantsLayer = true
-        cover.layer?.cornerRadius = 7
-        cover.layer?.masksToBounds = true
-        name.isBordered = false
-        name.font = .systemFont(ofSize: compact ? 17 : 15, weight: .semibold)
-        name.alignment = .left
+        cover.corner = 8
+        cover.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(expand)))
+        name.font = .systemFont(ofSize: compact ? 18 : 15, weight: .semibold)
         name.target = self
         name.action = #selector(expand)
-        name.cell?.lineBreakMode = .byTruncatingTail
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        name.setContentHuggingPriority(.init(10), for: .horizontal)
-        chapter.font = .systemFont(ofSize: 12)
+        name.leading = true
+        chapter.font = .systemFont(ofSize: compact ? 13 : 12)
         chapter.lineBreakMode = .byTruncatingTail
-        chapter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        chapter.textColor = .secondaryLabelColor
-        clock.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        clock.contentTintColor = .secondaryLabelColor
-        clock.alignment = .left
-        clock.isBordered = false
+        chapter.textColor = Palette.secondary
+        clock.font = .monospacedDigitSystemFont(ofSize: compact ? 12 : 11.5, weight: .medium)
+        clock.leading = true
         clock.target = self
         clock.action = #selector(switchTime)
         clock.toolTip = "切换全书、本章和预计剩余时间"
-        position.minValue = 0
-        position.isContinuous = false
-        position.controlSize = .small
-        position.setContentHuggingPriority(.init(10), for: .horizontal)
-        position.target = self
-        position.action = #selector(seek)
-        position.setAccessibilityLabel("收听位置")
-        speed.widthAnchor.constraint(equalToConstant: 76).isActive = true
-        let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
-        let instant = button("bookmark.fill", "在播放处加书签 (⌘⌥B)", #selector(markNow))
-        let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
-        let mini = button("pip.enter", "迷你播放器", #selector(openMini))
-        for button in [previous, earlier, later, next, stop, full, mini, pin, level, love, instant] {
-            button.widthAnchor.constraint(equalToConstant: compact ? 35 : 34).isActive = true
+        position.preview = { [weak self] target in
+            self?.preview = target
+            self?.displayTime()
         }
-        play.bezelColor = .controlAccentColor
+        position.onSeek = { [weak self] target in self?.seek(target) }
+        play.kind = .main
         play.keyEquivalent = compact ? " " : ""
-        play.widthAnchor.constraint(equalToConstant: 54).isActive = true
-        timer.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
-        let buttons: [NSView] = [previous, earlier, play, later, next, stop, speed, timer, level, instant, love]
-        let controls = NSStackView(views: compact ? buttons : buttons + [mini, full])
-        controls.spacing = compact ? 4 : 5
-        controls.setHuggingPriority(.required, for: .horizontal)
-        let tools = NSStackView(views: compact ? [pin, full] : [])
-        tools.spacing = 5
-        tools.setHuggingPriority(.required, for: .horizontal)
-        let views: [NSView] = [cover, name, chapter, clock, position, controls] + (compact ? [tools] : [])
-        for v in views {
-            v.translatesAutoresizingMaskIntoConstraints = false
+        play.iconSize = 21
+        earlier.iconSize = 20
+        later.iconSize = 20
+        stop.iconSize = 15
+        previous.iconSize = 19
+        next.iconSize = 19
+        pin.selected = true
+        pin.isHidden = !compact
+        mini.isHidden = compact
+        for v: NSView in [cover, name, chapter, clock, position, previous, earlier, play, later, next,
+                          stop, instant, speed, timer, level, love, mini, pin, full] {
             addSubview(v)
         }
-        let end = compact ? tools.leadingAnchor : controls.leadingAnchor
-        NSLayoutConstraint.activate([
-            cover.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            cover.topAnchor.constraint(equalTo: topAnchor, constant: 13),
-            cover.heightAnchor.constraint(equalToConstant: compact ? 70 : 64),
-            cover.widthAnchor.constraint(equalToConstant: compact ? 56 : 51),
-            name.leadingAnchor.constraint(equalTo: cover.trailingAnchor, constant: 14),
-            name.trailingAnchor.constraint(equalTo: end, constant: -12),
-            name.topAnchor.constraint(equalTo: cover.topAnchor, constant: 1),
-            chapter.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            chapter.trailingAnchor.constraint(equalTo: name.trailingAnchor),
-            chapter.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 2),
-            clock.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-            clock.topAnchor.constraint(equalTo: chapter.bottomAnchor, constant: 4)
-        ])
-        if compact {
-            NSLayoutConstraint.activate([
-                tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-                tools.topAnchor.constraint(equalTo: cover.topAnchor),
-                position.leadingAnchor.constraint(equalTo: cover.leadingAnchor),
-                position.trailingAnchor.constraint(equalTo: tools.trailingAnchor),
-                position.topAnchor.constraint(equalTo: cover.bottomAnchor, constant: 10),
-                controls.centerXAnchor.constraint(equalTo: centerXAnchor),
-                controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
-            ])
-        } else {
-            NSLayoutConstraint.activate([
-                controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-                controls.centerYAnchor.constraint(equalTo: cover.topAnchor, constant: 19),
-                position.leadingAnchor.constraint(equalTo: clock.trailingAnchor, constant: 12),
-                position.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-                position.centerYAnchor.constraint(equalTo: clock.centerYAnchor)
-            ])
-        }
     }
-
     required init?(coder: NSCoder) { return nil }
 
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let pad: CGFloat = compact ? 19 : w < 860 ? 13 : 22
+        let size: CGFloat = compact ? 46 : w < 860 ? 44 : 48
+        let gap: CGFloat = compact ? 42 : w < 860 ? 39 : 48
+        let y: CGFloat = compact ? bounds.height - 37 : 53
+        let side: CGFloat = compact || w >= 860 ? 35 : 31
+        let right: [DeskButton] = compact ? [full, pin, love, instant] : [mini, stop, instant, love, level, timer, speed]
+        var edge = w-pad
+        func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
+            button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
+        }
+        for item in right where !item.isHidden {
+            if item === speed {
+                edge -= 62
+                speed.frame = NSRect(x: edge, y: y-15, width: 58, height: 30)
+            } else {
+                edge -= side
+                place(item, edge+side/2, compact ? 31 : y, side)
+                if item === mini && w > 885 { edge -= 8 }
+            }
+        }
+        let center = compact ? round(w/2) : min(round(w/2), edge - 2*gap - 27)
+        for (index, control) in [previous, earlier, play, later, next].enumerated() {
+            place(control, center+CGFloat(index-2)*gap, y, control === play ? size : 36)
+        }
+        if compact {
+            cover.frame = NSRect(x: pad, y: 15, width: 62, height: 77)
+            speed.frame = NSRect(x: pad, y: y-15, width: 58, height: 30)
+            place(stop, pad+80, y, side)
+            place(level, w-pad-side/2, y, side)
+            place(timer, w-pad-side*1.7, y, side)
+            position.frame = NSRect(x: pad-7, y: 96, width: w-pad*2+14, height: 22)
+        } else {
+            cover.frame = NSRect(x: pad, y: y-33, width: 53, height: 66)
+            full.isHidden = true
+            position.frame = NSRect(x: 5, y: 0, width: w-10, height: 19)
+        }
+        let start = cover.frame.maxX + (compact ? 15 : 13)
+        let end = compact ? w-pad : center-2*gap-27
+        let lines = max(80, end-start)
+        name.frame = NSRect(x: start, y: cover.frame.minY, width: compact ? max(64, edge-start-8) : lines, height: 23)
+        chapter.frame = NSRect(x: start-2, y: cover.frame.midY-7, width: lines+2, height: 18)
+        clock.frame = NSRect(x: start, y: cover.frame.maxY-18, width: lines, height: 18)
+    }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
+        Palette.paper.setFill()
         bounds.fill()
-        if !compact {
-            NSColor.separatorColor.setFill()
-            NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+        if compact, let tint = player.album?.tint {
+            let color = Palette.color(Int(tint))
+            NSGradient(colors: [color.withAlphaComponent(0.16), color.withAlphaComponent(0.025)])?.draw(in: bounds, angle: -24)
+        } else {
+            Palette.rule.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         }
     }
 
-    private func button(_ symbol: String, _ title: String, _ action: Selector) -> NSButton {
-        let b = NSButton(title: title, target: self, action: action)
-        if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
-            b.image = icon
-            b.imagePosition = .imageOnly
-        }
+    private func button(_ symbol: String?, _ title: String, _ action: Selector) -> DeskButton {
+        let b = DeskButton(title: "", target: self, action: action, kind: .round, glyph: symbol, height: 35)
         b.toolTip = title
+        b.iconSize = 18
         b.setAccessibilityLabel(title)
-        b.controlSize = compact ? .large : .regular
         return b
+    }
+    private func displayTime() {
+        let text = preview.map { "定位到 " + timestamp($0) } ?? timeText
+        if clock.title != text { clock.title = text }
+        clock.setAccessibilityValue(text)
     }
 
     @objc private func toggleHeart() { player.likeCurrent() }
 
     func render() {
         player.renderSkips(earlier,later)
+        let hidden = love.isHidden
         player.renderHeart(love)
+        if hidden != love.isHidden { needsLayout = true }
         guard let album = player.album else { return }
         let s = player.status
-        let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "正在播放")
+        let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "")
         let start = player.transportStart
         let end = player.transportEnd
         let pos = player.transportPosition
@@ -480,32 +492,34 @@ final class TransportView: NSView {
         next.setAccessibilityLabel(next.toolTip)
         next.isEnabled = episode ? player.queue.number < player.queue.total :
             (row ?? -1) + 1 < album.chapters.count
-        name.title = album.title
-        name.toolTip = "打开《\(album.title)》"
-        cover.image = player.artwork ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+        if lastKey != album.key || cover.image !== player.artwork {
+            name.title = album.title
+            name.toolTip = "打开《\(album.title)》"
+            cover.toolTip = name.toolTip
+            cover.image = player.artwork
+            lastKey = album.key
+            needsDisplay = true
+        }
         timer.refresh()
         level.refresh()
         let timerText = sleepLabel(player.sleep, track: player.queue.track != 0)
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
-        chapter.stringValue = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        chapter.stringValue = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label, track.isEmpty ? "正在播放" : track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         if let note = player.markNotice { chapter.stringValue = note }
         chapter.toolTip = chapter.stringValue + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
         if player.timeMode == 2 {
-            clock.title = "预计剩余 " + timestamp((end-pos) * 100 / Int64(max(50, player.speed)))
+            timeText = "预计剩余 " + timestamp((end-pos) * 100 / Int64(max(50, player.speed)))
         } else if player.timeMode == 1, let current {
             let from = max(start,current.offset), until = min(end,current.end)
-            clock.title = "本章 \(timestamp(pos-from)) / \(timestamp(until-from))"
+            timeText = "本章 \(timestamp(pos-from)) / \(timestamp(until-from))"
         } else {
-            clock.title = (episode ? "本集 " : "") + "\(timestamp(pos-start)) / \(timestamp(end-start))"
+            timeText = (episode ? "本集 " : "") + "\(timestamp(pos-start)) / \(timestamp(end-start))"
         }
-        clock.setAccessibilityValue(clock.title)
-        position.maxValue = Double(max(1,end-start))
-        if window?.firstResponder !== position || NSEvent.pressedMouseButtons == 0 {
-            position.doubleValue = Double(pos-start)
-        }
+        position.update(value: pos-start, duration: end-start, key: "\(album.key):\(start):\(end)")
+        displayTime()
         let action = s.state == 3 ? "继续播放" : "暂停"
-        play.image = NSImage(systemSymbolName: s.state == 3 ? "play.fill" : "pause.fill", accessibilityDescription: action)
+        play.glyph = s.state == 3 ? "play-fill" : "pause-fill"
         play.toolTip = action
         play.setAccessibilityLabel(action)
         speed.refresh()
@@ -524,9 +538,9 @@ final class TransportView: NSView {
         player.rememberDisplay(0,player.timeMode)
         render()
     }
-    @objc private func seek() {
+    private func seek(_ offset: Int64) {
         guard player.active else { return }
-        let at = player.transportStart + Int64(position.doubleValue)
+        let at = player.transportStart + offset
         player.seek(min(at,player.transportEnd - 1))
     }
     @objc private func openMini() { player.showMini() }
@@ -536,7 +550,8 @@ final class TransportView: NSView {
         let on = window.level != .floating
         window.level = on ? .floating : .normal
         let label = on ? "取消置顶" : "窗口置顶"
-        pin.image = NSImage(systemSymbolName: on ? "pin.fill" : "pin", accessibilityDescription: label)
+        pin.glyph = on ? "pin-fill" : "pin"
+        pin.selected = on
         pin.toolTip = label
         pin.setAccessibilityLabel(label)
     }
@@ -544,8 +559,14 @@ final class TransportView: NSView {
         speed.dismiss()
         timer.dismiss()
         level.dismiss()
+        position.mediaKey = ""
+        preview = nil
+        timeText = ""
+        position.clearPreview()
+        lastKey = nil
         name.title = ""
         name.toolTip = nil
+        cover.toolTip = nil
         cover.image = nil
         chapter.stringValue = ""
         clock.title = ""

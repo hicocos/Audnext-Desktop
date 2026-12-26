@@ -47,7 +47,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var backgroundTest = false
     private var lastFrames: UInt64 = 0
     private lazy var mini: NSWindow = {
-        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 506, height: 172),
+        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 506, height: 192),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         value.title = "Audnext · 迷你播放器"
         value.isReleasedWhenClosed = false
@@ -205,7 +205,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             dock.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             dock.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             dock.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            dock.heightAnchor.constraint(equalToConstant: 90)
+            dock.heightAnchor.constraint(equalToConstant: TransportView.height)
         ])
         dock.isHidden = true
         player.display = { [weak self] value in
@@ -351,7 +351,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         if dock.isHidden == show {
             dock.isHidden = !show
-            bottom.constant = show ? -90 : 0
+            bottom.constant = show ? -TransportView.height : 0
             if !browser.isHidden { sizeHome() }
         }
         if mini.isVisible || mini.isMiniaturized {
@@ -918,7 +918,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func sizeHome() {
         guard let featuredHeight, featured != nil else { return }
-        let height = window.contentLayoutRect.height - (dock.isHidden ? 0 : 90)
+        let height = window.contentLayoutRect.height - (dock.isHidden ? 0 : TransportView.height)
         let small = height < 505 || window.contentLayoutRect.width < 800
         featuredHeight.constant = small ? 126 : height < 615 ? 154 : 192
         if !homeButtons.isHidden { homeHeight.constant = small ? 44 : height < 615 ? 48 : 62 }
