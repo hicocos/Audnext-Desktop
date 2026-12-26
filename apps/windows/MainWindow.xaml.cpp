@@ -88,6 +88,7 @@ MainWindow::MainWindow() {
     });
 
     Closed([this](auto&&, auto&&) {
+        releaseMediaKeys();
         progressTimer_.Stop();
         timer_.Stop();
         scrub_.Stop();

@@ -78,6 +78,12 @@ private:
     void expandPlayer();
     void seekNow(int64_t target);
     bool activePlayer() const;
+    void updateMediaKeys();
+    void releaseMediaKeys();
+    void remote(Windows::Media::SystemMediaTransportControlsButton button);
+    Windows::Media::SystemMediaTransportControls mediaKeys_{nullptr};
+    winrt::event_token mediaToken_{};
+    int32_t mediaState_{};
     void changeProgress(Action action, int32_t choice = 0);
     void displayProgress(Result const& result);
     void displayDownload(Result const& result);

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 from http.server import ThreadingHTTPServer
-from site_smoke import Fixture, certificate, USER, DEVICE, ITEM, ACCESS, REFRESH
+from site_smoke import Fixture, certificate, USER, DEVICE, ITEM, OTHER, ACCESS, REFRESH
 
 
 class SessionServer(Fixture):
@@ -16,8 +16,11 @@ class SessionServer(Fixture):
         tokens = [chr(97 + server.rotations * 2 + n) * 43 for n in (0, 1)]
         server.access = ACCESS + tokens[0]
         server.refresh = REFRESH + tokens[1]
-        self.reply(200, {"user_id": USER, "device": {"device_id": DEVICE}, "transport": "web",
-                         "access_expires_at": "2090-01-01T00:00:00Z", "refresh_expires_at": "2090-02-01T00:00:00Z"},
+        fault = server.case if server.rotations == 2 else ""
+        self.reply(200, {"user_id": OTHER if fault == "user" else USER,
+                         "device": {"device_id": OTHER if fault == "device" else DEVICE}, "transport": "web",
+                         "access_expires_at": "2090-01-01T00:00:00Z",
+                         "refresh_expires_at": "2091-02-01T00:00:00Z" if fault == "deadline" else "2090-02-01T00:00:00Z"},
                    [server.access + "; Path=/api/v1", server.refresh + "; Path=/api/v1/auth/refresh"])
 
     def serve(self):
@@ -29,6 +32,9 @@ class SessionServer(Fixture):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.path == "/api/v1/site":
             assert self.command == "GET" and not cookies
+            server.preflights += 1
+            if server.case == "preflight" and server.preflights == 2:
+                return self.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True})
         if self.path == "/api/v1/auth/login":
             assert self.command == "POST" and not cookies and not server.logins
@@ -41,6 +47,12 @@ class SessionServer(Fixture):
         if self.path == "/api/v1/auth/refresh":
             assert self.command == "POST" and cookies == [server.refresh]
             server.rotations += 1
+            if server.rotations == 2:
+                if server.case == "revoked":
+                    return self.reply(401, {"code": "UNAUTHORIZED"})
+                if server.case == "interrupted":
+                    self.close_connection = True
+                    return
             return self.issue()
         assert cookies == [server.access]
         if self.path.startswith("/api/v1/me/shelf?"):
@@ -57,13 +69,14 @@ class SessionServer(Fixture):
         return self.reply(204)
 
 
-def run(folder, app):
+def run(folder, app, case=None):
     tls = certificate(folder)
     server = ThreadingHTTPServer(("127.0.0.1", 0), SessionServer)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     server.origin = f"https://127.0.0.1:{server.server_port}"
     server.logins = server.rotations = server.logouts = server.pages = server.calls = 0
     server.failed = False
+    server.case, server.preflights = case, 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     env = dict(os.environ, AUDNEXT_SMOKE_PORT=str(server.server_port), SSL_CERT_FILE=str(folder / "ca.pem"),
@@ -72,6 +85,15 @@ def run(folder, app):
     env["LOCALAPPDATA" if os.name == "nt" else "AUDNEXT_FIXTURE_HOME"] = str(folder)
     desktop = folder / ("Audnext/Desktop" if os.name == "nt" else "Library/Application Support/Audnext/Desktop")
     try:
+        if case:
+            print("Checking refresh case", case, flush=True)
+            env["AUDNEXT_PROTOCOL_CASE"] = case
+            subprocess.run(["cargo", "test", "--locked", "--quiet", "-p", "audnext-site", "--test", "automatic",
+                            "--", "--ignored"], env=env, check=True, timeout=90)
+            assert not server.failed and server.logins == 1
+            assert server.rotations == (1 if case in ("expired", "corrupt") else 2)
+            assert server.logouts == int(case in ("normal", "preflight", "user", "device", "deadline"))
+            return
         def launch(mode):
             print("Checking", mode, flush=True)
             try:
@@ -102,5 +124,7 @@ def run(folder, app):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as temp:
-        run(Path(temp), str(Path(sys.argv[1]).resolve()))
+    cases = ("normal", "expired", "corrupt", "preflight", "user", "device", "deadline", "revoked", "interrupted")
+    for case in cases if sys.argv[1] == "--protocol" else [None]:
+        with tempfile.TemporaryDirectory() as temp:
+            run(Path(temp), str(Path(sys.argv[1]).resolve()), case)

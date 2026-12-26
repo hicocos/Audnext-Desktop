@@ -10,6 +10,7 @@ final class PlaybackController {
     var showMini: () -> Void = {}
     var showFull: () -> Void = {}
     private var task: Task<Void, Never>?
+    private let mediaKeys = MediaKeys()
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
     private(set) var status = AudStatus()
@@ -20,6 +21,7 @@ final class PlaybackController {
     init(_ shelf: Shelf) { self.shelf = shelf }
 
     func reset() {
+        mediaKeys.clear()
         task?.cancel()
         task = nil
         album = nil
@@ -31,7 +33,7 @@ final class PlaybackController {
 
     private func setActivity(_ playing: Bool) {
         if playing && activity == nil {
-            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated,
                                                               reason: "Audnext 音频播放")
         } else if !playing, let token = activity {
             ProcessInfo.processInfo.endActivity(token)
@@ -58,6 +60,7 @@ final class PlaybackController {
                     guard let self else { return }
                     status = value
                     setActivity(value.state == 1 || value.state == 2)
+                    mediaKeys.update(self)
                     display(value)
                     if !active { break }
                     try await Task.sleep(nanoseconds: 200_000_000)
@@ -65,6 +68,7 @@ final class PlaybackController {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 setActivity(false)
+                mediaKeys.clear()
                 status = AudStatus()
                 failure(error)
             }
@@ -80,7 +84,9 @@ final class PlaybackController {
         speed = value
     }
 
-    func toggle() { command(status.state == 3 ? 2 : 1) }
+    func pause() { if status.state == 1 || status.state == 2 { command(1) } }
+    func resume() { if status.state == 3 { command(2) } }
+    func toggle() { if status.state == 3 { resume() } else { pause() } }
     func seek(_ value: Int64) {
         command(3, at: min(max(0, value), max(0, status.duration - 1)))
     }
@@ -103,6 +109,8 @@ final class TransportView: NSView {
         self.player = player
         self.compact = compact
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
         cover.imageScaling = .scaleProportionallyUpOrDown
         cover.wantsLayer = true
         cover.layer?.cornerRadius = 7
@@ -114,6 +122,7 @@ final class TransportView: NSView {
         name.action = #selector(expand)
         name.cell?.lineBreakMode = .byTruncatingTail
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        name.setContentHuggingPriority(.init(10), for: .horizontal)
         chapter.font = .systemFont(ofSize: 12)
         chapter.lineBreakMode = .byTruncatingTail
         chapter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -123,6 +132,7 @@ final class TransportView: NSView {
         position.minValue = 0
         position.isContinuous = false
         position.controlSize = .small
+        position.setContentHuggingPriority(.init(10), for: .horizontal)
         position.target = self
         position.action = #selector(seek)
         position.setAccessibilityLabel("收听位置")
@@ -131,6 +141,7 @@ final class TransportView: NSView {
             speed.lastItem?.tag = value
         }
         speed.selectItem(withTag: 100)
+        speed.widthAnchor.constraint(equalToConstant: 78).isActive = true
         speed.target = self
         speed.action = #selector(changeSpeed)
         speed.setAccessibilityLabel("播放倍速")
@@ -139,6 +150,9 @@ final class TransportView: NSView {
         let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
         let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
         let mini = button("pip.enter", "迷你播放器", #selector(openMini))
+        for button in [earlier, later, stop, full, mini, pin] {
+            button.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
+        }
         play.bezelColor = .controlAccentColor
         play.keyEquivalent = compact ? " " : ""
         play.widthAnchor.constraint(equalToConstant: 54).isActive = true
@@ -146,8 +160,9 @@ final class TransportView: NSView {
                                    [earlier, play, later, stop, speed, mini, full])
         controls.spacing = compact ? 12 : 6
         controls.setHuggingPriority(.required, for: .horizontal)
-        let tools = NSStackView(views: [pin, full])
+        let tools = NSStackView(views: compact ? [pin, full] : [])
         tools.spacing = 5
+        tools.setHuggingPriority(.required, for: .horizontal)
         let views: [NSView] = [cover, name, chapter, clock, position, controls] + (compact ? [tools] : [])
         for v in views {
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -193,7 +208,7 @@ final class TransportView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        dirtyRect.fill()
+        bounds.fill()
         if !compact {
             NSColor.separatorColor.setFill()
             NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()

@@ -20,6 +20,7 @@ jobs:
       - run: cargo build --locked -p audnext-desktop
       - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
       - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
+      - run: python3 tests/session_smoke.py --protocol
   macos:
     runs-on: macos-15
     timeout-minutes: 15

@@ -568,6 +568,10 @@ impl Reader {
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
         self.discard_expired();
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
+        // A rejected detail never interrupts the current book. Once the user
+        // actually switches, close it and flush its bookmark before consulting
+        // the new source (possibly the same book's downloaded edition).
+        self.stop()?;
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
         let mut log = service.log.clone();
@@ -590,7 +594,6 @@ impl Reader {
         };
         let selected = selected.clone();
         let speed = service.speed();
-        self.stop()?;
         self.player = Some(Player::start(
             self.rt.handle().clone(),
             source,

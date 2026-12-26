@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <microsoft.ui.xaml.window.h>
+#include <SystemMediaTransportControlsInterop.h>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -138,6 +140,7 @@ void MainWindow::clearTransport() {
     timer_.Stop();
     scrub_.Stop();
     audio_ = {};
+    releaseMediaKeys();
     playing_ = {};
     follows_ = false;
     NowCover().Source(nullptr);
@@ -149,6 +152,7 @@ void MainWindow::clearTransport() {
 
 void MainWindow::renderTransport() {
     auto active = activePlayer();
+    updateMediaKeys();
     if (!active && compact_) { setCompact(false); return; }
     auto show = active && (compact_ || !follows_ || AlbumView().Visibility() != Visibility::Visible);
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
@@ -168,6 +172,74 @@ void MainWindow::renderTransport() {
         NowSeek().Maximum(static_cast<double>((std::max)(audio_.duration, int64_t{1})));
         NowSeek().Value(static_cast<double>(audio_.position));
         moving_ = false;
+    }
+}
+
+void MainWindow::remote(Windows::Media::SystemMediaTransportControlsButton button) {
+    using Button = Windows::Media::SystemMediaTransportControlsButton;
+    if (!activePlayer() || busy_) return;
+    switch (button) {
+    case Button::Play:
+        if (audio_.state == 3) audio(Action::Control, 2);
+        break;
+    case Button::Pause:
+        if (audio_.state != 3) audio(Action::Control, 1);
+        break;
+    case Button::Stop: audio(Action::Control, 0); break;
+    case Button::Rewind: seekNow(audio_.position - 15000); break;
+    case Button::FastForward: seekNow(audio_.position + 15000); break;
+    default: break;
+    }
+}
+
+void MainWindow::releaseMediaKeys() {
+    if (mediaKeys_) {
+        try {
+            mediaKeys_.ButtonPressed(mediaToken_);
+            mediaKeys_.PlaybackStatus(Windows::Media::MediaPlaybackStatus::Stopped);
+            mediaKeys_.IsEnabled(false);
+        } catch (winrt::hresult_error const&) {}
+        mediaKeys_ = nullptr;
+    }
+    mediaState_ = 0;
+}
+
+void MainWindow::updateMediaKeys() {
+    using namespace Windows::Media;
+    if (!activePlayer()) { releaseMediaKeys(); return; }
+    if (mediaState_ == audio_.state || mediaState_ == -1) return;
+    try {
+        if (!mediaKeys_) {
+            HWND handle{};
+            winrt::check_hresult(this->as<::IWindowNative>()->get_WindowHandle(&handle));
+            auto interop = winrt::get_activation_factory<SystemMediaTransportControls, ::ISystemMediaTransportControlsInterop>();
+            winrt::check_hresult(interop->GetForWindow(handle, winrt::guid_of<SystemMediaTransportControls>(),
+                                                       winrt::put_abi(mediaKeys_)));
+            auto queue = Root().DispatcherQueue();
+            mediaToken_ = mediaKeys_.ButtonPressed([weak = get_weak(), queue](auto&&, auto&& args) {
+                queue.TryEnqueue([weak, key = args.Button()] {
+                    if (auto self = weak.get()) self->remote(key);
+                });
+            });
+            mediaKeys_.IsPlayEnabled(true);
+            mediaKeys_.IsPauseEnabled(true);
+            mediaKeys_.IsStopEnabled(true);
+            mediaKeys_.IsRewindEnabled(true);
+            mediaKeys_.IsFastForwardEnabled(true);
+            mediaKeys_.IsEnabled(true);
+            // Keep titles and cover art off the system lock screen.
+            auto display = mediaKeys_.DisplayUpdater();
+            display.Type(MediaPlaybackType::Music);
+            display.MusicProperties().Title(L"Audnext");
+            display.Update();
+        }
+        mediaKeys_.PlaybackStatus(audio_.state == 3 ? MediaPlaybackStatus::Paused :
+            audio_.state == 1 ? MediaPlaybackStatus::Changing : MediaPlaybackStatus::Playing);
+        mediaState_ = audio_.state;
+    } catch (winrt::hresult_error const&) {
+        // Some remote desktops have no transport control service.
+        releaseMediaKeys();
+        mediaState_ = -1;
     }
 }
 }
