@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import hashlib
 import io
+import json
 import os
 import re
 import sqlite3
@@ -16,7 +17,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "volume", "repeat", "captions", "home", "inbox", "tools", "account", "sound"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "volume", "repeat", "captions", "home", "inbox", "tools", "account", "points", "storage", "sound"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -249,9 +250,14 @@ def check_api(lib, folder, server, item, media):
         server.fault = None
         assert download(client, 1)
         wait(lambda: info(client).bytes == 512 * 1024)
-        assert download(client, 2)
+        def panel(op, key="", arg=0):
+            data = method("reader_panel", text, ptr, text, text, text, ms)(client, op.encode(), key.encode(), b"", arg)
+            assert data, (op, error(client))
+            return json.loads(data)
+        assert panel("transfers.pause_all")["rows"]
         assert info(client).state == 3
-        assert download(client, 1)
+        assert any("已暂停" in v["info"] for v in panel("transfers", arg=1)["rows"])
+        assert panel("transfers.resume_all")["rows"]
         # Closing the window during a resumed transfer must also preserve the partial.
         restart()
         assert offline(client)
@@ -266,6 +272,11 @@ def check_api(lib, folder, server, item, media):
         finish()
         assert server.parts[0] == (media.TRACK, 512 * 1024)
         assert not list(folder.rglob("*.part"))
+        assert "可离线收听 1 / 1" in panel("storage")["rows"][0]["info"]
+        first = panel("transfers", arg=3)["rows"][0]
+        renewal = next(a for a in first["actions"] if a["action"] == "transfers.renew")
+        blocks = len(server.parts)
+        assert panel("transfers.renew", renewal["key"])["rows"] and len(server.parts) == blocks
         assert read(3) == item
         assert info(client).count == info(client).done == 1
         assert info(client).bytes == 2 * len(server.download_data)

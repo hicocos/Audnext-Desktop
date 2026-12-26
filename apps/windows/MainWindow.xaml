@@ -185,6 +185,8 @@
                                TextTrimming="CharacterEllipsis"/>
                     <TextBox x:Name="SearchBox" Grid.Column="1" VerticalAlignment="Center" MaxLength="3000" PlaceholderText="搜索书名、作者或演播者"
                              AutomationProperties.Name="搜索书名、作者或演播者"/>
+                    <Button x:Name="TransferButton" Content="下载管理" Visibility="Collapsed" Grid.Column="2" VerticalAlignment="Center"
+                            ToolTipService.ToolTip="暂停、续传、优先下载和更新离线许可"/>
                     <Button x:Name="FilterButton" Content="筛选" VerticalAlignment="Center" Grid.Column="2">
                         <Button.Flyout>
                             <Flyout x:Name="CatalogFilters">

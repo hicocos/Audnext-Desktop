@@ -169,6 +169,7 @@ private:
     winrt::event_token mediaToken_{};
     int32_t mediaState_{};
     bool publicMetadata_{};
+    bool downloadsEdited_{};
     int mediaChapter_{-2};
     std::string mediaAlbum_;
     uint64_t metadataVersion_{};

@@ -28,6 +28,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private let list = NSStackView()
     private var task: Task<Void,Never>?
     private var running = false
+    private(set) var downloadsEdited = false
     var dismissed: () -> Void = {}
     var navigate: (PanelData) -> Void = { _ in }
     var failed: (Error) -> Void = { _ in }
@@ -79,6 +80,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
 
     func show(_ parent: NSWindow, action: String, key: String = "", arg: Int64 = 0) {
         guard sheet.sheetParent == nil, parent.attachedSheet == nil else { return }
+        downloadsEdited = false
         header.stringValue = "Audnext"
         clear()
         let h = min(570, max(340, parent.contentLayoutRect.height - 76))
@@ -91,7 +93,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "account", "sound"] {
+        for op in ["inbox", "tools", "account", "points", "storage", "sound"] {
             let value = try await shelf.panel(op)
             guard !value.rows.isEmpty else { exit(93) }
             render(value)
@@ -117,6 +119,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         running = true
+        if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
         note.textColor = .secondaryLabelColor
         note.stringValue = "正在读取…"
         task = Task { [weak self, shelf] in

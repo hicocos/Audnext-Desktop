@@ -152,7 +152,7 @@ pub fn display(s: Status, message: &str) -> String {
     }
 }
 
-fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, String)> {
+pub(super) fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, String)> {
     let mut s = Status {
         state: row.get(0)?,
         bytes: row.get(1)?,
@@ -177,7 +177,7 @@ fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, String)> {
     }
     Ok((s, message))
 }
-const FIELDS: &str = "state,bytes,total,done,count,until,message,checked,lease";
+pub(super) const FIELDS: &str = "state,bytes,total,done,count,until,message,checked,lease";
 impl Catalog {
     pub fn open(database: Database, root: &Path, key: String, device: Uuid) -> Result<Self> {
         let root = root.join(&key);
@@ -362,6 +362,38 @@ impl Catalog {
         ))?;
         Ok(())
     }
+    pub fn planned(&self, id: Uuid) -> Result<bool> {
+        db(self.database.lock().unwrap().query_row(
+            "SELECT detail='' FROM downloads WHERE item=?",
+            [id.to_string()],
+            |r| r.get(0),
+        ))
+    }
+    pub fn resolve(&self, album: &Album, version: Uuid, cover: Option<&[u8]>) -> Result<()> {
+        let credits = album
+            .authors
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join("、");
+        let n = db(self.database.lock().unwrap().execute(
+            "UPDATE downloads SET version=?1,title=?2,credits=?3,detail=?4,cover=?5
+            WHERE item=?6 AND state=2 AND detail='' AND version IN(?1,?7)",
+            params![
+                version.to_string(),
+                album.title,
+                credits,
+                encode(album)?,
+                cover,
+                album.item_id.to_string(),
+                Uuid::nil().to_string()
+            ],
+        ))?;
+        if n != 1 {
+            return Err(INTERRUPTED);
+        }
+        Ok(())
+    }
     pub fn request(&self, album: &Album, cover: Option<&[u8]>) -> Result<()> {
         let id = album.item_id;
         let version = album.media_version_id.ok_or(download::DENIED)?;
@@ -387,7 +419,7 @@ impl Catalog {
     }
     pub fn progress(&self, id: Uuid, bytes: u64, done: usize) -> Result<()> {
         let n = db(self.database.lock().unwrap().execute(
-            "UPDATE downloads SET bytes=?,done=? WHERE item=? AND state=2",
+            "UPDATE downloads SET bytes=?,done=?,message='' WHERE item=? AND state=2",
             params![bytes as i64, done as i64, id.to_string()],
         ))?;
         if n != 1 {
@@ -428,6 +460,9 @@ impl Catalog {
             [id.to_string()],
             |r| r.get(0),
         ))?;
+        if raw.is_empty() {
+            return Err("尚未取得专辑详情，请在「下载管理」中查看任务");
+        }
         let album: Album = decode(&raw)?;
         if album.item_id != id || album.media_version_id != Some(self.version(id)?) {
             return Err(CORRUPT);

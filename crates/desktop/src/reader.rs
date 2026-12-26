@@ -16,6 +16,7 @@ mod preferences;
 pub(crate) mod sequence;
 mod signin;
 mod subtitles;
+mod transfers;
 use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},

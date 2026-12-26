@@ -6,6 +6,7 @@ using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
 void MainWindow::setupLibrary() {
+    TransferButton().Click([this](auto&&,auto&&) { requestPanel("transfers"); });
     DiscoverButton().Click([this](auto&&,auto&&) { requestPanel("discover"); });
     ReadingTools().Click([this](auto&&,auto&&) { requestPanel("tools"); });
     Bookmarks().Click([this](auto&&,auto&&) { requestPanel("marks"); });
@@ -30,6 +31,9 @@ void MainWindow::closeLibrary() {
     Workspace().IsHitTestVisible(true);
     TransportBar().IsHitTestVisible(true);
     badgeDelay_ = 0;
+    if (downloadsEdited_ && !busy_ && currentSection()==AUD_DOWNLOADS &&
+        BrowserView().Visibility()==Visibility::Visible) request(index_);
+    downloadsEdited_=false;
 }
 void MainWindow::updateBadge(PanelData const& data) {
     ReadingLabel().Text(data.next.empty() ? L"我的收听" : L"我的收听 · 更新");

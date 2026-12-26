@@ -236,6 +236,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         busy_ = true;
         enqueue(std::move(reopen));
     } else {
+        if (job.operation.starts_with("transfers.") || job.operation=="list.download") downloadsEdited_=true;
         renderLibrary(p);
         if (downloadSmoke_) {
             if (p.rows.empty()) ExitProcess(93);

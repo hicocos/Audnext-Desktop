@@ -206,6 +206,7 @@ impl Reader {
         p.rows.push(Entry {
             title: "本机下载".into(),
             info: summary,
+            actions: vec![Cmd::new("管理下载任务", "transfers")],
             detail: "下载含离线许可、专辑详情和独立封面，清理在线封面不会影响离线收听。".into(),
             ..Default::default()
         });

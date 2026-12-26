@@ -156,6 +156,17 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(200, {"username": "示例读者", "administrator": False, "avatar_id": None,
                                     "limits": {"device_limit": 4, "playback_limit": 2, "download_limit": 2,
                                                "download_seconds": 300}})
+        if state.native_download and path == "me/membership-points":
+            return self.reply(200, {
+                "enabled": True, "balance": 158, "points_per_day": 5, "membership_status": "active",
+                "membership_expires_at": "2027-04-15T00:00:00Z",
+                "rewards": {"week_discount": 0, "month_discount": 10, "year_discount": 25,
+                            "checkin_points": 2, "streak_bonus": 5, "listen_minutes": 30, "listen_points": 3,
+                            "weekly_bonus": 5},
+                "progress": {"day": "2026-12-26", "streak": 6, "checked_in": True,
+                             "listening_claimed": False, "week": [1, 3, 4], "listened_ms": 2130000},
+                "items": [{"kind": "checkin", "idempotency_key": OTHER, "balance_after": 158,
+                           "delta": 2, "created_at": "2026-12-26T02:32:00Z"}]})
         if state.native_download and path == "me/library-home":
             assert 1 <= int(query["recent_limit"][0]) <= 13
             return self.reply(200, {"counts": {"readable_items": 68, "completed_items": 8, "in_progress_items": 1},

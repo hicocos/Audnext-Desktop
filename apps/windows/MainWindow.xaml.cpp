@@ -276,6 +276,7 @@ void MainWindow::openOffline() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
+    downloadsEdited_ = false;
     closeLibrary();
     volumeTask_.Stop();
     VolumeOptions().Hide();
@@ -395,6 +396,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh) {
     Request job;
     job.demo = demo_;
     job.section = static_cast<uint32_t>(currentSection());
+    TransferButton().Visibility(!demo_ && job.section == AUD_DOWNLOADS ? Visibility::Visible : Visibility::Collapsed);
     FilterButton().Visibility(demo_ || offline_ || job.section == AUD_DOWNLOADS ? Visibility::Collapsed : Visibility::Visible);
     if (!demo_ && !offline_) {
         const wchar_t* labels[]{L"专辑收藏", L"在听", L"书库", L"本机下载", L"首页"};
@@ -625,7 +627,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     polling_ = false;
-    busy_ = false;
+    // A pending passive read can finish after the user starts a panel action.
+    if (job.action != Action::Poll && job.action != Action::Page) busy_ = false;
     if (searchPending_ && (job.action == Action::Control || job.action == Action::SleepTimer ||
                            job.action == Action::Speed || job.action == Action::Like || job.action == Action::Sync)) {
         searchPending_ = false;
@@ -912,7 +915,9 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"home") requestPanel("inbox");
     else if (name == L"inbox") requestPanel("tools");
     else if (name == L"tools") requestPanel("account");
-    else if (name == L"account") requestPanel("sound");
+    else if (name == L"account") requestPanel("points");
+    else if (name == L"points") requestPanel("storage");
+    else if (name == L"storage") requestPanel("sound");
     else if (name == L"sound") { closeLibrary(); selectSection(AUD_CATALOG); }
     else if (name == L"shelf") openAlbum();
     else if (name == L"skip") saveSkip();

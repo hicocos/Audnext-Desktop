@@ -32,6 +32,28 @@ fn nav(p: &mut Panel, op: &str, key: &str, start: usize, total: usize) {
 fn title(c: &Collection) -> &str {
     c.name.as_deref().unwrap_or("未命名书单")
 }
+fn download_plan(c: &Collection) -> Vec<downloads::tasks::Plan<'_>> {
+    let mut seen = BTreeSet::new();
+    c.items
+        .iter()
+        .filter(|v| {
+            v.track_current != Some(false)
+                && (v.source_track_id.is_none() || v.media_version_id.is_some())
+                && v.preview.as_ref().is_none_or(|a| a.playable)
+                && seen.insert(v.item_id)
+        })
+        .map(|v| (v.item_id, v.media_version_id, v.title.as_str()))
+        .collect()
+}
+fn download_key(c: &Collection, plan: &[downloads::tasks::Plan<'_>]) -> String {
+    let data = serde_json::to_vec(plan).unwrap_or_default();
+    let stamp: String = digest(&SHA256, &data)
+        .as_ref()
+        .iter()
+        .map(|v| format!("{v:02x}"))
+        .collect();
+    format!("{}/{}/{}", c.collection_id, c.revision, stamp)
+}
 fn list_key(k: &str) -> Result<(Uuid, i64)> {
     let (i, v) = k.split_once('/').ok_or(EDIT)?;
     Ok((id(i)?, v.parse().map_err(|_| EDIT)?))
@@ -350,6 +372,24 @@ impl Reader {
         match op {
             "lists" | "list.choose" => return self.collection_index(op == "list.choose"),
             "list.view" => return self.collection_view(id(key)?, arg.max(0) as usize),
+            "list.download" => {
+                let items = self.get_collection(id(key.split_once('/').ok_or(EDIT)?.0)?)?;
+                let plan = download_plan(&items);
+                if plan.is_empty() || key != download_key(&items, &plan) {
+                    return Err(EDIT);
+                }
+                let added = self.downloads.as_ref().ok_or(SIGN_IN)?.schedule(&plan)?;
+                let mut p = self.transfers("transfers", "", 0)?;
+                p.note = format!(
+                    "已加入 {added} 本，跳过已有任务 {} 本。下载前将逐本核对授权。",
+                    plan.len() - added
+                );
+                p.actions.insert(
+                    0,
+                    Cmd::new("返回书单", "list.view").key(items.collection_id),
+                );
+                return Ok(p);
+            }
             "list.create" => {
                 let i = Uuid::new_v4();
                 let members = if key.is_empty() {
@@ -471,6 +511,13 @@ impl Reader {
         if count > 0 {
             p.actions
                 .push(Cmd::new("全部连播", "order.start").key(ticket));
+        }
+        if self.downloads.as_ref().is_some_and(|m| m.enabled) {
+            let plan = download_plan(&c);
+            if !plan.is_empty() {
+                p.actions.push(Cmd::new("下载书单","list.download").key(download_key(&c,&plan))
+                    .confirm(&format!("将按顺序下载「{}」中最多 {} 本专辑。选集也会下载整本，已有任务会跳过。将使用当前网络，下载前逐本核对权限。确认加入队列吗？",title(&c),plan.len())));
+            }
         }
         let start = offset.min((c.items.len().saturating_sub(1) / PAGE) * PAGE);
         nav(&mut p, "list.view", &i.to_string(), start, c.items.len());

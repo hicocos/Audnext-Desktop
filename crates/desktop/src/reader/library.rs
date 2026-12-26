@@ -169,6 +169,7 @@ impl Reader {
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
+            v if v == "transfers" || v.starts_with("transfers.") => self.transfers(v, key, arg),
             "storage" | "storage.clear" | "storage.artwork" => self.storage_panel(op, arg),
             v if v == "points" || v.starts_with("points.") => self.points_panel(v, key, value),
             v if v.starts_with("avatar.") => self.avatar_panel(v, key, value, arg),

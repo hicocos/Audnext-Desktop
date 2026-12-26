@@ -1,6 +1,7 @@
 //! A single transfer queue per device profile. The network lock covers just one
 //! bounded request, so downloads release it between chunks for playback and sync.
 mod store;
+pub(crate) mod tasks;
 use audnext_site::{
     Book, Books, Result, Session,
     download::{self, Entry, Manifest},
@@ -25,11 +26,11 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
-const QUEUED: i32 = 1;
-const RUNNING: i32 = 2;
-const PAUSED: i32 = 3;
+pub(crate) const QUEUED: i32 = 1;
+pub(crate) const RUNNING: i32 = 2;
+pub(crate) const PAUSED: i32 = 3;
 pub const READY: i32 = 4;
-const FAILED: i32 = 5;
+pub(crate) const FAILED: i32 = 5;
 pub const DENIED: i32 = 6;
 pub const EXPIRED: i32 = 7;
 const NO_LOCAL: &str = "暂无可打开的本机下载，请先登录并下载专辑";
@@ -41,6 +42,41 @@ pub type Account = Arc<tokio::sync::Mutex<Session>>;
 
 fn now() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
+}
+
+const LOW_SPACE: &str = "本机剩余空间不足，请释放空间后继续下载";
+fn ensure_space(dir: &Path, required: u64) -> Result<()> {
+    if required > 0
+        && fs4::available_space(dir)
+            .is_ok_and(|bytes| bytes < required.saturating_add(8 * 1024 * 1024))
+    {
+        return Err(LOW_SPACE);
+    }
+    Ok(())
+}
+
+fn remaining(dir: &Path, files: &[Entry]) -> u64 {
+    files
+        .iter()
+        .map(|entry| {
+            let audio = dir.join(format!("{}.audio", entry.resource_id));
+            let len = |p: &Path| {
+                p.symlink_metadata()
+                    .ok()
+                    .filter(|m| m.is_file())
+                    .map_or(0, |m| m.len())
+            };
+            if len(&audio) == entry.length_bytes {
+                return 0;
+            }
+            let partial = len(&audio.with_extension("part"));
+            if partial <= entry.length_bytes {
+                entry.length_bytes - partial
+            } else {
+                entry.length_bytes
+            }
+        })
+        .fold(0, u64::saturating_add)
 }
 
 fn verified(path: &Path, entry: &Entry, check: impl Fn() -> Result<()>) -> Result<File> {
@@ -142,19 +178,56 @@ impl Transfer {
         }
     }
 
+    fn chunk(&self, id: Uuid, version: Uuid, entry: &Entry, offset: u64) -> Result<Vec<u8>> {
+        // Retry only a read of this exact byte range, outside the session lock.
+        for delay in [5, 15, 0] {
+            match self
+                .link
+                .call(async |s| s.download_chunk(version, entry, offset).await)
+            {
+                Err(e) if delay > 0 && download::unavailable(e) => {
+                    let _ = self
+                        .catalog
+                        .step(id, RUNNING, RUNNING, "连接中断，正在重试");
+                    for _ in 0..delay {
+                        self.check(id)?;
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                    self.check(id)?;
+                }
+                result => return result,
+            }
+        }
+        Err(INTERRUPTED)
+    }
     fn transfer(&self, id: Uuid) -> Result<()> {
-        let version = self.catalog.version(id)?;
+        let expected = self.catalog.version(id)?;
+        let planned = self.catalog.planned(id)?;
         let book = self.link.call(async |s| {
             let fresh = s.album(id).await?;
             if !s.download_allowed(&fresh) {
                 return Err(download::DENIED);
             }
-            if fresh.media_version_id != Some(version) {
+            if (!planned || !expected.is_nil()) && fresh.media_version_id != Some(expected) {
                 return Err(download::CHANGED);
             }
             Ok(fresh)
         })?;
         self.check(id)?;
+        let version = book
+            .media_version_id
+            .filter(|v| !v.is_nil())
+            .ok_or(download::INVALID)?;
+        if planned {
+            let art = book
+                .cover
+                .as_ref()
+                .filter(|c| c.media_version_id == version)
+                .and_then(|c| self.link.call(async |s| s.cover(c, true).await).ok())
+                .and_then(|bytes| crate::album::png(bytes, 480).ok());
+            self.check(id)?;
+            self.catalog.resolve(&book, version, art.as_deref())?;
+        }
         let manifest = self.link.refresh(&book)?;
         let layout = book.timeline.as_ref().ok_or(download::INVALID)?;
         crate::album::timeline(layout)?;
@@ -171,6 +244,7 @@ impl Transfer {
         self.catalog.save_manifest(id, &manifest, total, checked)?;
         let dir = self.catalog.root.join(version.to_string());
         private_dir(&dir)?;
+        ensure_space(&dir, remaining(&dir, &manifest.files))?;
         let mut saved = 0u64;
         for (i, entry) in manifest.files.iter().enumerate() {
             self.check(id)?;
@@ -198,16 +272,21 @@ impl Transfer {
                 offset = 0;
             }
             self.catalog.progress(id, saved + offset, i)?;
+            ensure_space(&dir, entry.length_bytes - offset)?;
             while offset < entry.length_bytes {
                 self.check(id)?;
                 if now() >= expiry {
                     return Err(download::EXPIRED);
                 }
-                let data = self
-                    .link
-                    .call(async |s| s.download_chunk(version, entry, offset).await)?;
+                let data = self.chunk(id, version, entry, offset)?;
                 self.check(id)?;
-                f.write_all(&data).map_err(|_| DISK)?;
+                f.write_all(&data).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::StorageFull {
+                        LOW_SPACE
+                    } else {
+                        DISK
+                    }
+                })?;
                 offset += data.len() as u64;
                 self.catalog.progress(id, saved + offset, i)?;
             }
@@ -298,11 +377,10 @@ impl Manager {
         s.pending = self.catalog.active_jobs()?;
         s.local = i32::from(selected.local);
         s.allowed = i32::from(selected.allowed && self.enabled);
-        if s.state != 0
-            && !selected.local
-            && Some(self.catalog.version(selected.album.item_id)?)
-                != selected.album.media_version_id
-        {
+        if s.state != 0 && !selected.local && {
+            let version = self.catalog.version(selected.album.item_id)?;
+            !version.is_nil() && Some(version) != selected.album.media_version_id
+        } {
             s.allowed = 0;
             return Ok((s, "已保存其他音频版本，可在「本机下载」中查看".into()));
         }
@@ -316,39 +394,45 @@ impl Manager {
                 && self.enabled
                 && !matches!(state, QUEUED | RUNNING | READY) =>
             {
+                if state != 0 && self.catalog.planned(id)? {
+                    return self.edit("transfers.resume", id, self.catalog.version(id)?);
+                }
                 self.catalog
                     .request(&selection.album, selection.cover.as_deref())?;
                 self.tx.send(()).map_err(|_| DISK)
             }
             1 => Err(download::DENIED),
             2 => self.catalog.pause(id),
-            3 if state != 0 => {
-                let active = self.current.lock().unwrap();
-                if *active == Some(id) || state == RUNNING {
-                    return Err(BUSY);
-                }
-                let version = self.catalog.version(id)?;
-                let dir = self.catalog.root.join(version.to_string());
-                if dir.exists() {
-                    if dir.is_symlink() {
-                        return Err(DISK);
-                    }
-                    fs::remove_dir_all(dir).map_err(|_| DISK)?;
-                }
-                db(self
-                    .catalog
-                    .database
-                    .lock()
-                    .unwrap()
-                    .execute("DELETE FROM downloads WHERE item=?", [id.to_string()]))?;
-                drop(active);
-                if let Some(link) = &self.link {
-                    let _ = link.call(async |s| s.release_download(version).await);
-                }
-                Ok(())
-            }
+            3 if state != 0 => self.remove(id),
             _ => Err("下载状态已变化，请刷新"),
         }
+    }
+    fn remove(&self, id: Uuid) -> Result<()> {
+        let state = self.catalog.get(id)?.0.state;
+        let active = self.current.lock().unwrap();
+        if *active == Some(id) || state == RUNNING {
+            return Err(BUSY);
+        }
+        let version = self.catalog.version(id)?;
+        let resolved = !version.is_nil() && !self.catalog.planned(id)?;
+        let dir = self.catalog.root.join(version.to_string());
+        if resolved && dir.exists() {
+            if dir.is_symlink() {
+                return Err(DISK);
+            }
+            fs::remove_dir_all(dir).map_err(|_| DISK)?;
+        }
+        db(self
+            .catalog
+            .database
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM downloads WHERE item=?", [id.to_string()]))?;
+        drop(active);
+        if resolved && let Some(link) = &self.link {
+            let _ = link.call(async |s| s.release_download(version).await);
+        }
+        Ok(())
     }
     pub fn playable(&self, book: &Album) -> Result<Copy> {
         let id = book.item_id;

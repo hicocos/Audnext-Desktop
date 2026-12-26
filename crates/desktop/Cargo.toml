@@ -23,6 +23,7 @@ symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "i
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 html-escape = "0.2"
 encoding_rs = "0.8"
+fs4 = { version = "1.1.1", default-features = false }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 cpal = "0.16"

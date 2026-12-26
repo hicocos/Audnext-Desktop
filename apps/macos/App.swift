@@ -116,6 +116,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         set { sections.selectedSegment = (newValue + 1) % 5 }
     }
     private var catalogOptions: UInt32 = 0
+    private lazy var transferButton = NSButton(title: "下载管理", target: self, action: #selector(showTransfers))
     private lazy var filterButton = NSButton(title: "筛选", target: self, action: #selector(filterCatalog))
     private lazy var exitButton = NSButton(title: "退出登录", target: self, action: #selector(logout))
     private lazy var favorite = NSButton(title: "加入收藏", target: self, action: #selector(setFavorite))
@@ -499,7 +500,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             }
         }
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
-        libraryTools.dismissed = { [weak self] in self?.monitorBadge() }
+        libraryTools.dismissed = { [weak self] in
+            guard let self else { return }
+            self.monitorBadge()
+            if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
+                self.load(self.pageIndex)
+            }
+        }
         bell.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "消息中心")
         bell.imagePosition = .imageLeading
         let sidebar = NSVisualEffectView()
@@ -552,7 +559,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             view.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(view)
         }
-        let controls = NSStackView(views: [syncButton,filterButton,bell])
+        transferButton.toolTip = "暂停、续传、优先下载和更新离线许可"
+        let controls = NSStackView(views: [syncButton,filterButton,transferButton,bell])
         controls.spacing = 8
         let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, scroll, empty, status, buttons]
         for view in views {
@@ -624,6 +632,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         ])
     }
 
+    @objc private func showTransfers() { libraryTools.show(window, action:"transfers") }
     @objc private func myProfile() { libraryTools.show(window, action:"account") }
     @objc private func scopePicker() { libraryTools.show(window, action: "library") }
     @objc private func openLists() { libraryTools.show(window, action: "lists") }
@@ -1078,6 +1087,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let section = demo ? nil : UInt32(max(0, currentSection))
         let filters: UInt32 = (section == 2 ? catalogOptions : 0) | (fresh ? 8 : 0)
+        transferButton.isHidden = demo || currentSection != 3
         filterButton.isHidden = demo || offline || currentSection == 3
         if !demo && !offline { heading.stringValue = ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
         filterButton.title = catalogOptions & 16 != 0 ? "最近入库" : catalogOptions == 0 ? "筛选" : "已筛选"
