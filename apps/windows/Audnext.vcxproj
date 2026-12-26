@@ -90,14 +90,7 @@
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Target Name="StageDesktopDependencies" AfterTargets="Build">
-    <!-- Include the release redistributables from the selected v143 toolset.
-         Never depend on the build runner's globally installed VC runtime. -->
-    <ItemGroup>
-      <DesktopCrt Include="$(VCToolsRedistDir)x64\Microsoft.VC143.CRT\*.dll" />
-    </ItemGroup>
-    <Error Condition="'@(DesktopCrt)' == ''" Text="Install the MSVC v143 x64 redistributables for this toolset." />
-    <Copy SourceFiles="@(DesktopCrt)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  <Target Name="CopyRustCore" AfterTargets="Build">
     <Copy SourceFiles="$(Repo)target\release\audnext_desktop.dll" DestinationFolder="$(OutDir)" />
   </Target>
 </Project>
