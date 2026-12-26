@@ -480,6 +480,7 @@ impl Drop for Manager {
     }
 }
 
+#[derive(Clone)]
 pub struct Selected {
     pub album: Album,
     pub cover: Option<Vec<u8>>,

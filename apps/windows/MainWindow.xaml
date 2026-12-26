@@ -48,6 +48,10 @@
                 <TextBox x:Name="AccountBox" Header="账号" PlaceholderText="输入用户名" MaxLength="128"
                          IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
                 <PasswordBox x:Name="PasswordInput" Header="密码" PlaceholderText="输入密码" MaxLength="1024" />
+                <Grid>
+                    <CheckBox x:Name="RememberLogin" Content="下次自动登录" ToolTipService.ToolTip="仅在个人电脑上启用，凭据由 Windows 当前用户保护"/>
+                    <Button x:Name="ForgetLogin" HorizontalAlignment="Right" Content="清除自动登录" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"/>
+                </Grid>
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -64,7 +68,7 @@
                     </Button>
                 </Grid>
                 <TextBlock x:Name="LoginStatus" Opacity="0.78" TextWrapping="Wrap" TextAlignment="Center" FontSize="13"
-                           Text="不保存密码。退出账号后需重新登录才能离线收听。" AutomationProperties.LiveSetting="Polite" />
+                           Text="密码不会保存。自动登录凭据由 Windows 保护。" AutomationProperties.LiveSetting="Polite" />
                 <Button x:Name="DemoButton" Content="浏览示例书架" HorizontalAlignment="Center" Style="{StaticResource SubtleButtonStyle}" />
             </StackPanel>
             </Border>

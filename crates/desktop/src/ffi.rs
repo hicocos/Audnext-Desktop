@@ -130,6 +130,7 @@ extern "C" fn aud_page_has_next(page: Option<&Page>) -> i32 {
 
 struct Client {
     reader: Reader,
+    origin: CString,
     error: CString,
     progress: CString,
     download: CString,
@@ -158,6 +159,7 @@ extern "C" fn aud_reader_new() -> *mut Client {
     Reader::new().map_or(null_mut(), |reader| {
         Box::into_raw(Box::new(Client {
             reader,
+            origin: CString::default(),
             error: CString::default(),
             progress: CString::default(),
             download: CString::default(),
@@ -172,13 +174,41 @@ unsafe extern "C" fn aud_reader_login(
     user: *const c_char,
     password: *const c_char,
 ) -> i32 {
+    unsafe { aud_reader_sign_in(client, site, user, password, 0) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_sign_in(
+    client: Option<&mut Client>,
+    site: *const c_char,
+    user: *const c_char,
+    password: *const c_char,
+    remember: i32,
+) -> i32 {
     i32::from(
         client
             .and_then(|c| {
-                c.call(|r| unsafe { r.login(input(site)?, input(user)?, input(password)?) })
+                c.call(|r| unsafe {
+                    r.login(input(site)?, input(user)?, input(password)?, remember == 1)
+                })
             })
             .is_some(),
     )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_restore(client: Option<&mut Client>) -> *const c_char {
+    let Some(c) = client else { return null() };
+    let Some(origin) = c.call(Reader::restore) else {
+        return null();
+    };
+    c.origin = text(origin.as_deref().unwrap_or_default());
+    c.origin.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_forget(client: Option<&mut Client>) -> i32 {
+    i32::from(client.and_then(|c| c.call(|r| r.forget())).is_some())
 }
 
 #[unsafe(no_mangle)]
@@ -281,21 +311,35 @@ unsafe extern "C" fn aud_reader_album(
 ) -> *mut Album {
     client
         .and_then(|c| c.call(|r| r.album(unsafe { input(id)? })))
-        .map_or(null_mut(), |(a, cover)| {
-            Box::into_raw(Box::new(Album {
-                title: text(&a.title),
-                credits: text(&a.credits),
-                description: text(&a.description),
-                reason: text(a.unavailable),
-                duration: a.duration,
-                chapters: a
-                    .tracks
-                    .into_iter()
-                    .map(|(label, offset)| (text(&label), offset))
-                    .collect(),
-                cover: cover.map(Image),
-            }))
-        })
+        .map_or(null_mut(), export_album)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_reopen(client: Option<&mut Client>) -> *mut Album {
+    client
+        .and_then(|c| c.call(Reader::reopen))
+        .map_or(null_mut(), export_album)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_is_current(client: Option<&Client>) -> i32 {
+    i32::from(client.is_some_and(|c| c.reader.current_selected()))
+}
+
+fn export_album((a, cover): (crate::album::Detail, Option<Vec<u8>>)) -> *mut Album {
+    Box::into_raw(Box::new(Album {
+        title: text(&a.title),
+        credits: text(&a.credits),
+        description: text(&a.description),
+        reason: text(a.unavailable),
+        duration: a.duration,
+        chapters: a
+            .tracks
+            .into_iter()
+            .map(|(label, offset)| (text(&label), offset))
+            .collect(),
+        cover: cover.map(Image),
+    }))
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn aud_album_free(detail: *mut Album) {

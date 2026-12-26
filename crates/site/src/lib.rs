@@ -11,7 +11,7 @@ use reqwest::{
     header::{COOKIE, HeaderMap, HeaderValue, ORIGIN, SET_COOKIE},
 };
 use serde::{Deserialize, de::DeserializeOwned};
-pub use session::Session;
+pub use session::{LoginStore, Session};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -81,6 +81,13 @@ fn origin(input: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+fn valid_token(token: &str) -> bool {
+    token.len() == 43
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 fn credential(headers: &HeaderMap, name: &str, path: &str) -> Result<HeaderValue> {
     let mut value = None;
     for line in headers.get_all(SET_COOKIE) {
@@ -102,10 +109,7 @@ fn credential(headers: &HeaderMap, name: &str, path: &str) -> Result<HeaderValue
             || cookie.http_only() != Some(true)
             || cookie.path() != Some(path)
             || !live
-            || token.len() != 43
-            || !token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || !valid_token(token)
         {
             return Err(BAD_SESSION);
         }

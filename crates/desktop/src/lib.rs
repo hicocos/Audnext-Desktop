@@ -6,6 +6,7 @@ mod ffi;
 pub mod playback;
 mod progress;
 mod reader;
+mod vault;
 
 use rusqlite::{Connection, Result, params};
 

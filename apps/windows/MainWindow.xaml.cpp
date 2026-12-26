@@ -37,6 +37,9 @@ MainWindow::MainWindow() {
     siteSmoke_ = command.ends_with(L" --site-smoke");
     downloadSmoke_ = command.ends_with(L" --download-smoke");
     offlineSmoke_ = command.ends_with(L" --offline-smoke");
+    rememberTest_ = command.ends_with(L" --remember-smoke");
+    restoreTest_ = command.ends_with(L" --restore-smoke");
+    clearedTest_ = command.ends_with(L" --cleared-smoke");
 
     // One worker owns the reader, its refresh state, and every Rust page.
     // Only searches can supersede a queued search. Writes lock the controls.
@@ -56,10 +59,10 @@ MainWindow::MainWindow() {
             lock.unlock();
             if (stop.stop_requested()) break;
             if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
-            if ((job.action == Action::Login || job.action == Action::Offline) && !reader) reader.reset(aud_reader_new());
+            if (job.action <= Action::Offline && !reader) reader.reset(aud_reader_new());
             auto result = execute(reader.get(), shelf.get(), job);
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
-                job.action != Action::Login && job.action != Action::Offline) {
+                job.action > Action::Offline) {
                 if (job.action != Action::Poll) {
                     result.progress = aud_reader_progress(reader.get(), 1);
                     if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
@@ -94,6 +97,14 @@ MainWindow::MainWindow() {
     setupPlayback();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
+    ForgetLogin().Click([this](auto&&, auto&&) {
+        if (busy_) return;
+        busy_ = true;
+        showLogin(L"正在清除自动登录…");
+        Request job;
+        job.action = Action::Forget;
+        enqueue(std::move(job));
+    });
     PasswordInput().KeyDown([this](auto&&, auto&& args) {
         if (args.Key() == Windows::System::VirtualKey::Enter) {
             args.Handled(true);
@@ -131,7 +142,7 @@ MainWindow::MainWindow() {
     } else if (offlineSmoke_) {
         if (!GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", nullptr, 0)) ExitProcess(63);
         snapshot(L"login");
-    } else if (siteSmoke_ || downloadSmoke_) {
+    } else if (siteSmoke_ || downloadSmoke_ || rememberTest_) {
         wchar_t port[6]{};
         auto length = GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", port, 6);
         if (!length || length > 5 || std::wstring_view(port).find_first_not_of(L"0123456789") != std::wstring_view::npos) {
@@ -140,7 +151,14 @@ MainWindow::MainWindow() {
         SiteBox().Text(std::wstring(L"https://127.0.0.1:") + port);
         AccountBox().Text(L"fixture-reader");
         PasswordInput().Password(L"fixture-password");
+        RememberLogin().IsChecked(rememberTest_);
         login();
+    } else {
+        busy_ = true;
+        showLogin(L"正在检查自动登录…");
+        Request job;
+        job.action = Action::Restore;
+        enqueue(std::move(job));
     }
 }
 
@@ -158,6 +176,7 @@ void MainWindow::login() {
     if (busy_) return;
     Request job;
     job.action = Action::Login;
+    job.save = RememberLogin().IsChecked().Value();
     job.site = winrt::to_string(SiteBox().Text());
     job.user = winrt::to_string(AccountBox().Text());
     job.password = winrt::to_string(PasswordInput().Password());
@@ -172,6 +191,8 @@ void MainWindow::login() {
     AccountBox().IsEnabled(false);
     PasswordInput().IsEnabled(false);
     SignIn().IsEnabled(false);
+    RememberLogin().IsEnabled(false);
+    ForgetLogin().IsEnabled(false);
     OfflineButton().IsEnabled(false);
     DemoButton().IsEnabled(false);
     LoginStatus().Text(L"正在连接站点…");
@@ -201,6 +222,9 @@ void MainWindow::showLogin(hstring const& message) {
     SearchBox().Text(L"");
     PasswordInput().Password(L"");
     LoginStatus().Text(message);
+    RememberLogin().IsEnabled(!busy_);
+    ForgetLogin().Visibility(Visibility::Collapsed);
+    ForgetLogin().IsEnabled(!busy_);
     SiteBox().IsEnabled(!busy_);
     AccountBox().IsEnabled(!busy_);
     PasswordInput().IsEnabled(!busy_);
@@ -308,12 +332,21 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.signedOut = !aud_reader_active(reader);
     };
     if (job.action == Action::Login) {
-        auto ok = aud_reader_login(reader, job.site.c_str(), job.user.c_str(), job.password.c_str());
+        auto ok = aud_reader_sign_in(reader, job.site.c_str(), job.user.c_str(), job.password.c_str(), job.save);
         SecureZeroMemory(job.password.data(), job.password.size());
         job.password.clear();
         job.user.clear();
         job.site.clear();
         if (!ok) fail();
+        return result;
+    }
+    if (job.action == Action::Restore) {
+        if (auto origin = aud_reader_restore(reader)) result.origin = origin;
+        else fail();
+        return result;
+    }
+    if (job.action == Action::Forget) {
+        if (!aud_reader_forget(reader)) fail();
         return result;
     }
     if (job.action == Action::Logout) {
@@ -381,6 +414,25 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     polling_ = false;
     busy_ = false;
+    if (job.action == Action::Restore || job.action == Action::Forget) {
+        if (!result.error.empty()) {
+            if (restoreTest_ || clearedTest_) ExitProcess(65);
+            showLogin(winrt::to_hstring(result.error));
+            ForgetLogin().Visibility(Visibility::Visible);
+        } else if (job.action == Action::Forget || result.origin.empty()) {
+            if (restoreTest_) ExitProcess(66);
+            RememberLogin().IsChecked(false);
+            showLogin(job.action == Action::Forget ? L"已清除本机自动登录凭据" : L"密码不会保存。自动登录凭据由 Windows 保护。");
+            if (clearedTest_) Close();
+        } else {
+            if (clearedTest_ || (restoreTest_ && !result.origin.starts_with("https://127.0.0.1:"))) ExitProcess(67);
+            SiteBox().Text(winrt::to_hstring(result.origin));
+            AccountBox().Text(L"自动登录");
+            RememberLogin().IsChecked(true);
+            openBrowser(false);
+        }
+        return;
+    }
     if (job.action == Action::Sync || job.action == Action::Speed) {
         PlaybackSpeed().IsEnabled(true);
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
@@ -396,9 +448,11 @@ void MainWindow::display(Request const& job, Result const& result) {
         SignOut().IsEnabled(true);
         SearchBox().IsEnabled(true);
     }
-    if ((smoke_ || siteSmoke_ || downloadSmoke_ || offlineSmoke_) && !result.error.empty()) ExitProcess(10 + checkStep_);
+    if ((smoke_ || siteSmoke_ || downloadSmoke_ || offlineSmoke_ || rememberTest_ || restoreTest_) && !result.error.empty()) ExitProcess(10 + checkStep_);
     if (job.action == Action::Logout) {
+        RememberLogin().IsChecked(false);
         showLogin(result.error.empty() ? hstring(L"已退出登录") : winrt::to_hstring(result.error));
+        if (restoreTest_) Close();
         if (siteSmoke_) {
             if (checkStep_ != 7 || !rows_.empty() || !PasswordInput().Password().empty() ||
                 BrowserView().Visibility() != Visibility::Collapsed) ExitProcess(20);
@@ -479,7 +533,11 @@ void MainWindow::display(Request const& job, Result const& result) {
                       std::to_wstring(rows_.size()) + L" 本");
     }
     displayDownload(result);
-    if (smoke_) {
+    if (rememberTest_ || restoreTest_) {
+        if (rows_.size() != 1 || rows_.front().favorite != 1 || !PasswordInput().Password().empty()) ExitProcess(68);
+        if (rememberTest_) Close();
+        else logout();
+    } else if (smoke_) {
         if (BookList().Items().Size() != pageSize || job.query != "森林" ||
             rows_.front().title.find("森林") == std::string::npos) ExitProcess(2);
         Close();

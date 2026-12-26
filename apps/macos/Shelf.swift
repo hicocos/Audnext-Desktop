@@ -34,12 +34,23 @@ actor Shelf {
         ShelfError(message: String(cString: aud_reader_error(reader)), signedOut: aud_reader_active(reader) == 0)
     }
 
-    func login(_ site: String, _ user: String, _ password: String) throws {
+    func login(_ site: String, _ user: String, _ password: String, remember: Bool) throws {
         guard ![site, user, password].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入包含无效字符", signedOut: true)
         }
         if reader == nil { reader = aud_reader_new() }
-        guard let reader, aud_reader_login(reader, site, user, password) == 1 else { throw failure() }
+        guard let reader, aud_reader_sign_in(reader, site, user, password, remember ? 1 : 0) == 1 else { throw failure() }
+    }
+
+    func restore() throws -> String {
+        if reader == nil { reader = aud_reader_new() }
+        guard let reader, let origin = aud_reader_restore(reader) else { throw failure() }
+        return String(cString: origin)
+    }
+
+    func forget() throws {
+        if reader == nil { reader = aud_reader_new() }
+        guard aud_reader_forget(reader) == 1 else { throw failure() }
     }
 
     func logout() throws {
@@ -154,6 +165,7 @@ struct Album: Sendable {
     let duration: Int64
     let artwork: Data?
     let download: DownloadSnapshot
+    let current: Bool
 }
 
 extension Shelf {
@@ -172,9 +184,11 @@ extension Shelf {
         return copyImage(image)
     }
 
-    func album(_ id: String) throws -> Album {
+    func album(_ id: String?) throws -> Album {
         try Task.checkCancellation()
-        guard let a = aud_reader_album(reader, id) else { throw failure() }
+        let value: OpaquePointer?
+        if let id { value = aud_reader_album(reader, id) } else { value = aud_reader_reopen(reader) }
+        guard let a = value else { throw failure() }
         defer { aud_album_free(a) }
         let chapters = (0..<aud_album_count(a)).map { index in
             Chapter(name: String(cString: aud_album_chapter(a, index)), offset: aud_album_offset(a, index))
@@ -184,7 +198,7 @@ extension Shelf {
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),
                      chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_cover(a)),
-                     download: try download())
+                     download: try download(), current: aud_reader_is_current(reader) == 1)
     }
 
     func play(_ at: Int64, probe: Bool) throws {

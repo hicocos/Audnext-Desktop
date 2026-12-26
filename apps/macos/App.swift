@@ -46,6 +46,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private let verifySite = CommandLine.arguments.contains("--site-smoke")
     private let verifyDownload = CommandLine.arguments.contains("--download-smoke")
     private let verifyOffline = CommandLine.arguments.contains("--offline-smoke")
+    private let rememberTest = CommandLine.arguments.contains("--remember-smoke")
+    private let restoreTest = CommandLine.arguments.contains("--restore-smoke")
+    private let clearedTest = CommandLine.arguments.contains("--cleared-smoke")
     private var checkStep = 0
 
     private var panel: AlbumPanel?
@@ -58,6 +61,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private let site = NSTextField()
     private let user = NSTextField()
     private let password = NSSecureTextField()
+    private let remember = NSButton(checkboxWithTitle: "下次自动登录", target: nil, action: nil)
+    private lazy var forget = NSButton(title: "清除自动登录", target: self, action: #selector(forgetLogin))
     private let notice = NSTextField(wrappingLabelWithString: "")
     private lazy var signIn = NSButton(title: "登录站点", target: self, action: #selector(login))
     private lazy var local = NSButton(title: "离线书架", target: self, action: #selector(openOffline))
@@ -91,7 +96,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if verifyUI || verifySite || verifyOffline || verifyDownload {
+        if verifyUI || verifySite || verifyOffline || verifyDownload || rememberTest || restoreTest || clearedTest {
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { exit(EXIT_FAILURE) }
         }
         installMenu()
@@ -122,13 +127,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         if verifyOffline {
             guard ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"] != nil else { exit(EXIT_FAILURE) }
             snapshot(window, "login") { [weak self] in self?.local.performClick(nil) }
-        } else if verifySite || verifyDownload {
+        } else if verifySite || verifyDownload || rememberTest {
             guard let raw = ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"],
                   let port = UInt16(raw), port > 0 else { exit(EXIT_FAILURE) }
             site.stringValue = "https://127.0.0.1:\(port)"
             user.stringValue = "fixture-reader"
             password.stringValue = "fixture-password"
+            if rememberTest { remember.state = .on }
             signIn.performClick(nil)
+        } else if !demo {
+            restoreLogin()
         }
     }
 
@@ -213,6 +221,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             field.widthAnchor.constraint(equalToConstant: 360).isActive = true
             form.setCustomSpacing(14, after: field)
         }
+        remember.toolTip = "仅在个人电脑上启用。续期凭据由 macOS 钥匙串保护。"
+        forget.isHidden = true
+        forget.isBordered = false
+        forget.contentTintColor = .controlAccentColor
+        let choice = NSStackView(views: [remember, NSView(), forget])
+        choice.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        form.addArrangedSubview(choice)
+        form.setCustomSpacing(13, after: choice)
         signIn.keyEquivalent = "\r"
         signIn.controlSize = .large
         local.controlSize = .large
@@ -329,7 +345,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     private func busyLogin(_ value: Bool) {
         transitioning = value
-        for control: NSControl in [signIn, local, sample, site, user, password] { control.isEnabled = !value }
+        for control: NSControl in [signIn, local, sample, site, user, password, remember, forget] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
@@ -345,11 +361,54 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         table.reloadData()
         password.stringValue = ""
         identity.stringValue = ""
+        forget.isHidden = true
         search.stringValue = ""
         status.stringValue = ""
         notice.textColor = message.isEmpty ? .secondaryLabelColor : .systemRed
-        notice.stringValue = message.isEmpty ? "不保存密码。退出账号后需重新登录才能离线收听。" : message
+        notice.stringValue = message.isEmpty ? "密码不会保存。自动登录凭据由系统钥匙串保护。" : message
         window.makeFirstResponder(site.stringValue.isEmpty ? site : user)
+    }
+
+    private func restoreLogin() {
+        busyLogin(true)
+        notice.stringValue = "正在检查自动登录…"
+        request = Task {
+            do {
+                let origin = try await shelf.restore()
+                try Task.checkCancellation()
+                if origin.isEmpty {
+                    if restoreTest { exit(EXIT_FAILURE) }
+                    showLogin()
+                    if clearedTest { NSApp.terminate(nil) }
+                    return
+                }
+                if clearedTest || (restoreTest && origin != "https://127.0.0.1:" + (ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"] ?? "")) { exit(EXIT_FAILURE) }
+                site.stringValue = origin
+                remember.state = .on
+                openBrowser(demo: false, label: "自动登录  ·  \(origin)")
+            } catch {
+                guard !Task.isCancelled else { return }
+                if restoreTest || clearedTest { exit(EXIT_FAILURE) }
+                showLogin((error as? ShelfError)?.message ?? "自动登录失败，请重新登录")
+                forget.isHidden = false
+            }
+        }
+    }
+
+    @objc private func forgetLogin() {
+        guard !transitioning else { return }
+        busyLogin(true)
+        request = Task {
+            do {
+                try await shelf.forget()
+                remember.state = .off
+                showLogin()
+                notice.stringValue = "已清除本机自动登录凭据"
+            } catch {
+                showLogin((error as? ShelfError)?.message ?? "清除失败")
+                forget.isHidden = false
+            }
+        }
     }
 
     @objc private func login() {
@@ -367,11 +426,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         notice.stringValue = "正在连接站点…"
         request = Task {
             do {
-                try await shelf.login(address, username, secret)
+                try await shelf.login(address, username, secret, remember: remember.state == .on)
                 try Task.checkCancellation()
                 openBrowser(demo: false, label: "\(username)  ·  \(address)")
             } catch {
-                if verifySite || verifyDownload { exit(EXIT_FAILURE) }
+                if verifySite || verifyDownload || rememberTest { exit(EXIT_FAILURE) }
                 showLogin((error as? ShelfError)?.message ?? "登录失败")
             }
         }
@@ -435,7 +494,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         request = Task {
             do {
                 try await shelf.logout()
+                remember.state = .off
                 showLogin()
+                if restoreTest { NSApp.terminate(nil) }
                 if verifySite {
                     guard checkStep == 7, books.isEmpty, password.stringValue.isEmpty,
                           browser.isHidden, !loginView.isHidden else { exit(EXIT_FAILURE) }
@@ -443,7 +504,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                     NSApp.terminate(nil)
                 }
             } catch {
-                if verifySite { exit(EXIT_FAILURE) }
+                if verifySite || restoreTest { exit(EXIT_FAILURE) }
                 showLogin((error as? ShelfError)?.message ?? "未能确认站点退出")
             }
         }
@@ -617,6 +678,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
                     launchTime = nil
                 }
                 if verifyUI { checkDemo(query) }
+                if rememberTest || restoreTest {
+                    guard books.count == 1 && books[0].favorite == true && password.stringValue.isEmpty else { exit(EXIT_FAILURE) }
+                    if rememberTest { NSApp.terminate(nil) } else { logout() }
+                    return
+                }
                 if verifySite { checkOnline() }
                 if verifyDownload || verifyOffline {
                     if verifyDownload && section == 0 {

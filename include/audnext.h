@@ -27,6 +27,11 @@ void aud_page_free(AudPage *page);
 typedef struct AudReader AudReader;
 AudReader *aud_reader_new(void);
 int32_t aud_reader_login(AudReader *reader, const char *site, const char *user, const char *password);
+// remember=1 enables protected automatic login. No secret crosses the ABI on restore.
+int32_t aud_reader_sign_in(AudReader *reader, const char *site, const char *user, const char *password, int32_t remember);
+// Borrowed origin on success, empty when disabled, NULL on failure. Copy before next call.
+const char *aud_reader_restore(AudReader *reader);
+int32_t aud_reader_forget(AudReader *reader); // remove saved login while signed out
 int32_t aud_reader_active(const AudReader *reader);
 const char *aud_reader_error(const AudReader *reader);
 #define AUD_SHELF 0u
@@ -65,6 +70,10 @@ int32_t aud_reader_favorite(AudReader *reader, const char *item_id, int32_t valu
 typedef struct AudAlbum AudAlbum;
 typedef struct AudImage AudImage;
 AudAlbum *aud_reader_album(AudReader *reader, const char *item_id);
+// Browsing and search leave the current player running. Reopen the current
+// playback snapshot in the detail view without starting another session.
+AudAlbum *aud_reader_reopen(AudReader *reader);
+int32_t aud_reader_is_current(const AudReader *reader);
 const char *aud_album_text(const AudAlbum *album, uint32_t field); // 0 title, 1 credits, 2 summary, 3 play restriction
 int64_t aud_album_duration(const AudAlbum *album);
 uint32_t aud_album_count(const AudAlbum *album);

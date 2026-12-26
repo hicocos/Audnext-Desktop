@@ -1,6 +1,26 @@
 use super::*;
 use cookie::time::format_description::well_known::Rfc3339;
 use reqwest::Method;
+use zeroize::Zeroizing;
+
+/// Implementations keep an exclusive lock for the lifetime of a remembered
+/// session. The serialized bytes contain a one-use secret, never log them.
+pub trait LoginStore: Send + Sync {
+    fn load(&self) -> Result<Zeroizing<Vec<u8>>>;
+    fn save(&self, bytes: &[u8]) -> Result<()>;
+    fn clear(&self) -> Result<()>;
+}
+
+#[derive(serde::Serialize, Deserialize)]
+struct Saved<'a> {
+    origin: &'a str,
+    user: Uuid,
+    device: Uuid,
+    until: i64,
+    refresh: &'a str,
+}
+
+const ROTATION_FAILED: &str = "会话续期失败，请重新登录";
 
 #[derive(Deserialize)]
 struct Identity {
@@ -22,6 +42,7 @@ struct Tokens {
     access: HeaderValue,
     refresh: HeaderValue,
     expires: OffsetDateTime,
+    until: i64,
 }
 
 /// Only the owner of this session can send or rotate credentials. The native
@@ -30,6 +51,7 @@ pub struct Session {
     site: Site,
     tokens: Tokens,
     live: bool,
+    store: Option<Box<dyn LoginStore>>,
 }
 
 impl Site {
@@ -76,6 +98,7 @@ impl Site {
             site: self.clone(),
             tokens,
             live: true,
+            store: None,
         })
     }
 
@@ -109,6 +132,7 @@ impl Site {
                 access: access.clone(),
                 refresh,
                 expires,
+                until: until.unix_timestamp(),
             })
         }
         .await;
@@ -137,6 +161,86 @@ impl Site {
 }
 
 impl Session {
+    fn write_credential(&self, store: &dyn LoginStore) -> Result<()> {
+        let refresh = self
+            .tokens
+            .refresh
+            .to_str()
+            .ok()
+            .and_then(|s| s.strip_prefix(REFRESH))
+            .and_then(|s| s.strip_prefix('='))
+            .filter(|s| valid_token(s))
+            .ok_or(BAD_SESSION)?;
+        let saved = Saved {
+            origin: self.site.origin(),
+            user: self.tokens.user,
+            device: self.tokens.device,
+            until: self.tokens.until,
+            refresh,
+        };
+        let bytes = Zeroizing::new(serde_json::to_vec(&saved).map_err(|_| BAD_SESSION)?);
+        store.save(&bytes)
+    }
+
+    /// Called before handing the session to any download, audio or sync worker.
+    pub fn remember(&mut self, store: Box<dyn LoginStore>) -> Result<()> {
+        if !self.live || self.store.is_some() {
+            return Err(BAD_SESSION);
+        }
+        store.clear()?;
+        self.write_credential(store.as_ref())?;
+        self.store = Some(store);
+        Ok(())
+    }
+
+    pub fn remembered(&self) -> bool {
+        self.live && self.store.is_some()
+    }
+
+    pub async fn restore(store: Box<dyn LoginStore>) -> Result<Self> {
+        let data = store.load()?;
+        let saved: Saved<'_> = match serde_json::from_slice::<Saved<'_>>(&data) {
+            Ok(value)
+                if !value.device.is_nil()
+                    && !value.user.is_nil()
+                    && valid_token(value.refresh)
+                    && value.until > OffsetDateTime::now_utc().unix_timestamp()
+                    && origin(value.origin).is_ok_and(|o| o == value.origin) =>
+            {
+                value
+            }
+            _ => {
+                store.clear()?;
+                return Err(NEED_LOGIN);
+            }
+        };
+        // A cold start without connectivity can still use the offline library.
+        // Check the site before consuming a saved, single-use refresh token.
+        let site = Site::connect(saved.origin).await?;
+        if site.rules.setup_required || site.rules.maintenance {
+            return Err("站点正在初始化或维护");
+        }
+        let mut refresh = HeaderValue::from_str(&format!("{REFRESH}={}", saved.refresh))
+            .map_err(|_| BAD_SESSION)?;
+        refresh.set_sensitive(true);
+        store.clear()?;
+        let tokens = site
+            .refresh(&refresh, saved.user, saved.device, saved.until)
+            .await?;
+        let mut session = Self {
+            site,
+            tokens,
+            live: true,
+            store: None,
+        };
+        if let Err(e) = session.write_credential(store.as_ref()) {
+            let _ = session.logout().await;
+            return Err(e);
+        }
+        session.store = Some(store);
+        Ok(session)
+    }
+
     pub fn download_channel(&self) -> bool {
         self.site.rules.web_download != Some(false)
             && self.site.rules.web_playback
@@ -161,19 +265,24 @@ impl Session {
         // A timed-out rotation may already have consumed the old cookie.
         // Never replay it, or mix an old device with a new identity.
         self.live = false;
-        let response = send(
-            self.site
-                .http
-                .post(format!("{}/api/v1/auth/refresh", self.site.origin))
-                .header(ORIGIN, &self.site.origin)
-                .header(COOKIE, &self.tokens.refresh),
-        )
-        .await
-        .map_err(|_| "会话续期失败，请重新登录")?;
+        if let Some(store) = &self.store {
+            store.clear()?;
+        }
         self.tokens = self
             .site
-            .tokens(response, Some(self.tokens.user), Some(self.tokens.device))
+            .refresh(
+                &self.tokens.refresh,
+                self.tokens.user,
+                self.tokens.device,
+                self.tokens.until,
+            )
             .await?;
+        if let Some(store) = &self.store
+            && let Err(e) = self.write_credential(store.as_ref())
+        {
+            let _ = self.site.end(&self.tokens.access).await;
+            return Err(e);
+        }
         self.live = true;
         Ok(())
     }
@@ -209,6 +318,9 @@ impl Session {
             if response.status() == StatusCode::UNAUTHORIZED {
                 if rotated {
                     self.live = false;
+                    if let Some(store) = self.store.take() {
+                        store.clear()?;
+                    }
                     return Err(NEED_LOGIN);
                 }
                 self.rotate().await?;
@@ -251,9 +363,37 @@ impl Session {
 
     /// Consumes both cookies even when the site is unreachable.
     pub async fn logout(mut self) -> Result<()> {
+        let cleared = self.store.take().map(|s| s.clear()).transpose();
         if self.live && self.tokens.expires <= OffsetDateTime::now_utc() {
             self.rotate().await.map_err(|_| LOGOUT_FAILED)?;
         }
-        self.site.end(&self.tokens.access).await
+        let ended = self.site.end(&self.tokens.access).await;
+        cleared?;
+        ended
+    }
+}
+
+impl Site {
+    async fn refresh(
+        &self,
+        refresh: &HeaderValue,
+        user: Uuid,
+        device: Uuid,
+        until: i64,
+    ) -> Result<Tokens> {
+        let reply = send(
+            self.http
+                .post(format!("{}/api/v1/auth/refresh", self.origin))
+                .header(ORIGIN, &self.origin)
+                .header(COOKIE, refresh),
+        )
+        .await
+        .map_err(|_| ROTATION_FAILED)?;
+        let tokens = self.tokens(reply, Some(user), Some(device)).await?;
+        if tokens.until > until {
+            let _ = self.end(&tokens.access).await;
+            return Err(BAD_SESSION);
+        }
+        Ok(tokens)
     }
 }

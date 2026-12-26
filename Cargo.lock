@@ -52,13 +52,16 @@ dependencies = [
  "image",
  "ring",
  "rusqlite",
+ "security-framework",
  "serde",
  "serde_json",
  "symphonia",
  "time",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
  "wsola",
+ "zeroize",
 ]
 
 [[package]]
@@ -72,6 +75,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

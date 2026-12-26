@@ -32,6 +32,7 @@ jobs:
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
+      - run: python3 tests/session_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - uses: actions/upload-artifact@v4
         with:
           name: Preview-macOS
@@ -52,6 +53,7 @@ jobs:
       - run: ./apps/windows/build.ps1 -Smoke
       - run: python tests/site_smoke.py build/windows/Audnext.exe
       - run: python tests/site_smoke.py build/windows/Audnext.exe --downloads
+      - run: python tests/session_smoke.py build/windows/Audnext.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Preview-Windows

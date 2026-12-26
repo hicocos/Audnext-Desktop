@@ -6,7 +6,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
-    enum class Action { Login, Offline, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back,
+    enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back,
                         Progress, Speed, Sync, Download };
     struct Request {
         Action action{Action::Page};
@@ -48,6 +48,7 @@ private:
         std::string progressText;
         std::vector<Row> rows;
         std::string error;
+        std::string origin;
         bool more{};
         bool signedOut{};
     };
@@ -113,6 +114,9 @@ private:
     bool busy_{};
     bool smoke_{};
     bool siteSmoke_{};
+    bool rememberTest_{};
+    bool restoreTest_{};
+    bool clearedTest_{};
     int checkStep_{};
     std::vector<Row> rows_;
     std::mutex mutex_;

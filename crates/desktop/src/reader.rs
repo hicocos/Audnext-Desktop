@@ -3,9 +3,10 @@ use crate::{
     album::{self, Detail, Edition},
     audio::{Input, Player, Status},
     downloads::{self, Manager, Selected},
+    vault::Vault,
 };
 use audnext_site::media::Cover;
-use audnext_site::{Books, DEVICE_CONFLICT, Result, Section, Session, Site};
+use audnext_site::{Books, DEVICE_CONFLICT, LoginStore, Result, Section, Session, Site};
 use ring::digest::{SHA256, digest};
 use std::sync::Arc;
 use std::{
@@ -24,7 +25,7 @@ const SIGN_IN: &str = "请先登录站点";
 const INVALID_PAGE: &str = "分页已变化，请刷新书架";
 const PAGE_SIZE: usize = 50;
 
-fn directory() -> Result<PathBuf> {
+pub(crate) fn directory() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
     let base = env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
@@ -144,6 +145,7 @@ impl Pages {
 pub(crate) struct Reader {
     downloads: Option<Manager>,
     selected: Option<Selected>,
+    playing: Option<Selected>,
     offline: bool,
     loopback: bool,
     sync: Option<crate::progress::Service>,
@@ -159,6 +161,7 @@ impl Reader {
         Ok(Self {
             downloads: None,
             selected: None,
+            playing: None,
             offline: false,
             loopback: false,
             rt: Builder::new_multi_thread()
@@ -182,16 +185,22 @@ impl Reader {
                 .is_some_and(|s| s.try_lock().map(|g| g.is_active()).unwrap_or(true))
     }
 
-    pub fn login(&mut self, address: &str, username: &str, password: &str) -> Result<()> {
+    pub fn login(
+        &mut self,
+        address: &str,
+        username: &str,
+        password: &str,
+        remember: bool,
+    ) -> Result<()> {
         if self.active() {
             return Err("请先退出当前账号");
         }
         self.discard_expired();
+        let vault = Vault::open(remember)?;
         let site = self.rt.block_on(Site::connect(address.trim()))?;
-        self.loopback = site.origin().starts_with("https://127.0.0.1:");
         let mut storage = DeviceFile::open(site.origin(), username)?;
         let saved = storage.id()?;
-        let session = match self.rt.block_on(site.login(username, password, saved)) {
+        let mut session = match self.rt.block_on(site.login(username, password, saved)) {
             Err(DEVICE_CONFLICT) if saved.is_some() => {
                 storage.save(None)?;
                 return Err(DEVICE_CONFLICT);
@@ -204,6 +213,46 @@ impl Reader {
             self.rt.block_on(session.logout())?;
             return Err(error);
         }
+        if let Some(vault) = vault {
+            let result = if remember {
+                session.remember(vault)
+            } else {
+                vault.clear()
+            };
+            if let Err(e) = result {
+                let _ = self.rt.block_on(session.logout());
+                return Err(e);
+            }
+        }
+        self.attach(session)
+    }
+
+    pub fn restore(&mut self) -> Result<Option<String>> {
+        if self.active() {
+            return Err("请先退出当前账号");
+        }
+        self.discard_expired();
+        let Some(vault) = Vault::open(false)? else {
+            return Ok(None);
+        };
+        let session = self.rt.block_on(Session::restore(vault))?;
+        let origin = session.identity().0.to_owned();
+        self.attach(session)?;
+        Ok(Some(origin))
+    }
+
+    pub fn forget(&self) -> Result<()> {
+        if self.active() {
+            return Err("请先退出当前账号");
+        }
+        if let Some(vault) = Vault::open(false)? {
+            vault.clear()?;
+        }
+        Ok(())
+    }
+
+    fn attach(&mut self, session: Session) -> Result<()> {
+        self.loopback = session.identity().0.starts_with("https://127.0.0.1:");
         let account = Arc::new(Mutex::new(session));
         let dir = directory()?.with_file_name("progress");
         match crate::progress::Service::new(self.rt.handle().clone(), account.clone(), &dir) {
@@ -275,7 +324,13 @@ impl Reader {
 
     pub fn download_action(&mut self, action: i32) -> Result<()> {
         self.discard_expired();
-        if matches!(action, 3 | 4) {
+        if action == 3
+            && self
+                .playing
+                .as_ref()
+                .zip(self.selected.as_ref())
+                .is_some_and(|(p, s)| p.local && p.album.item_id == s.album.item_id)
+        {
             self.stop()?;
         }
         let selected = self.selected.as_mut().ok_or(INVALID_PAGE)?;
@@ -300,7 +355,6 @@ impl Reader {
         self.discard_expired();
         self.edition = None;
         self.selected = None;
-        self.stop()?;
         self.pages.items.clear();
         let query = query.trim();
         self.pages.visible.clear();
@@ -351,7 +405,6 @@ impl Reader {
 
     pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
         self.discard_expired();
-        self.stop()?;
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
         if !self.pages.items.iter().any(|(v, _)| *v == id) {
@@ -416,6 +469,17 @@ impl Reader {
                 .catalog
                 .step(id, downloads::READY, downloads::DENIED, "请联网重新验证");
         }
+        if let Some(now) = &self.playing
+            && now.album.item_id == id
+            && match &result {
+                Ok((album, allowed, _, download)) => {
+                    !allowed || !album.permissions.play || (now.local && !download)
+                }
+                Err(e) => audnext_site::download::denied(e),
+            }
+        {
+            let _ = self.stop();
+        }
         self.discard_expired();
         let (album, allowed, cover, download) = result?;
         let cover = cover.and_then(|bytes| album::png(bytes, 480).ok());
@@ -428,6 +492,26 @@ impl Reader {
         });
         self.edition = edition;
         Ok((detail, cover))
+    }
+
+    pub fn current_selected(&self) -> bool {
+        self.playing
+            .as_ref()
+            .zip(self.selected.as_ref())
+            .is_some_and(|(p, s)| {
+                p.album.item_id == s.album.item_id
+                    && p.album.media_version_id == s.album.media_version_id
+                    && p.local == s.local
+            })
+    }
+
+    pub fn reopen(&mut self) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.discard_expired();
+        let now = self.playing.as_ref().ok_or("当前没有播放任务")?;
+        let (detail, edition) = album::detail(now.album.clone(), true);
+        self.edition = edition;
+        self.selected = Some(now.clone());
+        Ok((detail, now.cover.clone()))
     }
 
     pub fn thumbnail(&mut self, item: &str) -> Result<Vec<u8>> {
@@ -467,7 +551,6 @@ impl Reader {
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
         self.discard_expired();
-        self.stop()?;
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
@@ -489,15 +572,19 @@ impl Reader {
         } else {
             Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone())
         };
+        let selected = selected.clone();
+        let speed = service.speed();
+        self.stop()?;
         self.player = Some(Player::start(
             self.rt.handle().clone(),
             source,
             edition,
             at,
             probe,
-            service.speed(),
+            speed,
             log,
         )?);
+        self.playing = Some(selected);
         Ok(())
     }
     pub fn set_speed(&mut self, speed: u32) -> Result<()> {
@@ -539,6 +626,7 @@ impl Reader {
             .map_or(Ok(Status::default()), Player::status)
     }
     fn stop(&mut self) -> Result<()> {
+        self.playing = None;
         if let Some(player) = self.player.take() {
             let result = player.stop();
             if let Some(service) = &self.sync {
@@ -553,6 +641,7 @@ impl Reader {
     fn discard_expired(&mut self) {
         if !self.active() {
             self.player.take();
+            self.playing = None;
             if let Some(d) = self.downloads.take() {
                 let _ = d.catalog.deactivate();
             }
@@ -599,6 +688,7 @@ impl Drop for Reader {
             .take()
             .and_then(|s| Arc::try_unwrap(s).ok())
             .map(Mutex::into_inner)
+            && !session.remembered()
         {
             self.rt.block_on(async {
                 let _ = tokio::time::timeout(Duration::from_secs(3), session.logout()).await;
