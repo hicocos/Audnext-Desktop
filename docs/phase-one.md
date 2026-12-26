@@ -1,28 +1,42 @@
 # 第一期架构与进度
 
-2026-12-26 · [已验证的代码 64feaff](https://github.com/hicocos/Audnext-Desktop/tree/64feaff) · [构建、日志和原型附件](https://github.com/hicocos/Audnext-Desktop/actions/runs/51881361966)
+2026-12-26 · [在线书架开发分支](https://github.com/hicocos/Audnext-Desktop/tree/desktop/phase-one) · [双端窗口与在线书架验收](https://github.com/hicocos/Audnext-Desktop/actions/runs/51886701773)
 
 ## 当前实现
 
-Windows 和 macOS 各自运行一个原生进程。Rust 核心在进程内工作。窗口主线程负责输入、列表和结果展示，数据库由后台队列持有。界面只复制一页内容，每页多取一条以判断是否还有下一页。
+Windows 和 macOS 各自运行一个原生进程。主线程处理登录表单、搜索、列表和翻页。后台队列独占 Rust 句柄，界面只复制当前页的文字、书目编号和收藏状态。
 
 ```text
- Windows x64                         macOS 13+
- C++/WinRT · WinUI 3                 Swift · AppKit
- 工作线程与请求序号                    actor 与任务取消
-          └───────────┬──────────────────┘
-              include/audnext.h
-           Rust · audnext-desktop
-              SQLite · FTS5
-         10 万条内存演示数据，无持久化
+ Windows x64                          macOS 13+
+ C++/WinRT · WinUI 3                  Swift · AppKit
+ 工作线程与请求序号                     actor 与任务取消
+          └────────────┬──────────────────┘
+               include/audnext.h
+               audnext-desktop
+          ┌────────────┴──────────────┐
+  在线书架 · AudReader           示例书架 · AudShelf
+  audnext-site                   SQLite · FTS5
+  HTTPS · 同源 Cookie             10 万条内存演示数据
 ```
 
-- 两端均已启动原生窗口并完成中文搜索。已配置 GitHub Actions，测试附件留存 7 天。当前没有发布正式版。
-- 共享核心另有独立的播放规划模块。按整书毫秒定位音轨，检查媒体版本、资源区间和预取时机。只有站点支持逐轨选择且当前窗口完整缓冲时才允许提前选段，跳转后丢弃过期结果。尚未接入界面或音频输出。
-- 独立命令行工具 `audnext-site` 用 Tokio、Reqwest 和 Rustls 探测站点。已读取实际站点公开规则。登录、读取书目权限及退出仅用本机模拟服务验证。沿用 Android 同源 Cookie 方案，写请求带 Origin，访问与续期凭据分开处理。
-- Rust 格式检查、Clippy 及 11 项单元测试通过。Windows 和 macOS 均完成构建及窗口测试，macOS 另有 Swift 和 Rust 接口测试。
+### 在线书架
 
-## 本轮实测
+- 启动后默认显示登录页。先读取站点规则，检查初始化和维护状态。与 Android 沿用同源 Web 会话，禁止自动重定向。写请求带精确的 Origin，访问和续期 Cookie 分开校验和发送。访问凭据接近过期或首次收到 401 时串行续期，核对账号、设备和有效期，单次操作最多续期一次。
+- 首次登录省略设备号。设备记录目录在 Windows 的 `%LOCALAPPDATA%\Audnext\Desktop\devices` 或 macOS 的 `~/Library/Application Support/Audnext/Desktop/devices`。文件名是规范化站点和账号名的 SHA-256 摘要，内容只含设备 UUID。密码、Cookie、在线书目与搜索记录不写入文件。退出登录会请求站点结束会话，无论响应如何都会清除本机登录状态。
+- 「收藏」调用 `GET /api/v1/me/shelf`，使用 `recent=true` 和 `cards=true`。用户选中书目后，通过书目 UUID 执行 `PUT` 或 `DELETE /api/v1/me/shelf/{item_id}`，写成功后重新读取列表。
+- 「在听」用 `GET /api/v1/me/continue?preview=true` 读取整书进度。只读其他设备已同步的进度，不会提交新的收听事件。
+- 「书库」用 `GET /api/v1/items` 检索有音频的书目。浏览按书名排序，输入关键词时按相关性排序。三个栏目均按服务端游标分页，每页最多 50 本。换账号、栏目或搜索词时从第一页开始。
+- 音频播放还在开发计划中。共享核心中的播放规划模块已经能按整书毫秒定位音轨，检查媒体版本、资源区间和预取时机。
+
+### 验证范围
+
+- Windows x64 和 macOS Apple Silicon 的原生窗口均已通过合成 HTTPS 测试。覆盖登录、401 续期、收藏、在听、书库、中文搜索、前后翻页与退出。Rust 格式检查、Clippy、单元测试及 Linux C 接口测试也已通过。
+- 另在本地用真实站点验证了与窗口相同的 Rust C 接口，覆盖登录、读取三个栏目、翻页、搜索和退出。真实站点未用于修改收藏或进度。CI 和示例不包含真实账号、站点数据和凭据。
+- GitHub Actions 测试附件留存 7 天。当前没有发布正式版。
+
+## 示例书架性能基线
+
+以下是[原始演示版 64feaff](https://github.com/hicocos/Audnext-Desktop/actions/runs/51881361966)的测量结果。它们只反映内存示例书架，不能作为登录或在线书架的耗时。
 
 同一次自动构建，各平台使用独立的托管运行器。耗时单位为毫秒。生成数据和建立索引只测一次，检索每组预热 5 次、采样 100 次。下表的查询时间不含界面刷新、输入等待、真实封面、网络或磁盘。
 
@@ -39,7 +53,7 @@ macOS 从 Swift 入口到窗口显示请求约 863 毫秒，到首批内容约 1
 ## 尚未完成
 
 1. 在两端统一启动计时口径，复测多次冷启动。验证索引准备和窗口初始化并行后的效果。
-2. 将真实站点登录和书架接到界面。按站点、账号和设备隔离缓存，权限失效后清理。计划使用 SQLite WAL、Windows DPAPI 和 macOS Keychain。
+2. 如需跨重启保持登录，使用 Windows DPAPI 和 macOS Keychain 保护续期凭据。持久化书架缓存需要按站点、账号和设备隔离，权限失效后清理。极验和 Telegram 绑定流程待接入。
 3. 加入封面缩略图及可视区域加载，测量滚动帧时间、内存与后台功耗。
 4. 按现有站点策略接入播放会话、直放、重封装与 HLS。计划使用 FFmpeg 解码，分别通过 WASAPI 和 Core Audio 输出。首帧音频、倍速、跳转与连续播放均待验证。
 5. 持久化进度事件，按回执处理同步与冲突。下载和离线授权尚未实现。

@@ -2,15 +2,25 @@
 
 [第一期架构、实测结果与未完成项](docs/phase-one.md)
 
-适用于 Windows 与 macOS 的 Audnext 桌面客户端。第一阶段先验证两端原生窗口、共享检索核心及站点连接。当前应用可以浏览、搜索和翻页。主窗口使用启动时在内存中生成的 10 万条演示书目，关闭后即释放。真实书架登录和音频播放尚未接入界面。
+Audnext 的 Windows 与 macOS 原生桌面客户端。已经接入 HTTPS 站点登录、收藏、在听记录、书库检索和翻页。播放、下载和本机收听进度同步仍在开发计划中。
+
+## 登录自己的站点
+
+1. 启动应用，填写站点的 HTTPS 源地址、账号和密码，例如 `https://books.example.org`。地址可以带端口或末尾斜杠。请核实域名，勿填写 API 路径。
+2. 登录后默认显示「收藏」，按最近收藏时间排列。「在听」显示其他设备已同步的进度。「书库」可浏览当前账号有权查看且有音频的书目，每页最多 50 本。
+3. 输入关键词会切到「书库」，支持书名、作者、演播者等站点检索字段。清空关键词恢复书库首页。按「刷新」从当前栏目首页重新读取。
+4. 在「收藏」或「书库」单击书目，使用「加入收藏」或「取消收藏」。操作会保存到当前账号。用「退出登录」结束会话并清除窗口内容。
+5. 如需离线体验，登录页的「打开示例书架」独立生成 10 万条模拟书目，不会联系站点。
+
+应用不会保存密码、会话 Cookie 或真实书目，重启后须重新登录。首次登录会在站点登记一个设备，后续在同一台电脑上按站点和账号复用设备号。退出不会释放站点设备名额。如设备被撤销，按提示再次登录。极验暂未接入，Telegram 验证请先在网页完成。
 
 ## 试用原型
 
 在 [Desktop 构建记录](https://github.com/hicocos/Audnext-Desktop/actions/workflows/desktop.yml)中选择通过的构建，在 Artifacts 下载对应平台的压缩包。原型供开发测试，Windows 应用未签名，macOS 使用临时签名，未公证。
 
-- Windows x64 请完整解压，保留同目录运行库，启动 `Audnext.exe`。
-- macOS 13 及以上请解压内部的 `Audnext-macOS.zip`，打开 `Audnext.app`。当前 CI 按构建机器架构打包。
-- 在搜索框输入「森林」「林舟」或「099987」分别体验书名、作者和编号检索。清空输入恢复全部书目。每页 100 条。
+- Windows x64 请完整解压，保留同目录的 Visual C++ 和 Windows App SDK 运行库，启动 `Audnext.exe`。
+- macOS 13 及以上请解压内部的 `Audnext-macOS.zip`，打开 `Audnext.app`。当前构建面向 Apple Silicon。
+- 在示例书架的搜索框输入「森林」「林舟」或「099987」分别体验书名、作者和编号检索。清空输入恢复全部书目。每页 100 条。
 
 ## 本地开发
 
@@ -29,6 +39,7 @@ cargo run --locked --release -p audnext-desktop --example shelf_bench
 
 ```powershell
 ./apps/windows/build.ps1 -Smoke
+python tests/site_smoke.py build/windows/Audnext.exe
 ./build/windows/Audnext.exe
 ```
 
@@ -42,12 +53,22 @@ cargo run --locked --release -p audnext-desktop --example shelf_bench
 apps/macos/build.sh
 build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
 build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
+python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
 open build/macos/Audnext.app
 ```
 
 `--smoke` 检查 Swift 到 Rust 的分页和检索。`--ui-smoke` 在图形会话中打开窗口、读取第一页并验证中文检索。`--measure-startup` 在终端输出从 Swift 入口到显示窗口、到第一页载入的两个样本，不含动态加载和最终屏幕合成时间。
 
-### 连接站点
+### 验证在线书架
+
+`tests/site_smoke.py` 需要 Python 3 和 OpenSSL。它会启动仅监听本机的临时 HTTPS 服务，仅在测试子进程内信任临时证书。窗口测试使用合成账号，检查登录、过期后续期、三个栏目、收藏、中文搜索、前后翻页和退出。Linux 可以直接验证与两端相同的 C 接口。
+
+```sh
+cargo build --locked -p audnext-desktop
+python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
+```
+
+### 命令行探测
 
 ```sh
 cargo run --locked -p audnext-site -- https://books.example.org
@@ -59,7 +80,9 @@ cargo run --locked -p audnext-site -- https://books.example.org
 
 | 位置 | 作用 |
 | --- | --- |
-| [crates/desktop](crates/desktop/src/lib.rs) | 用 SQLite FTS5 检索连续中文字符，书名和作者独立索引。演示数据 ID 连续，空查询直接按主键跳页 |
+| [crates/site](crates/site/src/session.rs) | 同源 HTTPS 登录、续期和退出。访问与续期 Cookie 按路径严格区分 |
+| [在线书架](crates/desktop/src/reader.rs) | 串行访问站点、设备登记、服务器分页游标和当前页可操作的 UUID |
+| [示例书架](crates/desktop/src/lib.rs) | 用 SQLite FTS5 检索连续中文字符，书名和作者独立索引。演示数据 ID 连续，空查询直接按主键跳页 |
 | [include/audnext.h](include/audnext.h) | 原生界面共享的 C 接口。每个书架由单一后台队列持有，界面在释放结果页前复制文字 |
 | [playback.rs](crates/desktop/src/playback.rs) | 验证媒体版本、整书毫秒坐标、跳转和下一窗口预取条件。尚未连接解码器与输出设备 |
 | [apps/windows](apps/windows) | C++/WinRT 与 WinUI 3。工作线程合并待处理请求，界面丢弃过期结果 |

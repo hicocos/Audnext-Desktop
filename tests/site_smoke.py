@@ -59,7 +59,9 @@ class Fixture(BaseHTTPRequestHandler):
 
     def auth(self, rotated):
         self.reply(200, {
-            "user_id": USER, "device": {"device_id": DEVICE}, "transport": "web",
+            "user_id": OTHER if rotated and self.server.mode == "wrong-user" else USER,
+            "device": {"device_id": OTHER if rotated and self.server.mode == "wrong-device" else DEVICE},
+            "transport": "web",
             "access_expires_at": "2090-01-01T00:00:00Z", "refresh_expires_at": "2090-02-01T00:00:00Z",
         }, [ACCESS + ("c" if rotated else "a") * 43 + "; Path=/api/v1",
             REFRESH + ("d" if rotated else "b") * 43 + "; Path=/api/v1/auth/refresh"])
@@ -80,9 +82,18 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "auth/login":
             assert self.command == "POST" and not cookies
             data = json.loads(body)
-            assert data["username"] == "fixture-reader" and data["password"] == "fixture-password"
+            state.mode = data["username"]
+            assert data["password"] == "fixture-password"
             assert data["transport"] == "web" and data["device_name"] == "Audnext Desktop"
-            if state.logins:
+            if state.mode == "bad-login":
+                return self.reply(401, {"code": "UNAUTHORIZED", "message": "do not expose this text"})
+            if state.mode == "full":
+                return self.reply(429, {"code": "QUOTA_EXCEEDED", "details": {"reason": "devices"}})
+            if state.mode == "redirect":
+                self.send_response(307)
+                self.send_header("Location", state.origin + "/api/v1/unsafe-redirect")
+                return self.end_headers()
+            if state.logins and state.mode == "fixture-reader":
                 assert data["device_id"] == DEVICE
             else:
                 assert "device_id" not in data
@@ -103,7 +114,13 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "auth/logout":
             assert self.command == "POST"
             state.logouts += 1
+            if state.mode == "logout-failure":
+                return self.reply(503, {"code": "UNAVAILABLE"})
             return self.reply(204)
+        if state.mode == "twice-expired":
+            return self.reply(401, {"code": "UNAUTHORIZED"})
+        if state.mode == "access-lost":
+            return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
         if path == "me/shelf/" + ITEM:
             if self.command == "PUT":
                 state.saved = True
@@ -208,6 +225,29 @@ def smoke_library(library, origin):
         finally:
             free(reader)
 
+    # Fail closed on rejected login, a changed identity or a second 401.
+    reader = new()
+    try:
+        for mode, message in [("bad-login", "核对账号和密码"), ("full", "设备名额"), ("redirect", "重定向")]:
+            assert not login(reader, origin.encode(), mode.encode(), b"fixture-password")
+            assert not active(reader) and message in error(reader).decode()
+        for mode in ["wrong-user", "wrong-device", "twice-expired", "access-lost", "logout-failure"]:
+            assert login(reader, origin.encode(), mode.encode(), b"fixture-password")
+            result = page(reader, 0, b"", 0)
+            if mode == "access-lost":
+                assert not result and error(reader).decode() == "站点拒绝访问"
+                assert logout(reader)
+            elif mode == "logout-failure":
+                assert result
+                free_page(result)
+                assert not logout(reader) and "未能确认" in error(reader).decode()
+            else:
+                assert not result and not active(reader)
+                assert ("会话不匹配" if mode.startswith("wrong") else "重新登录") in error(reader).decode()
+            assert not active(reader) and not page(reader, 0, b"", 0)
+    finally:
+        free(reader)
+
 
 def main(folder, program):
     tls = certificate(folder)
@@ -225,13 +265,16 @@ def main(folder, program):
     try:
         if program.endswith(".so"):
             subprocess.run([sys.executable, __file__, program, server.origin], env=env, check=True, timeout=45)
-            expected = 2
+            expected = 7
+            # After a second 401 there is no valid session to end.
+            expected_logouts = 6
         else:
             # Run the real UI with a temporary per-user directory.
             env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
             subprocess.run([program, "--site-smoke"], env=env, check=True, timeout=60)
-            expected = 1
-        assert not server.failed and server.logins == server.rotations == server.logouts == expected
+            expected = expected_logouts = 1
+        assert not server.failed and server.logins == server.rotations == expected
+        assert server.logouts == expected_logouts
         assert server.shelves and server.listening and server.deep and server.added
         print("HTTPS login, rotation, favorites, listening, Unicode search, cursor paging and logout passed")
     finally:

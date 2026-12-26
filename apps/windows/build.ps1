@@ -10,6 +10,11 @@ try {
     if ($LASTEXITCODE) { throw "WinUI build failed ($LASTEXITCODE)" }
 
     $exe = (Resolve-Path 'build/windows/Audnext.exe').Path
+    foreach ($name in 'audnext_desktop.dll', 'msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+        if (!(Test-Path -LiteralPath (Join-Path $outDir $name) -PathType Leaf)) {
+            throw "Missing desktop runtime file: $name"
+        }
+    }
     if ($Smoke) {
         $process = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
         if (!$process.WaitForExit(60000)) {
