@@ -211,7 +211,8 @@ void MainWindow::updateMediaKeys() {
     try {
         if (!mediaKeys_) {
             HWND handle{};
-            winrt::check_hresult(this->as<::IWindowNative>()->get_WindowHandle(&handle));
+            auto native = get_strong().as<::IWindowNative>();
+            winrt::check_hresult(native->get_WindowHandle(&handle));
             auto interop = winrt::get_activation_factory<SystemMediaTransportControls, ::ISystemMediaTransportControlsInterop>();
             winrt::check_hresult(interop->GetForWindow(handle, winrt::guid_of<SystemMediaTransportControls>(),
                                                        winrt::put_abi(mediaKeys_)));

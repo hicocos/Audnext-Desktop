@@ -122,6 +122,7 @@ private:
     Windows::Graphics::PointInt32 miniPosition_{};
     bool hasPosition_{};
     bool leavingTest_{};
+    bool backgroundQuery_{};
     int32_t highlighted_{-1};
     bool moving_{};
     bool polling_{};
@@ -147,6 +148,7 @@ private:
     std::mutex mutex_;
     std::condition_variable_any changed_;
     std::optional<Request> pending_;
+    std::deque<Request> transportPending_;
     // Destroy first so all queue state outlives the worker.
     std::jthread worker_;
 };

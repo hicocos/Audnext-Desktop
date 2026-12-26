@@ -49,13 +49,23 @@ MainWindow::MainWindow() {
         std::unique_ptr<AudReader, decltype(&aud_reader_free)> reader{nullptr, aud_reader_free};
         while (!stop.stop_requested()) {
             std::unique_lock lock{mutex_};
-            if (!changed_.wait(lock, stop, [this] { return pending_.has_value() || !coversPending_.empty(); })) break;
-            auto job = pending_ ? std::move(*pending_) : std::move(coversPending_.front());
-            if (pending_) pending_.reset();
+            if (!changed_.wait(lock, stop, [this] {
+                return !transportPending_.empty() || pending_.has_value() || !coversPending_.empty();
+            })) break;
+            // Keep the debounced search visible to both timers. A playback
+            // control can run ahead of it, but only a new query replaces it.
+            if (transportPending_.empty() && pending_ && pending_->editing && !pending_->demo) {
+                auto ticket = pending_->serial;
+                if (changed_.wait_for(lock, stop, std::chrono::milliseconds(300), [this, ticket] {
+                    return !transportPending_.empty() || !pending_ || pending_->serial != ticket;
+                })) continue;
+            }
+            bool transport = !transportPending_.empty();
+            auto job = transport ? std::move(transportPending_.front()) :
+                pending_ ? std::move(*pending_) : std::move(coversPending_.front());
+            if (transport) transportPending_.pop_front();
+            else if (pending_) pending_.reset();
             else coversPending_.pop_front();
-            if (job.editing && !job.demo &&
-                changed_.wait_for(lock, stop, std::chrono::milliseconds(300),
-                                  [this] { return pending_.has_value(); })) continue;
             lock.unlock();
             if (stop.stop_requested()) break;
             if (job.demo && job.action == Action::Page && !shelf) shelf.reset(aud_shelf_demo(100000));
@@ -165,11 +175,16 @@ MainWindow::MainWindow() {
 }
 
 void MainWindow::enqueue(Request job) {
-    job.serial = ++serial_;
     {
         std::lock_guard lock{mutex_};
-        coversPending_.clear();
-        pending_ = std::move(job);
+        if (job.action == Action::Control || job.action == Action::Speed || job.action == Action::Sync) {
+            job.serial = serial_;
+            transportPending_.push_back(std::move(job));
+        } else {
+            job.serial = ++serial_;
+            coversPending_.clear();
+            pending_ = std::move(job);
+        }
     }
     changed_.notify_one();
 }
@@ -539,6 +554,11 @@ void MainWindow::display(Request const& job, Result const& result) {
                       std::to_wstring(rows_.size()) + L" 本");
     }
     displayDownload(result);
+    if (offlineSmoke_ && playerStep_ >= 5) {
+        if (job.section != AUD_DOWNLOADS || job.query != "林舟" || rows_.size() != 1) ExitProcess(75);
+        backgroundQuery_ = true;
+        return;
+    }
     if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 4) {
         if (!activePlayer() || TransportBar().Visibility() != Visibility::Visible || rows_.empty()) ExitProcess(71);
         ++playerStep_;
@@ -594,7 +614,10 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if (name == L"login") openOffline();
     else if (name == L"shelf") openAlbum();
     else if (name == L"player") leaveAlbum();
-    else if (name == L"background") audio(Action::Control, 1);
+    else if (name == L"background") {
+        if (offlineSmoke_) SearchBox().Text(L"林舟");
+        remote(Windows::Media::SystemMediaTransportControlsButton::Pause);
+    }
     else if (name == L"mini") expandPlayer();
 }
 

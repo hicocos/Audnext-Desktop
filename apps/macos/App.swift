@@ -931,6 +931,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             await until { player.status.audible > lastFrames }
             await withCheckedContinuation { done in snapshot(window, "background") { done.resume() } }
             dock.toggle()
+            if offline {
+                let results = try? await shelf.page("林舟", index: 0, section: 3)
+                guard results?.books.count == 1 else { exit(EXIT_FAILURE) }
+            }
             await until { player.status.state == 3 }
             window.performClose(nil)
             await until { mini.isVisible && !window.isVisible }

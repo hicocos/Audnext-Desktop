@@ -144,7 +144,7 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
             job.index = index_;
         }
         std::lock_guard lock{mutex_};
-        if (pending_ || polling_) return;
+        if (pending_ || !transportPending_.empty() || polling_) return;
         job.serial = serial_;
         pending_ = std::move(job);
         changed_.notify_one();
@@ -411,7 +411,7 @@ void MainWindow::audio(Action action, int32_t command, int64_t at) {
     if (action == Action::Poll) {
         // Monitoring must never supersede navigation, search or artwork.
         std::lock_guard lock{mutex_};
-        if (pending_ || polling_) return;
+        if (pending_ || !transportPending_.empty() || polling_) return;
         polling_ = true;
         job.serial = serial_;
         pending_ = std::move(job);
@@ -492,7 +492,7 @@ void MainWindow::checkPlayer(AudStatus value) {
     } else if (playerStep_ == 5 && value.state == 2 && value.audible > frames_) {
         ++playerStep_;
         snapshot(L"background");
-    } else if (playerStep_ == 6 && value.state == 3) {
+    } else if (playerStep_ == 6 && value.state == 3 && (!offlineSmoke_ || backgroundQuery_)) {
         ++playerStep_;
         setCompact(true);
         if (!compact_ || !AppWindow().Presenter().as<Microsoft::UI::Windowing::OverlappedPresenter>().IsAlwaysOnTop()) ExitProcess(72);
@@ -500,7 +500,7 @@ void MainWindow::checkPlayer(AudStatus value) {
     } else if (playerStep_ == 7 && value.state == 3 && value.position == 3200) {
         ++playerStep_;
         frames_ = value.audible;
-        audio(Action::Control, 2);
+        remote(Windows::Media::SystemMediaTransportControlsButton::Play);
     } else if (playerStep_ == 8 && value.state == 2 && value.audible > frames_) {
         ++playerStep_;
         snapshot(L"mini");

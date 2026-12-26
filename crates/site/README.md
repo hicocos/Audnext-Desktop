@@ -1,6 +1,6 @@
 # 站点会话与命令行探测
 
-Windows 和 macOS 通过 `audnext-desktop` 使用本库的 `Site::login`、`Session::books`、`Session::set_favorite` 和 `Session::logout`。界面中的首次登录可登记新设备，读写书架时按需轮换凭据，登录信息仅在内存中保留。以下独立诊断命令要求已有设备号，检查完成即退出。
+Windows 和 macOS 通过 `audnext-desktop` 使用本站点库。界面中的首次登录可登记新设备，读写书架时按需轮换凭据。选择自动登录后，桌面端用系统保护的存储保存续期信息，下一次启动调用 `Session::restore` 轮换凭据。以下独立诊断命令要求已有设备号，只使用内存中的临时会话，检查完成即退出。
 
 ## 命令行
 
