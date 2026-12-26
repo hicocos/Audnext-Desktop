@@ -111,6 +111,18 @@ pub fn size(n: i64) -> String {
         format!("{} KB", n / 1024)
     }
 }
+pub fn display_wait(s: Status, message: &str, waiting: Option<&str>) -> String {
+    if matches!(s.state, QUEUED | RUNNING)
+        && let Some(reason) = waiting
+    {
+        return if s.bytes > 0 {
+            format!("{reason} · 已保存 {}", size(s.bytes))
+        } else {
+            reason.to_owned()
+        };
+    }
+    display(s, message)
+}
 pub fn display(s: Status, message: &str) -> String {
     let label = match s.state {
         0 => return String::new(),
@@ -179,6 +191,33 @@ pub(super) fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, Strin
     }
     Ok((s, message))
 }
+// Compare numeric runs by length and then digits. This keeps episode 2
+// before 10, without converting potentially very long titles to integers.
+fn title_order(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering::Equal;
+    let (mut x, mut y) = (a.as_bytes(), b.as_bytes());
+    while let (Some(ax), Some(by)) = (x.first(), y.first()) {
+        let cmp = if ax.is_ascii_digit() && by.is_ascii_digit() {
+            fn number<'a>(s: &mut &'a [u8]) -> &'a [u8] {
+                let len = s.iter().take_while(|b| b.is_ascii_digit()).count();
+                let (n, rest) = s.split_at(len);
+                *s = rest;
+                &n[n.iter().take_while(|&&b| b == b'0').count()..]
+            }
+            let (left, right) = (number(&mut x), number(&mut y));
+            left.len().cmp(&right.len()).then_with(|| left.cmp(right))
+        } else {
+            x = &x[1..];
+            y = &y[1..];
+            ax.to_ascii_lowercase().cmp(&by.to_ascii_lowercase())
+        };
+        if cmp != Equal {
+            return cmp;
+        }
+    }
+    x.len().cmp(&y.len()).then_with(|| a.cmp(b))
+}
+
 pub(super) const FIELDS: &str = "state,bytes,total,done,count,until,message,checked,lease";
 impl Catalog {
     pub fn open(database: Database, root: &Path, key: String, device: Uuid) -> Result<Self> {
@@ -187,6 +226,10 @@ impl Catalog {
         let lock = file(&root.join(".lock"))?;
         lock.try_lock()
             .map_err(|_| "另一窗口正在使用该账号的离线书架")?;
+        db(database
+            .lock()
+            .unwrap()
+            .create_collation("audio_title", title_order))?;
         db(database.lock().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS downloads(
             item TEXT PRIMARY KEY, version TEXT NOT NULL, title TEXT NOT NULL, credits TEXT NOT NULL,
             detail TEXT NOT NULL, cover BLOB, manifest TEXT, lease TEXT, state INTEGER NOT NULL,
@@ -229,7 +272,7 @@ impl Catalog {
             .unwrap()
             .query_row("SELECT count(*) FROM downloads", [], |r| r.get(0)))
     }
-    pub fn overview(&self) -> Result<(Status, String)> {
+    pub fn overview(&self, waiting: Option<&str>) -> Result<(Status, String)> {
         let value = db(self.database.lock().unwrap().query_row(
             "SELECT count(*),coalesce(sum(bytes),0),count(*) FILTER(WHERE state IN (1,2)),
                 count(*) FILTER(WHERE state=4 AND until>?1 AND checked<=?1+300) FROM downloads",
@@ -251,7 +294,11 @@ impl Catalog {
             size(value.bytes)
         );
         if value.pending > 0 {
-            label.push_str(&format!("  ·  {} 本下载中", value.pending));
+            label.push_str(&format!(
+                "  ·  {} 本{}",
+                value.pending,
+                waiting.unwrap_or("下载中")
+            ));
         }
         Ok((value, label))
     }
@@ -478,27 +525,51 @@ impl Catalog {
             |r| r.get(0),
         ))
     }
-    pub fn list(&self, query: &str, index: usize, limit: usize) -> Result<Books> {
+    pub fn list(
+        &self,
+        query: &str,
+        index: usize,
+        limit: usize,
+        options: u32,
+        waiting: Option<&str>,
+    ) -> Result<Books> {
+        let condition = match options & 7 {
+            0 => "1",
+            1 => "state=4 AND until>?2 AND checked<=?2+300",
+            2 => "state IN (1,2,3)",
+            3 => "state IN (5,6) OR (state=4 AND (until<=?2 OR checked>?2+300))",
+            4 => "state=4 AND until>?2 AND until<=?2+259200 AND checked<=?2+300",
+            _ => return Err("下载筛选条件无效"),
+        };
+        let order = match (options >> 4) & 3 {
+            1 => "bytes DESC,rowid DESC",
+            2 => "CASE WHEN state=4 THEN until ELSE 9223372036854775807 END,rowid DESC",
+            3 => "title COLLATE audio_title,rowid DESC",
+            _ => "rowid DESC",
+        };
         let offset = index
             .checked_mul(limit)
             .filter(|v| *v < i64::MAX as usize)
             .ok_or(DISK)?;
         let c = self.database.lock().unwrap();
-        let mut stmt=db(c.prepare(&format!("SELECT {FIELDS},item,title,credits FROM downloads WHERE
-            instr(lower(title || ' ' || credits),lower(?))>0 ORDER BY queued DESC,rowid DESC LIMIT ? OFFSET ?")))?;
-        let rows = db(
-            stmt.query_map(params![query, limit as i64 + 1, offset as i64], |row| {
+        let mut stmt = db(c.prepare(&format!(
+            "SELECT {FIELDS},item,title,credits FROM downloads WHERE
+            ({condition}) AND ?2 IS NOT NULL AND instr(lower(title || ' ' || credits),lower(?1))>0
+            ORDER BY {order} LIMIT ?3 OFFSET ?4"
+        )))?;
+        let rows = db(stmt.query_map(
+            params![query, now(), limit as i64 + 1, offset as i64],
+            |row| {
                 let (s, msg) = status(row)?;
                 let id: String = row.get("item")?;
                 let credits: String = row.get("credits")?;
-                let subtitle = if credits.is_empty() {
-                    display(s, &msg)
-                } else {
-                    format!("{} · {credits}", display(s, &msg))
-                };
+                let mut subtitle = display_wait(s, &msg, waiting);
+                if !credits.is_empty() {
+                    subtitle.push_str(&format!(" · {credits}"));
+                }
                 Ok((id, row.get::<_, String>("title")?, subtitle))
-            }),
-        )?;
+            },
+        ))?;
         let mut items = Vec::new();
         for r in rows {
             let (key, title, subtitle) = db(r)?;
@@ -614,10 +685,18 @@ mod tests {
         let open = || Catalog::open(db.clone(), &root.0, key.clone(), device).unwrap();
         let catalog = open();
         let mut a = sample_album();
-        let b = sample_album();
+        let mut b = sample_album();
+        a.title = "广播剧第2集".into();
+        b.title = "广播剧第10集".into();
         catalog.request(&a, None).unwrap();
         catalog.request(&b, None).unwrap();
         assert_eq!(catalog.next(), Ok(Some(a.item_id)));
+        let tasks = catalog
+            .list("广播剧", 0, 2, 2 | (3 << 4), Some("等待网络"))
+            .unwrap();
+        assert_eq!(tasks.items[0].id, a.item_id);
+        assert!(tasks.items[1].subtitle.contains("等待网络"));
+        assert!(catalog.list("", 0, 10, 1, None).unwrap().items.is_empty());
         catalog.step(a.item_id, QUEUED, RUNNING, "").unwrap();
         catalog.progress(a.item_id, 1024, 0).unwrap();
         assert_eq!(catalog.next(), Ok(Some(b.item_id)));
@@ -627,10 +706,16 @@ mod tests {
         drop(catalog);
         let reopened = open();
         assert_eq!(reopened.get(b.item_id).unwrap().0.state, PAUSED);
-        let info = reopened.overview().unwrap().0;
+        let info = reopened.overview(None).unwrap().0;
         assert_eq!((info.count, info.pending, info.bytes), (2, 0, 1024));
         a.media_version_id = Some(Uuid::new_v4());
         assert_eq!(reopened.request(&a, None), Err(download::CHANGED));
-        assert!(reopened.list("未知书名", 0, 10).unwrap().items.is_empty());
+        assert!(
+            reopened
+                .list("未知书名", 0, 10, 0, None)
+                .unwrap()
+                .items
+                .is_empty()
+        );
     }
 }

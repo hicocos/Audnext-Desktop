@@ -1,5 +1,6 @@
 //! A single transfer queue per device profile. The network lock covers just one
 //! bounded request, so downloads release it between chunks for playback and sync.
+pub(crate) mod network;
 mod store;
 pub(crate) mod tasks;
 use audnext_site::{
@@ -140,6 +141,7 @@ impl SiteLink {
 }
 
 struct Transfer {
+    network: Arc<network::Gate>,
     catalog: Catalog,
     link: SiteLink,
     closing: Arc<AtomicBool>,
@@ -148,6 +150,7 @@ struct Transfer {
 
 impl Transfer {
     fn check(&self, item: Uuid) -> Result<()> {
+        self.network.check()?;
         if self.closing.load(Ordering::Acquire) || self.catalog.get(item)?.0.state != RUNNING {
             return Err(INTERRUPTED);
         }
@@ -157,21 +160,29 @@ impl Transfer {
     fn run(&self, rx: mpsc::Receiver<()>) {
         while rx.recv().is_ok() && !self.closing.load(Ordering::Acquire) {
             while let Ok(Some(id)) = self.catalog.next() {
-                if self.closing.load(Ordering::Acquire) {
+                if self.closing.load(Ordering::Acquire) || self.network.reason().is_some() {
                     break;
                 }
                 *self.current.lock().unwrap() = Some(id);
                 if self.catalog.step(id, QUEUED, RUNNING, "").is_ok()
                     && let Err(e) = self.transfer(id)
                 {
-                    let state = if e == INTERRUPTED {
+                    // Return a waiting transfer to its original queue position.
+                    // A simultaneous explicit pause has already changed state
+                    // and cannot be undone by this conditional update.
+                    let state = if e == network::WAITING
+                        || (download::unavailable(e) && self.network.reason().is_some())
+                    {
+                        QUEUED
+                    } else if e == INTERRUPTED {
                         PAUSED
                     } else if download::denied(e) {
                         DENIED
                     } else {
                         FAILED
                     };
-                    let _ = self.catalog.step(id, RUNNING, state, e);
+                    let message = if state == QUEUED { "" } else { e };
+                    let _ = self.catalog.step(id, RUNNING, state, message);
                 }
                 *self.current.lock().unwrap() = None;
             }
@@ -181,10 +192,10 @@ impl Transfer {
     fn chunk(&self, id: Uuid, version: Uuid, entry: &Entry, offset: u64) -> Result<Vec<u8>> {
         // Retry only a read of this exact byte range, outside the session lock.
         for delay in [5, 15, 0] {
-            match self
-                .link
-                .call(async |s| s.download_chunk(version, entry, offset).await)
-            {
+            match self.link.call(async |s| {
+                self.network.check()?;
+                s.download_chunk(version, entry, offset).await
+            }) {
                 Err(e) if delay > 0 && download::unavailable(e) => {
                     let _ = self
                         .catalog
@@ -204,6 +215,7 @@ impl Transfer {
         let expected = self.catalog.version(id)?;
         let planned = self.catalog.planned(id)?;
         let book = self.link.call(async |s| {
+            self.network.check()?;
             let fresh = s.album(id).await?;
             if !s.download_allowed(&fresh) {
                 return Err(download::DENIED);
@@ -223,11 +235,19 @@ impl Transfer {
                 .cover
                 .as_ref()
                 .filter(|c| c.media_version_id == version)
-                .and_then(|c| self.link.call(async |s| s.cover(c, true).await).ok())
+                .and_then(|c| {
+                    self.link
+                        .call(async |s| {
+                            self.network.check()?;
+                            s.cover(c, true).await
+                        })
+                        .ok()
+                })
                 .and_then(|bytes| crate::album::png(bytes, 480).ok());
             self.check(id)?;
             self.catalog.resolve(&book, version, art.as_deref())?;
         }
+        self.check(id)?;
         let manifest = self.link.refresh(&book)?;
         let layout = book.timeline.as_ref().ok_or(download::INVALID)?;
         crate::album::timeline(layout)?;
@@ -319,6 +339,7 @@ impl Transfer {
 }
 
 pub(crate) struct Manager {
+    pub network: Arc<network::Gate>,
     pub catalog: Catalog,
     pub enabled: bool,
     link: Option<SiteLink>,
@@ -343,8 +364,10 @@ impl Manager {
         let closing = Arc::new(AtomicBool::new(false));
         let current = Arc::new(std::sync::Mutex::new(None));
         let (tx, rx) = mpsc::channel();
+        let network = network::Gate::new(tx.clone());
         let task = if let Some(link) = link.clone() {
             let t = Transfer {
+                network: network.clone(),
                 catalog: catalog.clone(),
                 link,
                 current: current.clone(),
@@ -360,6 +383,7 @@ impl Manager {
             None
         };
         Ok(Self {
+            network,
             catalog,
             enabled,
             link,
@@ -369,9 +393,12 @@ impl Manager {
             task,
         })
     }
+    pub fn overview(&self) -> Result<(Status, String)> {
+        self.catalog.overview(self.network.reason())
+    }
     pub fn status(&self, selection: Option<&Selected>) -> Result<(Status, String)> {
         let Some(selected) = selection else {
-            return self.catalog.overview();
+            return self.overview();
         };
         let (mut s, message) = self.catalog.get(selected.album.item_id)?;
         s.pending = self.catalog.active_jobs()?;
@@ -384,7 +411,7 @@ impl Manager {
             s.allowed = 0;
             return Ok((s, "已保存其他音频版本，可在「本机下载」中查看".into()));
         }
-        Ok((s, store::display(s, &message)))
+        Ok((s, store::display_wait(s, &message, self.network.reason())))
     }
     pub fn action(&self, selection: &Selected, command: i32) -> Result<()> {
         let id = selection.album.item_id;

@@ -380,6 +380,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     SignOut().Content(winrt::box_value(hstring(demo || offline ? L"返回登录" : L"退出登录")));
     Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     filters_ = 0;
+    localFilter_ = 0;
     searchMode_=0;
     OrderBar().Visibility(Visibility::Collapsed);
     ScopeButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
@@ -456,7 +457,9 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     FilterButton().Content(box_value(hstring(filters_ ? L"已筛选" : L"筛选")));
     if (job.section != AUD_CATALOG) OrderBar().Visibility(Visibility::Collapsed);
     OrderBar().IsHitTestVisible(false);
-    job.options = (job.section == AUD_CATALOG ? filters_ | order | searchMode_ : order & 1024u) | (fresh ? 8 : 0);
+    LocalOptions().IsEnabled(false);
+    job.options = (job.section == AUD_CATALOG ? filters_ | order | searchMode_ :
+        job.section == AUD_DOWNLOADS ? localFilter_ | order : order & 1024u) | (fresh ? 8 : 0);
     job.index = index;
     job.query = winrt::to_string(SearchBox().Text());
     job.editing = editing;
@@ -680,6 +683,13 @@ void MainWindow::display(Request const& job, Result const& result) {
             AlbumView().Visibility() == Visibility::Visible && !SkipOptions().IsOpen())
             showRule(result.rule);
         displayDownload(result);
+        if (job.section == AUD_DOWNLOADS && !busy_ && result.error.empty() &&
+            currentSection() == AUD_DOWNLOADS && BrowserView().Visibility() == Visibility::Visible &&
+            (result.rows.size() != rows_.size() || !std::equal(result.rows.begin(), result.rows.end(), rows_.begin(),
+                [](auto const& a, auto const& b) { return a.id == b.id; }))) {
+            request(index_,false,false,32,true);
+            return;
+        }
         if (job.section == AUD_DOWNLOADS && result.rows.size() == rows_.size() && rows_.size() == subtitles_.size()) {
             for (size_t i = 0; i < rows_.size(); ++i) {
                 if (rows_[i].id != result.rows[i].id || rows_[i].subtitle == result.rows[i].subtitle) continue;
@@ -882,6 +892,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     EmptyPanel().Visibility(Visibility::Collapsed);
     EmptyText().Text(L"");
     OrderBar().IsHitTestVisible(true);
+    LocalOptions().IsEnabled(true);
     if (!result.error.empty()) {
         Status().Text(winrt::to_hstring(result.error));
         return;
@@ -890,6 +901,12 @@ void MainWindow::display(Request const& job, Result const& result) {
     people_=result.people;
     if (!retained) rows_ = result.rows;
     grid_ = !demo_ && result.grid;
+    if (job.section == AUD_DOWNLOADS) {
+        showingLocal_ = true;
+        LocalFilter().SelectedIndex(static_cast<int>(localFilter_));
+        LocalOrder().SelectedIndex(static_cast<int>(result.catalogOrder));
+        showingLocal_ = false;
+    }
     if (job.section==AUD_CATALOG && !people_ && job.query.find("://")==std::string::npos)
         showOrder(result.catalogOrder, result.recentSort, job.query.find_first_not_of(" \r\n\t")!=std::string::npos);
     else OrderBar().Visibility(Visibility::Collapsed);
@@ -919,7 +936,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         EmptyPanel().Visibility(Visibility::Visible);
         EmptyText().Text(!demo_ && job.section == AUD_SHELF ? L"还没有收藏，去书库找本书吧" :
                          !demo_ && job.section == AUD_LISTENING ? L"暂无在听记录" :
-                         job.section == AUD_DOWNLOADS && job.query.empty() ?
+                         job.section == AUD_DOWNLOADS && job.query.empty() && localFilter_ == 0 ?
                          L"暂无本机下载\n登录后在专辑详情中选择「下载专辑」" : L"未找到符合条件的书目");
         if (featured_) {
             EmptyText().Text(L"暂时没有其他书目");

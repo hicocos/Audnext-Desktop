@@ -29,6 +29,9 @@ AudReader *aud_reader_new(void);
 // Native adapters publish local Wi-Fi/Ethernet IPs on network changes. A
 // generation is valid for HTTP only after the user approves that site.
 void aud_network_changed(const char *addresses);
+// Thread-safe, independent of LAN consent. 0 unknown, 1 unmetered,
+// 2 metered or low-data mode, 3 disconnected. No network identifiers.
+void aud_network_cost(int32_t cost);
 uint64_t aud_network_generation(void);
 int32_t aud_reader_connect(AudReader *reader, const char *site, const char *user, const char *password,
                            int32_t remember, int32_t recent, uint64_t approved_network);
@@ -85,6 +88,9 @@ int32_t aud_reader_download(AudReader *reader, int32_t action);
 // For other callers omitting both flags preserves explicit ordering.
 // 256 authors or 512 narrators instead of books. 1024 records an intentional
 // search submission in the local history when the owner has enabled it.
+// Downloads only: low 3 bits = all, ready, tasks, issues, expires in 3 days.
+// On page zero, 64 saves (options >> 4) & 3 as the local order returned by
+// aud_page_order: 0 newest, 1 largest, 2 earliest expiry, 3 natural title.
 AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 // Snapshot metadata remains valid until this page is freed.

@@ -774,6 +774,10 @@ unsafe extern "C" fn aud_network_changed(addresses: *const c_char) {
     audnext_site::lan::update(unsafe { input(addresses) }.unwrap_or_default())
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_network_cost(value: i32) {
+    crate::downloads::network::update(value);
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_network_generation() -> u64 {
     audnext_site::lan::generation()
 }

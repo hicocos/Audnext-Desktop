@@ -15,6 +15,21 @@ namespace {
 void publishNetwork() {
     aud_network_changed("");
     try {
+        using namespace Windows::Networking::Connectivity;
+        auto profile = NetworkInformation::GetInternetConnectionProfile();
+        if (!profile) {
+            // Local-only connections may still reach a private library.
+            aud_network_cost(NetworkInformation::GetConnectionProfiles().Size() ? 0 : 3);
+        } else {
+            auto cost = profile.GetConnectionCost();
+            const auto type = cost.NetworkCostType();
+            const bool limited = type == NetworkCostType::Fixed || type == NetworkCostType::Variable ||
+                cost.Roaming() || cost.OverDataLimit() || cost.ApproachingDataLimit() ||
+                cost.BackgroundDataUsageRestricted();
+            aud_network_cost(limited ? 2 : type == NetworkCostType::Unrestricted ? 1 : 0);
+        }
+    } catch (hresult_error const&) { aud_network_cost(0); }
+    try {
         std::string addresses;
         for (auto const& host : NetworkInformation::GetHostNames()) {
             auto info = host.IPInformation();

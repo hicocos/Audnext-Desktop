@@ -20,6 +20,17 @@ impl Reader {
         let mut message = String::new();
         match op {
             "transfers" => {}
+            "transfers.network" if matches!(key, "any" | "unmetered") => {
+                let restricted = key == "unmetered";
+                self.prefer("downloads.unmetered", if restricted { "1" } else { "0" })?;
+                manager.network.restrict(restricted);
+                message = if restricted {
+                    "仅在确认非计费网络后下载。已暂停的任务仍需手动继续。"
+                } else {
+                    "已允许在计费网络下载。手动暂停的任务保持暂停。"
+                }
+                .into();
+            }
             "transfers.pause_all" | "transfers.resume_all" | "transfers.retry_all" => {
                 let count = manager.batch(op)?;
                 message = format!("已更新 {count} 项任务。");
@@ -69,17 +80,37 @@ impl Reader {
             message = if filter == 2 {
                 "列出授权失效和 3 天内到期的专辑。许可期限由站点决定。".into()
             } else {
-                let mut s = manager.catalog.overview()?.1;
+                let mut s = manager.overview()?.1;
                 if let Some(free) = manager.space() {
                     s.push_str(&format!("  ·  可用空间 {free}"));
                 }
                 s
             }
         }
+        let restricted = manager.network.restricted();
+        let policy = if restricted {
+            "仅非计费网络下载"
+        } else {
+            "不限网络下载"
+        };
+        message.push_str(&format!(
+            "\n{}  ·  {policy}",
+            downloads::network::description()
+        ));
+        let switch = if restricted {
+            Cmd::new("允许计费网络", "transfers.network").key("any")
+                .confirm("当前账号将允许使用热点、计费或低数据模式网络下载。等待网络的任务会自动继续，可能产生流量费用。")
+        } else {
+            Cmd::new("仅非计费下载", "transfers.network").key("unmetered")
+        };
         let mut p = Panel {
             title: format!("下载管理  ·  {}", FILTERS[filter]),
             note: message,
-            actions: vec![view("刷新", filter, page), Cmd::new("存储管理", "storage")],
+            actions: vec![
+                view("刷新", filter, page),
+                switch.arg(current),
+                Cmd::new("存储管理", "storage"),
+            ],
             ..Default::default()
         };
         for (i, label) in FILTERS.iter().enumerate() {
@@ -104,7 +135,7 @@ impl Reader {
                 )
                 .arg(current)
                 .confirm(&format!(
-                    "继续当前账号全部 {} 项已暂停的下载？将使用当前网络。",
+                    "继续当前账号全部 {} 项已暂停的下载？符合网络设置后会自动开始。",
                     list.paused
                 )),
             );

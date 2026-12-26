@@ -254,7 +254,7 @@ impl Reader {
             actions: vec![Cmd::new("我的收听", "tools"), Cmd::new("刷新", "storage")],
             ..Default::default()
         };
-        let (_, summary) = self.downloads.as_ref().ok_or(SIGN_IN)?.catalog.overview()?;
+        let (_, summary) = self.downloads.as_ref().ok_or(SIGN_IN)?.overview()?;
         p.rows.push(Entry {
             title: "本机下载".into(),
             info: summary,

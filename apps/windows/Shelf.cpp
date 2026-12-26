@@ -52,6 +52,17 @@ void MainWindow::setupShelf() {
         args.Handled(true);
         changeSearch(currentSection()==AUD_DOWNLOADS ? 3 : searchMode_, SearchBox().Text(), true);
     });
+    LocalFilter().SelectionChanged([this](auto&&, auto&&) {
+        auto selected = LocalFilter().SelectedIndex();
+        if (showingLocal_ || busy_ || currentSection()!=AUD_DOWNLOADS || selected<0) return;
+        localFilter_ = static_cast<uint32_t>(selected);
+        request(0);
+    });
+    LocalOrder().SelectionChanged([this](auto&&, auto&&) {
+        auto selected = LocalOrder().SelectedIndex();
+        if (showingLocal_ || busy_ || currentSection()!=AUD_DOWNLOADS || selected<0) return;
+        request(0,false,false,64u | (static_cast<uint32_t>(selected)<<4));
+    });
     CatalogFilters().Opening([this](auto&&,auto&&) {
         FilterProgress().SelectedIndex(static_cast<int>(filters_&3));
     });
@@ -95,8 +106,10 @@ void MainWindow::searchControls() {
     const bool link=winrt::to_string(SearchBox().Text()).find("://")!=std::string::npos;
     if (link) searchMode_=0;
     SearchHistory().Visibility(demo_ ? Visibility::Collapsed : Visibility::Visible);
-    CatalogBar().Visibility(!demo_ && !offline_ && !link && (catalog || (local && !SearchBox().Text().empty())) ?
-        Visibility::Visible : Visibility::Collapsed);
+    bool modes = !demo_ && !offline_ && !link && (catalog || (local && !SearchBox().Text().empty()));
+    CatalogBar().Visibility(modes || (!demo_ && local) ? Visibility::Visible : Visibility::Collapsed);
+    SearchModes().Visibility(modes ? Visibility::Visible : Visibility::Collapsed);
+    LocalOptions().Visibility(!demo_ && local ? Visibility::Visible : Visibility::Collapsed);
     FindBooks().IsChecked(catalog && searchMode_==0);
     FindAuthors().IsChecked(catalog && searchMode_==256);
     FindNarrators().IsChecked(catalog && searchMode_==512);

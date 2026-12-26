@@ -248,13 +248,26 @@ def check_api(lib, folder, server, item, media):
             finish(5)
             assert not list(folder.rglob("*.audio"))
         server.fault = None
-        assert download(client, 1)
-        wait(lambda: info(client).bytes == 512 * 1024)
         def panel(op, key="", arg=0):
             data = method("reader_panel", text, ptr, text, text, text, ms)(client, op.encode(), key.encode(), b"", arg)
             assert data, (op, error(client))
             return json.loads(data)
+        cost = method("network_cost", None, num)
+        cost(2)
+        assert panel("transfers.network", "unmetered")
+        parts = len(server.parts)
+        assert download(client, 1)
+        time.sleep(.14)
+        assert len(server.parts) == parts and info(client).state == 1
+        assert "等待非计费网络" in panel("transfers")["rows"][0]["info"]
+        cost(1)
+        wait(lambda: info(client).bytes == 512 * 1024)
+        cost(2)
+        wait(lambda: info(client).state == 1)
+        assert info(client).bytes == 512 * 1024
         assert panel("transfers.pause_all")["rows"]
+        cost(1)
+        time.sleep(.12)
         assert info(client).state == 3
         assert any("已暂停" in v["info"] for v in panel("transfers", arg=1)["rows"])
         assert panel("transfers.resume_all")["rows"]
@@ -271,6 +284,9 @@ def check_api(lib, folder, server, item, media):
         assert download(client, 1)
         finish()
         assert server.parts[0] == (media.TRACK, 512 * 1024)
+        assert "仅非计费网络下载" in panel("transfers")["note"]
+        assert panel("transfers.network", "any")
+        cost(0)
         assert not list(folder.rglob("*.part"))
         assert "可离线收听 1 / 1" in panel("storage")["rows"][0]["info"]
         first = panel("transfers", arg=3)["rows"][0]

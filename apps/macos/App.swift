@@ -124,6 +124,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         set { sections.selectedSegment = (newValue + 1) % 5 }
     }
     private var catalogOptions: UInt32 = 0
+    private var localFilter: UInt32 = 0
+    private let localStatus = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let localOrder = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let localOptions = NSStackView()
     private lazy var transferButton = NSButton(title: "下载管理", target: self, action: #selector(showTransfers))
     private lazy var filterButton = NSButton(title: "筛选", target: self, action: #selector(filterCatalog))
     private lazy var exitButton = NSButton(title: "退出登录", target: self, action: #selector(logout))
@@ -626,7 +630,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sortControl.action = #selector(orderBooks)
         sortControl.setAccessibilityLabel("书目排序")
         sortControl.isHidden = true
-        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, searchModes, sortControl, scroll, coverScroll, empty, status, buttons]
+        localStatus.addItems(withTitles: ["全部下载", "可离线收听", "下载任务", "需处理", "3 天内到期"])
+        localOrder.addItems(withTitles: ["最近添加", "占用空间", "许可到期", "书名"])
+        localStatus.setAccessibilityLabel("下载状态筛选")
+        localOrder.setAccessibilityLabel("本机下载排序")
+        localOptions.orientation = .horizontal
+        localOptions.spacing = 7
+        for box in [localStatus, localOrder] {
+            box.target = self
+            box.action = #selector(changeLocalView(_:))
+            localOptions.addArrangedSubview(box)
+        }
+        localOptions.isHidden = true
+        let views: [NSView] = [heading, search, controls, sidebar, border, featuredCard, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -685,6 +701,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             searchModes.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
             sortControl.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             sortControl.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
+            localOptions.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
+            localOptions.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: featuredCard.bottomAnchor, constant: 13),
@@ -921,6 +939,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         table.rowHeight = demo ? 56 : 76
         sections.isHidden = demo || offline
         catalogOptions = 0
+        localFilter = 0
+        localStatus.selectItem(at: 0)
+        localOrder.selectItem(at: 0)
         searchMode = 0
         peopleMode = 0
         pageToken = 0
@@ -1032,7 +1053,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 (catalog && searchMode == 256 ? "搜索作者" :
                     (catalog && searchMode == 512 ? "搜索演播者" : "搜书名、作者或粘贴书籍链接"))
         }
-        if !searchModes.isHidden { featuredHeight.constant = 30 }
+        localOptions.isHidden = demo || !local
+        if !searchModes.isHidden || !localOptions.isHidden { featuredHeight.constant = 30 }
+    }
+    @objc private func changeLocalView(_ sender: NSPopUpButton) {
+        guard currentSection == 3, !demo, !transitioning, sender.indexOfSelectedItem >= 0 else { return }
+        let selected = UInt32(sender.indexOfSelectedItem)
+        if sender === localOrder {
+            load(0, order: 64 | (selected << 4))
+        } else {
+            localFilter = selected
+            load(0)
+        }
     }
     @objc private func orderBooks() {
         let selected = sortControl.selectedSegment
@@ -1248,7 +1280,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             favorite.isHidden = true
         }
         configureSearch(query)
-        let filters: UInt32 = (section == 2 ? catalogOptions | order | searchMode : order & 1024) | (fresh ? 8 : 0)
+        let applied: UInt32 = section == 2 ? catalogOptions | order | searchMode :
+            (section == 3 ? localFilter | order : order & 1024)
+        let filters: UInt32 = applied | (fresh ? 8 : 0)
         transferButton.isHidden = demo || currentSection != 3
         if !demo && !offline { heading.stringValue = ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
         filterButton.title = catalogOptions == 0 ? "筛选" : "已筛选"
@@ -1270,6 +1304,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 try Task.checkCancellation()
                 empty.isHidden = true
                 empty.stringValue = ""
+                if section == 3 {
+                    localStatus.selectItem(at: Int(localFilter))
+                    localOrder.selectItem(at: Int(page.order))
+                }
                 if section == 3 && page.books.isEmpty && index > 0 { load(index - 1); return }
                 let retained = preserve && page.token != 0 && page.token == pageToken && page.grid == grid
                 if preserve && !retained {
@@ -1307,7 +1345,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 retry.isEnabled = true
                 if books.isEmpty {
                     empty.stringValue = section == 0 ? "还没有收藏，去书库找本书吧" :
-                        (section == 1 ? "暂无在听记录" : (section == 3 && query.isEmpty ?
+                        (section == 1 ? "暂无在听记录" : (section == 3 && query.isEmpty && localFilter == 0 ?
                          "暂无本机下载\n登录后在专辑详情中选择「下载专辑」" : "未找到符合条件的书目"))
                     empty.isHidden = false
                     status.stringValue = "共 0 本"
@@ -1396,9 +1434,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     sections.setLabel(count > 0 ? "本机下载 (\(count))" : "本机下载", forSegment: 4)
                     if local {
                         showTotals(value)
-                        let page = try await shelf.page(query, index: index, section: 3)
+                        let page = try await shelf.page(query, index: index, section: 3, options: localFilter)
                         try Task.checkCancellation()
-                        guard page.books.map(\.id) == books.map(\.id) else { return }
+                        guard page.books.map(\.id) == books.map(\.id) else {
+                            if !transitioning && currentSection == 3 { load(index, preserve: true) }
+                            return
+                        }
                         books = page.books
                         for row in books.indices {
                             let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell

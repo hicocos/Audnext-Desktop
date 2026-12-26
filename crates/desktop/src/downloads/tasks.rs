@@ -105,7 +105,7 @@ impl Manager {
                 id: item.parse().map_err(|_| CORRUPT)?,
                 version: version.parse().map_err(|_| CORRUPT)?,
                 title,
-                info: store::display(status, &reason),
+                info: store::display_wait(status, &reason, self.network.reason()),
                 status,
             });
         }

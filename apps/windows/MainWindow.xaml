@@ -231,11 +231,24 @@
                               VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
                               HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
                     <StackPanel Orientation="Horizontal" Spacing="18">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
+                        <StackPanel x:Name="SearchModes" Orientation="Horizontal" Spacing="5">
                             <ToggleButton x:Name="FindBooks" Content="书目"/>
                             <ToggleButton x:Name="FindAuthors" Content="作者"/>
                             <ToggleButton x:Name="FindNarrators" Content="演播者"/>
                             <ToggleButton x:Name="FindLocal" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                        </StackPanel>
+                        <StackPanel x:Name="LocalOptions" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="状态" VerticalAlignment="Center" Opacity="0.76"/>
+                            <ComboBox x:Name="LocalFilter" MinWidth="124" SelectedIndex="0" AutomationProperties.Name="下载状态筛选">
+                                <ComboBoxItem Content="全部下载"/><ComboBoxItem Content="可离线收听"/>
+                                <ComboBoxItem Content="下载任务"/><ComboBoxItem Content="需处理"/>
+                                <ComboBoxItem Content="3 天内到期"/>
+                            </ComboBox>
+                            <TextBlock Text="排序" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.76"/>
+                            <ComboBox x:Name="LocalOrder" MinWidth="112" SelectedIndex="0" AutomationProperties.Name="本机下载排序">
+                                <ComboBoxItem Content="最近添加"/><ComboBoxItem Content="占用空间"/>
+                                <ComboBoxItem Content="许可到期"/><ComboBoxItem Content="书名"/>
+                            </ComboBox>
                         </StackPanel>
                         <StackPanel x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
                             <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>

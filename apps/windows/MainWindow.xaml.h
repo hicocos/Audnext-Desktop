@@ -132,6 +132,8 @@ private:
     int currentSection();
     void selectSection(int section);
     uint32_t filters_{};
+    uint32_t localFilter_{};
+    bool showingLocal_{};
     void showOrder(uint32_t order, bool recent, bool searching);
     std::optional<Row> featured_;
     void openBook(std::string const& item, bool autoplay);

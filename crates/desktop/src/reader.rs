@@ -515,13 +515,27 @@ impl Reader {
             self.pages = Pages::default();
         }
         if section == Section::Downloads {
-            self.browse.options = 0;
-            let books = self
-                .downloads
-                .as_ref()
-                .ok_or(SIGN_IN)?
-                .catalog
-                .list(query, index, PAGE_SIZE)?;
+            let filter = options & 7;
+            if filter > 4 {
+                return Err(INVALID_PAGE);
+            }
+            let order = if options & 64 != 0 && index == 0 {
+                let order = (options >> 4) & 3;
+                self.prefer("downloads.order", &order.to_string())?;
+                order
+            } else {
+                self.preference("downloads.order")?
+                    .parse::<u32>()
+                    .unwrap_or(0)
+                    .min(3)
+            };
+            let view = filter | (order << 4);
+            let manager = self.downloads.as_ref().ok_or(SIGN_IN)?;
+            let books =
+                manager
+                    .catalog
+                    .list(query, index, PAGE_SIZE, view, manager.network.reason())?;
+            self.browse.options = view;
             self.pages.loaded(section, query, index, &books)?;
             if options & search::SUBMIT != 0 {
                 self.remember_query();
@@ -617,7 +631,11 @@ impl Reader {
         self.pages.index as u32
     }
     pub fn catalog_order(&self) -> u32 {
-        self.browse.options & 20
+        if matches!(self.pages.scope, Some((Section::Downloads, _))) {
+            (self.browse.options >> 4) & 3
+        } else {
+            self.browse.options & 20
+        }
     }
 
     pub fn favorite(&mut self, item: &str, value: bool) -> Result<()> {
@@ -962,6 +980,13 @@ impl Reader {
         Ok(())
     }
     fn load_preferences(&mut self) {
+        if let Some(manager) = &self.downloads {
+            manager.network.restrict(
+                !self
+                    .preference("downloads.unmetered")
+                    .is_ok_and(|v| v.is_empty() || v == "0"),
+            );
+        }
         self.load_rates();
         self.prefs =
             preferences::Preferences::load(&self.preference("listening.prefs").unwrap_or_default());

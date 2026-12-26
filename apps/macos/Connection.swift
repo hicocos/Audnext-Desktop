@@ -9,7 +9,11 @@ final class LANMonitor {
     init() {
         monitor.pathUpdateHandler = { path in
             aud_network_changed("")
-            guard path.status == .satisfied else { return }
+            guard path.status == .satisfied else {
+                aud_network_cost(path.status == .unsatisfied ? 3 : 0)
+                return
+            }
+            aud_network_cost(path.isExpensive || path.isConstrained ? 2 : 1)
             let allowed = Set(path.availableInterfaces.filter {
                 ($0.type == .wifi || $0.type == .wiredEthernet) && path.usesInterfaceType($0.type)
             }.map(\.name))

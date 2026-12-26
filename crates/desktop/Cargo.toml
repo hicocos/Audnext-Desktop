@@ -9,7 +9,7 @@ publish.workspace = true
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "collation"] }
 audnext-site = { path = "../site" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 ring = "0.17"

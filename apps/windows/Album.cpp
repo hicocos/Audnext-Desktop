@@ -292,6 +292,7 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
         if (BrowserView().Visibility() == Visibility::Visible &&
             currentSection() == AUD_DOWNLOADS && download_.pending > 0 && ReloadButton().IsEnabled()) {
             job.section = AUD_DOWNLOADS;
+            job.options = localFilter_;
             job.query = winrt::to_string(SearchBox().Text());
             job.index = index_;
         }
