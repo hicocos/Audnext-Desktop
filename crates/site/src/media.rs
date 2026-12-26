@@ -1,0 +1,360 @@
+//! Authenticated, same-origin album, image and playback requests. No URLs or
+//! credentials are passed to the operating system's media stack.
+use super::*;
+use cookie::time::format_description::well_known::Rfc3339;
+use reqwest::{
+    Method,
+    header::{CONTENT_RANGE, ETAG, RANGE},
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+#[derive(Clone, Deserialize)]
+pub struct Cover {
+    pub media_version_id: Uuid,
+    pub resource_id: Uuid,
+    url: String,
+}
+
+impl Cover {
+    pub(crate) fn parse(url: &str) -> Option<Self> {
+        let (version, id) = url.strip_prefix("/api/v1/media/")?.split_once("/covers/")?;
+        let cover = Self {
+            media_version_id: version.parse().ok()?,
+            resource_id: id.parse().ok()?,
+            url: url.into(),
+        };
+        cover.path().ok()?;
+        Some(cover)
+    }
+
+    fn path(&self) -> Result<String> {
+        path(self.media_version_id, "covers", self.resource_id, &self.url)
+    }
+}
+
+fn path(version: Uuid, kind: &str, id: Uuid, url: &str) -> Result<String> {
+    let expected = format!("media/{version}/{kind}/{id}");
+    if version.is_nil() || id.is_nil() || url.strip_prefix("/api/v1/") != Some(&expected) {
+        return Err("站点媒体路径无效");
+    }
+    Ok(expected)
+}
+
+#[derive(Deserialize)]
+pub struct Person {
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct Album {
+    pub item_id: Uuid,
+    pub title: String,
+    pub authors: Vec<Person>,
+    pub narrators: Vec<Person>,
+    pub series: Vec<Person>,
+    pub description: Option<String>,
+    pub cover: Option<Cover>,
+    pub availability: String,
+    pub permissions: Permissions,
+    pub duration_ms: Option<i64>,
+    pub media_version_id: Option<Uuid>,
+    pub timeline: Option<Layout>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Layout {
+    pub media_version_id: Uuid,
+    pub duration_ms: i64,
+    pub tracks: Vec<Track>,
+    pub chapters: Vec<Chapter>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Track {
+    pub track_id: Uuid,
+    pub offset_ms: i64,
+    pub duration_ms: i64,
+    pub label: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Chapter {
+    pub title: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+pub struct Point {
+    pub media_version_id: Uuid,
+    pub track_id: Uuid,
+    pub book_ms: i64,
+    pub track_ms: i64,
+}
+
+#[derive(Deserialize)]
+pub struct Lease {
+    pub session_id: Uuid,
+    pub item_id: Uuid,
+    pub device_id: Uuid,
+    pub media_version_id: Uuid,
+    pub state: String,
+    pub active_until: String,
+    #[serde(default)]
+    pub track_selection: bool,
+}
+
+impl Lease {
+    pub fn renewal_delay(&self) -> Result<Duration> {
+        let until =
+            OffsetDateTime::parse(&self.active_until, &Rfc3339).map_err(|_| INVALID_RESPONSE)?;
+        let left = (until - OffsetDateTime::now_utc()).whole_seconds();
+        if left <= 0 || self.state != "active" {
+            return Err("播放会话已失效");
+        }
+        Ok(Duration::from_secs(
+            (left - (left / 3).clamp(1, 45)).clamp(1, 3600) as u64,
+        ))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Playback {
+    pub session: Lease,
+    pub target_id: Uuid,
+    pub timeline: Layout,
+    pub position: Point,
+    pub state: String,
+    pub retry_after_seconds: Option<u64>,
+    #[serde(default)]
+    pub resources: Vec<Media>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Media {
+    pub kind: String,
+    pub track_id: Option<Uuid>,
+    pub resource_id: Uuid,
+    pub content_type: Option<String>,
+    pub length_bytes: Option<u64>,
+    pub time_origin_ms: i64,
+    pub window_end_ms: Option<i64>,
+    etag: Option<String>,
+    url: String,
+}
+
+impl Media {
+    pub fn checked_path(&self, version: Uuid) -> Result<String> {
+        match self.kind.as_str() {
+            "tracks" if self.track_id == Some(self.resource_id) => (),
+            "artifacts" if self.track_id.is_some() => (),
+            "manifests" if self.window_end_ms.is_some() => (),
+            _ => return Err(INVALID_RESPONSE),
+        }
+        path(version, &self.kind, self.resource_id, &self.url)
+    }
+}
+
+impl Session {
+    pub async fn album(&mut self, id: Uuid) -> Result<Album> {
+        let detail: Album = self.get(&format!("items/{id}"), &[]).await?;
+        if detail.item_id != id
+            || detail.title.trim().is_empty()
+            || detail.timeline.as_ref().is_some_and(|t| {
+                Some(t.media_version_id) != detail.media_version_id
+                    || Some(t.duration_ms) != detail.duration_ms
+            })
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(detail)
+    }
+
+    pub async fn cover(&mut self, cover: &Cover, large: bool) -> Result<Vec<u8>> {
+        let size = if large { 480 } else { 120 };
+        let resource = format!("{}/{size}", cover.path()?);
+        let response = self
+            .authorized(Method::GET, &resource, StatusCode::OK, |r| {
+                r.timeout(Duration::from_secs(5))
+            })
+            .await?;
+        bytes(response, 2 * 1024 * 1024).await
+    }
+
+    async fn command(
+        &mut self,
+        path: &str,
+        key: Option<Uuid>,
+        body: Option<&Value>,
+        expected: StatusCode,
+    ) -> Result<Response> {
+        self.authorized(
+            Method::POST,
+            &format!("playback/sessions{path}"),
+            expected,
+            |mut r| {
+                if let Some(key) = key {
+                    r = r.header("Idempotency-Key", key.to_string());
+                }
+                if let Some(body) = body {
+                    r = r.json(body);
+                }
+                r
+            },
+        )
+        .await
+    }
+
+    pub async fn create_playback(
+        &mut self,
+        item: Uuid,
+        version: Uuid,
+        start: Option<Point>,
+    ) -> Result<Playback> {
+        if !self.web_playback() {
+            return Err("站点未开放同源播放");
+        }
+        let mut body = json!({
+            "device_id":self.device_id(), "item_id":item, "media_version_id":version,
+            "preference":"auto",
+            "capabilities":{"formats":[
+                {"container":"mp3","codec":"mp3"}, {"container":"mp4","codec":"aac"},
+                {"container":"flac","codec":"flac"}, {"container":"ogg","codec":"vorbis"},
+                {"container":"wav","codec":"pcm_s16le"}, {"container":"wav","codec":"pcm_u8"}
+            ], "hls":true}
+        });
+        if let Some(start) = start {
+            body["start_position"] = json!(start);
+        }
+        let key = Uuid::new_v4();
+        let response = self
+            .command("", Some(key), Some(&body), StatusCode::CREATED)
+            .await;
+        let result = match response {
+            Ok(response) => read(response).await,
+            Err(NETWORK) => Err(NETWORK),
+            Err(error) => return Err(error),
+        };
+        if result.is_err() {
+            let _ = self
+                .command(
+                    "/cancel-creation",
+                    Some(key),
+                    Some(&body),
+                    StatusCode::NO_CONTENT,
+                )
+                .await;
+        }
+        result
+    }
+
+    pub async fn select(&mut self, id: Uuid, position: Point, transcode: bool) -> Result<Playback> {
+        let mut body = json!({"position":position});
+        if transcode {
+            body["force_transcode"] = true.into();
+        }
+        read(
+            self.command(
+                &format!("/{id}/playback"),
+                Some(Uuid::new_v4()),
+                Some(&body),
+                StatusCode::OK,
+            )
+            .await?,
+        )
+        .await
+    }
+
+    pub async fn ready(&mut self, id: Uuid, target: Uuid) -> Result<Playback> {
+        self.get(
+            &format!("playback/sessions/{id}/playback"),
+            &[("target_id", &target.to_string())],
+        )
+        .await
+    }
+
+    pub async fn renew(&mut self, id: Uuid) -> Result<Lease> {
+        read(
+            self.command(
+                &format!("/{id}/renew"),
+                Some(Uuid::new_v4()),
+                None,
+                StatusCode::OK,
+            )
+            .await?,
+        )
+        .await
+    }
+
+    pub async fn close_playback(&mut self, id: Uuid) -> Result<()> {
+        let lease: Lease = read(
+            self.command(&format!("/{id}/close"), None, None, StatusCode::OK)
+                .await?,
+        )
+        .await?;
+        if lease.session_id != id || lease.device_id != self.device_id() || lease.state != "closed"
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(())
+    }
+
+    pub async fn range(
+        &mut self,
+        version: Uuid,
+        source: &Media,
+        start: u64,
+        end: u64,
+    ) -> Result<Vec<u8>> {
+        let len = source.length_bytes.ok_or(INVALID_RESPONSE)?;
+        if source.kind == "manifests" || end >= len || start > end || end - start >= 512 * 1024 {
+            return Err(INVALID_RESPONSE);
+        }
+        let path = source.checked_path(version)?;
+        let range = format!("bytes={start}-{end}");
+        let response = self
+            .authorized(Method::GET, &path, StatusCode::PARTIAL_CONTENT, |r| {
+                r.header(RANGE, &range)
+            })
+            .await?;
+        let expected = format!("bytes {start}-{end}/{len}");
+        let headers = response.headers();
+        if headers.get(CONTENT_RANGE).and_then(|h| h.to_str().ok()) != Some(expected.as_str())
+            || source.etag.as_ref().is_some_and(|tag| {
+                headers.get(ETAG).and_then(|h| h.to_str().ok()) != Some(tag.as_str())
+            })
+        {
+            return Err("站点返回的音频范围或版本不匹配");
+        }
+        let size = (end - start + 1) as usize;
+        let chunk = bytes(response, size).await?;
+        if chunk.len() != size {
+            return Err("音频数据不完整");
+        }
+        Ok(chunk)
+    }
+
+    pub async fn manifest(&mut self, version: Uuid, source: &Media) -> Result<String> {
+        if source.kind != "manifests" {
+            return Err(INVALID_RESPONSE);
+        }
+        let url = source.checked_path(version)?;
+        let response = self
+            .authorized(Method::GET, &url, StatusCode::OK, |r| r)
+            .await?;
+        String::from_utf8(bytes(response, 1024 * 1024).await?).map_err(|_| INVALID_RESPONSE)
+    }
+
+    pub async fn segment(&mut self, version: Uuid, id: Uuid) -> Result<Vec<u8>> {
+        let response = self
+            .authorized(
+                Method::GET,
+                &format!("media/{version}/segments/{id}"),
+                StatusCode::OK,
+                |r| r,
+            )
+            .await?;
+        bytes(response, 8 * 1024 * 1024).await
+    }
+}

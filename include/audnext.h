@@ -39,6 +39,34 @@ int32_t aud_page_has_next(const AudPage *page);
 const char *aud_page_item_id(const AudPage *page, uint32_t index);
 int32_t aud_page_favorite(const AudPage *page, uint32_t index); // -1 unknown, 0 no, 1 yes
 int32_t aud_reader_favorite(AudReader *reader, const char *item_id, int32_t value);
+// Album and chapter strings, offsets and the large cover belong to AudAlbum.
+// Copy before freeing. Only a separately requested thumbnail needs aud_image_free.
+typedef struct AudAlbum AudAlbum;
+typedef struct AudImage AudImage;
+AudAlbum *aud_reader_album(AudReader *reader, const char *item_id);
+const char *aud_album_text(const AudAlbum *album, uint32_t field); // 0 title, 1 credits, 2 summary, 3 play restriction
+int64_t aud_album_duration(const AudAlbum *album);
+uint32_t aud_album_count(const AudAlbum *album);
+const char *aud_album_chapter(const AudAlbum *album, uint32_t index);
+int64_t aud_album_offset(const AudAlbum *album, uint32_t index);
+const AudImage *aud_album_cover(const AudAlbum *album);
+void aud_album_free(AudAlbum *album);
+AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);
+uint32_t aud_image_size(const AudImage *image);
+const uint8_t *aud_image_bytes(const AudImage *image); // PNG
+void aud_image_free(AudImage *image);
+
+typedef struct AudStatus {
+    int32_t state; // -1 error, 0 stopped, 1 loading, 2 playing, 3 paused, 4 ended
+    int64_t position;
+    int64_t duration;
+    uint64_t audible; // non-silent frames consumed
+} AudStatus;
+// Whole-book milliseconds. -1 requests the server's last confirmed position.
+// probe=1 is an explicit silent clock for automated decoder tests only.
+int32_t aud_reader_play(AudReader *reader, int64_t at, int32_t probe);
+int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek
+AudStatus aud_reader_status(AudReader *reader);
 int32_t aud_reader_logout(AudReader *reader); // always clears local state
 void aud_reader_free(AudReader *reader); // best-effort sign out if still connected
 

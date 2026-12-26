@@ -11,6 +11,12 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 [dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 audnext-site = { path = "../site" }
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 ring = "0.17"
 uuid = "1"
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "isomp4", "aac", "flac", "ogg", "vorbis", "wav", "pcm"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+html-escape = "0.2"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.16"

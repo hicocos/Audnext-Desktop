@@ -1,5 +1,6 @@
 //! HTTPS site sessions shared by both native clients and the diagnostic CLI.
 mod books;
+pub mod media;
 mod session;
 pub use books::{Book, Books, Section};
 use cookie::{Cookie, time::OffsetDateTime};
@@ -116,15 +117,23 @@ fn credential(headers: &HeaderMap, name: &str, path: &str) -> Result<HeaderValue
 
 // Bound memory even for chunked responses. Do not expose server messages,
 // malformed JSON, request URLs, or credential values through error output.
-async fn read<T: DeserializeOwned>(mut response: Response) -> Result<T> {
+async fn read<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let data = bytes(response, 16 * 1024 * 1024).await?;
+    serde_json::from_slice(&data).map_err(|_| INVALID_RESPONSE)
+}
+
+async fn bytes(mut response: Response, limit: usize) -> Result<Vec<u8>> {
+    if response.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(INVALID_RESPONSE);
+    }
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {
-        if data.len() + chunk.len() > 8 * 1024 * 1024 {
-            return Err("站点返回的数据超过探测上限");
+        if data.len() + chunk.len() > limit {
+            return Err("站点返回的数据过大");
         }
         data.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&data).map_err(|_| INVALID_RESPONSE)
+    Ok(data)
 }
 
 const NEED_LOGIN: &str = "登录已失效，请重新登录";
@@ -157,6 +166,16 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("GEETEST_REQUIRED" | "GEETEST_FAILED") => "站点要求极验，桌面端暂不支持该验证",
         Some("TELEGRAM_BINDING_REQUIRED" | "TELEGRAM_COMMUNITY_REQUIRED") => {
             "请先在网页完成 Telegram 验证"
+        }
+        Some("APP_PLAYBACK_REQUIRED" | "MEDIA_CHANNEL_RESTRICTED") => {
+            "站点未开放此登录方式的播放权限"
+        }
+        Some("MEDIA_VERSION_CHANGED") => "专辑版本已更新，请重新打开详情",
+        Some("SESSION_CLOSED" | "SESSION_SUSPENDED") => "播放会话已结束，请重新播放",
+        Some("MEDIA_UNAVAILABLE" | "PREPARATION_FAILED") => "音频暂不可用，请稍后重试",
+        Some("RESUME_POSITION_REQUIRED") => "原进度无法映射，请选择章节播放",
+        Some("QUOTA_EXCEEDED") if reason == Some("playback") => {
+            "播放名额已满，请先停止其他设备播放"
         }
         Some("MEMBERSHIP_EXPIRED") => "账号服务期已满",
         Some("QUOTA_EXCEEDED") if reason == Some("devices") => {

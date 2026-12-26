@@ -253,3 +253,130 @@ unsafe extern "C" fn aud_reader_free(client: *mut Client) {
         drop(unsafe { Box::from_raw(client) });
     }
 }
+
+struct Image(Vec<u8>);
+struct Album {
+    title: CString,
+    credits: CString,
+    description: CString,
+    reason: CString,
+    duration: i64,
+    chapters: Vec<(CString, i64)>,
+    cover: Option<Image>,
+}
+
+fn text(s: &str) -> CString {
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_album(
+    client: Option<&mut Client>,
+    id: *const c_char,
+) -> *mut Album {
+    client
+        .and_then(|c| c.call(|r| r.album(unsafe { input(id)? })))
+        .map_or(null_mut(), |(a, cover)| {
+            Box::into_raw(Box::new(Album {
+                title: text(&a.title),
+                credits: text(&a.credits),
+                description: text(&a.description),
+                reason: text(a.unavailable),
+                duration: a.duration,
+                chapters: a
+                    .tracks
+                    .into_iter()
+                    .map(|(label, offset)| (text(&label), offset))
+                    .collect(),
+                cover: cover.map(Image),
+            }))
+        })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_album_free(detail: *mut Album) {
+    if !detail.is_null() {
+        drop(unsafe { Box::from_raw(detail) });
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_text(a: Option<&Album>, field: u32) -> *const c_char {
+    let Some(a) = a else { return null() };
+    match field {
+        0 => a.title.as_ptr(),
+        1 => a.credits.as_ptr(),
+        2 => a.description.as_ptr(),
+        3 => a.reason.as_ptr(),
+        _ => null(),
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_duration(a: Option<&Album>) -> i64 {
+    a.map_or(0, |a| a.duration)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_count(a: Option<&Album>) -> u32 {
+    a.map_or(0, |a| a.chapters.len() as u32)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_chapter(a: Option<&Album>, index: u32) -> *const c_char {
+    a.and_then(|a| a.chapters.get(index as usize))
+        .map_or(null(), |v| v.0.as_ptr())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_offset(a: Option<&Album>, index: u32) -> i64 {
+    a.and_then(|a| a.chapters.get(index as usize))
+        .map_or(-1, |v| v.1)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_cover(a: Option<&Album>) -> *const Image {
+    a.and_then(|a| a.cover.as_ref())
+        .map_or(null(), std::ptr::from_ref)
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_thumbnail(
+    client: Option<&mut Client>,
+    id: *const c_char,
+) -> *mut Image {
+    client
+        .and_then(|c| c.call(|r| r.thumbnail(unsafe { input(id)? })))
+        .map_or(null_mut(), |bytes| Box::into_raw(Box::new(Image(bytes))))
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_image_size(image: Option<&Image>) -> u32 {
+    image.map_or(0, |i| i.0.len() as u32)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_image_bytes(image: Option<&Image>) -> *const u8 {
+    image.map_or(null(), |i| i.0.as_ptr())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_image_free(image: *mut Image) {
+    if !image.is_null() {
+        drop(unsafe { Box::from_raw(image) });
+    }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_play(client: Option<&mut Client>, at: i64, probe: i32) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.start(at, probe != 0)))
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_control(client: Option<&mut Client>, action: i32, at: i64) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.control(action, at)))
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_status(client: Option<&mut Client>) -> crate::audio::Status {
+    client
+        .and_then(|c| c.call(Reader::status))
+        .unwrap_or(crate::audio::Status {
+            state: -1,
+            ..Default::default()
+        })
+}

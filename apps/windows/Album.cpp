@@ -1,0 +1,321 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+
+namespace winrt::Audnext::implementation {
+using Microsoft::UI::Xaml::Visibility;
+using namespace Microsoft::UI::Xaml::Controls;
+
+namespace {
+std::wstring timestamp(int64_t ms) {
+    auto seconds = ms > 0 ? ms / 1000 : 0;
+    auto part = [](int64_t v) { return (v < 10 ? L"0" : L"") + std::to_wstring(v); };
+    return part(seconds / 3600) + L":" + part(seconds / 60 % 60) + L":" + part(seconds % 60);
+}
+
+std::vector<uint8_t> copyImage(const AudImage* source) {
+    auto bytes = aud_image_bytes(source);
+    if (!bytes) return {};
+    return {bytes, bytes + aud_image_size(source)};
+}
+}
+
+winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> bytes) {
+    // A new Image belongs to each shelf row. A delayed decode cannot replace
+    // another book's thumbnail even if the user opens another page.
+    try {
+        Windows::Storage::Streams::InMemoryRandomAccessStream memory;
+        Windows::Storage::Streams::DataWriter writer{memory};
+        writer.WriteBytes(bytes);
+        co_await writer.StoreAsync();
+        writer.DetachStream();
+        memory.Seek(0);
+        Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap;
+        image.Source(bitmap);
+        co_await bitmap.SetSourceAsync(memory);
+    } catch (winrt::hresult_error const&) {
+        // Covers are optional. A missing image must not block album playback.
+    }
+}
+
+void MainWindow::loadCover(uint32_t row, uint64_t serial) {
+    if (serial != serial_ || row >= rows_.size() || covers_[row].Source()) return;
+    Request job;
+    job.action = Action::Thumbnail;
+    job.serial = serial;
+    job.index = row;
+    job.item = rows_[row].id;
+    {
+        std::lock_guard lock{mutex_};
+        coversPending_.push_back(std::move(job));
+    }
+    changed_.notify_one();
+}
+
+void MainWindow::addRows() {
+    auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    covers_.clear();
+    for (uint32_t i = 0; i < rows_.size(); ++i) {
+        const auto& row = rows_[i];
+        StackPanel line;
+        line.Orientation(Orientation::Horizontal);
+        line.Spacing(14);
+        line.Padding({4, 6, 4, 6});
+        if (!demo_) {
+            Image cover;
+            cover.Width(45);
+            cover.Height(56);
+            cover.Loaded([weak = get_weak(), serial = serial_, i](auto&&, auto&&) {
+                if (auto window = weak.get()) window->loadCover(i, serial);
+            });
+            covers_.push_back(cover);
+            line.Children().Append(cover);
+        }
+        StackPanel text;
+        text.Spacing(3);
+        text.VerticalAlignment(Microsoft::UI::Xaml::VerticalAlignment::Center);
+        TextBlock title, subtitle;
+        title.Text(winrt::to_hstring(row.title));
+        title.FontSize(15);
+        subtitle.Text(winrt::to_hstring(row.subtitle));
+        subtitle.FontSize(12);
+        subtitle.Opacity(0.72);
+        text.Children().Append(title);
+        text.Children().Append(subtitle);
+        line.Children().Append(text);
+        items.Append(line);
+    }
+    BookList().ItemsSource(items);
+    if (!rows_.empty()) BookList().ScrollIntoView(items.GetAt(0));
+}
+
+MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
+    Result result;
+    auto fail = [&]() {
+        result.error = aud_reader_error(reader);
+        result.signedOut = !aud_reader_active(reader);
+    };
+    if (job.action == Action::Thumbnail) {
+        std::unique_ptr<AudImage, decltype(&aud_image_free)> image{
+            aud_reader_thumbnail(reader, job.item.c_str()), aud_image_free};
+        if (image) result.png = copyImage(image.get());
+        else if (!aud_reader_active(reader)) fail();
+        return result;
+    }
+    if (job.action == Action::Detail) {
+        std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{aud_reader_album(reader, job.item.c_str()), aud_album_free};
+        if (!a) { fail(); return result; }
+        result.album.title = aud_album_text(a.get(), 0);
+        result.album.credits = aud_album_text(a.get(), 1);
+        result.album.summary = aud_album_text(a.get(), 2);
+        result.album.restriction = aud_album_text(a.get(), 3);
+        result.album.duration = aud_album_duration(a.get());
+        for (uint32_t i = 0; i < aud_album_count(a.get()); ++i) {
+            result.album.chapters.push_back({aud_album_chapter(a.get(), i), aud_album_offset(a.get(), i)});
+        }
+        result.png = copyImage(aud_album_cover(a.get()));
+        return result;
+    }
+    if (job.action == Action::Play && !aud_reader_play(reader, job.at, job.probe)) {
+        fail();
+    } else if ((job.action == Action::Control || job.action == Action::Back) &&
+               !aud_reader_control(reader, job.command, job.at)) {
+        fail();
+    } else {
+        result.audio = aud_reader_status(reader);
+        if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
+    }
+    return result;
+}
+
+void MainWindow::setupPlayback() {
+    timer_ = BookList().DispatcherQueue().CreateTimer();
+    timer_.Interval(std::chrono::milliseconds(200));
+    timer_.Tick([weak = get_weak()](auto&&, auto&&) {
+        if (auto self = weak.get(); self && !self->busy_ && !self->polling_ && !self->scrub_.IsRunning()) {
+            self->audio(Action::Poll);
+        }
+    });
+    scrub_ = BookList().DispatcherQueue().CreateTimer();
+    scrub_.Interval(std::chrono::milliseconds(220));
+    scrub_.IsRepeating(false);
+    scrub_.Tick([weak = get_weak()](auto&&, auto&&) {
+        if (auto self = weak.get()) self->jump(static_cast<int64_t>(self->SeekBar().Value()));
+    });
+    SeekBar().ValueChanged([this](auto&&, auto&&) {
+        if (moving_ || busy_ || AlbumView().Visibility() != Visibility::Visible) return;
+        scrub_.Stop();
+        scrub_.Start();
+    });
+    BookList().DoubleTapped([this](auto&&, auto&&) { openAlbum(); });
+    DetailButton().Click([this](auto&&, auto&&) { openAlbum(); });
+    BackToShelf().Click([this](auto&&, auto&&) { leaveAlbum(); });
+    ToggleAudio().Click([this](auto&&, auto&&) {
+        switch (audio_.state) {
+        case 1: case 2: audio(Action::Control, 1); break;
+        case 3: audio(Action::Control, 2); break;
+        case 4: audio(Action::Play, 0, 0); break;
+        default: audio(Action::Play, 0, -1); break;
+        }
+    });
+    RewindAudio().Click([this](auto&&, auto&&) { jump(audio_.position - 15000); });
+    ForwardAudio().Click([this](auto&&, auto&&) { jump(audio_.position + 15000); });
+    StopAudio().Click([this](auto&&, auto&&) { audio(Action::Control, 0); });
+    auto playSelection = [this](auto&&, auto&&) {
+        auto index = Chapters().SelectedIndex();
+        if (index >= 0 && static_cast<size_t>(index) < album_.chapters.size()) jump(album_.chapters[index].offset);
+    };
+    PlayChapter().Click(playSelection);
+    Chapters().DoubleTapped(playSelection);
+}
+
+void MainWindow::openAlbum() {
+    auto row = BookList().SelectedIndex();
+    if (busy_ || demo_ || row < 0 || static_cast<size_t>(row) >= rows_.size()) return;
+    busy_ = true;
+    BrowserView().IsHitTestVisible(false);
+    Status().Text(L"正在读取专辑…");
+    Request job;
+    job.action = Action::Detail;
+    job.item = rows_[row].id;
+    enqueue(std::move(job));
+}
+
+void MainWindow::resetAlbum() {
+    timer_.Stop();
+    scrub_.Stop();
+    AlbumView().Visibility(Visibility::Collapsed);
+    Artwork().Source(nullptr);
+    AlbumTitle().Text(L"");
+    Credits().Text(L"");
+    Summary().Text(L"");
+    Chapters().ItemsSource(nullptr);
+    PlayerStatus().Text(L"");
+    album_ = {};
+    audio_ = {};
+    highlighted_ = -1;
+    polling_ = false;
+    BrowserView().IsHitTestVisible(true);
+}
+
+void MainWindow::leaveAlbum() {
+    if (busy_) return;
+    timer_.Stop();
+    scrub_.Stop();
+    PlayerStatus().Text(L"正在关闭播放会话…");
+    audio(Action::Back);
+}
+
+void MainWindow::displayAlbum(Result const& result) {
+    album_ = result.album;
+    BrowserView().Visibility(Visibility::Collapsed);
+    AlbumView().Visibility(Visibility::Visible);
+    AlbumTitle().Text(winrt::to_hstring(album_.title));
+    Credits().Text(winrt::to_hstring(album_.credits));
+    Summary().Text(album_.summary.empty() ? hstring(L"暂无简介") : winrt::to_hstring(album_.summary));
+    CoverPlaceholder().Visibility(result.png.empty() ? Visibility::Visible : Visibility::Collapsed);
+    if (!result.png.empty()) showImage(Artwork(), result.png);
+    auto chapters = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    for (auto const& chapter : album_.chapters) {
+        chapters.Append(winrt::box_value(hstring(timestamp(chapter.offset) + L"     ") + winrt::to_hstring(chapter.name)));
+    }
+    Chapters().ItemsSource(chapters);
+    moving_ = true;
+    SeekBar().Maximum(static_cast<double>(album_.duration > 0 ? album_.duration : 1));
+    moving_ = false;
+    renderStatus({});
+    if (siteSmoke_) {
+        if (chapters.Size() != 2 || result.png.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
+        audio(Action::Play, 0, -1);
+    }
+}
+
+void MainWindow::jump(int64_t position) {
+    if (busy_ || !album_.restriction.empty() || album_.duration <= 0) return;
+    if (position < 0) position = 0;
+    if (position >= album_.duration) position = album_.duration - 1;
+    if (audio_.state > 0 && audio_.state < 4) audio(Action::Control, 3, position);
+    else audio(Action::Play, 0, position);
+}
+
+void MainWindow::audio(Action action, int32_t command, int64_t at) {
+    if (busy_) return;
+    if (action == Action::Poll) polling_ = true;
+    else {
+        scrub_.Stop();
+        busy_ = true;
+    }
+    Request job;
+    job.action = action;
+    job.command = command;
+    job.at = at;
+    job.probe = siteSmoke_;
+    enqueue(std::move(job));
+}
+
+void MainWindow::renderStatus(AudStatus status) {
+    audio_ = status;
+    bool active = status.state >= 1 && status.state <= 3;
+    bool allowed = album_.restriction.empty();
+    RewindAudio().IsEnabled(active);
+    ForwardAudio().IsEnabled(active);
+    StopAudio().IsEnabled(active);
+    ToggleAudio().IsEnabled(allowed);
+    PlayChapter().IsEnabled(allowed && !album_.chapters.empty());
+    SeekBar().IsEnabled(allowed);
+    ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
+        (active ? L"暂停" : status.state == 4 ? L"重新播放" : L"播放"))));
+    BackToShelf().Content(winrt::box_value(hstring(active ? L"停止并返回书架" : L"返回书架")));
+    if (!scrub_.IsRunning()) {
+        moving_ = true;
+        SeekBar().Value(static_cast<double>(status.position));
+        moving_ = false;
+    }
+    Elapsed().Text(timestamp(status.position) + L" / " + timestamp(album_.duration));
+    std::wstring label;
+    switch (status.state) {
+    case 1: label = L"正在缓冲…"; break;
+    case 2: label = L"正在播放"; break;
+    case 3: label = L"已暂停"; break;
+    case 4: label = L"播放结束"; break;
+    default: label = L"双击章节可从指定位置播放"; break;
+    }
+    if (!allowed) label = winrt::to_hstring(album_.restriction).c_str();
+    int32_t row = -1;
+    for (auto const& chapter : album_.chapters) {
+        if (chapter.offset > status.position) break;
+        ++row;
+    }
+    if (row >= 0) {
+        if (active) {
+            label += L"  ·  ";
+            label += winrt::to_hstring(album_.chapters[row].name).c_str();
+        }
+        if (highlighted_ != row) {
+            highlighted_ = row;
+            Chapters().SelectedIndex(row);
+            Chapters().ScrollIntoView(Chapters().Items().GetAt(row));
+        }
+    }
+    PlayerStatus().Text(label);
+    if (active && !timer_.IsRunning()) timer_.Start();
+    else if (!active) timer_.Stop();
+}
+
+void MainWindow::checkPlayer(AudStatus value) {
+    if (playerStep_ == 0 && value.state == 2 && value.audible > 0) {
+        ++playerStep_;
+        audio(Action::Control, 1);
+    } else if (playerStep_ == 1 && value.state == 3) {
+        ++playerStep_;
+        frames_ = value.audible;
+        jump(album_.chapters[1].offset);
+    } else if (playerStep_ == 2 && value.state == 3 && value.position >= 8000) {
+        ++playerStep_;
+        audio(Action::Control, 2);
+    } else if (playerStep_ == 3 && value.state == 2 && value.position >= 8000 && value.audible > frames_) {
+        if (!Artwork().Source()) ExitProcess(52);
+        ++playerStep_;
+        leaveAlbum();
+    }
+}
+}

@@ -6,7 +6,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
-    enum class Action { Login, Page, Favorite, Logout };
+    enum class Action { Login, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -20,6 +20,9 @@ private:
         std::string item;
         bool save{};
         bool editing{};
+        int32_t command{};
+        int64_t at{};
+        bool probe{};
     };
     struct Row {
         std::string id;
@@ -27,7 +30,16 @@ private:
         std::string subtitle;
         int32_t favorite;
     };
+    struct Chapter { std::string name; int64_t offset; };
+    struct Album {
+        std::string title, credits, summary, restriction;
+        int64_t duration{};
+        std::vector<Chapter> chapters;
+    };
     struct Result {
+        Album album;
+        std::vector<uint8_t> png;
+        AudStatus audio{};
         std::vector<Row> rows;
         std::string error;
         bool more{};
@@ -47,6 +59,30 @@ private:
     void favorite();
     void display(Request const& job, Result const& result);
     void checkOnline();
+    void setupPlayback();
+    static winrt::fire_and_forget showImage(Microsoft::UI::Xaml::Controls::Image image, std::vector<uint8_t> bytes);
+    void openAlbum();
+    void leaveAlbum();
+    void audio(Action action, int32_t command = 0, int64_t at = 0);
+    void jump(int64_t position);
+    void displayAlbum(Result const& result);
+    void renderStatus(AudStatus status);
+    void checkPlayer(AudStatus status);
+    void resetAlbum();
+    void addRows();
+    void loadCover(uint32_t row, uint64_t serial);
+    static Result media(AudReader* reader, Request const& job);
+    std::vector<Microsoft::UI::Xaml::Controls::Image> covers_;
+    std::deque<Request> coversPending_;
+    Microsoft::UI::Dispatching::DispatcherQueueTimer timer_{nullptr};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer scrub_{nullptr};
+    AudStatus audio_{};
+    Album album_;
+    int32_t highlighted_{-1};
+    bool moving_{};
+    bool polling_{};
+    int playerStep_{};
+    uint64_t frames_{};
 
     uint64_t serial_{};
     uint32_t index_{};

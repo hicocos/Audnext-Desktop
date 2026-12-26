@@ -109,3 +109,63 @@ func smokeTest() async throws {
     }
     print("Swift → Rust shelf smoke passed (100,000 records)")
 }
+
+struct Chapter: Sendable {
+    let name: String
+    let offset: Int64
+}
+
+struct Album: Sendable {
+    let title: String
+    let credits: String
+    let summary: String
+    let restriction: String
+    let chapters: [Chapter]
+    let duration: Int64
+    let artwork: Data?
+}
+
+extension Shelf {
+    private func copyImage(_ image: OpaquePointer?) -> Data? {
+        guard let image, let ptr = aud_image_bytes(image) else { return nil }
+        return Data(bytes: ptr, count: Int(aud_image_size(image)))
+    }
+
+    func thumbnail(_ id: String) throws -> Data? {
+        try Task.checkCancellation()
+        guard let image = aud_reader_thumbnail(reader, id) else {
+            if aud_reader_active(reader) == 0 { throw failure() }
+            return nil
+        }
+        defer { aud_image_free(image) }
+        return copyImage(image)
+    }
+
+    func album(_ id: String) throws -> Album {
+        try Task.checkCancellation()
+        guard let a = aud_reader_album(reader, id) else { throw failure() }
+        defer { aud_album_free(a) }
+        let chapters = (0..<aud_album_count(a)).map { index in
+            Chapter(name: String(cString: aud_album_chapter(a, index)), offset: aud_album_offset(a, index))
+        }
+        return Album(title: String(cString: aud_album_text(a, 0)),
+                     credits: String(cString: aud_album_text(a, 1)),
+                     summary: String(cString: aud_album_text(a, 2)),
+                     restriction: String(cString: aud_album_text(a, 3)),
+                     chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_cover(a)))
+    }
+
+    func play(_ at: Int64, probe: Bool) throws {
+        guard aud_reader_play(reader, at, probe ? 1 : 0) == 1 else { throw failure() }
+    }
+
+    func control(_ action: Int32, _ at: Int64 = 0) throws {
+        guard aud_reader_control(reader, action, at) == 1 else { throw failure() }
+    }
+
+    func playback() throws -> AudStatus {
+        let state = aud_reader_status(reader)
+        guard state.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
+        return state
+    }
+}

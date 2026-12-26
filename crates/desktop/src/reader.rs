@@ -1,6 +1,12 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
+use crate::{
+    album::{self, Detail, Edition},
+    audio::{Player, Status},
+};
+use audnext_site::media::Cover;
 use audnext_site::{Books, DEVICE_CONFLICT, Result, Section, Session, Site};
 use ring::digest::{SHA256, digest};
+use std::sync::Arc;
 use std::{
     env,
     fs::{self, File},
@@ -9,6 +15,7 @@ use std::{
     time::Duration,
 };
 use tokio::runtime::{Builder, Runtime};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const STORAGE: &str = "无法访问本机设备记录，请检查存储权限";
@@ -89,6 +96,7 @@ struct Pages {
     scope: Option<(Section, String)>,
     cursors: Vec<String>,
     visible: Vec<(Uuid, bool)>,
+    items: Vec<(Uuid, Option<Cover>)>,
 }
 
 impl Pages {
@@ -118,6 +126,11 @@ impl Pages {
             self.cursors.push(next.clone());
         }
         self.scope = Some((section, query.into()));
+        self.items = books
+            .items
+            .iter()
+            .map(|b| (b.id, b.cover.clone()))
+            .collect();
         self.visible = books
             .items
             .iter()
@@ -129,30 +142,39 @@ impl Pages {
 
 pub(crate) struct Reader {
     rt: Runtime,
-    session: Option<Session>,
+    session: Option<Arc<Mutex<Session>>>,
+    edition: Option<Edition>,
+    player: Option<Player>,
     pages: Pages,
 }
 
 impl Reader {
     pub fn new() -> Result<Self> {
         Ok(Self {
-            rt: Builder::new_current_thread()
+            rt: Builder::new_multi_thread()
+                .worker_threads(2)
                 .enable_all()
                 .build()
                 .map_err(|_| "无法启动网络服务")?,
             session: None,
+            edition: None,
+            player: None,
             pages: Pages::default(),
         })
     }
 
     pub fn active(&self) -> bool {
-        self.session.as_ref().is_some_and(Session::is_active)
+        self.session
+            .as_ref()
+            .is_some_and(|s| s.try_lock().map(|g| g.is_active()).unwrap_or(true))
     }
 
     pub fn login(&mut self, address: &str, username: &str, password: &str) -> Result<()> {
         if self.active() {
             return Err("请先退出当前账号");
         }
+        self.player.take();
+        self.edition = None;
         self.session = None;
         self.pages = Pages::default();
         let site = self.rt.block_on(Site::connect(address.trim()))?;
@@ -171,11 +193,14 @@ impl Reader {
             self.rt.block_on(session.logout())?;
             return Err(error);
         }
-        self.session = Some(session);
+        self.session = Some(Arc::new(Mutex::new(session)));
         Ok(())
     }
 
     pub fn page(&mut self, section: Section, query: &str, index: usize) -> Result<Books> {
+        self.edition = None;
+        self.stop()?;
+        self.pages.items.clear();
         let query = query.trim();
         self.pages.visible.clear();
         if index == 0 {
@@ -183,9 +208,13 @@ impl Reader {
         }
         let cursor = self.pages.cursor(section, query, index)?;
         let session = self.session.as_mut().ok_or(SIGN_IN)?;
-        let result = self
-            .rt
-            .block_on(session.books(section, query, cursor, PAGE_SIZE));
+        let result = self.rt.block_on(async {
+            session
+                .lock()
+                .await
+                .books(section, query, cursor, PAGE_SIZE)
+                .await
+        });
         self.discard_expired();
         let books = result?;
         self.pages.loaded(section, query, index, &books)?;
@@ -198,31 +227,125 @@ impl Reader {
             return Err(INVALID_PAGE);
         }
         let session = self.session.as_mut().ok_or(SIGN_IN)?;
-        let result = self.rt.block_on(session.set_favorite(id, value));
+        let result = self
+            .rt
+            .block_on(async { session.lock().await.set_favorite(id, value).await });
         self.pages.visible.clear();
         self.discard_expired();
         result
     }
 
+    pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.stop()?;
+        self.edition = None;
+        let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
+        if !self.pages.items.iter().any(|(v, _)| *v == id) {
+            return Err(INVALID_PAGE);
+        }
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        let result = self.rt.block_on(async {
+            let mut s = session.lock().await;
+            let album = s.album(id).await?;
+            let allowed = s.web_playback();
+            let cover = match album.cover.as_ref() {
+                Some(c) if Some(c.media_version_id) == album.media_version_id => {
+                    s.cover(c, true).await.ok()
+                }
+                _ => None,
+            };
+            if !s.is_active() {
+                return Err(SIGN_IN);
+            }
+            Ok((album, allowed, cover))
+        });
+        self.discard_expired();
+        let (album, allowed, cover) = result?;
+        let (detail, edition) = album::detail(album, allowed);
+        self.edition = edition;
+        Ok((detail, cover.and_then(|bytes| album::png(bytes, 480).ok())))
+    }
+
+    pub fn thumbnail(&mut self, item: &str) -> Result<Vec<u8>> {
+        let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
+        let cover = self
+            .pages
+            .items
+            .iter()
+            .find(|(v, _)| *v == id)
+            .and_then(|(_, cover)| cover.as_ref())
+            .ok_or("暂无封面")?;
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        let data = self
+            .rt
+            .block_on(async { session.lock().await.cover(cover, false).await });
+        self.discard_expired();
+        album::png(data?, 120)
+    }
+
+    pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {
+        self.stop()?;
+        let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
+        let session = self.session.as_ref().ok_or(SIGN_IN)?.clone();
+        self.player = Some(Player::start(
+            self.rt.handle().clone(),
+            session,
+            edition,
+            at,
+            probe,
+        )?);
+        Ok(())
+    }
+    pub fn control(&mut self, action: i32, at: i64) -> Result<()> {
+        if action == 0 {
+            return self.stop();
+        }
+        self.player
+            .as_ref()
+            .ok_or("当前没有播放任务")?
+            .control(action, at)
+    }
+    pub fn status(&mut self) -> Result<Status> {
+        self.discard_expired();
+        self.player
+            .as_ref()
+            .map_or(Ok(Status::default()), Player::status)
+    }
+    fn stop(&mut self) -> Result<()> {
+        self.player.take().map_or(Ok(()), Player::stop)
+    }
+
     fn discard_expired(&mut self) {
         if !self.active() {
+            self.player.take();
+            self.edition = None;
             self.session = None;
             self.pages = Pages::default();
         }
     }
 
     pub fn logout(&mut self) -> Result<()> {
+        let stopped = self.stop();
         self.pages = Pages::default();
+        self.edition = None;
         if let Some(session) = self.session.take() {
+            let session = Arc::try_unwrap(session)
+                .map_err(|_| "播放仍在结束")?
+                .into_inner();
             self.rt.block_on(session.logout())?;
         }
-        Ok(())
+        stopped
     }
 }
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        if let Some(session) = self.session.take() {
+        self.player.take();
+        if let Some(session) = self
+            .session
+            .take()
+            .and_then(|s| Arc::try_unwrap(s).ok())
+            .map(Mutex::into_inner)
+        {
             self.rt.block_on(async {
                 let _ = tokio::time::timeout(Duration::from_secs(3), session.logout()).await;
             });

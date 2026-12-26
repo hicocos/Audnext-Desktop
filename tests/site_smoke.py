@@ -1,5 +1,6 @@
 """Local HTTPS fixture for the real Swift, C++ and Rust front ends. No site credentials."""
 import ctypes as c
+import media_fixture as media
 import json
 import os
 from pathlib import Path
@@ -100,7 +101,8 @@ class Fixture(BaseHTTPRequestHandler):
             state.logins += 1
             state.expired = False
             return self.auth(False)
-        assert not body
+        if not path.startswith("playback/"):
+            assert not body
         if path == "auth/refresh":
             assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
             assert state.expired and state.rotations < state.logins
@@ -121,6 +123,8 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if path.startswith(("playback/", "media/")) or path == "items/" + ITEM:
+            return media.respond(self, path, query, body, ITEM, DEVICE)
         if path == "me/shelf/" + ITEM:
             if self.command == "PUT":
                 state.saved = True
@@ -155,7 +159,7 @@ class Fixture(BaseHTTPRequestHandler):
             else:
                 assert query["sort"] == ["title"] and "cursor" not in query
                 title, uid, saved = "书库示例", ITEM, state.saved
-        book = {"item_id": uid, "title": title, "availability": "available",
+        book = {"cover": media.COVER_INFO, "item_id": uid, "title": title, "availability": "available",
                 "card": {"authors": ["林舟"], "narrators": ["闻溪"], "favorite": saved,
                          "has_audio": True, "completed": False, "progress_ms": None}}
         self.reply(200, {"items": [{"item": book} if path == "me/shelf" else book],
@@ -220,6 +224,8 @@ def smoke_library(library, origin):
             assert load(2, "森林", 1)[1:] == ("森林回声", 1, 0)
             assert not page(reader, 0, b"", 1)
             assert load(2, "森林")[1] == "森林来信"
+            if attempt == 0:
+                media.check(method, reader, ITEM.encode())
             assert logout(reader) and not active(reader)
             assert not page(reader, 2, b"", 0)
         finally:
@@ -257,6 +263,8 @@ def main(folder, program):
     server.logins = server.rotations = server.logouts = 0
     server.shelves = server.listening = server.deep = server.added = 0
     server.saved = server.failed = False
+    server.keys, server.images = set(), set()
+    server.details = server.ranges = server.starts = server.seeks = server.closes = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     env = dict(os.environ, AUDNEXT_SMOKE_PORT=str(server.server_port), SSL_CERT_FILE=str(folder / "ca.pem"),
@@ -276,6 +284,9 @@ def main(folder, program):
         assert not server.failed and server.logins == server.rotations == expected
         assert server.logouts == expected_logouts
         assert server.shelves and server.listening and server.deep and server.added
+        assert server.details and server.ranges and server.starts == server.closes == 1 and server.seeks
+        assert 480 in server.images
+        print("Album, artwork, PCM, seek and playback session cleanup passed")
         print("HTTPS login, rotation, favorites, listening, Unicode search, cursor paging and logout passed")
     finally:
         server.shutdown()

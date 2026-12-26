@@ -21,9 +21,10 @@ MainWindow::MainWindow() {
         std::unique_ptr<AudReader, decltype(&aud_reader_free)> reader{nullptr, aud_reader_free};
         while (!stop.stop_requested()) {
             std::unique_lock lock{mutex_};
-            if (!changed_.wait(lock, stop, [this] { return pending_.has_value(); })) break;
-            auto job = std::move(*pending_);
-            pending_.reset();
+            if (!changed_.wait(lock, stop, [this] { return pending_.has_value() || !coversPending_.empty(); })) break;
+            auto job = pending_ ? std::move(*pending_) : std::move(coversPending_.front());
+            if (pending_) pending_.reset();
+            else coversPending_.pop_front();
             if (job.editing && !job.demo &&
                 changed_.wait_for(lock, stop, std::chrono::milliseconds(300),
                                   [this] { return pending_.has_value(); })) continue;
@@ -45,6 +46,7 @@ MainWindow::MainWindow() {
         winrt::uninit_apartment();
     });
 
+    setupPlayback();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     PasswordInput().KeyDown([this](auto&&, auto&& args) {
         if (args.Key() == Windows::System::VirtualKey::Enter) {
@@ -95,6 +97,7 @@ void MainWindow::enqueue(Request job) {
     job.serial = ++serial_;
     {
         std::lock_guard lock{mutex_};
+        coversPending_.clear();
         pending_ = std::move(job);
     }
     changed_.notify_one();
@@ -124,6 +127,7 @@ void MainWindow::login() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
+    resetAlbum();
     switching_ = true;
     BrowserView().Visibility(Visibility::Collapsed);
     LoginView().Visibility(Visibility::Visible);
@@ -171,6 +175,8 @@ void MainWindow::openBrowser(bool demo) {
 
 void MainWindow::clearPage() {
     rows_.clear();
+    covers_.clear();
+    DetailButton().Visibility(Visibility::Collapsed);
     BookList().ItemsSource(nullptr);
     Previous().IsEnabled(false);
     Next().IsEnabled(false);
@@ -194,6 +200,8 @@ void MainWindow::request(uint32_t index, bool editing) {
 
 void MainWindow::selectionChanged() {
     auto i = BookList().SelectedIndex();
+    DetailButton().Visibility(!demo_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
+                              Visibility::Visible : Visibility::Collapsed);
     if (i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) {
         FavoriteButton().Visibility(Visibility::Collapsed);
         return;
@@ -240,6 +248,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (reader && !aud_reader_logout(reader)) fail();
         return result;
     }
+    if (job.action >= Action::Thumbnail) return media(reader, job);
     if (job.action == Action::Favorite && !aud_reader_favorite(reader, job.item.c_str(), job.save)) {
         fail();
         return result;
@@ -265,6 +274,13 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (job.action == Action::Thumbnail) {
+        if (result.signedOut) showLogin(winrt::to_hstring(result.error));
+        else if (job.index < covers_.size() && !result.png.empty())
+            showImage(covers_[job.index], result.png);
+        return;
+    }
+    polling_ = false;
     busy_ = false;
     if (job.action == Action::Favorite) {
         Sections().IsEnabled(true);
@@ -289,6 +305,34 @@ void MainWindow::display(Request const& job, Result const& result) {
         openBrowser(false);
         return;
     }
+    if (job.action == Action::Detail) {
+        BrowserView().IsHitTestVisible(true);
+        if (!result.error.empty()) {
+            Status().Text(winrt::to_hstring(result.error));
+            return;
+        }
+        displayAlbum(result);
+        return;
+    }
+    if (job.action == Action::Back) {
+        resetAlbum();
+        BrowserView().Visibility(Visibility::Visible);
+        if (siteSmoke_) logout();
+        else if (!result.error.empty()) Status().Text(winrt::to_hstring(result.error));
+        else request(index_);
+        return;
+    }
+    if (job.action == Action::Play || job.action == Action::Control || job.action == Action::Poll) {
+        if (!result.error.empty()) {
+            timer_.Stop();
+            renderStatus({});
+            PlayerStatus().Text(winrt::to_hstring(result.error));
+            return;
+        }
+        renderStatus(result.audio);
+        if (siteSmoke_) checkPlayer(result.audio);
+        return;
+    }
     ReloadButton().IsEnabled(true);
     if (!result.error.empty()) {
         Status().Text(winrt::to_hstring(result.error));
@@ -296,12 +340,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     rows_ = result.rows;
     index_ = job.index;
-    auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
-    for (auto const& row : rows_) {
-        items.Append(winrt::box_value(winrt::to_hstring(row.title + "\n" + row.subtitle)));
-    }
-    BookList().ItemsSource(items);
-    if (!rows_.empty()) BookList().ScrollIntoView(items.GetAt(0));
+    addRows();
     Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
     if (rows_.empty()) {
@@ -350,7 +389,8 @@ void MainWindow::checkOnline() {
         break;
     case 6:
         if (Previous().IsEnabled() || rows_[0].title != "森林来信") ExitProcess(46);
-        logout();
+        BookList().SelectedIndex(0);
+        openAlbum();
         break;
     default: ExitProcess(47);
     }

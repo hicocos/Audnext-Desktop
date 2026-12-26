@@ -1,4 +1,5 @@
 //! Reader endpoints. Keep server cursors opaque and scope them to one query.
+use super::media::Cover;
 use super::*;
 use reqwest::Method;
 
@@ -15,6 +16,7 @@ pub struct Book {
     pub subtitle: String,
     // The continue endpoint does not describe whether a book is a favorite.
     pub favorite: Option<bool>,
+    pub cover: Option<Cover>,
 }
 
 pub struct Books {
@@ -38,6 +40,7 @@ struct Item {
     item_id: Uuid,
     title: String,
     card: Card,
+    cover: Option<Cover>,
     duration_ms: Option<u64>,
     availability: String,
 }
@@ -66,6 +69,7 @@ struct Position {
 }
 #[derive(Deserialize)]
 struct Preview {
+    cover_url: Option<String>,
     duration_ms: Option<u64>,
 }
 
@@ -106,6 +110,7 @@ impl From<Item> for Book {
             title: item.title,
             subtitle: parts.join(" · "),
             favorite: Some(card.favorite),
+            cover: item.cover,
         }
     }
 }
@@ -123,9 +128,13 @@ impl From<Recent> for Book {
             title: item.title,
             subtitle: progress(
                 item.position.book_ms,
-                item.preview.and_then(|v| v.duration_ms),
+                item.preview.as_ref().and_then(|v| v.duration_ms),
             ),
             favorite: None,
+            cover: item
+                .preview
+                .and_then(|p| p.cover_url)
+                .and_then(|u| Cover::parse(&u)),
         }
     }
 }

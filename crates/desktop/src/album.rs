@@ -1,0 +1,177 @@
+//! Render plain text only. Keep the validated media timeline separate from UI rows.
+use crate::playback::{Timeline, Track};
+use audnext_site::{
+    Result,
+    media::{Album, Layout, Person},
+};
+use std::io::Cursor;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub(crate) struct Edition {
+    pub item: Uuid,
+    pub layout: Layout,
+}
+
+pub(crate) struct Detail {
+    pub title: String,
+    pub credits: String,
+    pub description: String,
+    pub tracks: Vec<(String, i64)>,
+    pub duration: i64,
+    pub unavailable: &'static str,
+}
+
+pub(crate) fn timeline(layout: &Layout) -> Result<Timeline> {
+    if layout.media_version_id.is_nil()
+        || layout.tracks.iter().any(|t| t.track_id.is_nil())
+        || layout.duration_ms > 9_007_199_254_740_991
+    {
+        return Err("音轨信息无效");
+    }
+    Timeline::new(
+        layout.media_version_id.as_u128(),
+        layout.duration_ms,
+        layout
+            .tracks
+            .iter()
+            .map(|t| Track {
+                id: t.track_id.as_u128(),
+                offset_ms: t.offset_ms,
+                duration_ms: t.duration_ms,
+            })
+            .collect(),
+    )
+    .ok_or("音轨时间轴不连续")
+}
+
+fn plain(input: &str) -> String {
+    let mut out = String::new();
+    let mut iter = input.chars().peekable();
+    while let Some(ch) = iter.next() {
+        if ch == '<'
+            && iter
+                .peek()
+                .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!'))
+        {
+            let tag: String = iter.by_ref().take_while(|c| *c != '>').collect();
+            let name = tag
+                .trim()
+                .split([' ', '/'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(name.as_str(), "br" | "p" | "li" | "div") && !out.ends_with('\n') {
+                out.push('\n');
+            }
+        } else if ch != '\0' {
+            out.push(ch);
+        }
+    }
+    html_escape::decode_html_entities(out.trim()).replace('\0', "")
+}
+
+pub(crate) fn detail(album: Album, allowed: bool) -> (Detail, Option<Edition>) {
+    fn names(people: &[Person]) -> String {
+        people
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join("、")
+    }
+    let credits = [
+        ("作者", album.authors),
+        ("演播", album.narrators),
+        ("系列", album.series),
+    ]
+    .into_iter()
+    .filter(|(_, people)| !people.is_empty())
+    .map(|(label, people)| format!("{label}  {}", names(&people)))
+    .collect::<Vec<_>>()
+    .join("\n");
+    let mut tracks = Vec::new();
+    let duration = album.duration_ms.unwrap_or_default();
+    let mut reason = if !allowed {
+        "站点未开放同源播放"
+    } else if !album.permissions.play {
+        "暂无播放权限"
+    } else if album.availability != "available" {
+        "音频暂不可用"
+    } else {
+        ""
+    };
+    let mut edition = None;
+    if let Some(layout) = album.timeline.filter(|layout| timeline(layout).is_ok()) {
+        for chapter in &layout.chapters {
+            if chapter.start_ms >= 0
+                && chapter.end_ms > chapter.start_ms
+                && chapter.end_ms <= duration
+                && tracks
+                    .last()
+                    .is_none_or(|(_, prev)| *prev < chapter.start_ms)
+            {
+                tracks.push((chapter.title.clone(), chapter.start_ms));
+            }
+        }
+        if tracks.is_empty() {
+            tracks = layout
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let label = t
+                        .label
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("第 {} 集", i + 1));
+                    (label, t.offset_ms)
+                })
+                .collect();
+        }
+        if reason.is_empty() {
+            edition = Some(Edition {
+                item: album.item_id,
+                layout,
+            });
+        }
+    } else if reason.is_empty() {
+        reason = "暂无有效音轨";
+    }
+    (
+        Detail {
+            title: album.title,
+            credits,
+            description: plain(album.description.as_deref().unwrap_or_default()),
+            tracks,
+            duration,
+            unavailable: reason,
+        },
+        edition,
+    )
+}
+
+// Re-encode an authenticated thumbnail with strict pixel and allocation limits.
+// This also makes WebP/JPEG consistent across both platform image APIs.
+pub(crate) fn png(bytes: Vec<u8>, size: u32) -> Result<Vec<u8>> {
+    const ERR: &str = "无法读取封面";
+    let mut input = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| ERR)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(2048);
+    limits.max_image_height = Some(2048);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    input.limits(limits);
+    let image = input.decode().map_err(|_| ERR)?;
+    let small = if image.width() > size || image.height() > size {
+        image.thumbnail(size, size)
+    } else {
+        image
+    };
+    let mut out = Cursor::new(Vec::new());
+    small
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|_| ERR)?;
+    Ok(out.into_inner())
+}

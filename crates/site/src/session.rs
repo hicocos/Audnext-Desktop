@@ -137,6 +137,9 @@ impl Site {
 }
 
 impl Session {
+    pub fn web_playback(&self) -> bool {
+        self.site.rules.web_playback
+    }
     pub fn device_id(&self) -> Uuid {
         self.tokens.device
     }
@@ -165,12 +168,12 @@ impl Session {
         Ok(())
     }
 
-    async fn request(
+    pub(super) async fn authorized(
         &mut self,
         method: Method,
         path: &str,
-        query: &[(&str, &str)],
         expected: StatusCode,
+        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     ) -> Result<Response> {
         if !self.live {
             return Err(NEED_LOGIN);
@@ -189,13 +192,10 @@ impl Session {
                     format!("{}/api/v1/{path}", self.site.origin),
                 )
                 .header(COOKIE, &self.tokens.access);
-            if !query.is_empty() {
-                req = req.query(query);
-            }
             if method != Method::GET {
                 req = req.header(ORIGIN, &self.site.origin);
             }
-            let response = req.send().await.map_err(|_| NETWORK)?;
+            let response = configure(req).send().await.map_err(|_| NETWORK)?;
             if response.status() == StatusCode::UNAUTHORIZED {
                 if rotated {
                     self.live = false;
@@ -215,8 +215,10 @@ impl Session {
         query: &[(&str, &str)],
     ) -> Result<T> {
         read(
-            self.request(Method::GET, path, query, StatusCode::OK)
-                .await?,
+            self.authorized(Method::GET, path, StatusCode::OK, |r| {
+                if query.is_empty() { r } else { r.query(query) }
+            })
+            .await?,
         )
         .await
     }
@@ -227,7 +229,7 @@ impl Session {
         path: &str,
         status: StatusCode,
     ) -> Result<Response> {
-        self.request(method, path, &[], status).await
+        self.authorized(method, path, status, |r| r).await
     }
 
     /// Consumes both cookies even when the site is unreachable.

@@ -42,6 +42,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     private let verifySite = CommandLine.arguments.contains("--site-smoke")
     private var checkStep = 0
 
+    private var panel: AlbumPanel?
+    private var thumbnails: [String: NSImage] = [:]
+    private var images: [String: Task<Void, Never>] = [:]
+    private lazy var details = NSButton(title: "专辑详情", target: self, action: #selector(openAlbum))
     private let loginView = NSView()
     private let browser = NSView()
     private let site = NSTextField()
@@ -118,7 +122,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         request?.cancel()
-        guard transitioning || (!browser.isHidden && !demo) else { return .terminateNow }
+        guard panel != nil || transitioning || (!browser.isHidden && !demo) else { return .terminateNow }
         Task {
             try? await shelf.logout()
             sender.reply(toApplicationShouldTerminate: true)
@@ -197,14 +201,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         table.style = .inset
-        table.rowHeight = 40
-        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.rowHeight = 56
+        table.target = self
+        table.doubleAction = #selector(openAlbum)
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.allowsColumnReordering = false
-        for (key, label, width) in [("title", "书名", 440), ("info", "作者与收听信息", 340)] {
+        for (key, label, width) in [("art", "封面", 58), ("title", "书名", 320), ("info", "作者与收听信息", 340)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key))
             column.title = label
             column.width = CGFloat(width)
-            column.minWidth = 150
+            column.minWidth = key == "art" ? 52 : 150
             table.addTableColumn(column)
         }
         table.delegate = self
@@ -213,7 +219,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [favorite, retry, back, forward])
+        let buttons = NSStackView(views: [details, favorite, retry, back, forward])
         let views: [NSView] = [heading, identity, sections, search, exitButton, scroll, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -250,6 +256,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
     }
 
     private func showLogin(_ message: String = "") {
+        cancelImages()
+        panel?.removeFromSuperview()
+        panel = nil
         busyLogin(false)
         browser.isHidden = true
         loginView.isHidden = false
@@ -305,6 +314,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         identity.stringValue = label
         exitButton.title = demo ? "返回登录" : "退出登录"
         exitButton.isEnabled = true
+        table.tableColumns.first?.isHidden = demo
         sections.isHidden = demo
         sections.selectedSegment = 0
         search.placeholderString = demo ? "搜索书名或作者" : "搜索全站书库"
@@ -355,7 +365,59 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
         load(0, editing: true)
     }
 
+    private func cancelImages() {
+        for job in images.values { job.cancel() }
+        images.removeAll()
+        thumbnails.removeAll()
+    }
+
+    @objc private func openAlbum() {
+        let row = table.selectedRow
+        guard !demo, !transitioning, panel == nil, books.indices.contains(row) else { return }
+        let id = books[row].id
+        transitioning = true
+        cancelImages()
+        status.stringValue = "正在读取专辑…"
+        for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
+            control.isEnabled = false
+        }
+        request = Task {
+            do {
+                let album = try await shelf.album(id)
+                try Task.checkCancellation()
+                guard let root = window.contentView else { return }
+                let view = AlbumPanel(shelf: shelf, album: album, verify: verifySite) { [weak self] error in
+                    self?.returnToShelf(error)
+                }
+                panel = view
+                browser.isHidden = true
+                view.frame = root.bounds
+                view.autoresizingMask = [.width, .height]
+                root.addSubview(view)
+                window.makeFirstResponder(view)
+                if verifySite { view.checkPlayer() }
+            } catch {
+                if !Task.isCancelled { returnToShelf(error) }
+            }
+        }
+    }
+
+    private func returnToShelf(_ error: Error?) {
+        panel?.removeFromSuperview()
+        panel = nil
+        browser.isHidden = false
+        transitioning = false
+        for control: NSControl in [search, sections, retry, favorite, details, back, forward, exitButton, table] {
+            control.isEnabled = true
+        }
+        if let error { handleError(error) }
+        else if verifySite { logout() }
+        else { load(pageIndex) }
+    }
+
     private func lockPage() {
+        cancelImages()
+        details.isHidden = true
         back.isEnabled = false
         forward.isEnabled = false
         retry.isEnabled = false
@@ -444,6 +506,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow
+        details.isHidden = demo || !books.indices.contains(row)
         guard books.indices.contains(row), let saved = books[row].favorite else {
             favorite.isHidden = true
             return
@@ -454,6 +517,29 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let key = tableColumn?.identifier, books.indices.contains(row) else { return nil }
+        if key.rawValue == "art" {
+            let id = books[row].id
+            let image = NSImageView()
+            image.imageScaling = .scaleProportionallyUpOrDown
+            image.image = thumbnails[id] ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+            if thumbnails[id] == nil && images[id] == nil && !demo && !transitioning {
+                images[id] = Task {
+                    do {
+                        let data = try await shelf.thumbnail(id)
+                        try Task.checkCancellation()
+                        guard let data, let cover = NSImage(data: data), books.indices.contains(row),
+                              books[row].id == id else { return }
+                        thumbnails[id] = cover
+                        if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSImageView {
+                            v.image = cover
+                        }
+                    } catch {
+                        if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }
+                    }
+                }
+            }
+            return image
+        }
         let field = tableView.makeView(withIdentifier: key, owner: self) as? NSTextField
             ?? NSTextField(labelWithString: "")
         let isTitle = key.rawValue == "title"
@@ -509,7 +595,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSSearchFieldDelegate,
             previous()
         case 6:
             guard !back.isEnabled, first.title == "森林来信" else { exit(EXIT_FAILURE) }
-            logout()
+            table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            openAlbum()
         default: exit(EXIT_FAILURE)
         }
     }
