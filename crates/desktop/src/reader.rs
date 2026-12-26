@@ -1,5 +1,6 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 mod browse;
+mod collections;
 mod inbox;
 mod library;
 mod panels;
@@ -178,6 +179,7 @@ pub(crate) struct Reader {
     pages: Pages,
     browse: browse::Browse,
     sequence: sequence::Sequence,
+    picker: Option<collections::Picker>,
     timer_defaults: (bool, u32),
     pub media_public: bool,
 }
@@ -202,6 +204,7 @@ impl Reader {
             pages: Pages::default(),
             browse: browse::Browse::default(),
             sequence: Default::default(),
+            picker: None,
             timer_defaults: (false, 0),
             media_public: false,
         })
@@ -494,33 +497,36 @@ impl Reader {
             .as_ref()
             .is_some_and(|(s, _)| *s == Section::Downloads)
         {
-            let catalog = &self.downloads.as_ref().ok_or(SIGN_IN)?.catalog;
-            let album = catalog.detail(id)?;
-            let cover = catalog.artwork(id)?;
-            let state = catalog.get(id)?.0.state;
-            let (mut detail, edition) = album::detail(album.clone(), true);
-            if state != downloads::READY {
-                detail.unavailable = if state == downloads::DENIED {
-                    "下载授权已失效"
-                } else if state == downloads::EXPIRED {
-                    "许可已过期，请联网更新"
-                } else {
-                    "请先完成下载或修复本机文件"
-                };
-            }
-            self.edition = edition;
-            if self.edition.is_some() && !self.offline {
-                self.refresh_skip(id)?;
-            }
-            self.selected = Some(Selected {
-                album,
-                cover: cover.clone(),
-                allowed: !self.offline,
-                local: true,
-            });
-            return Ok((detail, cover));
+            return self.local_album(id);
         }
         self.online_album(id)
+    }
+    fn local_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
+        let catalog = &self.downloads.as_ref().ok_or(SIGN_IN)?.catalog;
+        let album = catalog.detail(id)?;
+        let cover = catalog.artwork(id)?;
+        let state = catalog.get(id)?.0.state;
+        let (mut detail, edition) = album::detail(album.clone(), true);
+        if state != downloads::READY {
+            detail.unavailable = if state == downloads::DENIED {
+                "下载授权已失效"
+            } else if state == downloads::EXPIRED {
+                "许可已过期，请联网更新"
+            } else {
+                "请先完成下载或修复本机文件"
+            };
+        }
+        self.edition = edition;
+        if self.edition.is_some() && !self.offline {
+            self.refresh_skip(id)?;
+        }
+        self.selected = Some(Selected {
+            album,
+            cover: cover.clone(),
+            allowed: !self.offline,
+            local: true,
+        });
+        Ok((detail, cover))
     }
     fn online_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
@@ -900,6 +906,7 @@ impl Reader {
             self.session = None;
             self.browse = Default::default();
             self.sequence = Default::default();
+            self.picker = None;
             self.pages = Pages::default();
         }
     }
@@ -915,6 +922,7 @@ impl Reader {
         self.offline = false;
         self.browse = Default::default();
         self.sequence = Default::default();
+        self.picker = None;
         self.selected = None;
         self.sync.take();
         self.pages = Pages::default();

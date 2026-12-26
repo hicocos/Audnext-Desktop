@@ -41,7 +41,7 @@ fn point(layout: &Layout, at: i64) -> Result<Point> {
         track_ms: p.track_ms,
     })
 }
-fn track_label(t: &Track) -> String {
+pub(super) fn track_label(t: &Track) -> String {
     t.label
         .clone()
         .filter(|v| !v.trim().is_empty())
@@ -94,6 +94,7 @@ impl Reader {
                 self.reader_tools()
             }
             "tools" => self.reader_tools(),
+            op if op.starts_with("list") => self.collection_panel(op, key, value, arg),
             "album.tools" | "album.save" | "album.done" | "track.save" => {
                 self.album_tools(op, key, arg)
             }
@@ -163,6 +164,17 @@ impl Reader {
                 )
                 .arg(i64::from(!self.media_public)),
             ],
+            ..Entry::default()
+        });
+        p.rows.push(Entry {
+            title: "我的书单".into(),
+            info: if self.offline {
+                "查看已缓存书单中的本机下载"
+            } else {
+                "选择整本或单集，按书单顺序连续播放"
+            }
+            .into(),
+            actions: vec![Cmd::new("管理书单", "lists")],
             ..Entry::default()
         });
         if !self.offline {
@@ -351,7 +363,7 @@ impl Reader {
             }
             _ => {}
         }
-        let (favorite, done, tracks) = self.online(async |s| {
+        let (favorite, done, tracks, pick_tracks) = self.online(async |s| {
             let album = s.album(item).await?;
             if album.media_version_id != Some(version) || !album.permissions.play {
                 return Err(STALE);
@@ -362,7 +374,7 @@ impl Reader {
             } else {
                 None
             };
-            Ok((album.favorite, done, tracks))
+            Ok((album.favorite, done, tracks, s.rules().collection_tracks))
         })?;
         if let Some(t) = active_track {
             let mut row = Entry {
@@ -385,6 +397,11 @@ impl Reader {
                     .arg(i64::from(!saved)),
                 );
             }
+            if pick_tracks {
+                row.actions.push(
+                    Cmd::new("本集加入书单", "list.prepare").key(format!("{token}:{}", t.track_id)),
+                );
+            }
             let at = saved_at.unwrap_or_default();
             row.actions.push(
                 Cmd::new("添加书签", "marks.add")
@@ -401,6 +418,10 @@ impl Reader {
             Cmd::new("收听明细", "history"),
             Cmd::new("复制书籍链接", "share").key(&token).arg(-1),
         ];
+        actions.push(Cmd::new("整本加入书单", "list.prepare").key(&token));
+        if pick_tracks {
+            actions.push(Cmd::new("选集加入书单", "list.pick").key(&token));
+        }
         if let Some(saved) = favorite {
             actions.push(
                 Cmd::new(

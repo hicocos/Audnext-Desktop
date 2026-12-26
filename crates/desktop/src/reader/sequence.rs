@@ -75,7 +75,16 @@ impl Reader {
                 };
                 self.edition = None;
                 self.selected = None;
-                if let Err(e) = self.online_album(target.item) {
+                if self.offline {
+                    let ready = self.downloads.as_ref().is_some_and(|d| {
+                        d.catalog
+                            .get(target.item)
+                            .is_ok_and(|(s, _)| s.state == downloads::READY)
+                    });
+                    if !ready || self.local_album(target.item).is_err() {
+                        continue;
+                    }
+                } else if let Err(e) = self.online_album(target.item) {
                     if audnext_site::download::denied(e) && self.active() {
                         continue;
                     }
