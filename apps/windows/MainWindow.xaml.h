@@ -47,7 +47,7 @@ private:
     };
     struct PanelCommand {std::string label,action,key,confirm,prompt,value; int64_t arg{};};
     struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; std::vector<PanelCommand> actions; };
-    struct PanelData { std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
+    struct PanelData { std::vector<uint8_t> picture; std::string title, note, next; int flags{}; int64_t value{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
     struct Cue { std::string text; int64_t start{},end{}; uint32_t index{}; };
     struct Transcript {
         std::string token,name;
@@ -228,6 +228,8 @@ private:
     void highlightCue(int64_t at,bool detectTrack=true);
     void followCues();
     void pickCaptions();
+    std::wstring chooseLocalFile(bool photo);
+    winrt::fire_and_forget verifyPanel(PanelCommand command, std::string html);
     void seekCue();
     Cue const* selectedCue();
     std::shared_ptr<Transcript> captions_;

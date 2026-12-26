@@ -64,7 +64,7 @@ impl Reader {
             _ => Err(INVALID_PAGE),
         }
     }
-    fn profile(&mut self) -> Result<Panel> {
+    pub(super) fn profile(&mut self) -> Result<Panel> {
         let (a, site, origin) = self.online(async |s| {
             Ok((
                 s.account().await?,
@@ -74,6 +74,7 @@ impl Reader {
         })?;
         let mut p = Panel {
             title: "账号中心".into(),
+            flags: 21,
             note: format!("{site}  ·  {origin}"),
             actions: vec![
                 Cmd::new("刷新", "account"),
@@ -83,6 +84,7 @@ impl Reader {
             ],
             ..Default::default()
         };
+        p.actions.extend(self.avatar_commands(a.avatar_id)?);
         let role = if a.administrator {
             "站点管理员"
         } else {

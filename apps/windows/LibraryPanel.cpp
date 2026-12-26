@@ -45,7 +45,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
     LibraryRows().Children().Clear();
-    auto appendActions = [this](StackPanel const& target, auto const& commands) {
+    auto appendActions = [this](StackPanel const& target, auto const& commands, double available = 535.0) {
         StackPanel line{nullptr};
         double used = 0;
         for (auto const& cmd : commands) {
@@ -55,7 +55,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
                 if (auto self=weak.get()) self->performPanel(cmd);
             });
             auto w = 34.0 + 14.0 * winrt::to_hstring(cmd.label).size();
-            if (!line || used + w > 535.0) {
+            if (!line || used + w > available) {
                 line = StackPanel();
                 line.Orientation(Orientation::Horizontal);
                 line.Spacing(8);
@@ -66,7 +66,26 @@ void MainWindow::renderLibrary(PanelData const& data) {
             used += w;
         }
     };
-    appendActions(LibraryRows(), data.actions);
+    if (!data.picture.empty()) {
+        const auto side=data.flags==22 ? 186.0 : 78.0;
+        StackPanel profile,commands;
+        profile.Orientation(Orientation::Horizontal);
+        profile.Spacing(18);
+        Border frame;
+        frame.Width(side);
+        frame.Height(side);
+        auto rounding=data.flags==22 ? 12.0 : side/2;
+        frame.CornerRadius({rounding,rounding,rounding,rounding});
+        Image photo;
+        frame.Child(photo);
+        profile.Children().Append(frame);
+        commands.VerticalAlignment(VerticalAlignment::Center);
+        commands.Spacing(8);
+        appendActions(commands,data.actions,515.0-side);
+        profile.Children().Append(commands);
+        LibraryRows().Children().Append(profile);
+        showImage(photo,data.picture);
+    } else appendActions(LibraryRows(), data.actions);
     for (auto const& row : data.rows) {
         Border card;
         card.CornerRadius({10,10,10,10});
@@ -99,6 +118,20 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
     auto lifetime=get_strong();
     if (busy_) co_return;
     try {
+        if (command.action=="avatar.choose") {
+            auto path = chooseLocalFile(true);
+            if (path.empty() || LibraryOverlay().Visibility()!=Visibility::Visible || busy_) co_return;
+            Request job;
+            job.action=Action::Panel;
+            job.operation=command.action;
+            job.item=command.key;
+            job.path=std::move(path);
+            LibraryWait().IsActive(true);
+            LibraryRows().IsHitTestVisible(false);
+            busy_=true;
+            enqueue(std::move(job));
+            co_return;
+        }
         if (!command.confirm.empty() || !command.prompt.empty()) {
             ContentDialog dialog;
             dialog.XamlRoot(Root().XamlRoot());

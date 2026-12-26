@@ -243,3 +243,79 @@ impl Session {
         .await
     }
 }
+
+impl Session {
+    pub async fn widget(&self, scene: &str) -> Result<Value> {
+        self.site.verification(scene).await
+    }
+    pub async fn avatar(&mut self, id: Uuid) -> Result<Vec<u8>> {
+        let r = self
+            .change(Method::GET, &format!("me/avatar/{id}"), StatusCode::OK)
+            .await?;
+        if r.headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            != Some("image/jpeg")
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        bytes(r, 128 * 1024).await
+    }
+    pub async fn remove_avatar(&mut self) -> Result<()> {
+        self.change(Method::DELETE, "me/avatar", StatusCode::NO_CONTENT)
+            .await?;
+        Ok(())
+    }
+    pub async fn save_avatar(
+        &mut self,
+        jpeg: &[u8],
+        captcha: Option<&verification::Proof>,
+    ) -> Result<Uuid> {
+        #[derive(Serialize)]
+        struct Permit<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            geetest: Option<&'a verification::Proof>,
+        }
+        let body = Permit { geetest: captcha };
+        let reply: Value = read(
+            self.authorized(Method::POST, "me/avatar/authorize", StatusCode::OK, |r| {
+                r.json(&body)
+            })
+            .await?,
+        )
+        .await?;
+        let permit = match reply.get("upload_token") {
+            Some(Value::Null) => None,
+            Some(Value::String(token)) if valid_token(token) => {
+                let mut h = HeaderValue::from_str(token).map_err(|_| INVALID_RESPONSE)?;
+                h.set_sensitive(true);
+                Some(h)
+            }
+            _ => return Err("无法确认头像上传权限，请重新验证"),
+        };
+        if jpeg.is_empty() || jpeg.len() > 128 * 1024 {
+            return Err("头像文件大小不符合要求");
+        }
+        #[derive(Deserialize)]
+        struct Uploaded {
+            avatar_id: Uuid,
+        }
+        let result: Uploaded = read(
+            self.authorized(Method::PUT, "me/avatar", StatusCode::OK, |r| {
+                let r = r.header(reqwest::header::CONTENT_TYPE, "image/jpeg");
+                let r = if let Some(header) = &permit {
+                    r.header("X-Avatar-Upload", header.clone())
+                } else {
+                    r
+                };
+                r.body(jpeg.to_vec())
+            })
+            .await?,
+        )
+        .await?;
+        if result.avatar_id.is_nil() {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(result.avatar_id)
+    }
+}

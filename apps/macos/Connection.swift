@@ -45,6 +45,7 @@ struct PanelEntry: Decodable, Sendable {
     let flags: Int
 }
 struct PanelData: Decodable, Sendable {
+    var picture: Data? = nil
     let actions: [PanelCommand]
     let navigate: String
     let title, note, next: String

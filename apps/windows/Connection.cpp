@@ -1,4 +1,6 @@
 #include "pch.h"
+#include <filesystem>
+#include <fstream>
 #include "MainWindow.xaml.h"
 #include <winrt/Windows.Networking.h>
 #include <winrt/Windows.Networking.Connectivity.h>
@@ -97,7 +99,22 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
 
 MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& job) {
     Result result;
-    auto data = aud_reader_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at);
+    const char* data = nullptr;
+    if (job.operation=="avatar.choose") {
+        try {
+            std::ifstream file(std::filesystem::path(job.path),std::ios::binary|std::ios::ate);
+            const auto length=static_cast<int64_t>(file.tellg());
+            if (!file || length<=0 || length>16*1024*1024) {
+                result.error="请选用不超过 16 MB 的有效图片"; return result;
+            }
+            std::vector<uint8_t> bytes(static_cast<size_t>(length));
+            file.seekg(0);
+            if (!file.read(reinterpret_cast<char*>(bytes.data()),length)) {
+                result.error="无法读取所选图片"; return result;
+            }
+            data=aud_reader_avatar_preview(reader,job.item.c_str(),bytes.data(),static_cast<uint32_t>(bytes.size()));
+        } catch (std::exception const&) { result.error="无法打开图片"; return result; }
+    } else data = aud_reader_panel(reader, job.operation.c_str(), job.item.c_str(), job.query.c_str(), job.at);
     if (!data) {
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader) && !job.operation.starts_with("accounts");
@@ -123,6 +140,14 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
         p.next = winrt::to_string(root.GetNamedString(L"next"));
         p.value = static_cast<int64_t>(root.GetNamedNumber(L"value"));
         p.flags = static_cast<int>(root.GetNamedNumber(L"flags"));
+        if (p.flags==21 || p.flags==22) {
+            std::unique_ptr<AudImage,decltype(&aud_image_free)> image{aud_reader_avatar(reader),aud_image_free};
+            if (image) {
+                auto source=aud_image_bytes(image.get());
+                auto size=aud_image_size(image.get());
+                if (source && size) p.picture.assign(source,source+size);
+            }
+        }
         for (auto const& entry : root.GetNamedArray(L"rows")) {
             auto r = entry.GetObject();
             p.rows.push_back({winrt::to_string(r.GetNamedString(L"key")),
@@ -165,6 +190,10 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
+    } else if (p.navigate == "verify" && !p.actions.empty()) {
+        busy_=true;
+        LibraryNote().Text(L"等待人机验证…");
+        verifyPanel(p.actions.front(),p.next);
     } else if (p.navigate == "copy") {
         try {
             Windows::ApplicationModel::DataTransfer::DataPackage clipboard;

@@ -60,14 +60,33 @@ actor Shelf {
         return try loginResult(aud_reader_begin_login(reader, site, user, password, remember ? 1 : 0, recent ? 1 : 0, network))
     }
 
-    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0) throws -> PanelData {
+    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0, image: URL? = nil) throws -> PanelData {
         try Task.checkCancellation()
         guard ![action, key, value].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入含有无效字符")
         }
         if reader == nil && action == "accounts" { reader = aud_reader_new() }
-        guard let data = aud_reader_panel(reader, action, key, value, arg) else { throw failure() }
-        return try JSONDecoder().decode(PanelData.self, from: Data(String(cString: data).utf8))
+        let raw: UnsafePointer<CChar>?
+        if let image, action == "avatar.choose" {
+            guard image.isFileURL, let input = try? FileHandle(forReadingFrom: image) else {
+                throw ShelfError(message:"无法读取图片")
+            }
+            defer { try? input.close() }
+            let bytes = try input.read(upToCount: 16 * 1024 * 1024 + 1) ?? Data()
+            try Task.checkCancellation()
+            raw = bytes.withUnsafeBytes { buffer in
+                aud_reader_avatar_preview(reader, key, buffer.bindMemory(to: UInt8.self).baseAddress, UInt32(buffer.count))
+            }
+        } else {
+            raw = aud_reader_panel(reader, action, key, value, arg)
+        }
+        guard let data = raw else { throw failure() }
+        var panel = try JSONDecoder().decode(PanelData.self, from: Data(String(cString: data).utf8))
+        if (panel.flags == 21 || panel.flags == 22), let photo = aud_reader_avatar(reader) {
+            panel.picture = copyImage(photo)
+            aud_image_free(photo)
+        }
+        return panel
     }
 
     func restore() throws -> String {

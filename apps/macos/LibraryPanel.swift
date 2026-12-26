@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 @MainActor
 private final class CommandButton: NSButton {
@@ -113,14 +114,20 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { dismiss(); return false }
 
-    private func request(_ action: String, key: String, value: String, arg: Int64) {
+    private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         running = true
         note.textColor = .secondaryLabelColor
         note.stringValue = "正在读取…"
         task = Task { [weak self, shelf] in
             do {
-                let data = try await shelf.panel(action, key: key, value: value, arg: arg)
+                var data = try await shelf.panel(action, key: key, value: value, arg: arg, image: image)
+                try Task.checkCancellation()
+                if data.navigate == "verify", let retry = data.actions.first, let host = self?.sheet {
+                    let proof = try await Verification(step: 3, prompt: data.next).ask(host)
+                    try Task.checkCancellation()
+                    data = try await shelf.panel(retry.action, key: retry.key, value: proof, arg: retry.arg)
+                }
                 try Task.checkCancellation()
                 guard let self else { return }
                 running = false
@@ -144,6 +151,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
     @objc private func performCommand(_ button: CommandButton) {
         guard !running, button.window === sheet else { return }
         let c = button.command
+        if c.action == "avatar.choose" {
+            let picker = NSOpenPanel()
+            picker.canChooseDirectories = false
+            picker.allowsMultipleSelection = false
+            picker.allowedContentTypes = [.jpeg,.png,.webP]
+            picker.message = "选择头像图片，在本机裁剪后再确认上传"
+            picker.beginSheetModal(for: sheet) { [weak self] result in
+                guard let self, result == .OK, let file = picker.url, sheet.sheetParent != nil else { return }
+                request(c.action,key:c.key,value:"",arg:0,image:file)
+            }
+            return
+        }
         if !c.confirm.isEmpty && !confirmChoice(c.label, c.confirm, c.label, destructive: true) { return }
         var input = c.value
         var key = c.key
@@ -224,7 +243,26 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         note.stringValue = data.note
         note.textColor = .secondaryLabelColor
         clear()
-        actions(data.actions, in: list, width: 604)
+        if let bytes = data.picture, let image = NSImage(data: bytes) {
+            let photo = NSImageView(image:image)
+            let side: CGFloat = data.flags == 22 ? 202 : 78
+            photo.widthAnchor.constraint(equalToConstant: side).isActive = true
+            photo.heightAnchor.constraint(equalToConstant: side).isActive = true
+            photo.imageScaling = .scaleProportionallyUpOrDown
+            photo.wantsLayer = true
+            photo.layer?.cornerRadius = data.flags == 22 ? 12 : side/2
+            photo.layer?.masksToBounds = true
+            photo.setAccessibilityLabel(data.flags == 22 ? "裁剪预览" : "账号头像")
+            let commands = NSStackView()
+            commands.orientation = .vertical
+            commands.alignment = .leading
+            actions(data.actions, in: commands, width: 580-side)
+            let group = NSStackView(views:[photo,commands])
+            group.spacing = 16
+            list.addArrangedSubview(group)
+        } else {
+            actions(data.actions, in: list, width: 604)
+        }
         for item in data.rows {
             let box = NSStackView()
             box.wantsLayer = true

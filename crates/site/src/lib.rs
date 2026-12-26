@@ -200,6 +200,9 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         .and_then(|d| d.reason.as_deref());
     Err(match problem.as_ref().map(|p| p.code.as_str()) {
         Some("GEETEST_REQUIRED") if status == StatusCode::FORBIDDEN => verification::CAPTCHA,
+        Some("INVALID_AVATAR") => "头像图片未通过校验，请重新选择",
+        Some("AVATAR_CHANGED") => "头像已变化，请刷新后重试",
+        Some("BODY_TOO_LARGE") => "文件或输入内容过大",
         Some("GEETEST_FAILED") => "人机验证失败或已过期，请重新验证",
         Some("GEETEST_UNAVAILABLE" | "GEETEST_CONFIGURATION") => "站点人机验证暂不可用，请稍后再试",
         Some("TELEGRAM_BINDING_REQUIRED") if status == StatusCode::FORBIDDEN => {

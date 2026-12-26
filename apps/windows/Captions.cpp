@@ -88,27 +88,32 @@ MainWindow::Result MainWindow::executeCaption(AudReader* reader,Request& job) {
     return result;
 }
 
-void MainWindow::pickCaptions() {
-    if (!captions_ || busy_) return;
-    const auto token=captions_->token;
+std::wstring MainWindow::chooseLocalFile(bool photo) {
     HWND owner{};
     auto window=get_strong().as<::IWindowNative>();
-    if (FAILED(window->get_WindowHandle(&owner))) return;
+    if (FAILED(window->get_WindowHandle(&owner))) return {};
     std::vector<wchar_t> path(32768);
     OPENFILENAMEW picker{};
     picker.lStructSize=sizeof(picker);
     picker.hwndOwner=owner;
-    picker.lpstrTitle=L"选择不超过 4 MB 的字幕文件";
-    picker.lpstrFilter=L"字幕文件 (*.srt, *.vtt, *.lrc)\0*.srt;*.vtt;*.lrc\0";
+    picker.lpstrTitle=photo ? L"选择不超过 16 MB 的头像图片" : L"选择不超过 4 MB 的字幕文件";
+    picker.lpstrFilter=photo ? L"头像图片 (*.jpg, *.png, *.webp)\0*.jpg;*.jpeg;*.png;*.webp\0" : L"字幕文件 (*.srt, *.vtt, *.lrc)\0*.srt;*.vtt;*.lrc\0";
     picker.lpstrFile=path.data();
     picker.nMaxFile=static_cast<DWORD>(path.size());
     picker.Flags=OFN_DONTADDTORECENT|OFN_NOCHANGEDIR|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_EXPLORER;
-    if (!GetOpenFileNameW(&picker)) return;
+    return GetOpenFileNameW(&picker) ? std::wstring(path.data()) : std::wstring{};
+}
+
+void MainWindow::pickCaptions() {
+    if (!captions_ || busy_) return;
+    const auto token=captions_->token;
+    auto path=chooseLocalFile(false);
+    if (path.empty()) return;
     if (!captions_ || token!=captions_->token) {
         CaptionNote().Text(L"播放内容已变化，请重新选择");
         return;
     }
-    loadCaptions(1,0,path.data());
+    loadCaptions(1,0,std::move(path));
 }
 
 void MainWindow::setupCaptions() {

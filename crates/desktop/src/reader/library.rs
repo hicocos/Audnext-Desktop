@@ -169,6 +169,7 @@ impl Reader {
             "library" | "library.select" => self.scope_panel(op, key),
             "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
+            v if v.starts_with("avatar.") => self.avatar_panel(v, key, value, arg),
             "feedback" | "feedback.album" | "feedback.send" | "feedback.hide" => {
                 self.feedback_panel(op, key, value, arg)
             }

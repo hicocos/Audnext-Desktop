@@ -461,7 +461,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (job.item.find('\0')!=std::string::npos || job.query.find('\0')!=std::string::npos)
             result.error="输入包含无效字符";
         else result = executePanel(reader, job);
-        if (job.operation=="account.telegram.bind" || job.operation=="account.email.verify") {
+        if (job.operation=="account.telegram.bind" || job.operation=="account.email.verify" || job.operation.ends_with(".verified")) {
             SecureZeroMemory(job.item.data(),job.item.size());
             SecureZeroMemory(job.query.data(),job.query.size());
             job.item.clear();

@@ -70,6 +70,22 @@ IAsyncOperation<hstring> humanCheck(XamlRoot root, hstring markup) {
 }
 }
 
+winrt::fire_and_forget MainWindow::verifyPanel(PanelCommand command,std::string html) {
+    auto lifetime=get_strong();
+    try {
+        auto reply=co_await humanCheck(Root().XamlRoot(),winrt::to_hstring(html));
+        busy_=false;
+        if (LibraryOverlay().Visibility()!=Visibility::Visible || worker_.get_stop_token().stop_requested()) co_return;
+        if (!reply.empty() && reply.size()<=32768 && reply.c_str()[0]==L'{') {
+            requestPanel(command.action,command.key,winrt::to_string(reply),command.arg);
+        } else LibraryNote().Text(reply.empty() || reply==L"\"cancel\"" ?
+            L"已取消验证，可稍后重试" : L"未完成人机验证，请稍后重试");
+    } catch (...) {
+        busy_=false;
+        LibraryNote().Text(L"无法打开验证窗口，请检查 WebView2 运行时");
+    }
+}
+
 winrt::fire_and_forget MainWindow::verifyAccount(int32_t stage,std::string prompt) {
     auto lifetime=get_strong();
     Request job;

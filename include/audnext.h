@@ -96,6 +96,10 @@ int32_t aud_reader_favorite(AudReader *reader, const char *item_id, int32_t valu
 // Copy before freeing. Only a separately requested thumbnail needs aud_image_free.
 typedef struct AudAlbum AudAlbum;
 typedef struct AudImage AudImage;
+// User-selected image, at most 16 MiB. Returns a borrowed local preview panel.
+// A separate explicit save operation is required to transmit the cropped pixels.
+const char *aud_reader_avatar_preview(AudReader *reader, const char *key, const uint8_t *bytes, uint32_t length);
+AudImage *aud_reader_avatar(const AudReader *reader); // owned PNG/JPEG copy, release with aud_image_free
 AudAlbum *aud_reader_album(AudReader *reader, const char *item_id);
 // Browsing and search leave the current player running. Reopen the current
 // playback snapshot in the detail view without starting another session.
