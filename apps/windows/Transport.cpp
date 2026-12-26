@@ -143,17 +143,16 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
 }
 
 void MainWindow::setupTimeline(Slider const& slider, bool dock) {
-    using Input::PointerEventHandler;
-    slider.AddHandler(UIElement::PointerPressedEvent(),PointerEventHandler([this](auto&&,auto&&) {
-        seekPressed_ = true;
-    }),true);
-    auto release = PointerEventHandler([this](auto&&,auto&&) { seekPressed_ = false; });
-    slider.AddHandler(UIElement::PointerReleasedEvent(),release,true);
-    slider.AddHandler(UIElement::PointerCaptureLostEvent(),release,true);
-    slider.AddHandler(UIElement::PointerCanceledEvent(),PointerEventHandler([this,dock](auto&&,auto&&) {
+    // The native Slider owns pointer capture. Respect its pressed state
+    // without replacing its normal thumb tracking, keyboard, or touch input.
+    slider.PointerPressed([this](auto&&,auto&&) { seekPressed_ = true; });
+    auto released = [this](auto&&,auto&&) { seekPressed_ = false; };
+    slider.PointerReleased(released);
+    slider.PointerCaptureLost(released);
+    slider.PointerCanceled([this,dock](auto&&,auto&&) {
         seekPressed_ = false;
         if (scrubbingBar_ == dock) scrub_.Stop();
-    }),true);
+    });
     slider.PointerMoved([this,dock](auto&& object, auto&& args) {
         if (busy_ || moving_ || seekPressed_ || scrub_.IsRunning()) return;
         auto view = object.template as<Slider>();

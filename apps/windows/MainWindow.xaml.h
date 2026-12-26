@@ -265,6 +265,7 @@ private:
     void leaveAlbum();
     void audio(Action action, int32_t command = 0, int64_t at = 0);
     void jump(int64_t position);
+    void sizeAlbum(double width, double height);
     void displayAlbum(Result const& result);
     void renderStatus(AudStatus status);
     void checkPlayer(AudStatus status);
@@ -360,7 +361,16 @@ private:
     size_t chapterPage_{};
     bool arrangingChapters_{};
     bool followChapter_{true};
-    std::vector<Microsoft::UI::Xaml::Controls::TextBlock> chapterLabels_;
+    struct ChapterRow {
+        int32_t index;
+        Microsoft::UI::Xaml::Controls::Button number;
+        Microsoft::UI::Xaml::Controls::TextBlock title;
+        Microsoft::UI::Xaml::Controls::ProgressBar progress;
+        bool hover{};
+    };
+    std::vector<ChapterRow> chapterLabels_;
+    void chapterHover(size_t row, bool inside);
+    void invokeChapter(size_t row, int32_t index, bool tools);
     int32_t sounding_{-1};
     int32_t highlighted_{-1};
     bool moving_{};

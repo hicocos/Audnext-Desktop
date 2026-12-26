@@ -39,8 +39,8 @@ void MainWindow::fillRates(AudRate rate) {
 void MainWindow::showRates(AudRate selected, AudRate playing) {
     if (!sameRate(selected,selectionRate_)) {
         selectionRate_=selected;
-        auto scope=selected.independent ? L"本书  " : L"倍速  ";
-        PlaybackSpeed().Content(box_value(hstring(scope)+rateName(selected.percent ? selected.percent : 100)));
+        PlaybackSpeed().Content(box_value(rateName(selected.percent ? selected.percent : 100)));
+        ToolTipService::SetToolTip(PlaybackSpeed(),box_value(hstring(selected.independent ? L"本书独立倍速" : L"默认倍速")));
         PlaybackSpeed().IsEnabled(selected.token!=0);
     }
     if (!sameRate(playing,transportRate_)) {

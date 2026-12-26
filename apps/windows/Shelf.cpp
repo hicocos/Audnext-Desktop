@@ -26,11 +26,8 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
     if (CaptionSize().SelectedIndex()!=static_cast<int32_t>(data.caption))
         CaptionSize().SelectedIndex(static_cast<int32_t>(data.caption));
     if (!sizes) return;
-    const bool compact=AlbumView().ActualHeight() > 0 && AlbumView().ActualHeight() < 600;
     sizeHome();
-    AlbumTitle().FontSize((std::min)(readingSize(compact ? 20 : 28), compact ? 25.0 : 36.0));
-    Summary().FontSize(readingSize(14));
-    Credits().FontSize((std::min)(readingSize(14),18.0));
+    sizeAlbum(AlbumView().ActualWidth(),AlbumView().ActualHeight());
     if (!refresh) return;
     if (BrowserView().Visibility()==Visibility::Visible && !rows_.empty()) addRows(selectedBook());
     if (AlbumView().Visibility()==Visibility::Visible && !chapterMatches_.empty())

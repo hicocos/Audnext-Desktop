@@ -44,7 +44,7 @@ void MainWindow::showTimerOptions(AudTimerOptions options) {
 void MainWindow::showSleep(AudSleep s) {
     sleep_ = s;
     auto label = sleepLabel();
-    SleepButton().Content(winrt::box_value(label.empty() ? hstring(L"定时关闭") : label));
+    SleepLabel().Text(label.empty() ? hstring(L"定时关闭") : label);
     auto hint = hstring(L"按实际时间倒计时，暂停时也计时。");
     if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? L" · 到时播完本章" : L"");
     else if (s.mode == 2 && s.end_ms < 0) hint = label + L" · 按队列顺序播放后暂停";
@@ -52,6 +52,7 @@ void MainWindow::showSleep(AudSleep s) {
     else if (s.mode == 3) hint = L"定时结束，已暂停";
     if (repeat_.current) hint = hint + L"  设置按章定时将结束复听。";
     SleepHint().Text(hint);
+    desk::tip(SleepButton(),s.mode ? hint : hstring(L"定时关闭"));
     desk::tip(NowTimer(),s.mode ? hint : hstring(L"定时关闭"));
     NowTimer().Background(desk::color(0x20BA9A,s.mode==1 || s.mode==2 ? 42 : 0));
     auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
@@ -96,7 +97,8 @@ void MainWindow::showRule(AudSkip rule) {
         text = L"其他设备已修改，已载入站点设置。请核对后重新保存。";
     }
     if (rule.state == 3) { title += L" · 本机"; text = L"站点暂不支持同步，此设置仅在本机生效。"; }
-    SkipButton().Content(winrt::box_value(hstring(title)));
+    SkipLabel().Text(title);
+    desk::tip(SkipButton(),hstring(title));
     SkipHint().Text(text);
     IntroSeconds().Value(rule.intro);
     OutroSeconds().Value(rule.outro);
@@ -123,8 +125,7 @@ void MainWindow::updateHeart() {
     auto visible = activePlayer() && heart_.token;
     LikeTrack().Visibility(visible && follows_ ? Visibility::Visible : Visibility::Collapsed);
     NowLike().Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
-    auto glyph = heart_.state == 1 ? L"\uEB52" : L"\uEB51";
-    LikeIcon().Glyph(glyph);
+    LikeIcon().UriSource(desk::symbol(heart_.state == 1 ? L"heart-fill" : L"heart"));
     NowLikeIcon().UriSource(desk::symbol(heart_.state == 1 ? L"heart-fill" : L"heart"));
     auto label = box_value(hstring(heart_.state == 1 ? L"取消音频收藏" : L"收藏当前音频"));
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(LikeTrack(), label);

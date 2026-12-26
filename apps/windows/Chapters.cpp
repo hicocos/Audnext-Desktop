@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -115,6 +116,8 @@ void MainWindow::findChapters(bool reset) {
             groups.Append(box_value(hstring(title)));
         }
     }
+    NoChapter().Visibility(total == 0 ? Visibility::Visible : Visibility::Collapsed);
+    NoChapter().Text(query.empty() ? L"这本书没有分章，可直接播放" : L"没有匹配的章节，试试章名或序号");
     if (total == 0) ChapterHeading().Text(query.empty() ? L"暂无章节" : L"没有匹配章节");
     else ChapterHeading().Text((query.empty() ? L"目录  ·  " : L"匹配  ·  ") + std::to_wstring(total) + L" 章");
     auto select = followChapter_ ? highlighted_ : -1;
@@ -139,23 +142,73 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         auto const& chapter=album_.chapters[original];
         if (original==select) selected=static_cast<int>(i-start);
         Grid line;
-        ColumnDefinition nameColumn, timeColumn;
+        const size_t visible = i-start;
+        line.ColumnSpacing(10);
+        line.MinHeight(52);
+        ColumnDefinition number, nameColumn, timeColumn, options;
+        number.Width({44,GridUnitType::Pixel});
         timeColumn.Width({1,GridUnitType::Auto});
+        options.Width({36,GridUnitType::Pixel});
+        line.ColumnDefinitions().Append(number);
         line.ColumnDefinitions().Append(nameColumn);
         line.ColumnDefinitions().Append(timeColumn);
+        line.ColumnDefinitions().Append(options);
+        Button go, extra;
+        auto title = winrt::to_hstring(chapter.name);
+        go.Style(desk::style(L"IconAction"));
+        go.Width(42);
+        go.FontSize(13);
+        go.IsEnabled(playable());
+        go.IsTabStop(false);
+        desk::tip(go,L"从章首播放 · " + title);
+        extra.Style(desk::style(L"IconAction"));
+        extra.Content(desk::icon(L"more-horizontal",17));
+        extra.Visibility(playable() && !album_.key.empty() ? Visibility::Visible : Visibility::Collapsed);
+        desk::tip(extra,L"章节操作 · " + title);
+        auto invoke = [weak=get_weak(),visible,original,source=winrt::make_weak(go)](bool tools) {
+            if (auto self=weak.get(); self && visible<self->chapterLabels_.size() &&
+                self->chapterLabels_[visible].number==source.get()) self->invokeChapter(visible,original,tools);
+        };
+        go.Click([invoke](auto&&,auto&&) { invoke(false); });
+        extra.Click([invoke](auto&&,auto&&) { invoke(true); });
+        auto consume = [](auto&&,auto&& args){ args.Handled(true); };
+        go.DoubleTapped(consume);
+        extra.DoubleTapped(consume);
+        line.Background(desk::color(0,0));
+        line.PointerEntered([weak=get_weak(),visible](auto&&,auto&&){
+            if (auto self=weak.get()) self->chapterHover(visible,true);
+        });
+        line.PointerExited([weak=get_weak(),visible](auto&&,auto&&){
+            if (auto self=weak.get()) self->chapterHover(visible,false);
+        });
         TextBlock name,time;
-        auto prefix = sounding_ == original ? std::wstring(L"▶  ") : std::to_wstring(original+1)+L"   ";
         name.FontSize(readingSize(15));
-        name.Text(hstring(prefix)+winrt::to_hstring(chapter.name));
+        name.Text(title);
         name.TextTrimming(TextTrimming::CharacterEllipsis);
-        chapterLabels_.push_back(name);
-        time.Text(chapterTime(chapter.offset)+L"   ·   "+chapterTime(chapter.end-chapter.offset));
-        time.Opacity(0.72);
+        ProgressBar meter;
+        meter.Maximum(static_cast<double>((std::max)(int64_t{1},chapter.end-chapter.offset)));
+        meter.Height(3);
+        meter.Margin({0,4,0,0});
+        chapterLabels_.push_back({original,go,name,meter});
+        markChapter(original,sounding_==original);
+        StackPanel label;
+        label.VerticalAlignment(VerticalAlignment::Center);
+        label.Children().Append(name);
+        label.Children().Append(meter);
+        time.Text(chapterTime(chapter.end-chapter.offset));
         time.FontSize(readingSize(13));
+        time.Opacity(0.72);
+        time.VerticalAlignment(VerticalAlignment::Center);
         time.Margin({12,0,0,0});
-        Grid::SetColumn(time,1);
-        line.Children().Append(name);
+        ToolTipService::SetToolTip(time,box_value(hstring(L"起点 " + chapterTime(chapter.offset) +
+            L"  ·  时长 " + chapterTime(chapter.end-chapter.offset))));
+        Grid::SetColumn(label,1);
+        Grid::SetColumn(time,2);
+        Grid::SetColumn(extra,3);
+        line.Children().Append(go);
+        line.Children().Append(label);
         line.Children().Append(time);
+        line.Children().Append(extra);
         ListViewItem row;
         row.HorizontalContentAlignment(HorizontalAlignment::Stretch);
         row.Content(line);
@@ -191,12 +244,36 @@ void MainWindow::showChapter(int32_t original, bool force) {
     Chapters().ScrollIntoView(Chapters().Items().GetAt(selected));
 }
 
+void MainWindow::invokeChapter(size_t row, int32_t index, bool tools) {
+    if (busy_ || !playable() || AlbumView().Visibility()!=Visibility::Visible || row>=chapterLabels_.size() ||
+        chapterLabels_[row].index != index || index < 0 || static_cast<size_t>(index)>=album_.chapters.size()) return;
+    Chapters().SelectedIndex(static_cast<int32_t>(row));
+    if (tools) requestPanel("chapter.tools",album_.key,{},album_.chapters[index].offset);
+    else {
+        followChapter_=ChapterQuery().Text().empty();
+        audio(Action::Chapter,0,album_.chapters[index].offset);
+    }
+}
+
+void MainWindow::chapterHover(size_t index, bool inside) {
+    if (index>=chapterLabels_.size()) return;
+    auto& row=chapterLabels_[index];
+    row.hover=inside;
+    markChapter(row.index, row.index==sounding_);
+}
+
 void MainWindow::markChapter(int32_t original, bool playing) {
     if (original<0) return;
-    for (size_t i=0;i<chapterLabels_.size();++i) {
-        if (chapterMatches_[chapterPage_*chapterGroupSize+i]!=original) continue;
-        auto prefix=playing ? std::wstring(L"▶  ") : std::to_wstring(original+1)+L"   ";
-        chapterLabels_[i].Text(hstring(prefix)+winrt::to_hstring(album_.chapters[original].name));
+    for (auto const& row : chapterLabels_) {
+        if (row.index!=original) continue;
+        const auto hover=row.hover && playable();
+        if (playing || hover) {
+            auto glyph=desk::icon(hover ? L"play-fill" : L"audio-lines",17);
+            glyph.Foreground(desk::color(0x16AC92));
+            row.number.Content(glyph);
+        } else row.number.Content(box_value(hstring(std::to_wstring(original+1))));
+        row.title.FontWeight({static_cast<uint16_t>(playing ? 600 : 400)});
+        row.progress.Visibility(playing ? Visibility::Visible : Visibility::Collapsed);
         break;
     }
 }

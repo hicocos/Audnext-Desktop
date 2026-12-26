@@ -505,7 +505,10 @@ void MainWindow::displayDownload(Result const& result) {
     auto text = info.state == 0 ?
         hstring(info.allowed ? L"下载后可从离线书架收听" : L"此专辑暂不可下载") : winrt::to_hstring(result.downloadText);
     if (info.local) text = hstring(offline_ ? L"离线收听  ·  " : L"本机副本  ·  ") + text;
-    if (text != DownloadInfo().Text()) DownloadInfo().Text(text);
+    if (text != DownloadInfo().Text()) {
+        DownloadInfo().Text(text);
+        ToolTipService::SetToolTip(DownloadInfo(),box_value(text));
+    }
     TransferBar().Visibility((transferring || info.state == 3) && info.total > 0 ? Visibility::Visible : Visibility::Collapsed);
     TransferBar().Value(info.total > 0 ? static_cast<double>(info.bytes) / info.total : 0.0);
     DownloadButton().Visibility(info.allowed && (!info.local || info.state != 4 || result.canStream) ? Visibility::Visible : Visibility::Collapsed);
@@ -529,6 +532,7 @@ void MainWindow::displayDownload(Result const& result) {
 }
 
 void MainWindow::setupPlayback() {
+    CoverFrame().Tapped([this](auto&&,auto&&){ requestPanel("album.description"); });
     FullDescription().Click([this](auto&&,auto&&){ requestPanel("album.description"); });
     TimeMode().Click([this](auto&&,auto&&){
         timeMode_ = (timeMode_+1)%3;
@@ -567,7 +571,12 @@ void MainWindow::setupPlayback() {
         if (auto self = weak.get()) {
             // A pause while dragging is not a seek. A queue change must
             // not apply a stale thumb position to the following episode.
-            if (self->seekPressed_) { self->scrub_.Start(); return; }
+            auto captures=(self->scrubbingBar_ ? self->NowSeek() : self->SeekBar()).PointerCaptures();
+            if (::GetKeyState(VK_LBUTTON) < 0 || (self->seekPressed_ && captures && captures.Size() != 0)) {
+                self->scrub_.Start();
+                return;
+            }
+            self->seekPressed_ = false;
             if (self->scrubbingBar_) {
                 self->previewBar_ = false;
                 if (self->playing_.key == self->scrubKey_ && self->transportStart() == self->scrubFrom_ &&
@@ -637,6 +646,39 @@ void MainWindow::leaveAlbum() {
     request(index_,false,false,32,true);
 }
 
+void MainWindow::sizeAlbum(double width, double height) {
+    if (height < 1 || width < 1) return;
+    const bool tight = height < 600;
+    const bool narrow = width < 905;
+    const bool dense = height < 515;
+    const double side=(std::clamp)(width*0.323,200.0,368.0);
+    auto showLabels = narrow ? Visibility::Collapsed : Visibility::Visible;
+    AlbumTools().Spacing(narrow ? 3 : 6);
+    PlaybackButtons().Spacing(narrow ? 5 : 11);
+    AlbumAux().Spacing(narrow ? 1 : 4);
+    for (auto const& button : {StopAudio(),VolumeButton(),AddInstant(),RepeatButton(),MiniButton()})
+        button.Width(narrow ? 32 : 35);
+    for (auto const& label : {ReverseLabel(), LocateLabel(), JumpLabel(), ChapterActionsLabel(), SkipLabel()})
+        label.Visibility(showLabels);
+    SleepLabel().Visibility(width < 760 ? Visibility::Collapsed : Visibility::Visible);
+    AlbumBody().ColumnSpacing(narrow ? 18 : 26);
+    AlbumHeader().Width(side);
+    AlbumHeader().Padding(tight ? Thickness{10,12,10,10} : Thickness{18,21,18,16});
+    AlbumHeader().RowSpacing(tight ? 4 : 8);
+    const auto cover = (std::clamp)(height-(tight ? 330.0 : 402.0),84.0,(std::min)(310.0,side*0.85));
+    CoverFrame().Width(std::round(cover*0.8));
+    CoverFrame().MaxHeight(cover);
+    Summary().Visibility(tight ? Visibility::Collapsed : Visibility::Visible);
+    Credits().Visibility(dense ? Visibility::Collapsed : Visibility::Visible);
+    DownloadInfo().MaxLines(tight ? 1 : 2);
+    AlbumView().RowSpacing(tight ? 7 : 13);
+    const double pad=narrow ? 18 : 27;
+    AlbumView().Padding(Thickness{pad,tight ? 8.0 : 14.0,pad,tight ? 9.0 : 16.0});
+    AlbumTitle().FontSize((std::min)(readingSize(tight ? 20 : 23), 26.0));
+    Summary().FontSize((std::min)(readingSize(13),16.0));
+    Credits().FontSize((std::min)(readingSize(13),17.0));
+}
+
 void MainWindow::displayAlbum(Result const& result) {
     closeCaptions();
     album_ = result.album;
@@ -665,7 +707,12 @@ void MainWindow::displayAlbum(Result const& result) {
     SharedPoint().Visibility(album_.target == -1 ? Visibility::Collapsed : Visibility::Visible);
     SharedPoint().Content(winrt::box_value(album_.target < 0 ? hstring(L"分享位置已失效") :
         hstring(L"分享位置  ·  " + timestamp(album_.target))));
-    Credits().Text(winrt::to_hstring(album_.credits));
+    std::string credits=album_.credits;
+    for (auto at = credits.find('\n'); at != std::string::npos; at = credits.find('\n',at+1))
+        credits.replace(at,1,"  ·  ");
+    Credits().Text(winrt::to_hstring(credits));
+    ToolTipService::SetToolTip(Credits(),box_value(winrt::to_hstring(album_.credits)));
+    ToolTipService::SetToolTip(AlbumTitle(),box_value(AlbumTitle().Text()));
     Summary().Text(album_.summary.empty() ? hstring(L"暂无简介") : winrt::to_hstring(album_.summary));
     CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
     Artwork().Source(nullptr);
@@ -742,8 +789,14 @@ void MainWindow::renderStatus(AudStatus status) {
     if (!active && CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
     SeekBar().IsEnabled(allowed);
     auto start = download_.local ? L"本机播放" : download_.state == 4 ? L"在线播放" : L"播放";
-    ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
-        (active ? L"暂停" : status.state == 4 ? L"重新播放" : start))));
+    const bool paused = !active || status.state == 3;
+    const hstring playAction(status.state == 3 ? L"继续" :
+        (active ? L"暂停" : status.state == 4 ? L"重新播放" : start));
+    if (ToggleAudio().Tag() == nullptr || winrt::unbox_value<hstring>(ToggleAudio().Tag()) != playAction) {
+        ToggleAudio().Tag(box_value(playAction));
+        AlbumPlayGlyph().UriSource(desk::symbol(paused ? L"play-fill" : L"pause-fill"));
+        desk::tip(ToggleAudio(),playAction + L" (空格)");
+    }
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
     SleepButton().IsEnabled(active);
     RepeatButton().IsEnabled(active);
@@ -793,11 +846,19 @@ void MainWindow::renderStatus(AudStatus status) {
     ViewQueue().Visibility(active && queue_.total ? Visibility::Visible : Visibility::Collapsed);
     if (active && queue_.total)
         ViewQueue().Content(winrt::box_value(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total))));
-    auto sound = status.state == 2 ? row : -1;
+    auto sound = active ? row : -1;
     if (sound != sounding_) {
         markChapter(sounding_,false);
         markChapter(sound,true);
         sounding_ = sound;
+    }
+    if (sound >= 0) {
+        for (auto const& part : chapterLabels_) {
+            if (part.index == sound) {
+                part.progress.Value(static_cast<double>((std::max)(int64_t{0},status.position-chapter)));
+                break;
+            }
+        }
     }
     if (!active) {
         highlighted_=-1;

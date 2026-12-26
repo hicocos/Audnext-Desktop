@@ -29,7 +29,7 @@ final class SyncButton: DeskButton {
     }
 
     func useCompactIcon(_ compact: Bool) {
-        imagePosition = compact ? .imageOnly : .noImage
+        iconOnly = compact
         inset = compact ? 0 : 10
         kind = compact ? .plain : .soft
         invalidateIntrinsicContentSize()

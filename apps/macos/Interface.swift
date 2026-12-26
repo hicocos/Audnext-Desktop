@@ -76,6 +76,7 @@ class DeskButton: NSButton {
     var inset: CGFloat = 13 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var gap: CGFloat = 7 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var radius: CGFloat = 9 { didSet { needsDisplay = true } }
+    var iconOnly = false { didSet { if iconOnly != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
     var leading = false
     var hovering = false { didSet { needsDisplay = true } }
     private var tracking: NSTrackingArea?
@@ -114,7 +115,7 @@ class DeskButton: NSButton {
         needsDisplay = true
     }
     override var intrinsicContentSize: NSSize {
-        let label = imagePosition == .imageOnly ? "" : title
+        let label = iconOnly || imagePosition == .imageOnly ? "" : title
         let width = ceil((label as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 13)]).width)
         let symbol = glyph != nil || (image != nil && imagePosition != .noImage)
         return NSSize(width: label.isEmpty ? controlHeight : width + 2 * inset + (symbol ? iconSize + gap : 0) + 2,
@@ -154,7 +155,7 @@ class DeskButton: NSButton {
             ink.withAlphaComponent(0.7).setStroke()
             outline.stroke()
         }
-        let label = imagePosition == .imageOnly ? "" : title
+        let label = iconOnly || imagePosition == .imageOnly ? "" : title
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [

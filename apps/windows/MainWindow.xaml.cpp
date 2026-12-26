@@ -31,33 +31,7 @@ MainWindow::MainWindow() {
     auto height = (std::min)(area.Height, MulDiv(760, dpi, 96));
     window.MoveAndResize({area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height});
     AlbumView().SizeChanged([this](auto&&, auto&& args) {
-        auto h = args.NewSize().Height;
-        if (h < 1) return;
-        bool compact = h < 600;
-        const auto width = args.NewSize().Width;
-        const bool narrow = width<855;
-        MiniButton().Content(winrt::box_value(hstring(narrow ? L"迷你" : L"迷你播放器")));
-        BackToShelf().Content(winrt::box_value(hstring(narrow ? L"返回" : L"返回书架")));
-        AlbumTools().Spacing(narrow ? 5 : 10);
-        PlaybackButtons().Spacing(narrow ? 5 : 8);
-        PlayChapter().Content(winrt::box_value(hstring(narrow ? L"播放选章" : L"播放选中章节")));
-        ToggleAudio().MinWidth(narrow ? 66 : 86);
-        for (const auto& button : {PreviousChapter(), RewindAudio(), ToggleAudio(), ForwardAudio(),
-                                   NextChapter(), StopAudio(), VolumeButton(), AddInstant(), RepeatButton(),
-                                   ViewQueue(), PlayChapter(), ChapterActions()}) {
-            button.Padding(narrow ? Microsoft::UI::Xaml::Thickness{7,5,7,6} :
-                                    Microsoft::UI::Xaml::Thickness{11,5,11,6});
-        }
-        ChapterQuery().Width(narrow ? 146 : 220);
-        ChapterHeading().MaxWidth(narrow ? 118 : 198);
-        Credits().MaxLines(compact ? 2 : 3);
-        Summary().MaxLines(compact ? 1 : 4);
-        AlbumHeader().Height(compact ? 112 : 174);
-        CoverFrame().Width(compact ? 70 : 120);
-        AlbumView().RowSpacing(compact ? 6 : 10);
-        AlbumView().Padding(compact ? Microsoft::UI::Xaml::Thickness{20, 10, 20, 12} :
-                                      Microsoft::UI::Xaml::Thickness{28, 18, 28, 18});
-        AlbumTitle().FontSize((std::min)(readingSize(compact ? 20 : 28), compact ? 25.0 : 36.0));
+        sizeAlbum(args.NewSize().Width,args.NewSize().Height);
     });
     auto command = std::wstring_view(GetCommandLineW());
     smoke_ = command.ends_with(L" --smoke");
@@ -802,8 +776,10 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (jumpSeconds_ != result.jumpSeconds) {
             jumpSeconds_ = result.jumpSeconds;
             auto step = std::to_wstring(jumpSeconds_) + L" 秒";
-            RewindAudio().Content(winrt::box_value(hstring(L"快退 " + step)));
-            ForwardAudio().Content(winrt::box_value(hstring(L"快进 " + step)));
+            RewindAudioStep().Text(hstring(std::to_wstring(jumpSeconds_)));
+            ForwardAudioStep().Text(hstring(std::to_wstring(jumpSeconds_)));
+            desk::tip(RewindAudio(),hstring(L"快退 " + step));
+            desk::tip(ForwardAudio(),hstring(L"快进 " + step));
             NowRewindStep().Text(hstring(std::to_wstring(jumpSeconds_)));
             NowForwardStep().Text(hstring(std::to_wstring(jumpSeconds_)));
             desk::tip(NowRewind(),hstring(L"快退 " + step));

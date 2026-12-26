@@ -35,7 +35,7 @@ void MainWindow::showMixer(AudVolume v, AudRepeat r) {
     ToolTipService::SetToolTip(NowVolume(),hint);
     if (!volumeTask_.IsRunning()) VolumeValue().Text(info);
     VolumeMute().Content(box_value(hstring(mute ? L"取消静音" : L"静音")));
-    RepeatLabel().Text(r.current ? repeatLabel() : hstring(L"复听"));
+    ToolTipService::SetToolTip(RepeatButton(),box_value(r.current ? repeatLabel() : hstring(L"片段复听")));
     CancelRepeat().IsEnabled(r.current > 0);
     if (r.upper <= r.lower && RepeatOptions().IsOpen()) RepeatOptions().Hide();
 }

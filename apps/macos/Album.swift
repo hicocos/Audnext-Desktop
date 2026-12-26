@@ -7,11 +7,13 @@ func timestamp(_ ms: Int64) -> String {
 
 private final class AlbumBackdrop: NSView {
     var rgb: UInt32 = 0x228d93
+    override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        let shade = NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
-            green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
-        let card = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
-        NSGradient(colors: [shade.withAlphaComponent(0.21),shade.withAlphaComponent(0.04)])?.draw(in: card, angle: -24)
+        let shade = Palette.color(Int(rgb))
+        let card = NSBezierPath(roundedRect: bounds, xRadius: 19, yRadius: 19)
+        Palette.rail.setFill()
+        card.fill()
+        NSGradient(colors: [shade.withAlphaComponent(0.18),shade.withAlphaComponent(0.02)])?.draw(in: card, angle: 95)
     }
 }
 
@@ -29,13 +31,13 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let leave: (Error?) -> Void
     private let controller: PlaybackController
     private(set) var follows: Bool
-    private lazy var mini = NSButton(title: "迷你播放器", target: self, action: #selector(showMini))
-    private lazy var love = NSButton(title: "", target: self, action: #selector(likeCurrent))
-    private lazy var effects = NSButton(title: "音效", target: self, action: #selector(chooseSound))
-    private lazy var more = NSButton(title: "更多", target: self, action: #selector(moreTools))
-    private lazy var instant = NSButton(title: "在播放处加书签", target: self, action: #selector(markNow))
-    private lazy var marks = NSButton(title: "书签", target: self, action: #selector(bookmarks))
-    private lazy var queue = NSButton(title: "队列", target: self, action: #selector(openQueue))
+    private lazy var mini = DeskButton(title: "迷你播放器", target: self, action: #selector(showMini), kind: .plain, glyph: "picture-in-picture")
+    private lazy var love = DeskButton(title: "收藏当前音频", target: self, action: #selector(likeCurrent), kind: .plain, glyph: "heart")
+    private lazy var effects = DeskButton(title: "音效", target: self, action: #selector(chooseSound), kind: .plain, glyph: "sliders")
+    private lazy var more = DeskButton(title: "更多", target: self, action: #selector(moreTools), kind: .plain, glyph: "more-horizontal")
+    private lazy var instant = DeskButton(title: "在播放处加书签", target: self, action: #selector(markNow), kind: .plain, glyph: "bookmark")
+    private lazy var marks = DeskButton(title: "书签", target: self, action: #selector(bookmarks), kind: .plain, glyph: "notebook")
+    private lazy var queue = DeskButton(title: "队列", target: self, action: #selector(openQueue), kind: .plain, glyph: "playlist")
     private lazy var level = VolumeButton(controller)
     private lazy var segment = RepeatButton(controller)
     private lazy var timer = SleepButton(controller, iconOnly: false)
@@ -46,41 +48,46 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var testFrames: UInt64 = 0
     private var selected = -1
     private var closing = false
-    private var headerHeight: NSLayoutConstraint!
-    private var pictureWidth: NSLayoutConstraint!
-    private var pictureHeight: NSLayoutConstraint!
+    private let backdrop = AlbumBackdrop()
+    private let scroll = NSScrollView()
+    private let emptyDirectory = NSTextField(labelWithString: "")
+    private let divider = PaintedView(Palette.rule)
+    private let artwork = CoverArt()
+    private var previewPosition: Int64?
     private var narrowLayout: Bool?
-    private var shortLayout: Bool?
-
-    private let artwork = NSImageView()
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.paper.setFill()
+        bounds.fill()
+    }
     private let bookName = NSTextField(labelWithString: "")
     private let bookCredits = NSTextField(labelWithString: "")
     private let bookSummary = NSTextField(wrappingLabelWithString: "")
     private let chapters = NSTableView()
     private lazy var directory = ChapterBrowser(album.chapters)
-    private lazy var actionsButton = NSButton(title: "章节操作", target: self, action: #selector(chapterActions))
-    private lazy var elapsed = NSButton(title: "", target: self, action: #selector(cycleTime))
-    private lazy var fullInfo = NSButton(title: "完整简介", target: self, action: #selector(showInfo))
+    private lazy var actionsButton = DeskButton(title: "章节操作", target: self, action: #selector(chapterActions), kind: .plain, glyph: "more-horizontal")
+    private lazy var elapsed = DeskButton(title: "", target: self, action: #selector(cycleTime), kind: .caption)
+    private lazy var fullInfo = DeskButton(title: "完整简介", target: self, action: #selector(showInfo), kind: .link, glyph: "chevron-right")
     private let status = NSTextField(labelWithString: "")
     private let downloadInfo = NSTextField(labelWithString: "")
     private let progress = DownloadMeter(frame: .zero)
-    private lazy var shared = NSButton(title: "", target: self, action: #selector(openSharedTime))
-    private lazy var save = NSButton(title: "下载专辑", target: self, action: #selector(toggleDownload))
-    private lazy var remove = NSButton(title: "移除下载", target: self, action: #selector(confirmRemoval))
+    private lazy var shared = DeskButton(title: "", target: self, action: #selector(openSharedTime), kind: .link)
+    private lazy var save = DeskButton(title: "下载专辑", target: self, action: #selector(toggleDownload), kind: .soft, glyph: "download")
+    private lazy var remove = DeskButton(title: "移除下载", target: self, action: #selector(confirmRemoval), kind: .plain)
     private lazy var captions = CaptionView(controller, album: album)
-    private lazy var readButton = NSButton(title: "字幕", target: self, action: #selector(readAlong))
-    private let slider = NSSlider()
+    private lazy var readButton = DeskButton(title: "字幕跟读", target: self, action: #selector(readAlong), kind: .soft, glyph: "book-open")
+    private let slider = Timeline()
     private lazy var speed = RateButton(controller, transport: false)
     private lazy var syncButton = SyncButton(shelf, global: false)
-    private lazy var back = NSButton(title: "返回书架", target: self, action: #selector(closePanel))
-    private lazy var play = NSButton(title: "播放", target: self, action: #selector(toggle))
-    private lazy var previousChapter = NSButton(title: "上一章", target: self, action: #selector(toPrevious))
-    private lazy var nextChapter = NSButton(title: "下一章", target: self, action: #selector(toNext))
+    private lazy var back = DeskButton(title: "返回书架", target: self, action: #selector(closePanel), kind: .plain, glyph: "arrow-left")
+    private lazy var play = DeskButton(title: "播放", target: self, action: #selector(toggle), kind: .main, glyph: "play-fill")
+    private lazy var previousChapter = DeskButton(title: "上一章", target: self, action: #selector(toPrevious), kind: .round, glyph: "skip-back-fill")
+    private lazy var nextChapter = DeskButton(title: "下一章", target: self, action: #selector(toNext), kind: .round, glyph: "skip-forward-fill")
     private var playingRow = -1
-    private lazy var rewind = NSButton(title: "快退 15 秒", target: self, action: #selector(earlier))
-    private lazy var advance = NSButton(title: "快进 15 秒", target: self, action: #selector(later))
-    private lazy var pick = NSButton(title: "播放选中章节", target: self, action: #selector(chapter))
-    private lazy var stop = NSButton(title: "停止", target: self, action: #selector(stopPlaying))
+    private lazy var rewind = DeskButton(title: "快退", target: self, action: #selector(earlier), kind: .round)
+    private lazy var advance = DeskButton(title: "快进", target: self, action: #selector(later), kind: .round)
+    private lazy var pick = DeskButton(title: "播放选中", target: self, action: #selector(chapter), kind: .soft, glyph: "play-fill")
+    private lazy var stop = DeskButton(title: "停止", target: self, action: #selector(stopPlaying), kind: .round, glyph: "stop-fill")
 
     init(shelf: Shelf, album: Album, offline: Bool, controller: PlaybackController, verify: Bool, leave: @escaping (Error?) -> Void) {
         self.controller = controller
@@ -99,38 +106,114 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     override func layout() {
         super.layout()
-        guard headerHeight != nil, bounds.width > 0, bounds.height > 0 else { return }
-        let narrow = bounds.width < 925, short = bounds.height < 610
+        let w = bounds.width, h = bounds.height
+        guard w > 0, h > 0 else { return }
+        let narrow = w < 902
+        let short = h < 600
+        let pad: CGFloat = narrow ? 18 : 27
+        let top: CGFloat = short ? 50 : 63
+        let footer: CGFloat = short ? 94 : 109
+        let room = max(1, h - top - footer - 9)
+        let side = round(max(200, min(w * 0.323, 368)))
         if narrowLayout != narrow {
             narrowLayout = narrow
-            syncButton.useCompactIcon(narrow)
-            mini.imagePosition = narrow ? .imageOnly : .imageLeading
-            mini.setAccessibilityLabel("迷你播放器")
-            skip.imagePosition = narrow ? .imageOnly : .imageLeading
-            skip.setAccessibilityLabel("跳过片头片尾")
             directory.smallWidth(narrow)
-            pick.title = narrow ? "播放选中" : "播放选中章节"
-            actionsButton.title = narrow ? "章节" : "章节操作"
-            queue.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "播放队列")
-            queue.imagePosition = narrow ? .imageOnly : .noImage
-            queue.setAccessibilityLabel("播放队列")
+            for item in [skip, timer, actionsButton] {
+                item.iconOnly = narrow
+            }
         }
-        if shortLayout != short {
-            shortLayout = short
-            headerHeight.constant = short ? 112 : 174
-            pictureHeight.constant = short ? 88 : 150
-            pictureWidth.constant = short ? 70 : 120
-            bookCredits.maximumNumberOfLines = short ? 1 : 3
-            bookSummary.maximumNumberOfLines = short ? 1 : 4
-            bookName.font = .systemFont(ofSize: min(short ? 23 : 30,ReadingStyle.text(23)), weight: .bold)
+        let headerY = round(top/2) - 17
+        back.frame = NSRect(x: pad-9, y: headerY, width: 108, height: 34)
+        var right = w-pad
+        for b in [more, syncButton, effects, marks, love, skip, timer] as [DeskButton] where !b.isHidden {
+            let width: CGFloat = b === skip && !narrow ? min(206,b.intrinsicContentSize.width) :
+                               b === timer && !narrow ? min(139,b.intrinsicContentSize.width) : 34
+            right -= width
+            b.frame = NSRect(x: right, y: headerY, width: width, height: 34)
+            right -= narrow ? 3 : 6
         }
+        if !shared.isHidden {
+            shared.frame = NSRect(x: pad+111, y: headerY, width: max(0,min(197,right-pad-115)), height: 34)
+        }
+        backdrop.frame = NSRect(x: pad, y: top, width: side, height: room)
+        layoutBookInfo(side, room)
+        let start = backdrop.frame.maxX + pad
+        let space = w-start-pad
+        let heading = directory.heading
+        readButton.frame = NSRect(x: w-pad-110, y: top, width: 110, height: 33)
+        heading.frame = NSRect(x: start, y: top+3, width: max(90,space-140), height: 31)
+        let barY = top+43
+        directory.tools.frame = NSRect(x: start, y: barY, width: space, height: 34)
+        let bottom = top+room
+        let toolWidth: CGFloat = narrow ? 34 : 107
+        actionsButton.frame = NSRect(x: w-pad-toolWidth, y: bottom-34, width: toolWidth, height: 34)
+        pick.frame = NSRect(x: actionsButton.frame.minX-116, y: bottom-34, width: 111, height: 34)
+        queue.frame = NSRect(x: start, y: bottom-34, width: max(72,min(178,pick.frame.minX-start-6)), height: 34)
+        scroll.frame = NSRect(x: start, y: barY+43, width: space, height: max(25, bottom-41-barY-43))
+        divider.frame = NSRect(x: start, y: scroll.frame.minY-3, width: space, height: 1)
+        emptyDirectory.frame = NSRect(x: start, y: scroll.frame.midY-10, width: space, height: 24)
+        captions.frame = NSRect(x: pad, y: top, width: w-2*pad, height: room)
+        layoutPlayback(w, h, pad, footer)
+    }
+
+    private func layoutBookInfo(_ side: CGFloat, _ height: CGFloat) {
+        let tight = height < 371
+        let shallow = height < 307
+        let inset: CGFloat = side < 270 ? 12 : 18
+        let available = side-2*inset
+        let bookHeight = max(80, min(round(height - (tight ? 194 : 249)), 310, round(side*0.86)))
+        let bookWidth = round(bookHeight * 0.80)
+        let y: CGFloat = tight ? 13 : 21
+        artwork.frame = NSRect(x: round((side-bookWidth)/2), y: y, width: bookWidth, height: bookHeight)
+        let textY = artwork.frame.maxY + (tight ? 9 : 15)
+        bookName.frame = NSRect(x: inset, y: textY, width: available, height: 33)
+        bookCredits.frame = NSRect(x: inset, y: textY+34, width: available, height: 23)
+        let bottom = height - (tight ? 9 : 16)
+        let rowWidth: CGFloat = (save.isHidden ? 0 : 108) + (remove.isHidden ? 0 : 83)
+        let x = max(1, round((side-rowWidth)/2))
+        save.frame = NSRect(x: x, y: bottom-32, width: 107, height: 32)
+        remove.frame = NSRect(x: x+(save.isHidden ? 0 : 108), y: bottom-32, width: 83, height: 32)
+        let infoY = bottom - (rowWidth > 0 ? 32 : 0) - (tight ? 31 : 40)
+        downloadInfo.frame = NSRect(x: inset, y: infoY, width: available, height: tight ? 18 : 33)
+        downloadInfo.maximumNumberOfLines = tight ? 1 : 2
+        progress.frame = NSRect(x: inset+5, y: downloadInfo.frame.maxY + 2, width: available-10, height: 3)
+        fullInfo.frame = NSRect(x: round((side-110)/2), y: min(infoY-32,textY+(tight ? 54 : 82)), width: 110, height: 29)
+        bookSummary.frame = NSRect(x: inset, y: textY+60, width: available, height: 20)
+        bookSummary.isHidden = tight || fullInfo.frame.minY < bookSummary.frame.maxY
+        if shallow || fullInfo.frame.minY < bookCredits.frame.maxY {
+            fullInfo.frame = NSRect(x: side-101, y: 6, width: 95, height: 29)
+            if fullInfo.kind != .soft { fullInfo.kind = .soft }
+        } else if fullInfo.kind != .link { fullInfo.kind = .link }
+    }
+
+    private func layoutPlayback(_ w: CGFloat, _ h: CGFloat, _ pad: CGFloat, _ footer: CGFloat) {
+        let y = round(h - footer * 0.42)
+        let narrow = w < 902
+        let gap: CGFloat = narrow ? 40 : 49
+        let side: CGFloat = narrow ? 32 : 36
+        slider.frame = NSRect(x: pad-5, y: h-footer, width: w-2*pad+10, height: 23)
+        for (index, button) in [previousChapter,rewind,play,advance,nextChapter].enumerated() {
+            let width: CGFloat = button === play ? 48 : 36
+            button.frame = NSRect(x: round(w/2)+CGFloat(index-2)*gap-width/2, y: y-width/2, width: width, height: width)
+        }
+        let line = max(1, previousChapter.frame.minX - pad - 12)
+        status.frame = NSRect(x: pad, y: y-23, width: line, height: 21)
+        elapsed.frame = NSRect(x: pad+1, y: y, width: line, height: 23)
+        var right = w-pad
+        for button in [mini, stop, instant, segment, level] as [DeskButton] where !button.isHidden {
+            right -= side
+            button.frame = NSRect(x: right, y: y-side/2, width: side, height: side)
+            right -= narrow ? 1 : 4
+        }
+        speed.frame = NSRect(x: right-61, y: y-15, width: 58, height: 30)
     }
 
     func applyDisplay() {
-        bookName.font = .systemFont(ofSize: min(shortLayout == true ? 23 : 30,ReadingStyle.text(23)), weight: .bold)
+        bookName.font = .systemFont(ofSize: min(25,ReadingStyle.text(22)), weight: .bold)
+        needsLayout = true
         bookCredits.font = .systemFont(ofSize: min(17, ReadingStyle.text(13)))
         bookSummary.font = .systemFont(ofSize: ReadingStyle.text(13))
-        chapters.rowHeight = max(38, ReadingStyle.text(24) + 9)
+        chapters.rowHeight = max(53, ReadingStyle.text(32) + 15)
         chapters.reloadData()
     }
 
@@ -139,45 +222,39 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         title.stringValue = album.title
         title.lineBreakMode = .byTruncatingTail
         title.toolTip = album.title
+        title.textColor = Palette.ink
         let credits = bookCredits
-        credits.stringValue = album.credits
-        credits.maximumNumberOfLines = 3
-        credits.lineBreakMode = .byTruncatingTail
-        credits.textColor = .secondaryLabelColor
+        credits.stringValue = album.credits.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "  ·  ")
         credits.toolTip = album.credits
-        let backdrop = AlbumBackdrop()
         backdrop.rgb = album.tint
         let summary = bookSummary
         summary.stringValue = album.summary.isEmpty ? "暂无简介" : album.summary
-        summary.maximumNumberOfLines = 4
-        summary.lineBreakMode = .byTruncatingTail
         summary.isSelectable = true
-        summary.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        fullInfo.setContentHuggingPriority(.required, for: .horizontal)
-        fullInfo.isBordered = false
-        fullInfo.contentTintColor = .controlAccentColor
+        summary.toolTip = album.summary
+        for field in [title, credits, summary, downloadInfo] {
+            field.alignment = .center
+            field.maximumNumberOfLines = 1
+            field.lineBreakMode = .byTruncatingTail
+            if field !== title { field.textColor = Palette.secondary }
+        }
         fullInfo.toolTip = "查看完整书名、演职人员和简介"
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        fullInfo.iconSize = 13
+        fullInfo.inset = 6
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
-            ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: "暂无封面")
-        artwork.imageScaling = .scaleProportionallyUpOrDown
-        artwork.wantsLayer = true
-        artwork.layer?.cornerRadius = 8
-        artwork.layer?.masksToBounds = true
-        let scroll = NSScrollView()
+        artwork.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(showInfo)))
+        artwork.toolTip = fullInfo.toolTip
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.wantsLayer = true
-        scroll.layer?.cornerRadius = 12
-        scroll.layer?.masksToBounds = true
-        chapters.style = .inset
+        scroll.scrollerStyle = .overlay
+        scroll.drawsBackground = false
+        chapters.style = .plain
+        chapters.backgroundColor = Palette.paper
         chapters.headerView = nil
         applyDisplay()
         let heading = directory.heading
-        readButton.image = NSImage(systemSymbolName: "captions.bubble", accessibilityDescription: "字幕跟读")
-        readButton.imagePosition = .imageLeading
+        readButton.inset = 11
+        readButton.iconSize = 16
         readButton.toolTip = "导入本机字幕并跟随播放"
-        directory.tools.addArrangedSubview(readButton)
         captions.onExit = { [weak self] in self?.setCaptionMode(false) }
         directory.jump.target = self
         directory.jump.action = #selector(jumpTime)
@@ -191,6 +268,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 chapters.scrollRowToVisible(i)
             } else if !directory.visible.isEmpty { chapters.scrollRowToVisible(0) }
             refreshSelection()
+            updateEmptyDirectory()
         }
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("chapter"))
         column.title = "目录 · 共 \(album.chapters.count) 章"
@@ -204,34 +282,33 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         chapters.doubleAction = #selector(chapter)
         scroll.documentView = chapters
         chapters.reloadData()
-        slider.minValue = 0
-        slider.maxValue = Double(max(1, album.duration))
-        slider.isContinuous = false
-        slider.target = self
-        slider.action = #selector(seek)
         slider.setAccessibilityLabel("整书播放位置")
-        elapsed.isBordered = false
+        slider.preview = { [weak self] value in
+            guard let self else { return }
+            previewPosition = value
+            renderTime(chapter: selected)
+        }
+        slider.onSeek = { [weak self] value in self?.go(value) }
+        elapsed.leading = true
         elapsed.toolTip = "切换全书进度、本章进度和剩余时间。按当前倍速估算，未扣除跳过或静音。"
         elapsed.setAccessibilityLabel("切换播放时间显示")
         elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         status.lineBreakMode = .byTruncatingTail
         status.textColor = .secondaryLabelColor
-        play.controlSize = .large
-        play.bezelColor = .controlAccentColor
         play.keyEquivalent = " "
-        back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
-        back.imagePosition = .imageLeading
-        mini.image = NSImage(systemSymbolName: "pip.enter", accessibilityDescription: nil)
-        mini.imagePosition = .imageLeading
-        mini.toolTip = "切换至浮动播放器，收听不会中断"
-        for (button, symbol) in [(previousChapter, "backward.end.fill"), (nextChapter, "forward.end.fill"), (rewind, "gobackward.15"), (advance, "goforward.15"), (stop, "stop.fill")] {
+        play.iconSize = 21
+        back.inset = 9
+        for button in [mini, love, instant, marks, effects, more, previousChapter, nextChapter, rewind, advance, stop, play] {
             button.setAccessibilityLabel(button.title)
             button.toolTip = button.title
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.title)
-            button.imagePosition = .imageOnly
-            button.controlSize = .large
+            button.iconOnly = true
+            button.inset = 0
         }
-        speed.widthAnchor.constraint(equalToConstant: 78).isActive = true
+        stop.iconSize = 15
+        for button in [rewind,advance,previousChapter,nextChapter] { button.iconSize = 20 }
+        instant.toolTip = "在播放处加书签 (⌘⌥B)"
+        mini.toolTip = "切换至浮动播放器，收听不会中断"
+        syncButton.useCompactIcon(true)
         speed.changed = { [weak self] in guard let self else { return }; renderTime(chapter: selected) }
         speed.isEnabled = false
         syncButton.isHidden = offline
@@ -254,109 +331,44 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 } catch { exit(EXIT_FAILURE) }
             }
         }
-        instant.image = NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: "在播放处加书签")
-        instant.imagePosition = .imageOnly
-        instant.toolTip = "在播放处加书签 (⌘⌥B)"
-        instant.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, instant, segment, queue])
-        controls.spacing = 5
-        play.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
-        level.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        downloadInfo.textColor = .secondaryLabelColor
-        downloadInfo.lineBreakMode = .byTruncatingTail
-        downloadInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        downloadInfo.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        downloadInfo.font = .systemFont(ofSize: 11.5)
         progress.setAccessibilityElement(true)
         progress.setAccessibilityRole(.progressIndicator)
         progress.setAccessibilityLabel("专辑下载进度")
-        let actions = NSStackView(views: [shared, save, remove])
         shared.isHidden = album.sharedTarget == -1
         shared.title = album.sharedTarget < 0 ? "分享位置已失效" : "分享位置  ·  \(preciseTime(album.sharedTarget))"
         shared.toolTip = "跳到分享位置"
         shared.isEnabled = canPlay && album.sharedTarget >= 0
-        actions.setHuggingPriority(.required, for: .horizontal)
-        save.imagePosition = .imageLeading
+        save.inset = 9
+        remove.inset = 6
         more.toolTip = "收藏音频、分享与本书收听明细"
         marks.isHidden = album.key.isEmpty
-        for (button, symbol) in [(effects, "slider.horizontal.3"), (marks, "bookmark"), (more, "ellipsis.circle")] {
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.title)
-            button.toolTip = button.title
-            button.imagePosition = .imageOnly
+        actionsButton.toolTip = "循环本章、在章首加书签或分享章节"
+        for button in [pick, actionsButton, queue] {
+            button.inset = 10
+            button.iconSize = 15
         }
-        let tools = NSStackView(views: [back, mini, timer, skip, love, marks, effects, more])
-        tools.spacing = 6
-        let choice = NSStackView(views: [pick,actionsButton])
-        let views: [NSView] = [backdrop, tools, syncButton, artwork, title, fullInfo, credits, summary, downloadInfo, progress, actions,
-                               heading, directory.tools, scroll, slider, elapsed, controls, status, choice, captions]
-        for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-        headerHeight = backdrop.heightAnchor.constraint(equalToConstant:174)
-        pictureHeight = artwork.heightAnchor.constraint(equalToConstant:150)
-        pictureWidth = artwork.widthAnchor.constraint(equalToConstant:120)
-        NSLayoutConstraint.activate([
-            syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
-            syncButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
-            tools.topAnchor.constraint(equalTo: topAnchor, constant: 14),
-            tools.trailingAnchor.constraint(lessThanOrEqualTo: syncButton.leadingAnchor,constant: -8),
-            tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
-            backdrop.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            backdrop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
-            backdrop.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
-            headerHeight,
-            artwork.topAnchor.constraint(equalTo: backdrop.topAnchor, constant: 12),
-            artwork.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor, constant: 17),
-            pictureWidth, pictureHeight,
-            title.leadingAnchor.constraint(equalTo: artwork.trailingAnchor, constant: 20),
-            fullInfo.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-            fullInfo.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor, constant: -17),
-            title.trailingAnchor.constraint(equalTo: fullInfo.leadingAnchor, constant: -12),
-            title.topAnchor.constraint(equalTo: artwork.topAnchor),
-            credits.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 6),
-            credits.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            credits.trailingAnchor.constraint(equalTo: fullInfo.trailingAnchor),
-            summary.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            summary.trailingAnchor.constraint(equalTo: fullInfo.trailingAnchor),
-            summary.topAnchor.constraint(equalTo: credits.bottomAnchor, constant: 8),
-            summary.bottomAnchor.constraint(lessThanOrEqualTo: artwork.bottomAnchor),
-            downloadInfo.topAnchor.constraint(equalTo: backdrop.bottomAnchor, constant: 16),
-            downloadInfo.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            downloadInfo.trailingAnchor.constraint(equalTo: actions.leadingAnchor, constant: -12),
-            actions.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            actions.centerYAnchor.constraint(equalTo: downloadInfo.centerYAnchor),
-            progress.leadingAnchor.constraint(equalTo: downloadInfo.leadingAnchor),
-            progress.trailingAnchor.constraint(equalTo: downloadInfo.trailingAnchor),
-            progress.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 5),
-            progress.heightAnchor.constraint(equalToConstant: 5),
-            heading.topAnchor.constraint(equalTo: downloadInfo.bottomAnchor, constant: 18),
-            heading.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            directory.tools.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
-            directory.tools.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            heading.trailingAnchor.constraint(lessThanOrEqualTo: directory.tools.leadingAnchor, constant: -12),
-            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
-            scroll.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -14),
-            captions.topAnchor.constraint(equalTo: backdrop.topAnchor),
-            captions.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
-            captions.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
-            captions.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
-            status.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            status.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -6),
-            status.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            slider.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            slider.trailingAnchor.constraint(equalTo: elapsed.leadingAnchor, constant: -14),
-            slider.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -8),
-            elapsed.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
-            elapsed.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            controls.leadingAnchor.constraint(equalTo: back.leadingAnchor),
-            controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
-            controls.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor,constant: -6),
-            choice.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
-            choice.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
-        ])
+        for v: NSView in [artwork, title, fullInfo, credits, summary, downloadInfo, progress, save, remove] {
+            backdrop.addSubview(v)
+        }
+        emptyDirectory.alignment = .center
+        emptyDirectory.textColor = Palette.secondary
+        updateEmptyDirectory()
+        for v: NSView in [back, shared, more, effects, marks, love, skip, timer, syncButton, backdrop,
+                          heading, directory.tools, readButton, divider, scroll, emptyDirectory,
+                          queue, pick, actionsButton, captions, slider, status, elapsed,
+                          previousChapter, rewind, play, advance, nextChapter, speed, level, segment, instant, stop, mini] {
+            addSubview(v)
+        }
         renderDownload(download)
         if download.busy { changeDownload(0) }
         if follows { update(controller.status.state, controller.status.position) }
         else { update(0, 0) }
+    }
+
+    private func updateEmptyDirectory() {
+        emptyDirectory.isHidden = !directory.visible.isEmpty || !captions.isHidden
+        emptyDirectory.stringValue = directory.search.stringValue.isEmpty ? "这本书没有分章，可直接播放" : "没有匹配的章节，试试章名或序号"
     }
 
     private var canPlay: Bool {
@@ -371,7 +383,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let prefix = value.local ? (offline ? "离线收听  ·  " : "本机副本  ·  ") : ""
         downloadInfo.stringValue = prefix + (hasFile ? value.text : label)
         downloadInfo.toolTip = downloadInfo.stringValue
-        downloadInfo.textColor = value.state == 4 ? .labelColor : (value.state > 4 ? .systemOrange : .secondaryLabelColor)
+        downloadInfo.textColor = value.state == 4 ? Palette.accent : (value.state > 4 ? .systemOrange : Palette.secondary)
         progress.isHidden = !(value.busy || value.state == 3) || value.total == 0
         progress.fraction = CGFloat(value.bytes) / CGFloat(max(1, value.total))
         remove.isHidden = !hasFile || value.busy
@@ -386,8 +398,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case 6, 7: save.title = "更新许可"
         default: save.title = "下载专辑"
         }
-        save.image = NSImage(systemSymbolName: value.busy ? "pause.circle" : (value.state == 4 ? "play.circle" : "arrow.down.circle"),
-                             accessibilityDescription: nil)
+        save.glyph = value.busy ? "pause-fill" : (value.state == 4 ? "play-fill" : "download")
+        needsLayout = true
         if value.state != previous.state || value.local != previous.local { update(state, current) }
     }
 
@@ -457,16 +469,20 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         guard directory.visible.indices.contains(row) else { return nil }
         let index = directory.visible[row]
         let chapter = album.chapters[index]
-        let key = NSUserInterfaceItemIdentifier("chapter")
-        let cell = tableView.makeView(withIdentifier: key, owner: self) as? ChapterCell ?? ChapterCell(key: key)
-        cell.name.font = .systemFont(ofSize: ReadingStyle.text(14))
-        cell.time.font = .monospacedDigitSystemFont(ofSize: ReadingStyle.text(12), weight: .regular)
-        cell.name.stringValue = (index == playingRow ? "▶  " : "\(index + 1)   ") + chapter.name
-        cell.name.textColor = index == playingRow ? .controlAccentColor : .labelColor
-        cell.name.toolTip = chapter.name
-        cell.time.stringValue = timestamp(chapter.offset) + "   ·   " + timestamp(chapter.end-chapter.offset)
-        cell.time.toolTip = "章节起点  ·  时长"
+        let cell = tableView.makeView(withIdentifier: ChapterRowCell.key, owner: self) as? ChapterRowCell
+            ?? ChapterRowCell(frame: .zero)
+        cell.show(chapter, index: index, playing: index == playingRow, position: current,
+                  enabled: canPlay, hasTools: canPlay && !album.key.isEmpty)
+        cell.selectChapter = { [weak self] tools in
+            guard let self, !self.closing, self.canPlay, self.directory.visible.indices.contains(row),
+                  self.directory.visible[row] == index else { return }
+            chapters.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            if tools { chapterActions() } else { self.chapter() }
+        }
         return cell
+    }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        ListeningRow()
     }
 
     private func update(_ newState: Int32, _ position: Int64) {
@@ -476,7 +492,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let allowed = canPlay
         remove.isEnabled = !changingDownload && !active
         if download.state == 4 { save.isEnabled = !changingDownload && !active }
-        slider.doubleValue = Double(position)
+        slider.update(value: position, duration: album.duration, key: album.key)
         slider.isEnabled = allowed
         rewind.isEnabled = active
         advance.isEnabled = active
@@ -488,9 +504,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if !active && !captions.isHidden { clearCaptions() }
         let start = download.local ? "本机播放" : (download.state == 4 ? "在线播放" : "播放")
         play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : start))
-        play.image = NSImage(systemSymbolName: active && state != 3 ? "pause.fill" : "play.fill",
-                             accessibilityDescription: nil)
-        play.imagePosition = .imageLeading
+        play.glyph = active && state != 3 ? "pause-fill" : "play-fill"
+        play.setAccessibilityLabel(play.title)
+        play.toolTip = play.title + " (空格)"
+        let oldHidden = [mini.isHidden,love.isHidden,queue.isHidden]
         mini.isHidden = !active
         controller.renderSkips(rewind,advance)
         controller.renderHeart(love)
@@ -506,15 +523,20 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if active && !captions.isHidden { captions.update(anchor,detectTrack:true) }
         let row = album.chapters.lastIndex(where: { $0.offset <= anchor }) ?? -1
         renderTime(chapter: row)
-        let sound = state == 2 ? row : -1
+        let sound = active ? row : -1
         if sound != playingRow {
             let rows = [playingRow, sound].compactMap { directory.visible.firstIndex(of: $0) }
             playingRow = sound
             chapters.reloadData(forRowIndexes: IndexSet(rows), columnIndexes: IndexSet(integer: 0))
         }
+        if sound >= 0, let i = directory.visible.firstIndex(of: sound),
+           let cell = chapters.view(atColumn: 0, row: i, makeIfNecessary: false) as? ChapterRowCell {
+            cell.update(current, in: album.chapters[sound])
+        }
         previousChapter.isEnabled = active
         let order = controller.queue
-        queue.isHidden = !active || order.total == 0
+        queue.isHidden = !active || order.total == 0 || !captions.isHidden
+        if oldHidden != [mini.isHidden,love.isHidden,queue.isHidden] { needsLayout = true }
         if !queue.isHidden { queue.title = "队列 \(order.number)/\(order.total)" }
         let tracks = active && order.track != 0
         previousChapter.toolTip = tracks ? "队列上一项" : "上一章"
@@ -553,7 +575,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             status.stringValue = "设备已断开，播放已暂停。点击音量按钮重新选择输出。"
         }
         status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
-        status.textColor = active ? .labelColor : .secondaryLabelColor
+        status.textColor = active ? Palette.ink : Palette.secondary
         status.toolTip = status.stringValue + (active ? String(format: "  ·  已解码约 %.1f 秒的音频", Double(controller.delivery.buffered_ms) / 1000) : "")
     }
 
@@ -563,6 +585,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         directory.tools.isHidden = visible
         chapters.enclosingScrollView?.isHidden = visible
         directory.heading.isHidden = visible
+        readButton.isHidden = visible
+        backdrop.isHidden = visible
+        divider.isHidden = visible
+        queue.isHidden = visible || !(1...3).contains(state) || controller.queue.total == 0
+        emptyDirectory.isHidden = visible || !directory.visible.isEmpty
+        needsLayout = true
     }
     @objc private func readAlong() {
         guard follows, controller.active else { return }
@@ -600,6 +628,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func renderTime(chapter row: Int) {
+        if let previewPosition {
+            let index = album.chapters.lastIndex(where: { $0.offset <= previewPosition })
+            elapsed.title = (index.map { "第 \($0+1) 章  ·  " } ?? "") + "定位到 " + timestamp(previewPosition)
+            return
+        }
         let chapter = album.chapters.indices.contains(row) ? album.chapters[row] : nil
         let end = chapter?.end ?? album.duration
         if controller.timeMode == 2 {
@@ -618,6 +651,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             elapsed.title = (local ? "本章  " : "") + "\(timestamp(at)) / \(timestamp(length))  ·  \(percent)"
         }
         elapsed.setAccessibilityValue(elapsed.title)
+        elapsed.toolTip = elapsed.title + "\n切换整书、本章或按当前倍速估算的剩余时间"
     }
 
     func refreshRate() {
@@ -667,7 +701,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         command((1...3).contains(state) ? 3 : -1, at: dest)
     }
 
-    @objc private func seek() { go(Int64(slider.doubleValue)) }
     @objc private func toPrevious() { command(4) }
     @objc private func toNext() { command(5) }
     @objc private func earlier() { controller.skipSeconds(-1) }
