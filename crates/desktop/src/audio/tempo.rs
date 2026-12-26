@@ -91,6 +91,7 @@ impl Stretch {
                     continue;
                 }
                 output.push(Frame {
+                    after_silence: false,
                     samples: [sample[0].clamp(-1.0, 1.0), sample[1].clamp(-1.0, 1.0)],
                     at,
                     percent,
@@ -126,8 +127,10 @@ impl Stage {
                 let mut input = Vec::with_capacity(1024);
                 let mut output = Vec::with_capacity(4096);
                 let mut epoch = 0;
+                let mut processor = super::sound::Processor::new(rate);
+                let mut processed = Vec::with_capacity(4096);
                 while !exit.load(Ordering::Relaxed) {
-                    let (percent, drain) = {
+                    let (percent, drain, sound) = {
                         let mut f = state.flow.lock().unwrap();
                         if f.stop {
                             break;
@@ -135,6 +138,7 @@ impl Stage {
                         if f.epoch != epoch {
                             epoch = f.epoch;
                             stretch.reset();
+                            processor.reset();
                         }
                         if f.queue.len() > rate as usize / 12
                             || f.seek.is_some()
@@ -147,15 +151,16 @@ impl Stage {
                         let n = 1024.min(f.source.len());
                         input.extend(f.source.drain(..n));
                         f.stretching = true;
-                        (f.percent, f.draining && f.source.is_empty())
+                        (f.percent, f.draining && f.source.is_empty(), f.sound)
                     };
                     stretch.process(&mut input, percent, drain, &mut output);
+                    processor.process(&mut output, &mut processed, sound, drain);
                     let mut f = state.flow.lock().unwrap();
                     if f.epoch == epoch && !f.stop && f.source_error.is_none() {
-                        f.queue.extend(output.drain(..));
-                        f.stretching = !drain && stretch.start.is_some();
+                        f.queue.extend(processed.drain(..));
+                        f.stretching = !drain && (stretch.start.is_some() || processor.pending());
                     } else {
-                        output.clear();
+                        processed.clear();
                     }
                 }
             })
@@ -188,6 +193,7 @@ mod tests {
             for i in 0..rate {
                 let v = (i as f32 * std::f32::consts::TAU * 220.0 / rate as f32).sin();
                 input.push(Frame {
+                    after_silence: false,
                     samples: [v, v],
                     at: ((i + 1) * 1000 / rate) as i64,
                     percent: 100,

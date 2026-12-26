@@ -181,6 +181,7 @@ pub(crate) struct Reader {
     sequence: sequence::Sequence,
     picker: Option<collections::Picker>,
     timer_defaults: (bool, u32),
+    sound: crate::audio::sound::Sound,
     pub media_public: bool,
 }
 
@@ -206,6 +207,7 @@ impl Reader {
             sequence: Default::default(),
             picker: None,
             timer_defaults: (false, 0),
+            sound: Default::default(),
             media_public: false,
         })
     }
@@ -695,6 +697,7 @@ impl Reader {
             log,
             crate::audio::Settings {
                 speed,
+                sound: self.sound,
                 rule,
                 timer,
                 selection,
@@ -747,6 +750,12 @@ impl Reader {
         Ok(())
     }
     fn load_preferences(&mut self) {
+        let key = self.preference("sound").unwrap_or_default();
+        self.sound.choice = crate::audio::sound::PRESETS
+            .iter()
+            .position(|p| p.0 == key)
+            .unwrap_or_default();
+        self.sound.fast = self.preference("fast").is_ok_and(|v| v == "1");
         let prefs = self.preference("timer").unwrap_or_default();
         self.timer_defaults = (
             prefs.starts_with("1:"),

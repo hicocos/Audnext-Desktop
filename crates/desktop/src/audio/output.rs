@@ -114,6 +114,7 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
     let gain = flow.gain(now);
     for dst in buf.chunks_exact_mut(channels) {
         let Some(Frame {
+            after_silence,
             percent,
             samples: [l, r],
             at,
@@ -124,6 +125,11 @@ fn render<T: Copy>(state: &Control, buf: &mut [T], channels: usize, convert: imp
         };
         if flow.crossing(at) {
             break;
+        }
+        // Crossing a removed quiet span counts as a seek, including the
+        // first real frame after an underrun or a pause.
+        if after_silence {
+            flow.mark(super::Action::Seek(at));
         }
         let (l, r) = (l * gain, r * gain);
         if channels == 1 {
@@ -158,6 +164,7 @@ mod tests {
         {
             let mut f = state.flow.lock().unwrap();
             f.queue.push_back(Frame {
+                after_silence: false,
                 percent: 100,
                 samples: [0.25, -0.5],
                 at: 1234,
@@ -188,6 +195,7 @@ mod tests {
         }
         let control = Arc::new(Control::default());
         control.flow.lock().unwrap().queue.push_back(Frame {
+            after_silence: false,
             percent: 100,
             samples: [0.0, 0.0],
             at: 123,

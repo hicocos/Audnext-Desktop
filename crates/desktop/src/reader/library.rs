@@ -93,6 +93,7 @@ impl Reader {
                 self.media_public = arg == 1;
                 self.reader_tools()
             }
+            "sound" | "sound.select" | "sound.fast" => self.sound_tools(op, key, arg),
             "tools" => self.reader_tools(),
             op if op.starts_with("list") => self.collection_panel(op, key, value, arg),
             "album.tools" | "album.save" | "album.done" | "track.save" => {
@@ -140,9 +141,64 @@ impl Reader {
             _ => Err("该功能暂不可用"),
         }
     }
+    fn sound_tools(&mut self, op: &str, key: &str, arg: i64) -> Result<Panel> {
+        use crate::audio::sound::PRESETS;
+        if op == "sound.select" {
+            let choice = PRESETS
+                .iter()
+                .position(|v| v.0 == key)
+                .ok_or(INVALID_PAGE)?;
+            self.prefer("sound", key)?;
+            self.sound.choice = choice;
+        } else if op == "sound.fast" {
+            self.prefer("fast", if arg == 1 { "1" } else { "0" })?;
+            self.sound.fast = arg == 1;
+        }
+        if let Some(player) = &self.player {
+            player.set_sound(self.sound);
+        }
+        let mut p = Panel {
+            title: format!("音效  ·  {}", PRESETS[self.sound.choice].1),
+            note: "立即生效，按账号记住本机选择。快节奏会缩短较长的静音，保留人声两侧的停顿。"
+                .into(),
+            actions: vec![
+                Cmd::new(
+                    if self.sound.fast {
+                        "✓ 快节奏已开启"
+                    } else {
+                        "开启快节奏"
+                    },
+                    "sound.fast",
+                )
+                .arg(i64::from(!self.sound.fast)),
+            ],
+            ..Default::default()
+        };
+        for (i, &(id, label, tip)) in PRESETS.iter().enumerate() {
+            p.rows.push(Entry {
+                title: label.into(),
+                info: tip.into(),
+                flags: i32::from(self.sound.choice == i),
+                actions: vec![
+                    Cmd::new(
+                        if self.sound.choice == i {
+                            "✓ 使用中"
+                        } else {
+                            "使用"
+                        },
+                        "sound.select",
+                    )
+                    .key(id),
+                ],
+                ..Default::default()
+            });
+        }
+        Ok(p)
+    }
     fn reader_tools(&mut self) -> Result<Panel> {
         let mut p = Panel {
             title: "我的收听".into(),
+            actions: vec![Cmd::new("音效与快节奏", "sound")],
             ..Panel::default()
         };
         p.rows.push(Entry {
@@ -311,6 +367,7 @@ impl Reader {
         let saved_at = self.current_at().ok();
         let mut p = Panel {
             title: "专辑与收听".into(),
+            actions: vec![Cmd::new("音效与快节奏", "sound")],
             ..Panel::default()
         };
         if self.offline {

@@ -162,6 +162,7 @@ impl Engine {
                     produced += 1;
                     time = at + produced * 1000 / i64::from(self.rate);
                     frames.push(Frame {
+                        after_silence: false,
                         percent: 100,
                         samples,
                         at: time.min(end),

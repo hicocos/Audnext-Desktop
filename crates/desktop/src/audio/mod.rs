@@ -3,6 +3,7 @@
 pub(crate) mod assist;
 mod decode;
 mod output;
+pub(crate) mod sound;
 mod source;
 pub(crate) mod tempo;
 use crate::{
@@ -42,6 +43,7 @@ pub(crate) struct Status {
 }
 
 struct Frame {
+    after_silence: bool,
     percent: u32,
     samples: [f32; 2],
     at: i64,
@@ -49,6 +51,7 @@ struct Frame {
 #[derive(Default)]
 struct Flow {
     schedule: assist::Schedule,
+    sound: sound::Sound,
     selection: Option<(i64, i64)>,
     queue: VecDeque<Frame>,
     source: VecDeque<Frame>,
@@ -131,6 +134,7 @@ pub(crate) struct Player {
 }
 pub(crate) struct Settings {
     pub speed: u32,
+    pub sound: sound::Sound,
     pub rule: audnext_site::skip::Rule,
     pub timer: assist::Timer,
     pub selection: Option<(i64, i64)>,
@@ -157,6 +161,7 @@ impl Player {
             flow.buffering = true;
             flow.position = at.max(0);
             flow.percent = settings.speed;
+            flow.sound = settings.sound;
             flow.selection = settings.selection;
             flow.schedule = assist::Schedule::new(&edition.layout, settings.rule, settings.timer);
             flow.marks.reserve(64);
