@@ -83,6 +83,9 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "site":
             assert self.command == "GET" and not cookies
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
+                                    **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
+                                        "site_messages": True, "track_favorites": True, "collection_tracks": True}
+                                       if state.native_download else {}),
                                     "web_download": state.downloads and state.fault != "disabled"})
         if path == "auth/login":
             assert self.command == "POST" and not cookies
@@ -127,6 +130,20 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if state.native_download and path == "me/library-home":
+            assert 1 <= int(query["recent_limit"][0]) <= 13
+            return self.reply(200, {"recently_added": [
+                {"item_id": ITEM, "title": "森林来信", "cover": media.COVER_INFO, "authors": [{"name": "林舟"}]},
+                {"item_id": "10000000-0000-4000-8000-000000000045", "title": "山谷手记", "authors": [{"name": "许晴川"}]}],
+                "continue_series": []})
+        if state.native_download and path in ("me/notifications", "me/notifications/summary"):
+            assert query["include_messages"] == ["true"]
+            entries = [
+                {"notification_id": ITEM, "kind": "message", "title": "本周新书已上架",
+                 "created_at": "2026-12-26T08:00:00Z", "read_at": None},
+                {"notification_id": OTHER, "feedback_id": DEVICE, "status": "resolved",
+                 "created_at": "2026-12-25T10:20:00Z", "read_at": "2026-12-25T11:15:00Z"}]
+            return self.reply(200, {"items": entries, "unread": 1} if path.endswith("summary") else entries)
         if path == "items/" + ITEM + "/skip-settings":
             from assist_fixture import settings
             return settings(self, body, ITEM)
@@ -290,6 +307,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.requests = 0
     server.skip = dict(item_id=ITEM, revision=0, intro_seconds=0, outro_seconds=0)
     server.skip_keys = {}
+    server.native_download = downloads and not program.endswith('.so')
     server.downloads = downloads
     server.assist = assist
     server.fault = None

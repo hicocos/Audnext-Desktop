@@ -141,6 +141,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         LoginView().Visibility() == Visibility::Visible ? LoginStatus() :
         AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();
     if (!result.error.empty()) {
+        if (downloadSmoke_) ExitProcess(92);
         message.Text(winrt::to_hstring(result.error));
         if (job.operation == "network") lanGrant_ = 0;
         return;
@@ -188,7 +189,13 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         reopen.command = 1;
         busy_ = true;
         enqueue(std::move(reopen));
-    } else renderLibrary(p);
+    } else {
+        renderLibrary(p);
+        if (downloadSmoke_) {
+            if (p.rows.empty()) ExitProcess(93);
+            snapshot(winrt::to_hstring(job.operation).c_str());
+        }
+    }
 }
 
 winrt::fire_and_forget MainWindow::chooseAccount(PanelData data) {

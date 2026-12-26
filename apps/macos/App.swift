@@ -913,6 +913,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if verifySite { checkOnline() }
                 if verifyDownload || verifyOffline {
                     if verifyDownload && (section == 0 || section == 4) {
+                        guard books.count == 3 else { exit(91) }
+                        await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
+                        try await libraryTools.preview(window)
                         currentSection = 2
                         changeSection()
                     } else {
@@ -1106,7 +1109,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (name == "download" && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "tools", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

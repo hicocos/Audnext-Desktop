@@ -743,7 +743,10 @@ void MainWindow::display(Request const& job, Result const& result) {
     } else if (siteSmoke_) {
         checkOnline();
     } else if (downloadSmoke_ || offlineSmoke_) {
-        if (downloadSmoke_ && (job.section == AUD_SHELF || job.section == AUD_HOME)) selectSection(AUD_CATALOG);
+        if (downloadSmoke_ && (job.section == AUD_SHELF || job.section == AUD_HOME)) {
+            if (rows_.size() != 3) ExitProcess(91);
+            snapshot(L"home");
+        }
         else {
             if (rows_.size() != 1 || rows_[0].id != "10000000-0000-4000-8000-000000000043" ||
                 (offlineSmoke_ && (job.section != AUD_DOWNLOADS || rows_[0].subtitle.find("已下载") == std::string::npos)))
@@ -761,7 +764,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     auto lifetime = get_strong();
     wchar_t directory[MAX_PATH]{};
     auto size = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
-    if ((offlineSmoke_ || (downloadSmoke_ && name == L"download")) && size && size < MAX_PATH) {
+    if ((offlineSmoke_ || downloadSmoke_) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
             co_await winrt::resume_after(std::chrono::milliseconds(400));
@@ -782,6 +785,10 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         }
     }
     if (name == L"login") openOffline();
+    else if (name == L"home") requestPanel("inbox");
+    else if (name == L"inbox") requestPanel("tools");
+    else if (name == L"tools") requestPanel("sound");
+    else if (name == L"sound") { closeLibrary(); selectSection(AUD_CATALOG); }
     else if (name == L"shelf") openAlbum();
     else if (name == L"skip") saveSkip();
     else if (name == L"timer") {
