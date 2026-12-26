@@ -6,7 +6,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
-    enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Play, Control, Poll, Back,
+    enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
                         Progress, Speed, Sync, Download };
     struct Request {
         Action action{Action::Page};
@@ -35,6 +35,7 @@ private:
     struct Chapter { std::string name; int64_t offset; };
     struct Album {
         std::string title, credits, summary, restriction;
+        std::vector<uint8_t> artwork;
         int64_t duration{};
         std::vector<Chapter> chapters;
     };
@@ -51,6 +52,7 @@ private:
         std::string origin;
         bool more{};
         bool signedOut{};
+        bool current{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -69,6 +71,13 @@ private:
     void checkOnline();
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
+    void setupTransport();
+    void renderTransport();
+    void clearTransport();
+    void setCompact(bool value);
+    void expandPlayer();
+    void seekNow(int64_t target);
+    bool activePlayer() const;
     void changeProgress(Action action, int32_t choice = 0);
     void displayProgress(Result const& result);
     void displayDownload(Result const& result);
@@ -97,6 +106,16 @@ private:
     Microsoft::UI::Dispatching::DispatcherQueueTimer scrub_{nullptr};
     AudStatus audio_{};
     Album album_;
+    Album playing_;
+    bool follows_{};
+    bool compact_{};
+    bool pinned_{true};
+    bool maximized_{};
+    bool scrubbingBar_{};
+    Windows::Graphics::RectInt32 normalBounds_{};
+    Windows::Graphics::PointInt32 miniPosition_{};
+    bool hasPosition_{};
+    bool leavingTest_{};
     int32_t highlighted_{-1};
     bool moving_{};
     bool polling_{};

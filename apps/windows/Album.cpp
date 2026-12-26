@@ -103,8 +103,9 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         else if (!aud_reader_active(reader)) fail();
         return result;
     }
-    if (job.action == Action::Detail) {
-        std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{aud_reader_album(reader, job.item.c_str()), aud_album_free};
+    if (job.action == Action::Detail || job.action == Action::Reopen) {
+        std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{
+            job.action == Action::Reopen ? aud_reader_reopen(reader) : aud_reader_album(reader, job.item.c_str()), aud_album_free};
         if (!a) { fail(); return result; }
         result.album.title = aud_album_text(a.get(), 0);
         result.album.credits = aud_album_text(a.get(), 1);
@@ -114,13 +115,13 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         for (uint32_t i = 0; i < aud_album_count(a.get()); ++i) {
             result.album.chapters.push_back({aud_album_chapter(a.get(), i), aud_album_offset(a.get(), i)});
         }
-        result.png = copyImage(aud_album_cover(a.get()));
+        result.album.artwork = copyImage(aud_album_cover(a.get()));
+        result.current = aud_reader_is_current(reader) != 0;
         return result;
     }
     if (job.action == Action::Play && !aud_reader_play(reader, job.at, job.probe)) {
         fail();
-    } else if ((job.action == Action::Control || job.action == Action::Back) &&
-               !aud_reader_control(reader, job.command, job.at)) {
+    } else if (job.action == Action::Control && !aud_reader_control(reader, job.command, job.at)) {
         fail();
     } else {
         result.audio = aud_reader_status(reader);
@@ -158,6 +159,7 @@ void MainWindow::displayProgress(Result const& result) {
     auto info = result.progress;
     selectingSpeed_ = true;
     PlaybackSpeed().SelectedIndex(static_cast<int32_t>((info.speed - 50) / 25));
+    NowSpeed().SelectedIndex(PlaybackSpeed().SelectedIndex());
     selectingSpeed_ = false;
     SyncPanel().Visibility(offline_ || info.state == 0 ? Visibility::Collapsed : Visibility::Visible);
     bool conflict = info.state == 3;
@@ -180,7 +182,7 @@ bool MainWindow::playable() const {
 
 void MainWindow::download(int32_t command) {
     if (busy_ || AlbumView().Visibility() != Visibility::Visible) return;
-    if (command == 3 && audio_.state >= 1 && audio_.state <= 3) return;
+    if (command == 3 && follows_ && activePlayer()) return;
     Request job;
     job.action = Action::Download;
     job.command = command;
@@ -203,7 +205,7 @@ void MainWindow::displayDownload(Result const& result) {
         return;
     }
     bool transferring = info.state == 1 || info.state == 2;
-    bool active = audio_.state >= 1 && audio_.state <= 3;
+    bool active = follows_ && activePlayer();
     auto text = info.state == 0 ?
         hstring(info.allowed ? L"下载后可从离线书架收听" : L"此专辑暂不可下载") : winrt::to_hstring(result.downloadText);
     if (info.local) text = hstring(offline_ ? L"离线收听  ·  " : L"本机副本  ·  ") + text;
@@ -218,7 +220,7 @@ void MainWindow::displayDownload(Result const& result) {
     DownloadLabel().Text(transferring ? L"暂停下载" : info.state == 3 ? L"继续下载" :
                          info.state == 4 ? L"本机播放" : info.state == 5 ? L"重试下载" :
                          info.state >= 6 ? L"更新许可" : L"下载专辑");
-    if (previous != info.state) renderStatus(audio_);
+    if (previous != info.state) renderStatus(follows_ ? audio_ : AudStatus{});
     if (downloadSmoke_ && !capturedTransfer_ && transferring && info.bytes > 0 && info.bytes < info.total) {
         capturedTransfer_ = true;
         snapshot(L"download");
@@ -263,10 +265,14 @@ void MainWindow::setupPlayback() {
     scrub_.Interval(std::chrono::milliseconds(220));
     scrub_.IsRepeating(false);
     scrub_.Tick([weak = get_weak()](auto&&, auto&&) {
-        if (auto self = weak.get()) self->jump(static_cast<int64_t>(self->SeekBar().Value()));
+        if (auto self = weak.get()) {
+            if (self->scrubbingBar_) self->seekNow(static_cast<int64_t>(self->NowSeek().Value()));
+            else self->jump(static_cast<int64_t>(self->SeekBar().Value()));
+        }
     });
     SeekBar().ValueChanged([this](auto&&, auto&&) {
         if (moving_ || busy_ || AlbumView().Visibility() != Visibility::Visible) return;
+        scrubbingBar_ = false;
         scrub_.Stop();
         scrub_.Start();
     });
@@ -274,7 +280,7 @@ void MainWindow::setupPlayback() {
     DetailButton().Click([this](auto&&, auto&&) { openAlbum(); });
     BackToShelf().Click([this](auto&&, auto&&) { leaveAlbum(); });
     ToggleAudio().Click([this](auto&&, auto&&) {
-        switch (audio_.state) {
+        switch (follows_ ? audio_.state : 0) {
         case 1: case 2: audio(Action::Control, 1); break;
         case 3: audio(Action::Control, 2); break;
         case 4: audio(Action::Play, 0, 0); break;
@@ -305,7 +311,6 @@ void MainWindow::openAlbum() {
 }
 
 void MainWindow::resetAlbum() {
-    timer_.Stop();
     scrub_.Stop();
     AlbumView().Visibility(Visibility::Collapsed);
     Artwork().Source(nullptr);
@@ -317,7 +322,7 @@ void MainWindow::resetAlbum() {
     DownloadInfo().Text(L"");
     download_ = {};
     album_ = {};
-    audio_ = {};
+    follows_ = false;
     highlighted_ = -1;
     polling_ = false;
     BrowserView().IsHitTestVisible(true);
@@ -325,21 +330,23 @@ void MainWindow::resetAlbum() {
 
 void MainWindow::leaveAlbum() {
     if (busy_) return;
-    timer_.Stop();
-    scrub_.Stop();
-    PlayerStatus().Text(L"正在关闭播放会话…");
-    audio(Action::Back);
+    resetAlbum();
+    BrowserView().Visibility(Visibility::Visible);
+    renderTransport();
+    request(index_);
 }
 
 void MainWindow::displayAlbum(Result const& result) {
     album_ = result.album;
+    follows_ = result.current && activePlayer();
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
     AlbumTitle().Text(winrt::to_hstring(album_.title));
     Credits().Text(winrt::to_hstring(album_.credits));
     Summary().Text(album_.summary.empty() ? hstring(L"暂无简介") : winrt::to_hstring(album_.summary));
-    CoverPlaceholder().Visibility(result.png.empty() ? Visibility::Visible : Visibility::Collapsed);
-    if (!result.png.empty()) showImage(Artwork(), result.png);
+    CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
+    Artwork().Source(nullptr);
+    if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);
     auto chapters = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     for (auto const& chapter : album_.chapters) {
         Grid line;
@@ -368,12 +375,20 @@ void MainWindow::displayAlbum(Result const& result) {
     SeekBar().Maximum(static_cast<double>(album_.duration > 0 ? album_.duration : 1));
     moving_ = false;
     displayDownload(result);
-    renderStatus({});
+    renderStatus(follows_ ? audio_ : AudStatus{});
+    renderTransport();
+    if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 9) {
+        if (!follows_ || compact_ || audio_.state != 2) ExitProcess(74);
+        leavingTest_ = true;
+        if (siteSmoke_) logout();
+        else Close();
+        return;
+    }
     if (downloadSmoke_) {
         if (!download_.allowed || download_.state != 0 || DownloadButton().Visibility() != Visibility::Visible) ExitProcess(62);
         download(1);
     } else if (siteSmoke_ || offlineSmoke_) {
-        if (chapters.Size() != 2 || result.png.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
+        if (chapters.Size() != 2 || album_.artwork.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
         PlaybackSpeed().SelectedIndex(4);
     }
 }
@@ -382,27 +397,33 @@ void MainWindow::jump(int64_t position) {
     if (busy_ || !playable() || album_.duration <= 0) return;
     if (position < 0) position = 0;
     if (position >= album_.duration) position = album_.duration - 1;
-    if (audio_.state > 0 && audio_.state < 4) audio(Action::Control, 3, position);
+    if (follows_ && activePlayer()) audio(Action::Control, 3, position);
     else audio(Action::Play, 0, position);
 }
 
 void MainWindow::audio(Action action, int32_t command, int64_t at) {
     if (busy_) return;
-    if (action == Action::Poll) polling_ = true;
-    else {
-        scrub_.Stop();
-        busy_ = true;
-    }
     Request job;
     job.action = action;
     job.command = command;
     job.at = at;
     job.probe = siteSmoke_ || offlineSmoke_;
+    if (action == Action::Poll) {
+        // Monitoring must never supersede navigation, search or artwork.
+        std::lock_guard lock{mutex_};
+        if (pending_ || polling_) return;
+        polling_ = true;
+        job.serial = serial_;
+        pending_ = std::move(job);
+        changed_.notify_one();
+        return;
+    }
+    scrub_.Stop();
+    busy_ = true;
     enqueue(std::move(job));
 }
 
 void MainWindow::renderStatus(AudStatus status) {
-    audio_ = status;
     bool active = status.state >= 1 && status.state <= 3;
     bool allowed = playable();
     if (download_.state == 4) DownloadButton().IsEnabled(!active);
@@ -416,7 +437,7 @@ void MainWindow::renderStatus(AudStatus status) {
     auto start = download_.local ? L"本机播放" : download_.state == 4 ? L"在线播放" : L"播放";
     ToggleAudio().Content(winrt::box_value(hstring(status.state == 3 ? L"继续" :
         (active ? L"暂停" : status.state == 4 ? L"重新播放" : start))));
-    BackToShelf().Content(winrt::box_value(hstring(active ? L"停止并返回书架" : L"返回书架")));
+    MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
     if (!scrub_.IsRunning()) {
         moving_ = true;
         SeekBar().Value(static_cast<double>(status.position));
@@ -449,8 +470,6 @@ void MainWindow::renderStatus(AudStatus status) {
         }
     }
     PlayerStatus().Text(label);
-    if (active && !timer_.IsRunning()) timer_.Start();
-    else if (!active) timer_.Stop();
 }
 
 void MainWindow::checkPlayer(AudStatus value) {
@@ -467,8 +486,24 @@ void MainWindow::checkPlayer(AudStatus value) {
     } else if (playerStep_ == 3 && value.state == 2 && value.position >= 8000 && value.audible > frames_) {
         if (!Artwork().Source()) ExitProcess(52);
         ++playerStep_;
+        frames_ = value.audible;
         if (offlineSmoke_) snapshot(L"player");
         else leaveAlbum();
+    } else if (playerStep_ == 5 && value.state == 2 && value.audible > frames_) {
+        ++playerStep_;
+        snapshot(L"background");
+    } else if (playerStep_ == 6 && value.state == 3) {
+        ++playerStep_;
+        setCompact(true);
+        if (!compact_ || !AppWindow().Presenter().as<Microsoft::UI::Windowing::OverlappedPresenter>().IsAlwaysOnTop()) ExitProcess(72);
+        seekNow(3200);
+    } else if (playerStep_ == 7 && value.state == 3 && value.position == 3200) {
+        ++playerStep_;
+        frames_ = value.audible;
+        audio(Action::Control, 2);
+    } else if (playerStep_ == 8 && value.state == 2 && value.audible > frames_) {
+        ++playerStep_;
+        snapshot(L"mini");
     }
 }
 }

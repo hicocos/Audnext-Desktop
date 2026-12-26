@@ -95,6 +95,7 @@ MainWindow::MainWindow() {
         if (worker_.joinable()) worker_.join();
     });
     setupPlayback();
+    setupTransport();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {
@@ -209,6 +210,7 @@ void MainWindow::openOffline() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
+    clearTransport();
     resetAlbum();
     progressTimer_.Stop();
     SyncPanel().Visibility(Visibility::Collapsed);
@@ -480,7 +482,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         else if (job.command == 4) audio(Action::Play, 0, -1);
         return;
     }
-    if (job.action == Action::Detail) {
+    if (job.action == Action::Detail || job.action == Action::Reopen) {
         BrowserView().IsHitTestVisible(true);
         if (!result.error.empty()) {
             Status().Text(winrt::to_hstring(result.error));
@@ -489,24 +491,27 @@ void MainWindow::display(Request const& job, Result const& result) {
         displayAlbum(result);
         return;
     }
-    if (job.action == Action::Back) {
-        resetAlbum();
-        BrowserView().Visibility(Visibility::Visible);
-        if (siteSmoke_) logout();
-        else if (offlineSmoke_) Close();
-        else if (!result.error.empty()) Status().Text(winrt::to_hstring(result.error));
-        else request(index_);
-        return;
-    }
     if (job.action == Action::Play || job.action == Action::Control || job.action == Action::Poll) {
-        displayDownload(result);
+        if (AlbumView().Visibility() == Visibility::Visible) displayDownload(result);
         if (!result.error.empty()) {
-            timer_.Stop();
-            renderStatus({});
-            PlayerStatus().Text(winrt::to_hstring(result.error));
+            bool here = follows_ || job.action == Action::Play;
+            clearTransport();
+            if (here) {
+                renderStatus({});
+                PlayerStatus().Text(winrt::to_hstring(result.error));
+            } else Status().Text(winrt::to_hstring(result.error));
             return;
         }
-        renderStatus(result.audio);
+        if (job.action == Action::Play) {
+            playing_ = album_;
+            follows_ = true;
+            NowCover().Source(nullptr);
+            NowFallback().Visibility(playing_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
+            if (!playing_.artwork.empty()) showImage(NowCover(), playing_.artwork);
+        }
+        audio_ = result.audio;
+        if (follows_) renderStatus(audio_);
+        renderTransport();
         if (siteSmoke_ || offlineSmoke_) checkPlayer(result.audio);
         return;
     }
@@ -533,6 +538,11 @@ void MainWindow::display(Request const& job, Result const& result) {
                       std::to_wstring(rows_.size()) + L" 本");
     }
     displayDownload(result);
+    if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 4) {
+        if (!activePlayer() || TransportBar().Visibility() != Visibility::Visible || rows_.empty()) ExitProcess(71);
+        ++playerStep_;
+        return;
+    }
     if (rememberTest_ || restoreTest_) {
         if (rows_.size() != 1 || rows_.front().favorite != 1 || !PasswordInput().Password().empty()) ExitProcess(68);
         if (rememberTest_) Close();
@@ -583,6 +593,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if (name == L"login") openOffline();
     else if (name == L"shelf") openAlbum();
     else if (name == L"player") leaveAlbum();
+    else if (name == L"background") audio(Action::Control, 1);
+    else if (name == L"mini") expandPlayer();
 }
 
 void MainWindow::checkOnline() {

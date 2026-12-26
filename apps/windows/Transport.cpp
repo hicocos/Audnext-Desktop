@@ -1,0 +1,173 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using namespace Microsoft::UI::Windowing;
+
+namespace {
+std::wstring displayTime(int64_t ms) {
+    auto s = (std::max)(int64_t{0}, ms) / 1000;
+    auto part = [](int64_t v) { return (v < 10 ? L"0" : L"") + std::to_wstring(v); };
+    return part(s / 3600) + L":" + part(s / 60 % 60) + L":" + part(s % 60);
+}
+}
+
+bool MainWindow::activePlayer() const {
+    return audio_.state >= 1 && audio_.state <= 3;
+}
+
+void MainWindow::setupTransport() {
+    for (auto label : {L"0.5×", L"0.75×", L"1×", L"1.25×", L"1.5×", L"1.75×", L"2×", L"2.25×", L"2.5×", L"2.75×", L"3×"}) {
+        NowSpeed().Items().Append(winrt::box_value(hstring(label)));
+    }
+    NowSpeed().SelectedIndex(2);
+    NowSpeed().SelectionChanged([this](auto&&,auto&&) {
+        auto index = NowSpeed().SelectedIndex();
+        if (!selectingSpeed_ && activePlayer() && index >= 0) changeProgress(Action::Speed, 50 + index * 25);
+    });
+    NowSeek().ValueChanged([this](auto&&,auto&&) {
+        if (moving_ || busy_ || !activePlayer() || TransportBar().Visibility() != Visibility::Visible) return;
+        scrubbingBar_ = true;
+        scrub_.Stop();
+        scrub_.Start();
+    });
+    NowToggle().Click([this](auto&&,auto&&) { audio(Action::Control, audio_.state == 3 ? 2 : 1); });
+    NowRewind().Click([this](auto&&,auto&&) { seekNow(audio_.position - 15000); });
+    NowForward().Click([this](auto&&,auto&&) { seekNow(audio_.position + 15000); });
+    NowStop().Click([this](auto&&,auto&&) { audio(Action::Control, 0); });
+    NowMini().Click([this](auto&&,auto&&) { setCompact(true); });
+    MiniButton().Click([this](auto&&,auto&&) { setCompact(true); });
+    PinMini().Click([this](auto&&,auto&&) {
+        pinned_ = PinMini().IsChecked().Value();
+        AppWindow().Presenter().as<OverlappedPresenter>().IsAlwaysOnTop(pinned_);
+    });
+    ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
+    NowTitle().Tapped([this](auto&&,auto&&) { expandPlayer(); });
+    NowCover().Tapped([this](auto&&,auto&&) { expandPlayer(); });
+    AppWindow().Closing([weak = get_weak()](auto&&,auto&& args) {
+        if (auto self = weak.get(); self && self->activePlayer() && !self->compact_ && !self->leavingTest_) {
+            args.Cancel(true);
+            self->setCompact(true);
+        }
+    });
+}
+
+// The mini player uses the same window, worker and transport controls. Switching
+// presenters must never create another device, output stream or playback branch.
+void MainWindow::setCompact(bool value) {
+    if (value == compact_ || (value && !activePlayer())) return;
+    auto window = AppWindow();
+    auto presenter = window.Presenter().as<OverlappedPresenter>();
+    compact_ = value;
+    if (value) {
+        maximized_ = presenter.State() == OverlappedPresenterState::Maximized;
+        if (presenter.State() != OverlappedPresenterState::Restored) presenter.Restore();
+        auto point = window.Position();
+        auto size = window.Size();
+        normalBounds_ = {point.X, point.Y, size.Width, size.Height};
+        auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
+        double scale = Root().XamlRoot().RasterizationScale();
+        int w = (std::min)(area.Width, static_cast<int32_t>(486 * scale));
+        int h = (std::min)(area.Height, static_cast<int32_t>(244 * scale));
+        auto x = hasPosition_ ? miniPosition_.X : area.X + area.Width - w - 18;
+        auto y = hasPosition_ ? miniPosition_.Y : area.Y + area.Height - h - 18;
+        x = (std::clamp)(x, area.X, area.X + area.Width - w);
+        y = (std::clamp)(y, area.Y, area.Y + area.Height - h);
+        Workspace().Visibility(Visibility::Collapsed);
+        Grid::SetRow(TransportBar(), 0);
+        Grid::SetColumn(TransportActions(), 0);
+        Grid::SetRow(TransportActions(), 2);
+        Grid::SetRowSpan(TransportActions(), 1);
+        Grid::SetColumnSpan(TransportActions(), 2);
+        Grid::SetColumnSpan(NowDetails(), 2);
+        Grid::SetColumnSpan(NowSeek(), 2);
+        TransportGrid().ColumnSpacing(0);
+        NowMini().Visibility(Visibility::Collapsed);
+        PinMini().Visibility(Visibility::Visible);
+        PinMini().IsChecked(pinned_);
+        presenter.IsMaximizable(false);
+        window.MoveAndResize({x,y,w,h});
+        presenter.IsResizable(false);
+        presenter.IsAlwaysOnTop(pinned_);
+        Title(L"Audnext  ·  迷你播放器");
+    } else {
+        if (presenter.State() != OverlappedPresenterState::Minimized) {
+            miniPosition_ = window.Position();
+            hasPosition_ = true;
+        }
+        presenter.IsAlwaysOnTop(false);
+        presenter.IsResizable(true);
+        presenter.IsMaximizable(true);
+        window.MoveAndResize(normalBounds_);
+        if (maximized_) presenter.Maximize();
+        Workspace().Visibility(Visibility::Visible);
+        Grid::SetRow(TransportBar(), 1);
+        Grid::SetColumnSpan(TransportActions(), 1);
+        Grid::SetColumn(TransportActions(), 1);
+        Grid::SetRow(TransportActions(), 0);
+        Grid::SetRowSpan(TransportActions(), 2);
+        Grid::SetColumnSpan(NowDetails(), 1);
+        Grid::SetColumnSpan(NowSeek(), 1);
+        TransportGrid().ColumnSpacing(18);
+        NowMini().Visibility(Visibility::Visible);
+        PinMini().Visibility(Visibility::Collapsed);
+        Title(L"Audnext");
+    }
+    renderTransport();
+}
+
+void MainWindow::expandPlayer() {
+    if (busy_ || !activePlayer()) return;
+    if (compact_) setCompact(false);
+    if (follows_ && AlbumView().Visibility() == Visibility::Visible) return;
+    Request job;
+    job.action = Action::Reopen;
+    busy_ = true;
+    enqueue(std::move(job));
+}
+
+void MainWindow::seekNow(int64_t at) {
+    if (!activePlayer() || audio_.duration < 1) return;
+    audio(Action::Control, 3, (std::clamp)(at, int64_t{0}, audio_.duration - 1));
+}
+
+void MainWindow::clearTransport() {
+    if (compact_) setCompact(false);
+    timer_.Stop();
+    scrub_.Stop();
+    audio_ = {};
+    playing_ = {};
+    follows_ = false;
+    NowCover().Source(nullptr);
+    NowTitle().Text(L"");
+    NowChapter().Text(L"");
+    NowTime().Text(L"");
+    TransportBar().Visibility(Visibility::Collapsed);
+}
+
+void MainWindow::renderTransport() {
+    auto active = activePlayer();
+    if (!active && compact_) { setCompact(false); return; }
+    auto show = active && (compact_ || !follows_ || AlbumView().Visibility() != Visibility::Visible);
+    TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+    if (active && !timer_.IsRunning()) timer_.Start();
+    else if (!active) timer_.Stop();
+    if (!show) return;
+    NowTitle().Text(winrt::to_hstring(playing_.title));
+    auto label = audio_.state == 3 ? L"已暂停" : audio_.state == 1 ? L"缓冲中" : L"正在播放";
+    auto next = std::upper_bound(playing_.chapters.begin(), playing_.chapters.end(), audio_.position,
+        [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
+    if (next == playing_.chapters.begin()) NowChapter().Text(label);
+    else NowChapter().Text(hstring(label) + L"  ·  " + winrt::to_hstring((next - 1)->name));
+    NowTime().Text(displayTime(audio_.position) + L" / " + displayTime(audio_.duration));
+    NowToggle().Content(winrt::box_value(hstring(audio_.state == 3 ? L"继续" : L"暂停")));
+    if (!scrub_.IsRunning()) {
+        moving_ = true;
+        NowSeek().Maximum(static_cast<double>((std::max)(audio_.duration, int64_t{1})));
+        NowSeek().Value(static_cast<double>(audio_.position));
+        moving_ = false;
+    }
+}
+}

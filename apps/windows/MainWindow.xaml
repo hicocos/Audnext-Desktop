@@ -5,6 +5,11 @@
     Title="Audnext">
     <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="Workspace">
+        <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
@@ -153,7 +158,11 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid>
-                <Button x:Name="BackToShelf" Content="返回书架"/>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="BackToShelf" Content="返回书架" ToolTipService.ToolTip="返回书架，收听不间断"/>
+                    <Button x:Name="MiniButton" Content="迷你播放器" Visibility="Collapsed"
+                            ToolTipService.ToolTip="切换到可置顶的迷你窗口"/>
+                </StackPanel>
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="倍速" VerticalAlignment="Center"/>
                     <ComboBox x:Name="PlaybackSpeed" Width="106" SelectedIndex="2" AutomationProperties.Name="播放倍速">
@@ -263,5 +272,55 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+        </Grid>
+        <Border x:Name="TransportBar" Grid.Row="1" Padding="20,12" Visibility="Collapsed"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <Grid x:Name="TransportGrid" RowSpacing="8" ColumnSpacing="18" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid x:Name="NowDetails" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Width="56" Height="70" CornerRadius="6" Background="{ThemeResource CardStrokeColorDefaultBrush}">
+                        <Grid>
+                            <FontIcon x:Name="NowFallback" Glyph="&#xE736;" Opacity="0.6"/>
+                            <Image x:Name="NowCover" Stretch="Uniform" AutomationProperties.Name="正在收听的专辑"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock x:Name="NowTitle" FontSize="16" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="打开正在收听的专辑"/>
+                        <TextBlock x:Name="NowChapter" FontSize="13" TextTrimming="CharacterEllipsis" Opacity="0.76"/>
+                        <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" Opacity="0.78"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
+                        <Button x:Name="ExpandPlayer" Content="展开" AutomationProperties.Name="展开播放器" HorizontalAlignment="Stretch"/>
+                        <ToggleButton x:Name="PinMini" Content="置顶" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
+                    </StackPanel>
+                </Grid>
+                <Slider x:Name="NowSeek" Grid.Row="1" VerticalAlignment="Center" IsThumbToolTipEnabled="False"
+                        AutomationProperties.Name="当前播放位置" StepFrequency="1000"/>
+                <StackPanel x:Name="TransportActions" Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="7">
+                    <Button x:Name="NowRewind" Content="−15 秒" AutomationProperties.Name="快退 15 秒"/>
+                    <Button x:Name="NowToggle" Content="暂停" Style="{StaticResource AccentButtonStyle}" MinWidth="68"/>
+                    <Button x:Name="NowForward" Content="+15 秒" AutomationProperties.Name="快进 15 秒"/>
+                    <Button x:Name="NowStop" Content="停止"/>
+                    <ComboBox x:Name="NowSpeed" Width="86" AutomationProperties.Name="当前播放倍速"/>
+                    <Button x:Name="NowMini" Content="迷你" AutomationProperties.Name="迷你播放器"/>
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </Window>
