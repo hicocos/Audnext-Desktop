@@ -154,6 +154,7 @@ impl Reader {
             "sound" | "sound.select" | "sound.fast" => self.sound_tools(op, key, arg),
             op if op.starts_with("discover") => self.discover(op, key, value, arg),
             op if op.starts_with("about") => self.about(op, key, arg),
+            "library" | "library.select" => self.scope_panel(op, key),
             "tools" => self.reader_tools(),
             op if op == "lists" || op.starts_with("list.") => {
                 self.collection_panel(op, key, value, arg)

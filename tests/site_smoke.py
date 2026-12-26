@@ -83,6 +83,7 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "site":
             assert self.command == "GET" and not cookies
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
+                                    "recent_item_sort": not state.logins,
                                     **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
                                         "site_messages": True, "track_favorites": True, "collection_tracks": True}
                                        if state.native_download else {}),
@@ -130,9 +131,14 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if path == "libraries":
+            assert query == {"limit": ["100"]}
+            return self.reply(200, {"items": [{"library_id": OTHER, "name": "声音书房", "availability": "online"}],
+                                    "next_cursor": None})
         if state.native_download and path == "me/library-home":
             assert 1 <= int(query["recent_limit"][0]) <= 13
-            return self.reply(200, {"recently_added": [
+            return self.reply(200, {"counts": {"readable_items": 68, "completed_items": 8, "in_progress_items": 1},
+                                    "recently_added": [
                 {"item_id": ITEM, "title": "森林来信", "cover": media.COVER_INFO, "authors": [{"name": "林舟"}]},
                 {"item_id": "10000000-0000-4000-8000-000000000045", "title": "山谷手记", "authors": [{"name": "许晴川"}]}],
                 "continue_series": []})
@@ -175,7 +181,8 @@ class Fixture(BaseHTTPRequestHandler):
             assert query["preview"] == ["true"]
             state.listening += 1
             return self.reply(200, {"items": [{"item_id": OTHER, "title": "在听示例",
-                                               "position": {"book_ms": 250}, "preview": {"duration_ms": 1000}}],
+                                               "position": {"book_ms": 250}, "preview": {"duration_ms": 1000,
+                                                "cover_url": media.COVER_INFO["url"] if state.native_download else None}}],
                                     "next_cursor": None})
         assert query["cards"] == ["true"]
         following = None
@@ -186,7 +193,12 @@ class Fixture(BaseHTTPRequestHandler):
         else:
             assert path == "items" and query["has_audio"] == ["true"]
             if "q" in query:
-                assert query["q"] == ["森林"] and query["sort"] == ["relevance"]
+                if query["sort"] == ["recent"]:
+                    assert query["library_id"] == [OTHER] and query["listening"] == ["not_started"]
+                    assert state.logins == 1
+                else:
+                    assert query["sort"] == ["relevance"]
+                assert query["q"] == ["森林"]
                 if "cursor" in query:
                     assert query["cursor"] == [CURSOR]
                     state.deep += 1
@@ -254,6 +266,23 @@ def smoke_library(library, origin):
             if attempt == 1:
                 assert method("reader_progress", media.Progress, ptr, num)(reader, 1).speed == 150
             assert load(1)[2] == -1
+            panel = method("reader_panel", text, ptr, text, text, text, c.c_int64)
+            browse = method("reader_browse", ptr, ptr, num, text, num, num)
+            scoped = method("page_library", text, ptr)
+            recent = method("page_recent_sort", num, ptr)
+            if attempt == 0:
+                assert json.loads(panel(reader, b"library.select", OTHER.encode(), b"", 0))["navigate"] == "library"
+                for i in [0, 1]:
+                    p = browse(reader, 2, "森林".encode(), i, 17)
+                    assert p and recent(p) and scoped(p).decode() == "声音书房", error(reader)
+                    free_page(p)
+                assert not browse(reader, 2, "森林".encode(), 1, 1)
+                assert panel(reader, b"library.select", b"", b"", 0)
+                assert not browse(reader, 2, "森林".encode(), 1, 17)
+            else:
+                p = browse(reader, 2, "森林".encode(), 0, 16)
+                assert p and not recent(p) and scoped(p).decode() == "全部书库"
+                free_page(p)
             assert load(2)[2] == 0
             assert not favorite(reader, OTHER.encode(), 1)
             assert favorite(reader, ITEM.encode(), 1)

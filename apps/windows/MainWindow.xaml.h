@@ -34,6 +34,7 @@ private:
         std::string title;
         std::string subtitle;
         int32_t favorite;
+        int32_t progress{-1};
     };
     struct Chapter { std::string name; int64_t offset; };
     struct Album {
@@ -61,6 +62,9 @@ private:
         std::string error;
         std::string origin;
         bool more{};
+        bool recentSort{};
+        bool tracks{};
+        std::string library, counts;
         bool signedOut{};
         bool current{};
         bool advanced{};
@@ -96,6 +100,12 @@ private:
     int currentSection();
     void selectSection(int section);
     uint32_t filters_{};
+    bool recentSort_{};
+    std::vector<uint32_t> sortOptions_;
+    std::optional<Row> featured_;
+    void openBook(std::string const& item, bool autoplay);
+    void presentHome(Result const& data);
+    void setupShelf();
     void clearPage();
     void selectionChanged();
     void favorite();
@@ -150,6 +160,7 @@ private:
     void checkPlayer(AudStatus status);
     void resetAlbum();
     void addRows();
+    std::vector<Microsoft::UI::Xaml::Controls::FontIcon> placeholders_;
     void loadCover(uint32_t row, uint64_t serial);
     static void copyAlbum(Result& result, AudReader* reader, AudAlbum* album);
     static Result media(AudReader* reader, Request const& job);

@@ -5,11 +5,14 @@ struct Book: Sendable {
     let title: String
     let subtitle: String
     let favorite: Bool?
+    let progress: Int32
 }
 
 struct BookPage: Sendable {
     let books: [Book]
     let hasNext: Bool
+    let scope, counts: String
+    let recentSort, supportsTracks: Bool
 }
 
 struct ShelfError: Error {
@@ -128,10 +131,12 @@ actor Shelf {
             }
             let state = aud_page_favorite(page, row)
             return Book(id: id, title: String(cString: title), subtitle: String(cString: author),
-                        favorite: state < 0 ? nil : state == 1)
+                        favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
-        return BookPage(books: books, hasNext: more)
+        return BookPage(books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
+                        counts: String(cString: aud_page_counts(page)), recentSort: aud_page_recent_sort(page) != 0,
+                        supportsTracks: section != nil && aud_reader_track_support(reader) == 1)
     }
 }
 

@@ -32,7 +32,7 @@ void MainWindow::closeLibrary() {
     badgeDelay_ = 0;
 }
 void MainWindow::updateBadge(PanelData const& data) {
-    ReadingTools().Content(box_value(hstring(data.next.empty() ? L"我的收听" : L"我的收听 · 更新")));
+    ReadingLabel().Text(data.next.empty() ? L"我的收听" : L"我的收听 · 更新");
     announcementFirst_ = data.value == 0 && data.flags != 0;
     InboxBadge().Text(data.value ? winrt::to_hstring(data.title) : hstring(L"消息"));
     NoticeDot().Visibility(announcementFirst_ ? Visibility::Visible : Visibility::Collapsed);

@@ -47,6 +47,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
             content.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
+        scroll.contentView = TopAlignedClip(frame: .zero)
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false

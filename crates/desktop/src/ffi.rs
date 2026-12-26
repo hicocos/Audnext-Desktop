@@ -10,8 +10,9 @@ struct Row {
     author: CString,
     item_id: Option<CString>,
     favorite: Option<bool>,
+    resume: Option<(u64, u64)>,
 }
-struct Page(Vec<Row>, bool);
+struct Page(Vec<Row>, bool, CString, CString, bool);
 
 #[unsafe(no_mangle)]
 extern "C" fn aud_shelf_demo(books: u32) -> *mut Shelf {
@@ -53,11 +54,18 @@ unsafe extern "C" fn aud_search(
                 author: CString::new(book.author).ok()?,
                 item_id: None,
                 favorite: None,
+                resume: None,
             })
         })
         .collect();
     rows.map_or(null_mut(), |rows| {
-        Box::into_raw(Box::new(Page(rows, false)))
+        Box::into_raw(Box::new(Page(
+            rows,
+            false,
+            CString::default(),
+            CString::default(),
+            false,
+        )))
     })
 }
 
@@ -282,10 +290,17 @@ unsafe extern "C" fn aud_reader_browse(
                         author: CString::new(b.subtitle).map_err(|_| "书目信息无效")?,
                         item_id: Some(CString::new(b.id.to_string()).map_err(|_| "书目编号无效")?),
                         favorite: b.favorite,
+                        resume: b.resume,
                     })
                 })
                 .collect::<Result<_>>()?;
-            Ok(Page(rows, books.next.is_some()))
+            Ok(Page(
+                rows,
+                books.next.is_some(),
+                text(r.library_name()),
+                text(r.library_counts()),
+                r.has_recent_sort(),
+            ))
         })
     });
     page.map_or(null_mut(), |p| Box::into_raw(Box::new(p)))
@@ -645,4 +660,31 @@ extern "C" fn aud_reader_like(client: Option<&mut Client>, token: u64, save: i32
             .and_then(|c| c.call(|r| r.like_track(token, save == 1)))
             .is_some(),
     )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_library(p: Option<&Page>) -> *const c_char {
+    p.map_or(c"".as_ptr(), |p| p.2.as_ptr())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_counts(p: Option<&Page>) -> *const c_char {
+    p.map_or(c"".as_ptr(), |p| p.3.as_ptr())
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_recent_sort(p: Option<&Page>) -> i32 {
+    i32::from(p.is_some_and(|p| p.4))
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_progress(p: Option<&Page>, i: u32) -> i32 {
+    p.and_then(|p| p.0.get(i as usize))
+        .and_then(|r| r.resume)
+        .filter(|(_, total)| *total > 0)
+        .map_or(-1, |(ms, total)| {
+            ((u128::from(ms.min(total)) * 10000) / u128::from(total)) as i32
+        })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_track_support(c: Option<&Client>) -> i32 {
+    i32::from(c.is_some_and(|c| c.reader.active() && c.reader.supports_tracks))
 }

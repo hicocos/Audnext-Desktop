@@ -470,6 +470,7 @@ impl Catalog {
                 title,
                 subtitle,
                 favorite: None,
+                resume: None,
                 cover: None,
             });
         }

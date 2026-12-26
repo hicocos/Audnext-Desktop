@@ -70,9 +70,15 @@ const char *aud_reader_download_text(const AudReader *reader); // copy before ne
 int32_t aud_reader_download(AudReader *reader, int32_t action);
 // Zero-based page index. Search in catalog or downloads. Page 0 resets cursor history.
 // 4 = home. Options: bits 0-1 all / not started / in progress / completed,
-// 4 title order, 8 bypass the short-lived first-page cache.
+// 4 title order, 8 bypass first-page cache, 16 newest first (when supported).
 AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
+// Snapshot metadata remains valid until this page is freed.
+const char *aud_page_library(const AudPage *page);
+const char *aud_page_counts(const AudPage *page);
+int32_t aud_reader_track_support(const AudReader *reader);
+int32_t aud_page_recent_sort(const AudPage *page);
+int32_t aud_page_progress(const AudPage *page, uint32_t index); // 0..10000 or -1
 int32_t aud_page_has_next(const AudPage *page);
 // Online rows use a UUID and display metadata in aud_page_author. Demo rows use aud_page_id.
 const char *aud_page_item_id(const AudPage *page, uint32_t index);

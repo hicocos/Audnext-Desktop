@@ -48,6 +48,7 @@ struct Tokens {
 /// Only the owner of this session can send or rotate credentials. The native
 /// callers keep it on one serialized background queue. No shared cookie jar.
 pub struct Session {
+    pub(super) library: Option<Uuid>,
     pub(super) site: Site,
     tokens: Tokens,
     live: bool,
@@ -99,6 +100,7 @@ impl Site {
             site: self.clone(),
             tokens,
             live: true,
+            library: None,
             store: None,
         })
     }
@@ -252,6 +254,7 @@ impl Session {
             site,
             tokens,
             live: true,
+            library: None,
             store: None,
         };
         if let Err(e) = session.write_credential(store.as_ref()) {

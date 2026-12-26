@@ -39,6 +39,7 @@ final class LibraryBackground: NSView {
 
 final class BookCell: NSTableCellView {
     let art = NSImageView()
+    let completion = DownloadMeter()
     let name = NSTextField(labelWithString: "")
     let detail = NSTextField(labelWithString: "")
 
@@ -56,7 +57,9 @@ final class BookCell: NSTableCellView {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        let stack = NSStackView(views: [name, detail])
+        completion.heightAnchor.constraint(equalToConstant: 3).isActive = true
+        completion.widthAnchor.constraint(equalToConstant: 142).isActive = true
+        let stack = NSStackView(views: [name, detail, completion])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 5

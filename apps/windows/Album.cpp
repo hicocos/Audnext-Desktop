@@ -55,6 +55,7 @@ void MainWindow::addRows() {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     covers_.clear();
     subtitles_.clear();
+    placeholders_.clear();
     for (uint32_t i = 0; i < rows_.size(); ++i) {
         const auto& row = rows_[i];
         StackPanel line;
@@ -69,7 +70,19 @@ void MainWindow::addRows() {
                 if (auto window = weak.get()) window->loadCover(i, serial);
             });
             covers_.push_back(cover);
-            line.Children().Append(cover);
+            Border frame;
+            frame.CornerRadius({6,6,6,6});
+            frame.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{24,84,145,164}));
+            Grid layers;
+            FontIcon blank;
+            blank.Glyph(L"\uE8F1");
+            blank.FontSize(22);
+            blank.Opacity(0.6);
+            placeholders_.push_back(blank);
+            layers.Children().Append(blank);
+            layers.Children().Append(cover);
+            frame.Child(layers);
+            line.Children().Append(frame);
         }
         StackPanel text;
         text.Spacing(3);
@@ -83,6 +96,15 @@ void MainWindow::addRows() {
         subtitles_.push_back(subtitle);
         text.Children().Append(title);
         text.Children().Append(subtitle);
+        if (row.progress>=0 && row.progress<10000) {
+            ProgressBar progress;
+            progress.Maximum(10000);
+            progress.Value(row.progress);
+            progress.Width(164);
+            progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
+            progress.Margin({0,3,0,0});
+            text.Children().Append(progress);
+        }
         line.Children().Append(text);
         items.Append(line);
     }
@@ -328,13 +350,7 @@ void MainWindow::setupPlayback() {
 void MainWindow::openAlbum() {
     auto row = BookList().SelectedIndex();
     if (busy_ || demo_ || row < 0 || static_cast<size_t>(row) >= rows_.size()) return;
-    busy_ = true;
-    BrowserView().IsHitTestVisible(false);
-    Status().Text(L"正在读取专辑…");
-    Request job;
-    job.action = Action::Detail;
-    job.item = rows_[row].id;
-    enqueue(std::move(job));
+    openBook(rows_[row].id,false);
 }
 
 void MainWindow::resetAlbum() {

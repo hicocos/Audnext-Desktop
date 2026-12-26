@@ -19,6 +19,7 @@ pub struct Book {
     pub subtitle: String,
     // The continue endpoint does not describe whether a book is a favorite.
     pub favorite: Option<bool>,
+    pub resume: Option<(u64, u64)>,
     pub cover: Option<Cover>,
 }
 
@@ -114,6 +115,7 @@ impl From<Item> for Book {
             title: item.title,
             subtitle: parts.join(" · "),
             favorite: Some(card.favorite),
+            resume: card.progress_ms.zip(item.duration_ms),
             cover: item.cover,
         }
     }
@@ -135,6 +137,11 @@ impl From<Recent> for Book {
                 item.preview.as_ref().and_then(|v| v.duration_ms),
             ),
             favorite: None,
+            resume: item
+                .preview
+                .as_ref()
+                .and_then(|p| p.duration_ms)
+                .map(|ms| (item.position.book_ms, ms)),
             cover: item
                 .preview
                 .and_then(|p| p.cover_url)
@@ -202,6 +209,12 @@ impl Session {
         if let Some(token) = cursor {
             query.push(("cursor", token));
         }
+        let library = self.library.map(|id| id.to_string());
+        if matches!(section, Section::Listening | Section::Catalog)
+            && let Some(v) = library.as_deref()
+        {
+            query.push(("library_id", v));
+        }
         match section {
             Section::Home => Err("首页需要汇总续听与新书"),
             Section::Downloads => Err("本机下载需从本地存储读取"),
@@ -221,7 +234,9 @@ impl Session {
                 query.extend([("cards", "true"), ("has_audio", "true")]);
                 query.push((
                     "sort",
-                    if search.is_empty() || options & 4 != 0 {
+                    if options & 16 != 0 && self.site.rules.recent_item_sort {
+                        "recent"
+                    } else if search.is_empty() || options & 4 != 0 {
                         "title"
                     } else {
                         "relevance"
@@ -273,12 +288,14 @@ struct HomeItem {
 }
 #[derive(Deserialize)]
 struct Home {
+    library_id: Option<Uuid>,
+    counts: Option<Counts>,
     recently_added: Vec<HomeItem>,
     continue_series: Vec<HomeItem>,
 }
 
 impl Session {
-    pub async fn home(&mut self, listening: &Books) -> Result<Books> {
+    pub async fn home(&mut self, listening: &Books) -> Result<(Books, String)> {
         let mut items: Vec<_> = listening
             .items
             .iter()
@@ -289,12 +306,27 @@ impl Session {
                 item
             })
             .collect();
-        let home: Home = self
-            .get("me/library-home", &[("recent_limit", "12")])
-            .await?;
+        let mut args = vec![("recent_limit", "12")];
+        let selected = self.library.map(|id| id.to_string());
+        if let Some(v) = selected.as_deref() {
+            args.push(("library_id", v));
+        }
+        let home: Home = self.get("me/library-home", &args).await?;
+        if home.library_id != self.library {
+            return Err(INVALID_RESPONSE);
+        }
+        let counts = home
+            .counts
+            .map(|v| {
+                format!(
+                    "共 {} 本  ·  在听 {}  ·  已听完 {}",
+                    v.readable_items, v.in_progress_items, v.completed_items
+                )
+            })
+            .unwrap_or_default();
         for (label, list) in [
             ("系列续听", home.continue_series),
-            ("最近上架", home.recently_added),
+            ("最近入库", home.recently_added),
         ] {
             for entry in list {
                 if items.len() >= 50 {
@@ -321,11 +353,12 @@ impl Session {
                         format!("{label}  ·  {authors}")
                     },
                     favorite: None,
+                    resume: None,
                     cover: entry.cover,
                 });
             }
         }
-        Ok(Books { items, next: None })
+        Ok((Books { items, next: None }, counts))
     }
 }
 
@@ -346,6 +379,10 @@ impl Session {
             ("availability", "available"),
             ("limit", "30"),
         ];
+        let library = self.library.map(|id| id.to_string());
+        if let Some(v) = library.as_deref() {
+            q.push(("library_id", v));
+        }
         let identity = id.map(|v| v.to_string());
         match (kind, identity.as_deref()) {
             ("new", None) => q.push(("listening", "not_started")),
@@ -380,6 +417,10 @@ impl Session {
             ("limit", "30"),
             ("availability", "available"),
         ];
+        let library = self.library.map(|id| id.to_string());
+        if let Some(v) = library.as_deref() {
+            q.push(("library_id", v));
+        }
         if !query.trim().is_empty() {
             q.push(("q", query.trim()));
         }
@@ -394,5 +435,65 @@ impl Session {
             return Err(INVALID_RESPONSE);
         }
         Ok((page.items, page.next_cursor))
+    }
+}
+
+#[derive(Deserialize)]
+struct Counts {
+    readable_items: u64,
+    completed_items: u64,
+    in_progress_items: u64,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Library {
+    pub library_id: Uuid,
+    pub name: String,
+    pub availability: String,
+}
+
+impl Session {
+    pub fn scope(&mut self, library: Option<Uuid>) {
+        self.library = library;
+    }
+
+    pub async fn libraries(&mut self) -> Result<Vec<Library>> {
+        let mut result = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut cursors = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        loop {
+            let mut query = vec![("limit", "100")];
+            if let Some(v) = cursor.as_deref() {
+                query.push(("cursor", v));
+            }
+            let page: Entries<Library> = self.get("libraries", &query).await?;
+            if page.items.len() > 100
+                || page.items.iter().any(|v| {
+                    v.library_id.is_nil()
+                        || !ids.insert(v.library_id)
+                        || v.name.trim().is_empty()
+                        || v.name.contains('\0')
+                })
+            {
+                return Err(INVALID_RESPONSE);
+            }
+            let count = page.items.len();
+            result.extend(page.items);
+            if let Some(next) = page.next_cursor {
+                if count == 0
+                    || next.is_empty()
+                    || next.len() > 1024
+                    || !cursors.insert(next.clone())
+                    || cursors.len() >= 100
+                {
+                    return Err(INVALID_RESPONSE);
+                }
+                cursor = Some(next);
+            } else {
+                break;
+            }
+        }
+        Ok(result)
     }
 }

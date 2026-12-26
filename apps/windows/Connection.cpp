@@ -173,6 +173,17 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         } catch (hresult_error const&) { LibraryNote().Text(L"无法写入剪贴板"); }
     } else if (p.navigate == "releases") {
         Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(L"https://github.com/hicocos/Audnext-Desktop/releases"));
+    } else if (p.navigate == "library") {
+        closeLibrary();
+        ScopeLabel().Text(winrt::to_hstring(p.title));
+        if (currentSection() == AUD_SHELF || currentSection() == AUD_DOWNLOADS) {
+            switching_ = true;
+            SearchBox().Text(L"");
+            SearchBox().PlaceholderText(L"搜索书名、作者或演播者");
+            selectSection(AUD_HOME);
+            switching_ = false;
+        }
+        request(0,false,true);
     } else if (p.navigate == "detail") {
         closeLibrary();
         resetAlbum();

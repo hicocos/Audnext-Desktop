@@ -186,7 +186,7 @@ pub(crate) struct Reader {
     timer_defaults: (bool, u32),
     sound: crate::audio::sound::Sound,
     pub media_public: bool,
-    supports_tracks: bool,
+    pub supports_tracks: bool,
 }
 
 impl Reader {
@@ -224,10 +224,17 @@ impl Reader {
             .session
             .as_ref()
             .ok_or("请联网并登录站点后再使用此功能")?;
-        let result = self.rt.block_on(async {
+        let (result, recent, tracks) = self.rt.block_on(async {
             let mut s = session.lock().await;
-            op(&mut s).await
+            let result = op(&mut s).await;
+            (
+                result,
+                s.rules().recent_item_sort,
+                s.rules().track_favorites,
+            )
         });
+        self.browse.recent = recent;
+        self.supports_tracks = tracks;
         self.discard_expired();
         result
     }
@@ -343,6 +350,7 @@ impl Reader {
     fn attach(&mut self, session: Session) -> Result<()> {
         self.loopback = session.identity().0.starts_with("https://127.0.0.1:");
         self.supports_tracks = session.rules().track_favorites;
+        self.browse.recent = session.rules().recent_item_sort;
         let account = Arc::new(Mutex::new(session));
         let dir = directory()?.with_file_name("progress");
         match crate::progress::Service::new(self.rt.handle().clone(), account.clone(), &dir) {
@@ -376,6 +384,10 @@ impl Reader {
             Ok(manager) => {
                 self.downloads = Some(manager);
                 self.load_preferences();
+                self.load_library();
+                if !self.active() {
+                    return Err(SIGN_IN);
+                }
                 Ok(())
             }
             Err(e) => {
@@ -472,7 +484,24 @@ impl Reader {
         if self.offline {
             return Err("离线模式只能查看本机下载");
         }
-        let books = self.fetch(section, query, index, options)?;
+        let books = match self.fetch(section, query, index, options) {
+            Ok(page) => page,
+            Err(reason) => {
+                self.browse.clear_pages();
+                if self.active()
+                    && self.browse.selected.is_some()
+                    && matches!(
+                        section,
+                        Section::Home | Section::Listening | Section::Catalog
+                    )
+                    && matches!(reason, audnext_site::sync::MISSING | "站点拒绝访问")
+                {
+                    self.change_library(None)?;
+                    return Err("所选书库已不可用，已切回全部书库，请刷新");
+                }
+                return Err(reason);
+            }
+        };
         self.pages.loaded(section, query, index, &books)?;
         Ok(books)
     }

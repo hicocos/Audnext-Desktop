@@ -10,7 +10,7 @@ pub mod releases;
 mod session;
 pub mod skip;
 pub mod sync;
-pub use books::{Book, Books, Entity, Section};
+pub use books::{Book, Books, Entity, Library, Section};
 use cookie::{Cookie, time::OffsetDateTime};
 use reqwest::{
     Client, Response, StatusCode, Url,
@@ -36,6 +36,8 @@ pub struct Rules {
     pub name: Option<String>,
     #[serde(default)]
     pub site_messages: bool,
+    #[serde(default)]
+    pub recent_item_sort: bool,
     #[serde(default)]
     pub track_favorites: bool,
     #[serde(default)]
