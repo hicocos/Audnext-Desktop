@@ -38,10 +38,13 @@ jobs:
           set -euo pipefail
           keychain="$RUNNER_TEMP/audnext-fixture.keychain-db"
           old_keychain=$(security default-keychain -d user | sed -e 's|^[[:space:]]*||' -e 's|"||g')
+          old_search=()
+          while IFS= read -r entry; do old_search+=("$entry"); done < <(security list-keychains -d user | sed -e 's|^[[:space:]]*||' -e 's|"||g')
           password=$(openssl rand -hex 24)
           security create-keychain -p "$password" "$keychain"
-          trap 'security default-keychain -d user -s "$old_keychain"; security delete-keychain "$keychain"' EXIT
+          trap 'security list-keychains -d user -s "${old_search[@]}"; security default-keychain -d user -s "$old_keychain"; security delete-keychain "$keychain"' EXIT
           security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
           security default-keychain -d user -s "$keychain"
           python3 tests/session_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - uses: actions/upload-artifact@v4

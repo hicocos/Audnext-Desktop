@@ -69,7 +69,7 @@ def run(folder, app):
     env = dict(os.environ, AUDNEXT_SMOKE_PORT=str(server.server_port), SSL_CERT_FILE=str(folder / "ca.pem"),
                NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
     env.pop("SSL_CERT_DIR", None)
-    env["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(folder)
+    env["LOCALAPPDATA" if os.name == "nt" else "AUDNEXT_FIXTURE_HOME"] = str(folder)
     desktop = folder / ("Audnext/Desktop" if os.name == "nt" else "Library/Application Support/Audnext/Desktop")
     try:
         def launch(mode):

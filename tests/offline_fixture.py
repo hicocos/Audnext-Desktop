@@ -261,6 +261,12 @@ def check_api(lib, folder, server, item, media):
         assert method("reader_speed", num, ptr, num)(client, 150)
         assert play(client, 7600, 1)
         wait(lambda: audio(client).position > 8350)
+        frames = audio(client).audible
+        assert not read(3, "missing")
+        wait(lambda: audio(client).audible > frames)
+        restored = method("reader_reopen", ptr, ptr)(client)
+        assert restored and info(client).local and method("reader_is_current", num, ptr)(client)
+        method("album_free", None, ptr)(restored)
         assert control(client, 1, 0)
         pos = audio(client).position
         assert audio(client).audible > 0 and control(client, 0, 0)

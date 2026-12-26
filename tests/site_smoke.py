@@ -127,6 +127,10 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(401, {"code": "UNAUTHORIZED"})
         if state.mode == "access-lost":
             return self.reply(403, {"code": "FORBIDDEN", "message": "private server text"})
+        if path == "items/" + OTHER:
+            return self.reply(200, {"item_id": OTHER, "title": "收藏示例", "authors": [], "narrators": [],
+                                    "series": [], "availability": "available",
+                                    "permissions": {"play": False, "download": False}})
         if state.downloads and ("downloads/" in path or path.endswith("/download")):
             return offline.respond(self, path, ITEM, media)
         if state.downloads and path == f"items/{ITEM}/progress":

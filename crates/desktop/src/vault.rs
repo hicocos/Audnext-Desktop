@@ -104,29 +104,39 @@ impl LoginStore for Vault {
 #[cfg(target_os = "macos")]
 mod native {
     use super::*;
+    use security_framework::os::macos::keychain::SecKeychain;
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password,
     };
     use uuid::Uuid;
     const SERVICE: &str = "com.audnext.desktop.login.v1";
+    fn keychain_error(e: security_framework::base::Error) -> &'static str {
+        if std::env::var_os("AUDNEXT_FIXTURE_HOME").is_some() {
+            eprintln!("Keychain test OSStatus {}", e.code());
+        }
+        STORAGE
+    }
     fn key(id: &[u8]) -> Result<String> {
         Ok(Uuid::from_slice(id).map_err(|_| STORAGE)?.to_string())
     }
     pub fn seal(bytes: &[u8]) -> Result<Vec<u8>> {
+        let _guard = SecKeychain::disable_user_interaction().map_err(keychain_error)?;
         let id = Uuid::new_v4();
-        set_generic_password(SERVICE, &id.to_string(), bytes).map_err(|_| STORAGE)?;
+        set_generic_password(SERVICE, &id.to_string(), bytes).map_err(keychain_error)?;
         Ok(id.as_bytes().to_vec())
     }
     pub fn unseal(id: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        let _guard = SecKeychain::disable_user_interaction().map_err(keychain_error)?;
         get_generic_password(SERVICE, &key(id)?)
             .map(Zeroizing::new)
-            .map_err(|_| STORAGE)
+            .map_err(keychain_error)
     }
     pub fn erase(id: &[u8]) -> Result<()> {
+        let _guard = SecKeychain::disable_user_interaction().map_err(keychain_error)?;
         match delete_generic_password(SERVICE, &key(id)?) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == -25300 => Ok(()), // errSecItemNotFound
-            Err(_) => Err(STORAGE),
+            Err(e) => Err(keychain_error(e)),
         }
     }
 }

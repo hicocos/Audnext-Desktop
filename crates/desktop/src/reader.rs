@@ -29,7 +29,23 @@ pub(crate) fn directory() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
     let base = env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
-    let base = env::var_os("HOME").map(|v| PathBuf::from(v).join("Library/Application Support"));
+    let base = {
+        // Keep HOME intact during native keychain tests. Only the app data
+        // directory is replaced, so Security.framework sees the login keychain.
+        let isolated = env::var_os("AUDNEXT_SMOKE_PORT").is_some()
+            && env::args_os().any(|v| {
+                matches!(
+                    v.to_str(),
+                    Some("--remember-smoke" | "--restore-smoke" | "--cleared-smoke")
+                )
+            });
+        let home = if isolated {
+            env::var_os("AUDNEXT_FIXTURE_HOME")
+        } else {
+            env::var_os("HOME")
+        };
+        home.map(|v| PathBuf::from(v).join("Library/Application Support"))
+    };
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let base = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
