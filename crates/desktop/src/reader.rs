@@ -233,6 +233,7 @@ pub(crate) struct Reader {
     output: String,
     pub media_public: bool,
     pub supports_tracks: bool,
+    pub web_playback: bool,
 }
 
 impl Reader {
@@ -281,6 +282,7 @@ impl Reader {
             output: String::new(),
             media_public: false,
             supports_tracks: false,
+            web_playback: false,
         })
     }
 
@@ -290,13 +292,14 @@ impl Reader {
             .session
             .as_ref()
             .ok_or("请联网并登录站点后再使用此功能")?;
-        let (result, recent, tracks, live) = self.rt.block_on(async {
+        let (result, recent, tracks, playback, live) = self.rt.block_on(async {
             let mut s = session.lock().await;
             let result = op(&mut s).await;
             (
                 result,
                 s.rules().recent_item_sort,
                 s.rules().track_favorites,
+                s.web_playback(),
                 s.is_active(),
             )
         });
@@ -319,6 +322,7 @@ impl Reader {
             }
         }
         self.supports_tracks = tracks;
+        self.web_playback = playback;
         self.discard_expired();
         result
     }
@@ -396,6 +400,7 @@ impl Reader {
     fn attach(&mut self, session: Session, restored: bool) -> Result<()> {
         self.loopback = session.identity().0.starts_with("https://127.0.0.1:");
         self.supports_tracks = session.rules().track_favorites;
+        self.web_playback = session.web_playback();
         self.browse.recent = session.rules().recent_item_sort;
         self.browse.remember_home = session.remembered();
         let account = Arc::new(Mutex::new(session));
@@ -601,6 +606,7 @@ impl Reader {
                         favorite: a.favorite,
                         completion_revision: None,
                         resume: None,
+                        quick_play: false,
                         cover: a.cover,
                     },
                 ))

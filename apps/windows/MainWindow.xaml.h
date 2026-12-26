@@ -37,6 +37,7 @@ private:
         std::string subtitle;
         int32_t favorite;
         int32_t progress{-1};
+        bool quickPlay{};
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
@@ -257,7 +258,13 @@ private:
     static void copyAlbum(Result& result, AudReader* reader, AudAlbum* album);
     static Result media(AudReader* reader, Request const& job);
     std::vector<Microsoft::UI::Xaml::Controls::Image> covers_;
-    std::vector<Microsoft::UI::Xaml::Controls::TextBlock> subtitles_;
+    struct LocalRow {
+        Microsoft::UI::Xaml::Controls::Grid line;
+        Microsoft::UI::Xaml::Controls::TextBlock subtitle;
+        Microsoft::UI::Xaml::Controls::ProgressBar meter;
+    };
+    std::vector<LocalRow> localRows_;
+    int localRefreshIn_{};
     std::deque<Request> coversPending_;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer scrub_{nullptr};

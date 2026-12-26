@@ -554,7 +554,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         playSelected.keyEquivalent = "\r"
         playSelected.keyEquivalentModifierMask = .command
-        playSelected.toolTip = "继续收听选中的专辑 (⌘↩)"
+        playSelected.toolTip = "播放或续听选中的专辑 (⌘↩)"
         playSelected.isHidden = true
         let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, forward])
         libraryTools.navigate = { [weak self] data in
@@ -612,7 +612,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             if self.libraryTools.recordsEdited && [1,4].contains(self.currentSection) && !self.browser.isHidden {
                 self.load(0, fresh:true)
             } else if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
-                self.load(self.pageIndex)
+                self.load(self.pageIndex, preserve: true)
             }
         }
         bell.image = NSImage(systemSymbolName: "bell", accessibilityDescription: "消息中心")
@@ -866,6 +866,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         featured = first
         featuredHeight.constant = 125
         featuredCard.isHidden = false
+        featuredCard.play.isEnabled = first.quickPlay
         featuredCard.name.stringValue = first.title
         featuredCard.detail.stringValue = first.subtitle
         featuredCard.progress.fraction = CGFloat(max(0, first.progress)) / 10000
@@ -1290,7 +1291,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     @objc private func resumeSelection() {
         let row = selectedBook
         guard !demo, !transitioning, !browser.isHidden, retry.isEnabled, panel == nil,
-              peopleMode == 0, books.indices.contains(row), (0..<10000).contains(books[row].progress) else { return }
+              peopleMode == 0, books.indices.contains(row), books[row].quickPlay else { return }
         loadAlbum(books[row].id, autoplay: true)
     }
 
@@ -1436,6 +1437,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func load(_ index: UInt32, editing: Bool = false, fresh: Bool = false, order: UInt32 = 32,
                       preserve: Bool = false) {
         request?.cancel()
+        transfers?.cancel()
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let section = demo ? nil : UInt32(max(0, currentSection))
         let id = preserve && books.indices.contains(selectedBook) ? books[selectedBook].id : nil
@@ -1599,7 +1601,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                             snapshot(window, "catalog") { [weak self] in self?.openAlbum() }
                         }
                     }
-                } else if !demo && !offline && !verifySite {
+                } else if !demo && !verifySite {
                     monitorDownloads(section == 3, query: query, index: index)
                 }
             } catch {
@@ -1613,8 +1615,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.toolTip = status.stringValue
     }
 
-    // Only refresh subtitles while a transfer is active. Keep the user's
-    // selection, scroll position and thumbnails across progress changes.
+    // Refresh visible rows in place. License expiry and playback can change
+    // the available controls even after the last transfer has finished.
     private func monitorDownloads(_ local: Bool, query: String, index: UInt32) {
         transfers = Task {
             do {
@@ -1623,24 +1625,36 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     try Task.checkCancellation()
                     let count = value.pending
                     sections.setLabel(count > 0 ? "本机下载 (\(count))" : "本机下载", forSegment: 4)
-                    if local {
+                    if local && window.attachedSheet == nil {
                         showTotals(value)
                         let page = try await shelf.page(query, index: index, section: 3, options: localFilter)
                         try Task.checkCancellation()
-                        guard page.books.map(\.id) == books.map(\.id) else {
-                            if !transitioning && currentSection == 3 { load(index, preserve: true) }
+                        guard !transitioning, currentSection == 3, panel == nil else { return }
+                        guard page.books.count == books.count,
+                              zip(page.books, books).allSatisfy({ pair in
+                                  pair.0.id == pair.1.id && pair.0.title == pair.1.title
+                              }) else {
+                            load(index, preserve: true)
                             return
                         }
-                        books = page.books
+                        forward.isEnabled = page.hasNext
                         for row in books.indices {
-                            let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell
-                            cell?.detail.stringValue = books[row].subtitle
-                            cell?.detail.toolTip = books[row].subtitle
-                            wall.tile(row)?.subtitle.stringValue = books[row].subtitle
+                            let book = page.books[row]
+                            guard book.subtitle != books[row].subtitle || book.progress != books[row].progress ||
+                                  book.quickPlay != books[row].quickPlay else { continue }
+                            books[row] = book
+                            if grid {
+                                wall.tile(row)?.updateProgress(book)
+                            } else {
+                                let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell
+                                cell?.updateProgress(book)
+                            }
+                            if row == selectedBook { updateSelection() }
                         }
                     }
-                    if count == 0 { return }
-                    try await Task.sleep(nanoseconds: 800_000_000)
+                    if !local && count == 0 { return }
+                    let delay: UInt64 = count > 0 ? 800_000_000 : (player.active ? 10_000_000_000 : 60_000_000_000)
+                    try await Task.sleep(nanoseconds: delay)
                 } while !Task.isCancelled
             } catch {
                 if !Task.isCancelled { handleError(error) }
@@ -1747,7 +1761,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let row = selectedBook
         details.title = peopleMode == 0 ? "专辑详情" : "查看作品"
         details.isHidden = demo || !books.indices.contains(row)
-        playSelected.isHidden = details.isHidden || peopleMode != 0 || !(0..<10000).contains(books[row].progress)
+        let selected = books.indices.contains(row) ? books[row] : nil
+        playSelected.isHidden = details.isHidden || peopleMode != 0 || selected?.quickPlay != true
+        playSelected.title = (selected?.progress ?? 0) > 0 ? "继续听" : "播放"
         guard books.indices.contains(row), let saved = books[row].favorite else {
             favorite.isHidden = true
             return
@@ -1763,11 +1779,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         cell.name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
         cell.detail.font = .systemFont(ofSize: ReadingStyle.text(13))
         cell.name.stringValue = book.title
-        cell.completion.isHidden = book.progress < 0 || book.progress == 10000
-        cell.completion.fraction = CGFloat(max(0, book.progress)) / 10000
         cell.name.toolTip = book.title
-        cell.detail.stringValue = book.subtitle
-        cell.detail.toolTip = book.subtitle
+        cell.updateProgress(book)
         cell.art.isHidden = demo
         if peopleMode != 0 {
             cell.art.image = NSImage(systemSymbolName: peopleMode == 256 ? "person.crop.circle" : "mic.circle", accessibilityDescription: nil)

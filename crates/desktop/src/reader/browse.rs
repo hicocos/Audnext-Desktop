@@ -263,6 +263,7 @@ impl Reader {
                             favorite: None,
                             completion_revision: None,
                             resume: None,
+                            quick_play: false,
                             cover: None,
                         })
                         .collect(),

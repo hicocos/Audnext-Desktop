@@ -595,10 +595,12 @@ impl Catalog {
                 let id: String = row.get("item")?;
                 let credits: String = row.get("credits")?;
                 let mut subtitle = display_wait(s, &msg, waiting);
+                let position = row.get("position")?;
+                let duration = row.get("duration")?;
+                let quick_play = s.state == READY && duration > 0 && position < duration;
                 let mut resume = None;
                 if s.state == READY
-                    && let Some((text, progress)) =
-                        activity::progress(row.get("position")?, row.get("duration")?)
+                    && let Some((text, progress)) = activity::progress(position, duration)
                 {
                     subtitle = format!("{text} · {subtitle}");
                     resume = Some(progress);
@@ -606,12 +608,18 @@ impl Catalog {
                 if !credits.is_empty() {
                     subtitle.push_str(&format!(" · {credits}"));
                 }
-                Ok((id, row.get::<_, String>("title")?, subtitle, resume))
+                Ok((
+                    id,
+                    row.get::<_, String>("title")?,
+                    subtitle,
+                    resume,
+                    quick_play,
+                ))
             },
         ))?;
         let mut items = Vec::new();
         for r in rows {
-            let (key, title, subtitle, resume) = db(r)?;
+            let (key, title, subtitle, resume, quick_play) = db(r)?;
             items.push(Book {
                 id: key.parse().map_err(|_| DISK)?,
                 title,
@@ -619,6 +627,7 @@ impl Catalog {
                 favorite: None,
                 completion_revision: None,
                 resume,
+                quick_play,
                 cover: None,
             });
         }
@@ -715,6 +724,45 @@ mod tests {
         assert!(active(&root.0).is_err());
         drop(a);
         assert!(open(key).is_ok());
+    }
+
+    #[test]
+    fn only_valid_downloads_offer_a_first_play_or_resume_position() {
+        let root = folder();
+        let device = Uuid::new_v4();
+        let key = owner("https://books.example", Uuid::new_v4(), device);
+        let conn = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        let catalog = Catalog::open(conn.clone(), &root.0, key, device).unwrap();
+        let mut book = sample_album();
+        book.duration_ms = Some(20_000);
+        catalog.request(&book, None).unwrap();
+        let position = || {
+            let row = catalog.list("", 0, 5, 0, None).unwrap().items.remove(0);
+            (row.quick_play, row.resume)
+        };
+        assert_eq!(position(), (false, None));
+        let update = |state, until: i64, checked: i64, at: i64| {
+            conn.lock()
+                .unwrap()
+                .execute(
+                    "UPDATE downloads SET state=?,until=?,checked=?,position=?",
+                    params![state, until, checked, at],
+                )
+                .unwrap();
+        };
+        let t = now();
+        update(READY, t + 900, t, -1);
+        assert_eq!(position(), (true, None));
+        update(READY, t + 900, t, 4200);
+        assert_eq!(position(), (true, Some((4200, 20_000))));
+        update(READY, t + 900, t, 20_000);
+        assert_eq!(position(), (false, Some((20_000, 20_000))));
+        update(READY, t - 1, t, 4200);
+        assert_eq!(position(), (false, None));
+        update(READY, t + 900, t + 600, 0);
+        assert_eq!(position(), (false, None));
+        update(DENIED, t + 900, t, 0);
+        assert_eq!(position(), (false, None));
     }
 
     #[test]

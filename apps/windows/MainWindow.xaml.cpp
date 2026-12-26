@@ -459,7 +459,8 @@ void MainWindow::clearPage() {
     ContinueCover().Source(nullptr);
     ContinueTitle().Text(L"");
     ContinueSubtitle().Text(L"");
-    subtitles_.clear();
+    localRows_.clear();
+    localRefreshIn_ = 0;
     EmptyPanel().Visibility(Visibility::Collapsed);
     EmptyText().Text(L"");
     DetailButton().Visibility(Visibility::Collapsed);
@@ -527,7 +528,8 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
 void MainWindow::selectionChanged() {
     auto i = selectedBook();
     const bool resume=!demo_ && !people_ && i>=0 && static_cast<size_t>(i)<rows_.size() &&
-                      rows_[i].progress>=0 && rows_[i].progress<10000;
+                      rows_[i].quickPlay;
+    if (resume) PlaySelected().Content(winrt::box_value(hstring(rows_[i].progress <= 0 ? L"播放" : L"继续听")));
     PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
     DetailButton().Content(winrt::box_value(hstring(people_ ? L"查看作品" : L"专辑详情")));
     DetailButton().Visibility(!demo_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
@@ -677,7 +679,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     for (uint32_t i = 0; i < count && i < pageSize; ++i) {
         auto id = aud_page_item_id(page.get(), i);
         result.rows.push_back({id ? id : "", aud_page_title(page.get(), i),
-                               aud_page_author(page.get(), i), aud_page_favorite(page.get(), i), aud_page_progress(page.get(),i)});
+                               aud_page_author(page.get(), i), aud_page_favorite(page.get(), i), aud_page_progress(page.get(),i),
+                               aud_page_quick_play(page.get(),i) != 0});
     }
     return result;
 }
@@ -765,16 +768,33 @@ void MainWindow::display(Request const& job, Result const& result) {
         displayDownload(result);
         if (job.section == AUD_DOWNLOADS && !busy_ && result.error.empty() &&
             currentSection() == AUD_DOWNLOADS && BrowserView().Visibility() == Visibility::Visible &&
-            (result.rows.size() != rows_.size() || !std::equal(result.rows.begin(), result.rows.end(), rows_.begin(),
-                [](auto const& a, auto const& b) { return a.id == b.id; }))) {
-            request(index_,false,false,32,true);
-            return;
-        }
-        if (job.section == AUD_DOWNLOADS && result.rows.size() == rows_.size() && rows_.size() == subtitles_.size()) {
+            LibraryOverlay().Visibility() != Visibility::Visible) {
+            localRefreshIn_ = activePlayer() ? 10 : 60;
+            if (result.rows.size() != rows_.size() || rows_.size() != localRows_.size() ||
+                !std::equal(result.rows.begin(), result.rows.end(), rows_.begin(),
+                    [](auto const& a, auto const& b) { return a.id == b.id && a.title == b.title; })) {
+                request(index_,false,false,32,true);
+                return;
+            }
+            Next().IsEnabled(result.more);
             for (size_t i = 0; i < rows_.size(); ++i) {
-                if (rows_[i].id != result.rows[i].id || rows_[i].subtitle == result.rows[i].subtitle) continue;
-                rows_[i].subtitle = result.rows[i].subtitle;
-                subtitles_[i].Text(winrt::to_hstring(rows_[i].subtitle));
+                auto& row = rows_[i];
+                auto const& fresh = result.rows[i];
+                auto const& view = localRows_[i];
+                if (row.subtitle != fresh.subtitle) {
+                    row.subtitle = fresh.subtitle;
+                    view.subtitle.Text(winrt::to_hstring(row.subtitle));
+                    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(view.line,
+                        winrt::box_value(winrt::to_hstring(row.title + "\n" + row.subtitle)));
+                }
+                if (row.progress != fresh.progress || row.quickPlay != fresh.quickPlay) {
+                    row.progress = fresh.progress;
+                    row.quickPlay = fresh.quickPlay;
+                    const bool show = row.progress > 0 && row.progress < 10000;
+                    view.meter.Value(show ? row.progress : 0);
+                    view.meter.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+                    if (selectedBook() == static_cast<int>(i)) selectionChanged();
+                }
             }
         }
         return;

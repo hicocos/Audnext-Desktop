@@ -33,7 +33,7 @@ fn help(offline: bool) -> Panel {
             topic(
                 "查找与播放",
                 &format!(
-                    "{key}F  搜索书目、章节或字幕    {key}K  查找设置和功能\n{key}P  播放或暂停    {key}J  跳到指定时间    {key}Enter  续听选中书目\n{key}L  定位当前章节    {key}B  打开书签    {alt}B  在播放处加书签\n{back}  返回上一层面板    Esc  关闭面板"
+                    "{key}F  搜索书目、章节或字幕    {key}K  查找设置和功能\n{key}P  播放或暂停    {key}J  跳到指定时间    {key}Enter  播放或续听选中书目\n{key}L  定位当前章节    {key}B  打开书签    {alt}B  在播放处加书签\n{back}  返回上一层面板    Esc  关闭面板"
                 ),
             ),
             topic(
@@ -79,8 +79,8 @@ fn help(offline: bool) -> Panel {
     };
     if !offline {
         p.rows.push(Entry {
-            actions: vec![Cmd::new("同步中心", "sync.center")],
-            ..topic("续听位置不同", "打开同步中心，核对每台设备的进度。可保留设备或站点位置，也可指定整本书中的时间。确认前会显示目标位置。")
+            actions: vec![Cmd::new("进度同步", "sync.center")],
+            ..topic("续听位置不同", "打开「进度同步」，核对每台设备的进度。可保留设备或站点位置，也可指定整本书中的时间。确认前会显示目标位置。")
         });
         p.rows.push(Entry {
             actions: vec![Cmd::new("账号中心", "account"), Cmd::new("意见反馈", "feedback")],

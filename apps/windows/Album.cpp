@@ -111,7 +111,8 @@ void MainWindow::addRows(int selection) {
     const double coverHeight=std::round(coverWidth*152.0/124.0);
     auto old = std::move(covers_);
     covers_.clear();
-    subtitles_.clear();
+    const bool local = !demo_ && currentSection() == AUD_DOWNLOADS;
+    localRows_.clear();
     placeholders_.clear();
     BookList().ItemsSource(nullptr);
     BookGrid().ItemsSource(nullptr);
@@ -189,17 +190,19 @@ void MainWindow::addRows(int selection) {
         subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
         subtitle.FontSize(readingSize(grid_ ? 12 : 13));
         subtitle.Opacity(0.72);
-        subtitles_.push_back(subtitle);
         text.Children().Append(title);
         text.Children().Append(subtitle);
-        if (row.progress>=0 && row.progress<10000) {
+        const bool showMeter = row.progress>0 && row.progress<10000;
+        if (local || showMeter) {
             ProgressBar progress;
+            progress.Visibility(showMeter ? Visibility::Visible : Visibility::Collapsed);
             progress.Maximum(10000);
-            progress.Value(row.progress);
+            progress.Value(showMeter ? row.progress : 0);
             progress.Width(grid_ ? coverWidth-4 : 164);
             progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
             progress.Margin({0,3,0,0});
             text.Children().Append(progress);
+            if (local) localRows_.push_back({line,subtitle,progress});
         }
         if (grid_) Grid::SetRow(text,1);
         else if (!demo_) Grid::SetColumn(text,1);
@@ -301,7 +304,9 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
     job.proof = conflictToken_;
     if (action == Action::Progress) {
         if (BrowserView().Visibility() == Visibility::Visible &&
-            currentSection() == AUD_DOWNLOADS && download_.pending > 0 && ReloadButton().IsEnabled()) {
+            currentSection() == AUD_DOWNLOADS && ReloadButton().IsEnabled() &&
+            LibraryOverlay().Visibility() != Visibility::Visible &&
+            (download_.pending > 0 || --localRefreshIn_ <= 0)) {
             job.section = AUD_DOWNLOADS;
             job.options = localFilter_;
             job.query = winrt::to_string(SearchBox().Text());
@@ -361,6 +366,7 @@ void MainWindow::displayDownload(Result const& result) {
     auto previous = download_;
     download_ = result.download;
     auto info = download_;
+    if (previous.pending && !info.pending) localRefreshIn_ = 0;
     DownloadTab().Text(info.pending ? L"本机下载 (" + std::to_wstring(info.pending) + L")" : std::wstring(L"本机下载"));
     if (AlbumView().Visibility() != Visibility::Visible) {
         if (!demo_ && currentSection() == AUD_DOWNLOADS && !result.downloadText.empty() &&

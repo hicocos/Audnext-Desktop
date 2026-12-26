@@ -329,7 +329,7 @@ class Fixture(BaseHTTPRequestHandler):
             else:
                 assert query["sort"] == ["title"] and "cursor" not in query
                 title, uid, saved = "书库示例", ITEM, state.saved
-        book = {"cover": media.COVER_INFO, "item_id": uid, "title": title, "availability": "available",
+        book = {"cover": media.COVER_INFO, "item_id": uid, "title": title, "availability": "available", "duration_ms": 16000,
                 "card": {"authors": ["林舟"], "narrators": ["闻溪"], "favorite": saved,
                          "has_audio": True, "completed": False, "progress_ms": None}}
         paging = {} if path != "items" else {
@@ -364,6 +364,8 @@ def smoke_library(library, origin):
     item = method("page_item_id", text, ptr, num)
     favorite = method("reader_favorite", num, ptr, text, num)
     saved = method("page_favorite", num, ptr, num)
+    shortcut = method("page_quick_play", num, ptr, num)
+    position = method("page_progress", num, ptr, num)
     title = method("page_title", text, ptr, num)
     more = method("page_has_next", num, ptr)
     free_page = method("page_free", None, ptr)
@@ -379,6 +381,8 @@ def smoke_library(library, origin):
             result = page(reader, section, query.encode(), index)
             assert result, error(reader).decode()
             try:
+                assert shortcut(result, 0) == 1 and shortcut(result, 1) == 0
+                assert position(result, 0) == (2500 if section == 1 else -1)
                 return (item(result, 0), title(result, 0).decode(), saved(result, 0), more(result))
             finally:
                 free_page(result)
@@ -435,6 +439,7 @@ def smoke_library(library, origin):
                 assert json.loads(visit(reader, b"panel.back", b"", b"", 0, 0))["offset"] == 80
                 token = method("page_token", c.c_uint64, ptr)
                 first = browse(reader, 2, "林".encode(), 0, 256)
+                assert not shortcut(first, 0)
                 assert first and method("page_people", num, ptr)(first) == 256 and title(first,0).decode() == "林舟"
                 assert not json.loads(panel(reader, b"search.history", b"", b"", 0))["rows"][0]["actions"]
                 repeated = browse(reader, 2, "林".encode(), 0, 256 | 1024)

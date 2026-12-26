@@ -332,7 +332,7 @@
                     <TextBlock x:Name="Status" TextWrapping="Wrap" MaxLines="2" VerticalAlignment="Center" Opacity="0.78"
                                AutomationProperties.LiveSetting="Polite"/>
                     <StackPanel x:Name="Pager" Grid.Column="1" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
-                        <Button x:Name="PlaySelected" Content="继续听" Visibility="Collapsed" ToolTipService.ToolTip="继续收听选中的专辑 (Ctrl+Enter)">
+                        <Button x:Name="PlaySelected" Content="继续听" Visibility="Collapsed" ToolTipService.ToolTip="播放或续听选中的专辑 (Ctrl+Enter)">
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="Enter" Modifiers="Control"/>
                             </Button.KeyboardAccelerators>

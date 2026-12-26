@@ -21,6 +21,8 @@ pub struct Book {
     pub favorite: Option<bool>,
     pub completion_revision: Option<i64>,
     pub resume: Option<(u64, u64)>,
+    // A display hint only. Recheck the album and playback permission before starting.
+    pub quick_play: bool,
     pub cover: Option<Cover>,
 }
 
@@ -128,6 +130,12 @@ impl From<Item> for Book {
             completion_revision: card
                 .completion_revision
                 .filter(|v| (0..=9_007_199_254_740_991).contains(v)),
+            quick_play: item.availability == "available"
+                && card.has_audio
+                && !card.completed
+                && item
+                    .duration_ms
+                    .is_some_and(|ms| card.progress_ms.unwrap_or(0) < ms),
             resume: card.progress_ms.zip(item.duration_ms),
             cover: item.cover,
         }
@@ -151,6 +159,11 @@ impl From<Recent> for Book {
             ),
             favorite: None,
             completion_revision: None,
+            quick_play: item
+                .preview
+                .as_ref()
+                .and_then(|p| p.duration_ms)
+                .is_some_and(|ms| item.position.book_ms < ms),
             resume: item
                 .preview
                 .as_ref()
@@ -513,6 +526,7 @@ impl Session {
                     favorite: None,
                     completion_revision: None,
                     resume: None,
+                    quick_play: false,
                     cover: entry.cover,
                 });
             }

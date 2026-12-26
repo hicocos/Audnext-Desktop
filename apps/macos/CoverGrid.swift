@@ -153,12 +153,15 @@ final class CoverTile: NSCollectionViewItem {
             green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
         printTitle.stringValue = book.title
         name.stringValue = book.title
+        updateProgress(book)
+        show(cover)
+    }
+    func updateProgress(_ book: Book) {
         subtitle.stringValue = book.subtitle
-        meter.isHidden = book.progress < 0 || book.progress >= 10000
+        meter.isHidden = book.progress <= 0 || book.progress >= 10000
         meter.fraction = CGFloat(max(0, book.progress)) / 10000
         surface.toolTip = book.title + "\n" + book.subtitle
         surface.setAccessibilityLabel(book.title + " " + book.subtitle)
-        show(cover)
     }
     func show(_ cover: NSImage?) {
         picture.image = cover

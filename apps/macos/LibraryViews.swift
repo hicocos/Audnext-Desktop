@@ -76,6 +76,13 @@ final class BookCell: NSTableCellView {
         ])
     }
 
+    func updateProgress(_ book: Book) {
+        completion.isHidden = book.progress <= 0 || book.progress >= 10000
+        completion.fraction = CGFloat(max(0, book.progress)) / 10000
+        detail.stringValue = book.subtitle
+        detail.toolTip = book.subtitle
+    }
+
     required init?(coder: NSCoder) { return nil }
 }
 

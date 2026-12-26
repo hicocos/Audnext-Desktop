@@ -75,10 +75,19 @@ void MainWindow::setupShelf() {
     });
     BookGrid().DoubleTapped([this](auto&&,auto&&){openAlbum();});
     BookGrid().SelectionChanged([this](auto&&,auto&&){if (grid_) selectionChanged();});
-    auto enter = [this](auto&&,auto&& args) {
+    auto playSelected = [this] {
+        auto row = selectedBook();
+        if (!busy_ && !demo_ && !people_ && ReloadButton().IsEnabled() &&
+            BrowserView().Visibility()==Visibility::Visible && LibraryOverlay().Visibility()!=Visibility::Visible &&
+            row>=0 && static_cast<size_t>(row)<rows_.size() && rows_[row].quickPlay)
+            openBook(rows_[row].id,true);
+    };
+    PlaySelected().Click([playSelected](auto&&,auto&&) { playSelected(); });
+    auto enter = [this,playSelected](auto&&,auto&& args) {
         if (args.Key()==Windows::System::VirtualKey::Enter && selectedBook()>=0) {
             args.Handled(true);
-            openAlbum();
+            if (::GetKeyState(VK_CONTROL) < 0) playSelected();
+            else openAlbum();
         }
     };
     BookGrid().KeyDown(enter);
@@ -89,13 +98,6 @@ void MainWindow::setupShelf() {
     ContinueCover().ImageOpened([weak=get_weak()](auto&&,auto&&) {
         if (auto window=weak.get(); window && window->featured_)
             window->ContinuePlaceholder().Visibility(Visibility::Collapsed);
-    });
-    PlaySelected().Click([this](auto&&,auto&&) {
-        auto row=selectedBook();
-        if (!busy_ && !demo_ && !people_ && ReloadButton().IsEnabled() &&
-            BrowserView().Visibility()==Visibility::Visible && LibraryOverlay().Visibility()!=Visibility::Visible &&
-            row>=0 && static_cast<size_t>(row)<rows_.size() && rows_[row].progress>=0 && rows_[row].progress<10000)
-            openBook(rows_[row].id,true);
     });
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
@@ -260,6 +262,7 @@ void MainWindow::presentHome(Result const& data) {
     if (rows_.empty() || rows_.front().progress < 0 || demo_ || offline_) return;
     featured_=rows_.front();
     rows_.erase(rows_.begin());
+    ContinuePlay().IsEnabled(featured_->quickPlay);
     ContinueTitle().Text(winrt::to_hstring(featured_->title));
     ContinueSubtitle().Text(winrt::to_hstring(featured_->subtitle));
     ContinueProgress().Value(featured_->progress);

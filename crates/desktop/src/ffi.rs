@@ -12,6 +12,7 @@ struct Row {
     item_id: Option<CString>,
     favorite: Option<bool>,
     resume: Option<(u64, u64)>,
+    quick_play: bool,
 }
 #[derive(Default)]
 struct CatalogMeta {
@@ -63,6 +64,7 @@ unsafe extern "C" fn aud_search(
                 item_id: None,
                 favorite: None,
                 resume: None,
+                quick_play: false,
             })
         })
         .collect();
@@ -349,6 +351,8 @@ unsafe extern "C" fn aud_reader_browse(
                         item_id: Some(CString::new(b.id.to_string()).map_err(|_| "书目编号无效")?),
                         favorite: b.favorite,
                         resume: b.resume,
+                        quick_play: b.quick_play
+                            && (section == Section::Downloads || r.web_playback),
                     })
                 })
                 .collect::<Result<_>>()?;
@@ -903,6 +907,14 @@ extern "C" fn aud_page_recent_sort(p: Option<&Page>) -> i32 {
 extern "C" fn aud_page_grid(p: Option<&Page>) -> i32 {
     i32::from(p.is_some_and(|p| p.5))
 }
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_quick_play(p: Option<&Page>, i: u32) -> i32 {
+    i32::from(
+        p.and_then(|p| p.0.get(i as usize))
+            .is_some_and(|row| row.quick_play),
+    )
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_page_progress(p: Option<&Page>, i: u32) -> i32 {
     p.and_then(|p| p.0.get(i as usize))
