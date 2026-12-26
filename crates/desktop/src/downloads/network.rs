@@ -33,6 +33,10 @@ pub fn update(cost: i32) {
         });
     }
 }
+pub fn unmetered() -> bool {
+    COST.load(Ordering::Acquire) == FREE
+}
+
 pub fn description() -> &'static str {
     match COST.load(Ordering::Acquire) {
         FREE => "非计费网络",

@@ -306,11 +306,12 @@ impl Reader {
             _ => section == 4,
         }
     }
-    pub(super) fn set_layout(&self, key: &str, section: i64) -> Result<panels::Panel> {
+    pub(super) fn set_layout(&mut self, key: &str, section: i64) -> Result<panels::Panel> {
         if self.layout_section()? as i64 != section || !matches!(key, "0" | "1") {
             return Err(INVALID_PAGE);
         }
         self.prefer(&format!("grid.{section}"), key)?;
+        self.thumbnails.reset();
         Ok(panels::Panel {
             navigate: "layout".into(),
             flags: i32::from(key == "1"),
@@ -360,6 +361,7 @@ impl Reader {
             s.scope(id);
             Ok(())
         })?;
+        self.thumbnails.reset();
         self.pages = Pages::default();
         self.browse.clear_pages();
         self.browse.counts.clear();

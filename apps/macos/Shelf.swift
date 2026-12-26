@@ -236,14 +236,25 @@ extension Shelf {
         return Data(bytes: ptr, count: Int(aud_image_size(image)))
     }
 
-    func thumbnail(_ id: String) throws -> Data? {
+    func warmHome() {
+        if !Task.isCancelled { aud_reader_warm_home(reader) }
+    }
+
+    func thumbnail(_ id: String) async throws -> Data? {
         try Task.checkCancellation()
-        guard let image = aud_reader_thumbnail(reader, id) else {
-            if aud_reader_active(reader) == 0 { throw failure() }
-            return nil
+        let token = aud_reader_request_thumbnail(reader, id)
+        while token != 0 {
+            var pending: Int32 = 0
+            if let image = aud_reader_poll_thumbnail(reader, token, &pending) {
+                defer { aud_image_free(image) }
+                return copyImage(image)
+            }
+            if pending == 0 { break }
+            // The reader actor remains available to pause, seek, or change the page.
+            try await Task.sleep(nanoseconds: 42_000_000)
         }
-        defer { aud_image_free(image) }
-        return copyImage(image)
+        if aud_reader_active(reader) == 0 { throw failure() }
+        return nil
     }
 
     func nextAlbum(_ advance: Bool) throws -> Album? {

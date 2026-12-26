@@ -95,7 +95,19 @@ MainWindow::MainWindow() {
                     });
                 }
             }
+            if (reader && job.action == Action::Thumbnail && !job.proof)
+                job.proof = aud_reader_request_thumbnail(reader.get(),job.item.c_str());
             auto result = execute(reader.get(), shelf.get(), job);
+            if (result.imagePending) {
+                // Yield to transport and navigation while the authorized GET
+                // is in flight. A newer page supersedes all its thumbnails.
+                lock.lock();
+                changed_.wait_for(lock, stop, std::chrono::milliseconds(32), [this] {
+                    return !transportPending_.empty() || pending_.has_value();
+                });
+                if (!pending_) coversPending_.push_front(std::move(job));
+                continue;
+            }
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action > Action::Offline) {
                 if (job.action != Action::Poll && job.action != Action::Volume) {
@@ -597,6 +609,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         else fail();
         return result;
     }
+    if (!job.demo && job.section == AUD_HOME && job.index == 0 && !job.preserve)
+        aud_reader_warm_home(reader);
     result.library = aud_page_library(page.get());
     result.counts = aud_page_counts(page.get());
     result.recentSort = aud_page_recent_sort(page.get()) != 0;

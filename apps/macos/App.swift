@@ -1317,7 +1317,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 pageToken = page.token
                 pageIndex = page.index
                 peopleMode = page.people
-                if !retained { books = page.books }
+                if !retained {
+                    books = page.books
+                    if section == 4 && index == 0 {
+                        await shelf.warmHome()
+                        try Task.checkCancellation()
+                    }
+                }
                 if !demo && !offline {
                     scopes.title = page.scope
                     scopes.toolTip = page.scope
@@ -1531,6 +1537,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard thumbnails[id] == nil && images[id] == nil else { return }
         images[id] = Task {
             do {
+                defer { if !Task.isCancelled { images[id] = nil } }
                 let data = try await shelf.thumbnail(id)
                 try Task.checkCancellation()
                 guard let data, let cover = NSImage(data: data), books.indices.contains(row),

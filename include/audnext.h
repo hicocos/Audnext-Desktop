@@ -145,6 +145,13 @@ uint32_t aud_album_tint(const AudAlbum *album); // packed 0xRRGGBB, read on the 
 const AudImage *aud_album_cover(const AudAlbum *album);
 void aud_album_free(AudAlbum *album);
 AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);
+// Native UI: nonblocking, page-scoped alternative. First-row warming is a
+// no-op unless on an unmetered network with caching enabled and Home open.
+void aud_reader_warm_home(AudReader *reader);
+uint64_t aud_reader_request_thumbnail(AudReader *reader, const char *item_id);
+// Poll a nonzero token on the reader queue while pending=1. On completion
+// (pending=0) the optional image belongs to the caller. Page changes cancel.
+AudImage *aud_reader_poll_thumbnail(AudReader *reader, uint64_t token, int32_t *pending);
 uint32_t aud_image_size(const AudImage *image);
 const uint8_t *aud_image_bytes(const AudImage *image); // PNG
 void aud_image_free(AudImage *image);

@@ -48,6 +48,9 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     job.item = rows_[row].id;
     {
         std::lock_guard lock{mutex_};
+        if (std::any_of(coversPending_.begin(), coversPending_.end(), [&](auto const& old) {
+            return old.serial == serial && old.index == row && old.item == job.item;
+        })) return;
         coversPending_.push_back(std::move(job));
     }
     changed_.notify_one();
@@ -242,9 +245,11 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         result.signedOut = !aud_reader_active(reader);
     };
     if (job.action == Action::Thumbnail) {
+        int32_t pending{};
         std::unique_ptr<AudImage, decltype(&aud_image_free)> image{
-            aud_reader_thumbnail(reader, job.item.c_str()), aud_image_free};
+            job.proof ? aud_reader_poll_thumbnail(reader, job.proof, &pending) : nullptr, aud_image_free};
         if (image) result.png = copyImage(image.get());
+        else if (pending) result.imagePending = true;
         else if (!aud_reader_active(reader)) fail();
         return result;
     }

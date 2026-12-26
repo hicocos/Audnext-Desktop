@@ -1,11 +1,13 @@
 //! Disposable online images never enter the sync or offline license database.
 //! Indexes are scoped by site, user and device. A cached PNG is never served
 //! until a conditional GET has confirmed both permission and the exact ETag.
+mod queue;
 use super::{
     panels::{Command as Cmd, Entry, Panel},
     *,
 };
 use audnext_site::media::Artwork;
+pub(super) use queue::Thumbnails;
 use rusqlite::{Connection, params};
 
 const BUDGET: i64 = 80 * 1024 * 1024;
@@ -203,6 +205,7 @@ impl Reader {
             .ok();
     }
     pub(super) fn clear_artwork(&mut self) {
+        self.thumbnails.close(&self.rt);
         if let Some(c) = self.artwork.take() {
             let _ = c.clear();
         }
@@ -268,6 +271,7 @@ impl Reader {
                 return Err(INVALID_PAGE);
             }
             if op == "storage.clear" || !enabled {
+                self.thumbnails.reset();
                 self.artwork
                     .as_ref()
                     .ok_or(UNAVAILABLE)?
@@ -296,7 +300,7 @@ impl Reader {
             } else {
                 "已关闭本机缓存".into()
             };
-            row.detail = "封面复用前先向站点确认。自动登录时可预览 12 小时内的新书标题和统计。退出登录会清理两项缓存。".into();
+            row.detail = "封面复用前先向站点确认。仅在非计费网络预取首页首排。自动登录时可预览 12 小时内的新书标题和统计。退出登录会清理两项缓存。".into();
             if c.enabled {
                 row.actions.push(
                     Cmd::new("关闭并清理", "storage.artwork")

@@ -199,6 +199,7 @@ pub(crate) struct Reader {
     pages: Pages,
     browse: browse::Browse,
     artwork: Option<artwork::Cache>,
+    thumbnails: artwork::Thumbnails,
     sequence: sequence::Sequence,
     picker: Option<collections::Picker>,
     discovery: discovery::Discover,
@@ -238,6 +239,7 @@ impl Reader {
             pages: Pages::default(),
             browse: browse::Browse::default(),
             artwork: None,
+            thumbnails: Default::default(),
             sequence: Default::default(),
             picker: None,
             discovery: Default::default(),
@@ -285,6 +287,12 @@ impl Reader {
             .is_err_and(|e| audnext_site::download::denied(e))
         {
             self.browse.clear_pages();
+            if result
+                .as_ref()
+                .is_err_and(|e| *e != audnext_site::sync::MISSING)
+            {
+                self.thumbnails.reset();
+            }
         }
         self.supports_tracks = tracks;
         self.discard_expired();
@@ -506,6 +514,7 @@ impl Reader {
         self.discard_expired();
         self.edition = None;
         self.selected = None;
+        self.thumbnails.reset();
         self.pages.items.clear();
         self.browse.token = 0;
         self.captions = None;
@@ -657,6 +666,7 @@ impl Reader {
         self.discard_expired();
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
+        self.thumbnails.reset();
         let panel_selection = self.discovery.next.take() == Some(id);
         if !panel_selection && !self.pages.items.iter().any(|(v, _)| *v == id) {
             return Err(INVALID_PAGE);
@@ -818,6 +828,7 @@ impl Reader {
 
     pub fn reopen(&mut self) -> Result<(Detail, Option<Vec<u8>>)> {
         self.discard_expired();
+        self.thumbnails.reset();
         let now = self.playing.as_ref().ok_or("当前没有播放任务")?;
         let (detail, edition) = album::detail(now.album.clone(), true);
         self.edition = edition;
@@ -1200,6 +1211,7 @@ impl Reader {
     }
 
     pub fn logout(&mut self) -> Result<()> {
+        self.thumbnails.close(&self.rt);
         let stopped = self.stop();
         let mut cleared = Ok(());
         if let Some(d) = self.downloads.take()
@@ -1238,7 +1250,9 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        self.thumbnails.reset();
         let _ = self.stop();
+        self.thumbnails.close(&self.rt);
         self.discard_expired();
         self.downloads.take();
         self.sync.take();

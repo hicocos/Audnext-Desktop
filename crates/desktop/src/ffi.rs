@@ -538,6 +538,40 @@ extern "C" fn aud_album_cover(a: Option<&Album>) -> *const Image {
         .map_or(null(), std::ptr::from_ref)
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_warm_home(client: Option<&mut Client>) {
+    if let Some(c) = client {
+        c.reader.warm_home();
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_request_thumbnail(
+    client: Option<&mut Client>,
+    id: *const c_char,
+) -> u64 {
+    client
+        .and_then(|c| c.call(|r| r.request_thumbnail(unsafe { input(id)? })))
+        .unwrap_or(0)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_poll_thumbnail(
+    client: Option<&mut Client>,
+    token: u64,
+    pending: Option<&mut i32>,
+) -> *mut Image {
+    let Some(pending) = pending else {
+        return null_mut();
+    };
+    *pending = 0;
+    match client.and_then(|c| c.call(|r| r.poll_thumbnail(token))) {
+        Some(Some(png)) => Box::into_raw(Box::new(Image(png))),
+        Some(None) => {
+            *pending = 1;
+            null_mut()
+        }
+        None => null_mut(),
+    }
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_thumbnail(
     client: Option<&mut Client>,
     id: *const c_char,

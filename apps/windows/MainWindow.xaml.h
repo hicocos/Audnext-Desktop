@@ -92,6 +92,7 @@ private:
         bool current{};
         bool advanced{};
         bool publicMetadata{};
+        bool imagePending{};
         bool substituted{};
         bool canStream{};
         AudDelivery delivery{};

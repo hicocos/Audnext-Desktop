@@ -166,6 +166,8 @@ def respond(h, path, query, body, item, device):
         size = int(path.split("/")[-1])
         assert size in (120, 240, 480)
         state.images.add(size)
+        if state.exercise_conflict and state.details and size == 120:
+            time.sleep(.40)  # A slow cover must not block the transport controls.
         tag = f'"art-{variant}-{size}"'
         headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
         if h.headers.get("If-None-Match"):
@@ -351,10 +353,27 @@ def check(method, reader, item, negative):
         assert restored and current(reader)
         method("album_free", None, ptr)(restored)
         print("Playback continued through shelf, restricted detail, search and return")
+        start_image = method("reader_request_thumbnail", c.c_uint64, ptr, text)
+        poll_image = method("reader_poll_thumbnail", ptr, ptr, c.c_uint64, c.POINTER(num))
+        ticket = start_image(reader, item)
+        assert ticket and ticket == start_image(reader, item)
+        pending = num()
+        assert not poll_image(reader, ticket, c.byref(pending)) and pending.value
     assert control(reader, 1, 0)
     paused = status(reader)
     time.sleep(.08)
     assert status(reader).position == paused.position and paused.state == 3
+    if negative:
+        assert not poll_image(reader, ticket, c.byref(pending)) and pending.value
+        for _ in range(80):
+            image = poll_image(reader, ticket, c.byref(pending))
+            if not pending.value:
+                break
+            time.sleep(.02)
+        assert size(image) > 0
+        method("image_free", None, ptr)(image)
+        assert not poll_image(reader, ticket, c.byref(pending)) and not pending.value
+        print("Slow thumbnail did not block pause, ticket consumed once")
     assert speed(reader, 150) and progress(reader, 0).speed == 150
     assert control(reader, 3, 7500) and control(reader, 2, 0)
     wait_for(lambda s: s.position > 8200 and s.audible > paused.audible)
