@@ -688,3 +688,62 @@ extern "C" fn aud_page_progress(p: Option<&Page>, i: u32) -> i32 {
 extern "C" fn aud_reader_track_support(c: Option<&Client>) -> i32 {
     i32::from(c.is_some_and(|c| c.reader.active() && c.reader.supports_tracks))
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_volume(c: Option<&Client>) -> crate::audio::output::Volume {
+    c.map(|v| v.reader.volume()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_set_volume(c: Option<&mut Client>, percent: u32, muted: i32) -> i32 {
+    i32::from(
+        c.and_then(|v| v.call(|r| r.set_volume(percent, muted == 1)))
+            .is_some(),
+    )
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_repeat(c: Option<&Client>) -> crate::audio::repeat::Repeat {
+    c.map(|v| v.reader.repeat()).unwrap_or_default()
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_set_repeat(
+    c: Option<&mut Client>,
+    start: i64,
+    end: i64,
+    count: u32,
+) -> i32 {
+    i32::from(
+        c.and_then(|v| v.call(|r| r.set_repeat(start, end, count)))
+            .is_some(),
+    )
+}
+
+fn milliseconds(raw: &str) -> Option<i64> {
+    let text = raw.trim();
+    let (time, fraction) = match text.split_once('.') {
+        Some((s, ms)) if (1..=3).contains(&ms.len()) && ms.bytes().all(|c| c.is_ascii_digit()) => {
+            (s, ms.parse::<i64>().ok()? * 10i64.pow(3 - ms.len() as u32))
+        }
+        Some(_) => return None,
+        None => (text, 0),
+    };
+    let mut seconds = 0i64;
+    for (index, part) in time.split(':').enumerate() {
+        if index > 2 || part.is_empty() || !part.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let component = part.parse::<i64>().ok()?;
+        if index > 0 && component >= 60 {
+            return None;
+        }
+        seconds = seconds.checked_mul(60)?.checked_add(component)?;
+    }
+    seconds.checked_mul(1000)?.checked_add(fraction)
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_parse_timestamp(value: *const c_char) -> i64 {
+    unsafe { input(value) }
+        .ok()
+        .and_then(milliseconds)
+        .filter(|v| *v <= 9_007_199_254_740_991)
+        .unwrap_or(-1)
+}

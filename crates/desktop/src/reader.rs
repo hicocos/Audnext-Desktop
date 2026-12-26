@@ -1,5 +1,6 @@
 //! One background queue per client. Opaque server cursors and cookies stay in Rust.
 mod about;
+mod audio_settings;
 mod browse;
 mod collections;
 mod discovery;
@@ -185,6 +186,8 @@ pub(crate) struct Reader {
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
     sound: crate::audio::sound::Sound,
+    mixer: crate::audio::output::Volume,
+    output: String,
     pub media_public: bool,
     pub supports_tracks: bool,
 }
@@ -213,6 +216,8 @@ impl Reader {
             discovery: Default::default(),
             timer_defaults: (false, 0),
             sound: Default::default(),
+            mixer: Default::default(),
+            output: String::new(),
             media_public: false,
             supports_tracks: false,
         })
@@ -736,6 +741,8 @@ impl Reader {
             crate::audio::Settings {
                 speed,
                 sound: self.sound,
+                volume: self.mixer,
+                device: self.output.clone(),
                 rule,
                 timer,
                 selection,
@@ -794,6 +801,17 @@ impl Reader {
         Ok(())
     }
     fn load_preferences(&mut self) {
+        self.output.clear();
+        self.mixer = Default::default();
+        let volume = self.preference("volume").unwrap_or_default();
+        if let Some((percent, muted)) = volume.split_once(':') {
+            self.mixer.percent = percent
+                .parse::<u32>()
+                .ok()
+                .filter(|p| *p <= 100)
+                .unwrap_or(100);
+            self.mixer.muted = (muted == "1").into();
+        }
         let key = self.preference("sound").unwrap_or_default();
         self.sound.choice = crate::audio::sound::PRESETS
             .iter()

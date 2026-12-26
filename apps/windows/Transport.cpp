@@ -71,7 +71,7 @@ void MainWindow::setCompact(bool value) {
         normalBounds_ = {point.X, point.Y, size.Width, size.Height};
         auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
         double scale = Root().XamlRoot().RasterizationScale();
-        int w = (std::min)(area.Width, static_cast<int32_t>(526 * scale));
+        int w = (std::min)(area.Width, static_cast<int32_t>(552 * scale));
         int h = (std::min)(area.Height, static_cast<int32_t>(244 * scale));
         auto x = hasPosition_ ? miniPosition_.X : area.X + area.Width - w - 18;
         auto y = hasPosition_ ? miniPosition_.Y : area.Y + area.Height - h - 18;
@@ -169,6 +169,8 @@ void MainWindow::renderTransport() {
     if (next == playing_.chapters.begin()) NowChapter().Text(label);
     else NowChapter().Text(hstring(label) + L"  ·  " + winrt::to_hstring((next - 1)->name));
     if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
+    if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
+    if (volume_.disconnected) NowChapter().Text(L"音频设备已断开，请选择输出设备");
     NowTime().Text(displayTime(audio_.position) + L" / " + displayTime(audio_.duration));
     NowToggle().Content(winrt::box_value(hstring(audio_.state == 3 ? L"继续" : L"暂停")));
     if (!scrub_.IsRunning()) {

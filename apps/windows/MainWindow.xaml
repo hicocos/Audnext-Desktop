@@ -457,6 +457,63 @@
                     <Button x:Name="ForwardAudio" Content="快进 15 秒"/>
                     <Button x:Name="NextChapter" AutomationProperties.Name="下一章" ToolTipService.ToolTip="下一章"><FontIcon Glyph="&#xE893;" FontSize="15"/></Button>
                     <Button x:Name="StopAudio" Content="停止"/>
+                    <Button x:Name="VolumeButton" AutomationProperties.Name="应用音量与输出设备" ToolTipService.ToolTip="应用音量与输出设备">
+                        <FontIcon x:Name="VolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
+                        <Button.Flyout>
+                            <Flyout x:Name="VolumeOptions">
+                                <StackPanel x:Name="VolumeContent" Width="272" Spacing="10">
+                                    <TextBlock Text="音量与设备" FontSize="18" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="VolumeValue" TextWrapping="Wrap"/>
+                                    <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
+                                            AutomationProperties.Name="应用音量"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="VolumeMute" Content="静音"/>
+                                        <Button x:Name="ChangeOutput" Content="音频输出…"/>
+                                    </StackPanel>
+                                    <TextBlock Text="只调节 Audnext，不改变系统音量。" TextWrapping="Wrap" Opacity="0.75"/>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Button x:Name="RepeatButton" AutomationProperties.Name="片段复听" ToolTipService.ToolTip="片段复听">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8EE;" FontSize="16"/>
+                            <TextBlock x:Name="RepeatLabel" Text="复听"/>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout x:Name="RepeatOptions">
+                                <StackPanel x:Name="RepeatContent" Width="304" Spacing="12">
+                                    <TextBlock Text="片段复听" FontSize="18" FontWeight="SemiBold"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="RepeatChapter" Content="本章"/>
+                                        <Button x:Name="RepeatRecent" Content="刚才 30 秒"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="起点 A" Width="48" VerticalAlignment="Center"/>
+                                        <TextBox x:Name="RepeatStart" AutomationProperties.Name="复听起点" Width="138" MaxLength="24" FontFamily="Consolas"/>
+                                        <Button x:Name="HereA" Content="用当前"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="终点 B" Width="48" VerticalAlignment="Center"/>
+                                        <TextBox x:Name="RepeatEnd" AutomationProperties.Name="复听终点" Width="138" MaxLength="24" FontFamily="Consolas"/>
+                                        <Button x:Name="HereB" Content="用当前"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="播放次数" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="RepeatTimes" AutomationProperties.Name="播放次数" SelectedIndex="0" MinWidth="96">
+                                            <ComboBoxItem Content="2 遍"/><ComboBoxItem Content="3 遍"/>
+                                            <ComboBoxItem Content="5 遍"/><ComboBoxItem Content="10 遍"/><ComboBoxItem Content="循环"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <TextBlock x:Name="RepeatNote" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <Button x:Name="BeginRepeat" Content="开始复听" Style="{StaticResource AccentButtonStyle}"/>
+                                        <Button x:Name="CancelRepeat" Content="结束复听"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                     <Button x:Name="PlayChapter" Content="播放选中章节"/>
                 </StackPanel>
             </ScrollViewer>
@@ -510,6 +567,9 @@
                         <FontIcon x:Name="NowLikeIcon" FontSize="15" Glyph="&#xEB51;"/>
                     </Button>
                     <ComboBox x:Name="NowSpeed" Width="86" AutomationProperties.Name="当前播放倍速"/>
+                    <Button x:Name="NowVolume" ToolTipService.ToolTip="应用音量与输出设备" AutomationProperties.Name="应用音量与输出设备" Padding="8,6">
+                        <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
+                    </Button>
                     <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Padding="8,6">
                         <FontIcon Glyph="&#xE916;" FontSize="16"/>
                         <Button.Flyout>

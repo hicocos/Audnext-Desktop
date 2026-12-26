@@ -80,6 +80,7 @@
     <ClCompile Include="Album.cpp" />
     <ClCompile Include="Transport.cpp" />
     <ClCompile Include="ListeningTools.cpp" />
+    <ClCompile Include="Mixer.cpp" />
     <ClCompile Include="Connection.cpp" />
     <ClCompile Include="Shelf.cpp" />
     <ClCompile Include="LibraryPanel.cpp" />

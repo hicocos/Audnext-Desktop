@@ -33,6 +33,7 @@ void MainWindow::showSleep(AudSleep s) {
     if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? L" · 到时播完本章" : L"");
     else if (s.mode == 2) hint = label + L" · 在 " + clockLabel(s.end_ms / 1000) + L" 暂停";
     else if (s.mode == 3) hint = L"定时结束，已暂停";
+    if (repeat_.current) hint = hint + L"  设置按章定时将结束复听。";
     SleepHint().Text(hint);
     auto extra = hstring(s.mode == 2 ? L"再听一章" : L"延长 5 分钟");
     auto canExtend = s.mode == 1 || (s.mode == 2 && s.end_ms < audio_.duration);

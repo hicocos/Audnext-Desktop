@@ -102,7 +102,15 @@ impl Schedule {
             }
         }
     }
-    fn plan(&mut self, at: i64) {
+    pub(super) fn chapter(&self, at: i64) -> Option<(i64, i64)> {
+        self.regions.get(self.index(at)).map(|r| (r.start, r.end))
+    }
+    pub(super) fn cancel_chapter_stop(&mut self) {
+        if self.timer.end.is_some() {
+            self.timer = Timer::default();
+        }
+    }
+    pub(super) fn plan(&mut self, at: i64) {
         // An explicit seek onto a trigger is exact. Only crossing it from
         // earlier audio, or selecting a chapter, should skip that material.
         let i = self.cuts.partition_point(|&(cut, _)| cut <= at);
@@ -237,6 +245,7 @@ impl Flow {
         {
             self.selection = None;
         }
+        self.leave_repeat(at);
         self.schedule.resume_intro = false;
         if self.schedule.timer.end.is_some_and(|end| at >= end) || self.schedule.timer.fired {
             self.schedule.timer = Timer::default();
@@ -254,10 +263,11 @@ impl Flow {
         };
     }
     pub(super) fn resume(&mut self) {
-        if self.paused {
+        if self.paused && !self.disconnected {
             self.mark(Action::Resume);
             if std::mem::take(&mut self.schedule.resume_intro) {
                 let at = self.schedule.intro(self.position);
+                let at = self.selection.map_or(at, |(_, limit)| at.min(limit));
                 if at != self.position {
                     self.jump(at);
                 }
@@ -275,6 +285,9 @@ impl Flow {
                 && !self.paused
                 && let Some(end) = self.schedule.limit(self.position, 1)
             {
+                if self.repeat.take().is_some() {
+                    self.schedule.plan(self.position);
+                }
                 self.schedule.timer = Timer {
                     end: Some(end),
                     fade: t.fade,
@@ -288,6 +301,14 @@ impl Flow {
     // Called before consuming a frame. The skipped interval is a seek, not
     // part of the preceding listen mark. A sleep stop wins over the next intro.
     pub(super) fn crossing(&mut self, at: i64) -> bool {
+        if self.repeat.is_some() {
+            if self.repeat_at(at) {
+                return true;
+            }
+            if self.repeat.is_some() {
+                return false;
+            }
+        }
         if let Some(end) = self.schedule.timer.end
             && self.schedule.sleep_cut().is_some_and(|cut| at >= cut)
         {
@@ -329,7 +350,8 @@ impl Flow {
         (seconds / t.fade as f32).clamp(0., 1.)
     }
     pub(super) fn timed_boundary(&self, end: i64) -> bool {
-        self.schedule.timer.end.is_some_and(|v| v <= end)
+        self.repeat.is_some_and(|s| s.end <= end)
+            || self.schedule.timer.end.is_some_and(|v| v <= end)
             || self.selection.is_some_and(|(_, limit)| limit <= end)
     }
 }
@@ -368,7 +390,11 @@ impl Player {
         }
         let at = f.position;
         f.schedule
-            .configure(at, Instant::now(), mode, value, finish, fade)
+            .configure(at, Instant::now(), mode, value, finish, fade)?;
+        if mode == 2 && f.repeat.take().is_some() {
+            f.schedule.plan(at);
+        }
+        Ok(())
     }
 }
 
@@ -555,6 +581,69 @@ mod tests {
         assert!(f.paused && f.schedule.timer.fired);
         f.resume();
         assert_eq!(f.position, 21000);
+    }
+
+    #[test]
+    fn repeat_overrides_cuts_and_restores_only_future_boundaries() {
+        let player = Player {
+            control: Default::default(),
+            task: None,
+            duration: 30000,
+        };
+        *player.control.flow.lock().unwrap() = flow();
+        player.set_timer(2, 2, false, 5).unwrap();
+        player.set_repeat(100, 10_000, 2).unwrap();
+        assert_eq!(player.timer().mode, 0);
+        {
+            let mut f = player.control.flow.lock().unwrap();
+            assert_eq!(f.seek.take(), Some(100));
+            assert!(!f.crossing(8000));
+            assert!(f.crossing(10000));
+            assert_eq!(f.seek.take(), Some(100));
+            assert!(!f.crossing(8000));
+            assert!(f.crossing(10000));
+            assert_eq!(f.seek.take(), Some(11000));
+            assert!(f.repeat.is_none());
+        }
+        player.set_timer(1, 30, false, 0).unwrap();
+        player.set_repeat(200, 15000, 0).unwrap();
+        assert_eq!(player.timer().mode, 1);
+        player.control(3, 13000).unwrap();
+        assert_eq!(player.repeat_info().current, 1);
+        player.set_timer(2, 1, false, 0).unwrap();
+        assert_eq!(player.repeat_info().current, 0);
+        let mut f = player.control.flow.lock().unwrap();
+        assert!(!f.crossing(13001));
+        assert!(f.crossing(18000));
+        assert!(f.paused);
+        assert_eq!(f.position, 20000);
+    }
+
+    #[test]
+    fn selected_track_repeat_respects_bounds_and_explicit_seeks() {
+        let player = Player {
+            control: Default::default(),
+            task: None,
+            duration: 30000,
+        };
+        let mut f = flow();
+        f.selection = Some((15000, 30000));
+        f.position = 16000;
+        *player.control.flow.lock().unwrap() = f;
+        assert_eq!(player.repeat_info().chapter_start, 15000);
+        assert!(player.set_repeat(14000, 19000, 3).is_err());
+        assert!(player.set_repeat(15000, 16999, 3).is_err());
+        assert!(player.set_repeat(15000, 17000, 1).is_err());
+        player.set_repeat(15000, 17000, 0).unwrap();
+        for _ in 0..4 {
+            let mut f = player.control.flow.lock().unwrap();
+            assert_eq!(f.seek.take(), Some(15000));
+            assert!(f.crossing(17000));
+        }
+        assert_eq!(player.repeat_info().current, 5);
+        player.control(3, 17000).unwrap();
+        assert_eq!(player.repeat_info().current, 0);
+        assert_eq!(player.selected(), Some((15000, 30000)));
     }
 
     #[test]

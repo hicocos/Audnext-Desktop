@@ -155,6 +155,7 @@ impl Reader {
             op if op.starts_with("discover") => self.discover(op, key, value, arg),
             op if op.starts_with("about") => self.about(op, key, arg),
             "library" | "library.select" => self.scope_panel(op, key),
+            "output" | "output.change" => self.outputs(op, key),
             "tools" => self.reader_tools(),
             op if op == "lists" || op.starts_with("list.") => {
                 self.collection_panel(op, key, value, arg)
@@ -262,7 +263,10 @@ impl Reader {
     fn reader_tools(&mut self) -> Result<Panel> {
         let mut p = Panel {
             title: "我的收听".into(),
-            actions: vec![Cmd::new("音效与快节奏", "sound")],
+            actions: vec![
+                Cmd::new("音效与快节奏", "sound"),
+                Cmd::new("音频输出", "output"),
+            ],
             ..Panel::default()
         };
         p.rows.push(Entry {
@@ -452,7 +456,10 @@ impl Reader {
         let saved_at = self.current_at().ok();
         let mut p = Panel {
             title: "专辑与收听".into(),
-            actions: vec![Cmd::new("音效与快节奏", "sound")],
+            actions: vec![
+                Cmd::new("音效与快节奏", "sound"),
+                Cmd::new("音频输出", "output"),
+            ],
             ..Panel::default()
         };
         if self.offline {

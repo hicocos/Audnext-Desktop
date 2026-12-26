@@ -16,7 +16,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "home", "inbox", "tools", "sound"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "volume", "repeat", "home", "inbox", "tools", "sound"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():

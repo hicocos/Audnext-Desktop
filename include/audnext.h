@@ -127,6 +127,23 @@ int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 
 AudStatus aud_reader_status(AudReader *reader);
 // Chapter selections apply the intro rule. Explicit seek positions are exact.
 int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);
+typedef struct AudVolume {
+    uint32_t percent;
+    int32_t muted;
+    int32_t disconnected;
+} AudVolume;
+AudVolume aud_reader_volume(const AudReader *reader);
+int32_t aud_reader_set_volume(AudReader *reader,uint32_t percent,int32_t muted);
+
+// Seconds, mm:ss or hh:mm:ss, optional 1-3 decimal places. -1 if invalid.
+int64_t aud_parse_timestamp(const char *text);
+typedef struct AudRepeat {
+    int64_t start, end, chapter_start, chapter_end, lower, upper;
+    uint32_t count, current;
+} AudRepeat;
+AudRepeat aud_reader_repeat(const AudReader *reader);
+// Whole-book milliseconds, -1/-1 clears. Count 0 loops, current 0 means inactive.
+int32_t aud_reader_set_repeat(AudReader *reader,int64_t start,int64_t end,uint32_t count);
 typedef struct AudSleep {
     int32_t mode; // 0 off, 1 elapsed time, 2 chapter end, 3 timer paused playback
     uint32_t seconds;

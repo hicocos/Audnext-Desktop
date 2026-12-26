@@ -7,7 +7,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat };
     struct Request {
         Action action{Action::Page};
         uint64_t serial{};
@@ -25,7 +25,7 @@ private:
         std::string operation;
         bool editing{};
         int32_t command{};
-        int64_t at{};
+        int64_t at{}, end{};
         bool probe{};
         uint64_t proof{};
     };
@@ -54,6 +54,8 @@ private:
         AudSkip rule{};
         AudSleep sleep{};
         AudHeart heart{};
+        AudVolume volume{100,0,0};
+        AudRepeat repeat{};
         AudProgress progress{};
         AudDownload download{};
         std::string downloadText;
@@ -114,6 +116,16 @@ private:
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
     void setupListeningTools();
+    void setupMixer();
+    void showMixer(AudVolume v, AudRepeat r);
+    void setVolume(uint32_t percent, bool muted);
+    void setRepeat(bool cancel);
+    void selectInterval(int64_t start, int64_t end);
+    hstring repeatLabel() const;
+    AudVolume volume_{100,0,0};
+    AudRepeat repeat_{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer volumeTask_{nullptr};
+    bool adjustingVolume_{};
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
     void showRule(AudSkip rule);

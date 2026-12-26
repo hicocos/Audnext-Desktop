@@ -240,6 +240,19 @@ extension Shelf {
         guard aud_reader_chapter(reader, at, probe ? 1 : 0) == 1 else { throw failure() }
     }
 
+    func volume() -> AudVolume { aud_reader_volume(reader) }
+    func changeVolume(_ percent: UInt32, muted: Bool) throws -> AudVolume {
+        guard aud_reader_set_volume(reader, percent, muted ? 1 : 0) == 1 else { throw failure() }
+        return volume()
+    }
+    func segment() -> AudRepeat { aud_reader_repeat(reader) }
+    func repeatAudio(_ start: Int64, _ end: Int64, _ count: UInt32) throws -> AudRepeat {
+        guard aud_reader_set_repeat(reader, start, end, count) == 1 else { throw failure() }
+        return segment()
+    }
+    func playerControls() -> (AudSleep, AudHeart, Bool, AudVolume, AudRepeat) {
+        (sleepInfo(), heart(), mediaPublic(), volume(), segment())
+    }
     func heart() -> AudHeart { aud_reader_heart(reader) }
     func like(_ token: UInt64, save: Bool) throws -> AudHeart {
         guard aud_reader_like(reader, token, save ? 1 : 0) == 1 else { throw failure() }

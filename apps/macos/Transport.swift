@@ -16,6 +16,8 @@ final class PlaybackController {
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
     private(set) var status = AudStatus()
+    private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
+    private(set) var segment = AudRepeat()
     private(set) var heart = AudHeart(token: 0, state: -2)
     private var savingHeart: UInt64?
     var likeError: (Error) -> Void = { _ in }
@@ -30,6 +32,8 @@ final class PlaybackController {
     func reset() {
         mediaKeys.clear()
         mediaPublic = false
+        volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
+        segment = AudRepeat()
         heart = AudHeart(token: 0, state: -2)
         savingHeart = nil
         task?.cancel()
@@ -75,15 +79,15 @@ final class PlaybackController {
                         newAlbum = next
                         value = try await shelf.playback()
                     }
-                    let timer = await shelf.sleepInfo()
-                    let visible = await shelf.mediaPublic()
-                    let favorite = await shelf.heart()
+                    let (timer, favorite, visible, level, repeatInfo) = await shelf.playerControls()
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
                     sleep = timer
                     mediaPublic = visible
                     heart = favorite
+                    volume = level
+                    segment = repeatInfo
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
@@ -105,6 +109,14 @@ final class PlaybackController {
             }
         }
     }
+
+    func setVolume(_ value: UInt32, muted: Bool) async throws {
+        volume = try await shelf.changeVolume(value, muted: muted)
+    }
+    func repeatAudio(_ start: Int64, _ end: Int64, _ count: UInt32) async throws {
+        segment = try await shelf.repeatAudio(start, end, count)
+    }
+    func readVolume() async { volume = await shelf.volume() }
 
     func likeCurrent(_ desired: Bool? = nil) {
         let token = heart.token
@@ -166,6 +178,7 @@ final class TransportView: NSView {
     private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
     private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
     private lazy var timer = SleepButton(player, iconOnly: true)
+    private lazy var level = VolumeButton(player)
 
     init(_ player: PlaybackController, compact: Bool) {
         self.player = player
@@ -213,14 +226,14 @@ final class TransportView: NSView {
         let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
         let mini = button("pip.enter", "迷你播放器", #selector(openMini))
         for button in [earlier, later, stop, full, mini, pin] {
-            button.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
+            button.widthAnchor.constraint(equalToConstant: compact ? 35 : 34).isActive = true
         }
         play.bezelColor = .controlAccentColor
         play.keyEquivalent = compact ? " " : ""
         play.widthAnchor.constraint(equalToConstant: 54).isActive = true
         timer.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
-        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed, timer, love] :
-                                   [earlier, play, later, stop, speed, timer, love, mini, full])
+        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed, timer, level, love] :
+                                   [earlier, play, later, stop, speed, timer, level, love, mini, full])
         controls.spacing = compact ? 8 : 5
         controls.setHuggingPriority(.required, for: .horizontal)
         let tools = NSStackView(views: compact ? [pin, full] : [])
@@ -302,8 +315,10 @@ final class TransportView: NSView {
         name.toolTip = "打开《\(album.title)》"
         cover.image = player.artwork ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
         timer.refresh()
+        level.refresh()
         let timerText = sleepLabel(player.sleep)
-        chapter.stringValue = [timerText, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let device = player.volume.disconnected != 0 ? "设备已断开" : ""
+        chapter.stringValue = [device, timerText, repeatLabel(player.segment), label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         clock.stringValue = "\(timestamp(s.position)) / \(timestamp(s.duration))"
         position.maxValue = Double(max(1, s.duration))
         position.doubleValue = Double(s.position)
@@ -340,6 +355,7 @@ final class TransportView: NSView {
 
     func clear() {
         timer.dismiss()
+        level.dismiss()
         name.title = ""
         name.toolTip = nil
         cover.image = nil

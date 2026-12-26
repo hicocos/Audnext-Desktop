@@ -490,6 +490,7 @@ void MainWindow::renderStatus(AudStatus status) {
         (active ? L"暂停" : status.state == 4 ? L"重新播放" : start))));
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
     SleepButton().IsEnabled(active);
+    RepeatButton().IsEnabled(active);
     if (!scrub_.IsRunning()) {
         moving_ = true;
         SeekBar().Value(static_cast<double>(status.position));
@@ -543,6 +544,8 @@ void MainWindow::renderStatus(AudStatus status) {
         }
     }
     if (active && sleep_.mode == 3) label = L"定时结束，已暂停";
+    if (active && repeat_.current) label = std::wstring(repeatLabel().c_str()) + L"  ·  " + label;
+    if (active && volume_.disconnected) label = L"音频设备已断开，已暂停。点音量按钮选择输出设备。";
     PlayerStatus().Text(label);
 }
 

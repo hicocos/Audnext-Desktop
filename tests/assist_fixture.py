@@ -39,6 +39,15 @@ class Timer(c.Structure):
                 ("chapters", c.c_uint32), ("finish", c.c_int32), ("fade", c.c_uint32)]
 
 
+class Volume(c.Structure):
+    _fields_ = [("percent", c.c_uint32), ("muted", c.c_int32), ("disconnected", c.c_int32)]
+
+
+class Repeat(c.Structure):
+    _fields_ = [(key, c.c_int64) for key in ("start", "end", "chapter_start", "chapter_end", "lower", "upper")]
+    _fields_ += [("count", c.c_uint32), ("current", c.c_uint32)]
+
+
 def check(method, reader, server, wait, play, audio, control):
     ptr, num, ms = c.c_void_p, c.c_int32, c.c_int64
     save = method("reader_set_skip", num, ptr, ms, num, num)
@@ -46,6 +55,18 @@ def check(method, reader, server, wait, play, audio, control):
     timer = method("reader_sleep", Timer, ptr)
     arm = method("reader_set_sleep", num, ptr, num, num, num, num)
     chapter = method("reader_chapter", num, ptr, ms, num)
+    volume = method("reader_volume", Volume, ptr)
+    level = method("reader_set_volume", num, ptr, num, num)
+    repeat = method("reader_repeat", Repeat, ptr)
+    segment = method("reader_set_repeat", num, ptr, ms, ms, num)
+    parse = method("parse_timestamp", ms, c.c_char_p)
+    assert parse(b"30") == 30000 and parse(b"12:03.40") == 723400
+    assert parse(b"100:59:59.001") == 363599001
+    for invalid in (b".99", b"00:60", b"3:2:1:0", b"-1", b"1.0001", b"9" * 24):
+        assert parse(invalid) == -1
+    assert not level(reader, 105, 0) and level(reader, 75, 1)
+    assert volume(reader).percent == 75 and volume(reader).muted == 1
+    assert level(reader, 75, 0)
     assert skip(reader).state == 0 and not save(reader, 0, 181, 0)
     assert not arm(reader, 1, 60, 0, 0)
     server.fault = "lost-skip"
@@ -88,8 +109,18 @@ def check(method, reader, server, wait, play, audio, control):
     assert .90 <= time.monotonic() - start < 1.8 and timer(reader).mode == 3
     assert control(reader, 3, 6750) and control(reader, 2, 0)
     wait(lambda: audio(reader).position > 9000)
+    assert not segment(reader, 7500, 8500, 2)
+    assert segment(reader, 7000, 9500, 2)
+    wait(lambda: repeat(reader).current == 2)
+    assert 7000 <= audio(reader).position < 9500
+    wait(lambda: repeat(reader).current == 0)
+    assert audio(reader).position >= 9500
+    assert arm(reader, 2, 1, 0, 0)
     assert control(reader, 3, 14700)
+    wait(lambda: audio(reader).state == 3)
+    assert timer(reader).mode == 3 and audio(reader).position == 16000
+    assert control(reader, 2, 0)
     wait(lambda: audio(reader).state == 4)
     assert control(reader, 0, 0) and timer(reader).mode == 0
     assert save(reader, 3, 0, 0)
-    print("Confirmed skip retry, conflict, exact manual seek, timer priority, wall time, resume and final outro")
+    print("Confirmed skip retry, conflict, exact manual seek, timer priority, wall time, repeat, volume and final outro")

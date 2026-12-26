@@ -173,6 +173,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         player.tools = { [weak self] action in
             guard let self else { return }
+            if self.mini.isVisible { self.showMain() }
             self.libraryTools.show(self.window, action: action)
         }
         player.changed = { [weak self] fromTools in

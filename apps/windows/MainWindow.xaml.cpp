@@ -81,11 +81,13 @@ MainWindow::MainWindow() {
             auto result = execute(reader.get(), shelf.get(), job);
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action > Action::Offline) {
-                if (job.action != Action::Poll) {
+                if (job.action != Action::Poll && job.action != Action::Volume) {
                     result.progress = aud_reader_progress(reader.get(), 1);
                     if (result.progress.state >= 0) result.progressText = aud_reader_progress_text(reader.get());
                 }
                 result.sleep = aud_reader_sleep(reader.get());
+                result.volume = aud_reader_volume(reader.get());
+                result.repeat = aud_reader_repeat(reader.get());
                 result.heart = aud_reader_heart(reader.get());
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
@@ -114,6 +116,7 @@ MainWindow::MainWindow() {
     Closed([this](auto&&, auto&&) {
         releaseMediaKeys();
         if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
+        volumeTask_.Stop();
         progressTimer_.Stop();
         timer_.Stop();
         scrub_.Stop();
@@ -123,6 +126,7 @@ MainWindow::MainWindow() {
     setupPlayback();
     setupTransport();
     setupListeningTools();
+    setupMixer();
     setupAccount();
     setupLibrary();
     setupShelf();
@@ -200,8 +204,11 @@ void MainWindow::enqueue(Request job) {
     {
         std::lock_guard lock{mutex_};
         if (job.action == Action::Control || job.action == Action::Speed ||
-            job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like) {
+            job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
+            job.action == Action::Volume || job.action == Action::Repeat) {
             job.serial = serial_;
+            if (job.action == Action::Volume && !transportPending_.empty() &&
+                transportPending_.back().action == Action::Volume) transportPending_.pop_back();
             transportPending_.push_back(std::move(job));
         } else {
             job.serial = ++serial_;
@@ -266,6 +273,10 @@ void MainWindow::openOffline() {
 
 void MainWindow::showLogin(hstring const& message) {
     closeLibrary();
+    volumeTask_.Stop();
+    VolumeOptions().Hide();
+    RepeatOptions().Hide();
+    showMixer({100,0,0},{});
     clearTransport();
     resetAlbum();
     progressTimer_.Stop();
@@ -431,6 +442,11 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.error = aud_reader_error(reader);
         result.signedOut = !aud_reader_active(reader);
     };
+    if (job.action == Action::Volume || job.action == Action::Repeat) {
+        if (job.action == Action::Volume && !aud_reader_set_volume(reader,job.index,job.save)) fail();
+        if (job.action == Action::Repeat && !aud_reader_set_repeat(reader,job.at,job.end,job.index)) fail();
+        return result;
+    }
     if (job.action == Action::Like) {
         if (!aud_reader_like(reader,job.proof,job.save)) fail();
         return result;
@@ -539,6 +555,18 @@ void MainWindow::display(Request const& job, Result const& result) {
         heart_ = result.heart;
         updateHeart();
     }
+    if (job.action > Action::Offline && job.action != Action::Logout && !demo_ &&
+        (result.volume.percent != volume_.percent || result.volume.muted != volume_.muted ||
+         result.volume.disconnected != volume_.disconnected || result.repeat.current != repeat_.current ||
+         result.repeat.chapter_start != repeat_.chapter_start || result.repeat.chapter_end != repeat_.chapter_end ||
+         result.repeat.upper != repeat_.upper || result.repeat.lower != repeat_.lower ||
+         job.action == Action::Repeat || job.action == Action::Volume))
+        showMixer(result.volume,result.repeat);
+    if (job.action == Action::Volume) {
+        if (result.signedOut) { busy_ = false; showLogin(winrt::to_hstring(result.error)); }
+        else if (!result.error.empty()) VolumeValue().Text(winrt::to_hstring(result.error));
+        return;
+    }
     if (!result.progressText.empty()) displayProgress(result);
     if (job.action > Action::Offline && job.action != Action::Logout) showSleep(result.sleep);
     if (job.action == Action::Progress) {
@@ -560,9 +588,15 @@ void MainWindow::display(Request const& job, Result const& result) {
     polling_ = false;
     busy_ = false;
     if (searchPending_ && (job.action == Action::Control || job.action == Action::SleepTimer ||
-                           job.action == Action::Speed || job.action == Action::Sync)) {
+                           job.action == Action::Speed || job.action == Action::Like || job.action == Action::Sync)) {
         searchPending_ = false;
         if (BrowserView().Visibility() == Visibility::Visible && !result.signedOut) request(0, true);
+    }
+    if (job.action == Action::Repeat) {
+        if (result.signedOut) showLogin(winrt::to_hstring(result.error));
+        else if (!result.error.empty()) RepeatNote().Text(winrt::to_hstring(result.error));
+        else RepeatOptions().Hide();
+        return;
     }
     if (job.action == Action::Like) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
@@ -808,6 +842,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
             if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
             else if (name == L"skip") co_await bitmap.RenderAsync(SkipContent());
+            else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
+            else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
             else co_await bitmap.RenderAsync(Root());
             auto buffer = co_await bitmap.GetPixelsAsync();
             auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buffer);
@@ -829,6 +865,21 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"skip") saveSkip();
     else if (name == L"timer") {
         SleepOptions().Hide();
+        if (offlineSmoke_) {
+            VolumeOptions().ShowAt(VolumeButton());
+            snapshot(L"volume");
+            co_return;
+        }
+        playerStep_ = 2;
+        audio(Action::Chapter, 0, album_.chapters[1].offset);
+    }
+    else if (name == L"volume") {
+        VolumeOptions().Hide();
+        RepeatOptions().ShowAt(RepeatButton());
+        snapshot(L"repeat");
+    }
+    else if (name == L"repeat") {
+        RepeatOptions().Hide();
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
     }

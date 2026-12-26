@@ -24,6 +24,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var effects = NSButton(title: "音效", target: self, action: #selector(chooseSound))
     private lazy var more = NSButton(title: "更多", target: self, action: #selector(moreTools))
     private lazy var marks = NSButton(title: "书签", target: self, action: #selector(bookmarks))
+    private lazy var level = VolumeButton(controller)
+    private lazy var segment = RepeatButton(controller)
     private lazy var timer = SleepButton(controller, iconOnly: false)
     private lazy var skip = SkipButton(shelf, album: album, offline: offline)
     private var current: Int64 = 0
@@ -158,6 +160,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         Task { [weak self, shelf] in
             guard let self, let info = try? await shelf.progress(global: false) else { return }
             controller.setInitialSpeed(info.speed)
+            await controller.readVolume()
+            level.refresh()
             speed.selectItem(withTag: Int(info.speed))
             speed.isEnabled = true
             if verify {
@@ -165,7 +169,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                 changeSpeed()
             }
         }
-        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed])
+        let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, segment])
         play.widthAnchor.constraint(greaterThanOrEqualToConstant: 102).isActive = true
         downloadInfo.textColor = .secondaryLabelColor
         downloadInfo.lineBreakMode = .byTruncatingTail
@@ -368,6 +372,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         mini.isHidden = !active
         controller.renderHeart(love)
         if !active { love.isHidden = true }
+        level.refresh()
+        segment.isEnabled = active
+        segment.refresh()
         timer.isEnabled = active
         timer.refresh()
         back.toolTip = active ? "返回书架并保持播放" : "返回书架"
@@ -401,6 +408,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.stringValue = allowed ? (active ? "\(label)  ·  \(name)" : label) :
             (download.local ? "请在下载完成且许可有效时播放" : album.restriction)
         if active && controller.sleep.mode == 3 { status.stringValue = "定时结束，已暂停  ·  \(name)" }
+        if active && controller.segment.current > 0 {
+            status.stringValue = repeatLabel(controller.segment) + "  ·  " + status.stringValue
+        }
+        if active && controller.volume.disconnected == 1 {
+            status.stringValue = "设备已断开，播放已暂停。点击音量按钮重新选择输出。"
+        }
         status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
         status.textColor = active ? .labelColor : .secondaryLabelColor
         status.toolTip = status.stringValue
@@ -481,6 +494,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     func cancelTasks() {
         skip.reset()
         timer.dismiss()
+        level.dismiss()
+        segment.dismiss()
         syncButton.reset()
         transfer?.cancel()
     }
@@ -523,6 +538,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             Task {
                 await skip.checkRule()
                 await timer.checkTimer()
+                if offline {
+                    await level.preview()
+                    await segment.preview()
+                }
                 testStep = 2
                 chapters.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
                 chapter()

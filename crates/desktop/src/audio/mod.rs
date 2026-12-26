@@ -2,7 +2,8 @@
 //! when the audio callback actually consumes a frame, never on HTTP prefetch.
 pub(crate) mod assist;
 mod decode;
-mod output;
+pub(crate) mod output;
+pub(crate) mod repeat;
 pub(crate) mod sound;
 mod source;
 pub(crate) mod tempo;
@@ -17,10 +18,7 @@ use audnext_site::{
 };
 use std::{
     collections::VecDeque,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -52,6 +50,10 @@ struct Frame {
 struct Flow {
     schedule: assist::Schedule,
     sound: sound::Sound,
+    mixer: output::Fader,
+    device_generation: u64,
+    disconnected: bool,
+    repeat: Option<repeat::Segment>,
     selection: Option<(i64, i64)>,
     queue: VecDeque<Frame>,
     source: VecDeque<Frame>,
@@ -94,7 +96,8 @@ impl Flow {
 #[derive(Default)]
 struct Control {
     flow: Mutex<Flow>,
-    device_failed: AtomicBool,
+    device: String,
+    route: Mutex<Option<std::sync::mpsc::Sender<output::Route>>>,
 }
 
 impl Control {
@@ -108,9 +111,6 @@ impl Control {
     }
 
     fn check(&self) -> Result<()> {
-        if self.device_failed.load(Ordering::Relaxed) {
-            return Err("音频设备已断开，请重新播放");
-        }
         let f = self.flow.lock().unwrap();
         if f.stop || f.seek.is_some() {
             Err(INTERRUPTED)
@@ -135,6 +135,8 @@ pub(crate) struct Player {
 pub(crate) struct Settings {
     pub speed: u32,
     pub sound: sound::Sound,
+    pub volume: output::Volume,
+    pub device: String,
     pub rule: audnext_site::skip::Rule,
     pub timer: assist::Timer,
     pub selection: Option<(i64, i64)>,
@@ -154,7 +156,10 @@ impl Player {
         if at < -1 || at >= duration {
             return Err("请选择有效的播放位置");
         }
-        let control = Arc::new(Control::default());
+        let control = Arc::new(Control {
+            device: settings.device,
+            ..Control::default()
+        });
         let state = control.clone();
         {
             let mut flow = state.flow.lock().unwrap();
@@ -162,6 +167,7 @@ impl Player {
             flow.position = at.max(0);
             flow.percent = settings.speed;
             flow.sound = settings.sound;
+            flow.mixer = output::Fader::new(settings.volume);
             flow.selection = settings.selection;
             flow.schedule = assist::Schedule::new(&edition.layout, settings.rule, settings.timer);
             flow.marks.reserve(64);
@@ -224,6 +230,7 @@ impl Player {
                 }
                 flow.paused = true;
             }
+            2 if flow.disconnected => {}
             2 => flow.resume(),
             3 if (0..self.duration).contains(&at) => flow.manual(at),
             _ => return Err("播放操作无效"),
@@ -430,7 +437,9 @@ impl Engine {
                 if f.seek.is_none() {
                     return Ok(None);
                 }
-                if !f.paused || f.seek == Some(self.edition.layout.duration_ms) {
+                // Keep a timer stop at the end of a selection resumable.
+                // Completing here would also discard the remaining queue.
+                if !f.paused {
                     f.source_error = None;
                     return Ok(f.seek.take());
                 }
