@@ -1,6 +1,6 @@
 # 第一期架构与进度
 
-2026-12-26 · [桌面客户端开发分支](https://github.com/hicocos/Audnext-Desktop/tree/desktop/phase-one) · [双端窗口及专辑播放验收](https://github.com/hicocos/Audnext-Desktop/actions/runs/51891307169)
+2026-12-26 · [桌面客户端开发分支](https://github.com/hicocos/Audnext-Desktop/tree/desktop/phase-one) · [双端窗口、倍速及同步验收](https://github.com/hicocos/Audnext-Desktop/actions/runs/51891307169)
 
 ## 当前实现
 
@@ -45,9 +45,11 @@ Windows 和 macOS 各自运行一个原生进程。主线程处理登录表单�
 
 ### 验证范围
 
+- 隔离服务端连续播放测试中，2× 自动上报时实际听时为 10.01 秒，书中位置为 20.02 秒。切至 0.5× 和 3× 后暂停并停止，站点和播放器的位置均为 27.832 秒，实际听时为 14.35 秒。使用临时账号和合成测试信号，未连接个人书库。
+
 - Windows x64 和 macOS Apple Silicon 的原生窗口均已通过合成 HTTPS 测试。覆盖登录、401 续期、三个书架栏目、搜索、专辑详情、封面、解码、暂停、变速、跳章、同步事件、会话关闭和退出。Rust 格式检查、Clippy、单元测试及 Linux C 接口测试也已通过。
 - 另在本地用真实站点验证了与窗口相同的 Rust C 接口，覆盖登录、三个栏目、翻页、专辑信息、封面、取得授权音频、解码非静音帧、暂停、跳章、停止和退出。测试时使用静音输出，无法由此判断真实扬声器的听感。真实站点未用于修改收藏或进度。CI 和示例不包含真实账号、站点数据和凭据。
-- [播放构建 e684420](https://github.com/hicocos/Audnext-Desktop/tree/e684420) 在 macOS 的默认音频设备上验证了 48 kHz 输出回调。Windows 构建机无默认音频端点，WinUI 测试以静音时钟消费解码样本，WASAPI 实际出声仍需真机确认。
+- [播放与同步构建 281ec43](https://github.com/hicocos/Audnext-Desktop/tree/281ec43) 在 macOS 的默认音频设备上验证了 48 kHz 输出回调。Windows 构建机无默认音频端点，WinUI 测试以静音时钟消费解码样本，WASAPI 实际出声仍需真机确认。
 - GitHub Actions 测试附件留存 7 天。当前没有发布正式版。
 
 ## 示例书架性能基线
