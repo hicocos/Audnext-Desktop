@@ -111,7 +111,14 @@ def run(program, folder, server, env, item, media):
         assert server.logins == server.logouts == server.starts == server.closes == 1
         assert len(list(folder.rglob("*.audio"))) == 2
         before = server.requests
-        subprocess.run([program, "--offline-smoke"], env=env, check=True, timeout=60)
+        try:
+            subprocess.run([program, "--offline-smoke"], env=env, check=True, timeout=60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            trace = folder / "steps.txt"
+            if trace.is_file():
+                steps = list(dict.fromkeys(trace.read_text().splitlines()))
+                print("Offline steps (step, action, state, position, search):", steps[:20], steps[-10:])
+            raise
         assert server.requests == before, "offline UI made a network request"
         assert not server.ranges and not server.seeks
         save_previews(folder, Path("build/previews"))

@@ -133,6 +133,7 @@ private:
     bool hasPosition_{};
     bool leavingTest_{};
     bool backgroundQuery_{};
+    bool searchPending_{};
     int32_t highlighted_{-1};
     bool moving_{};
     bool polling_{};

@@ -138,8 +138,11 @@ MainWindow::MainWindow() {
         switching_ = false;
         request(0);
     });
-    SearchBox().TextChanged([this](auto&&, auto&&) {
-        if (switching_ || busy_ || BrowserView().Visibility() != Visibility::Visible) return;
+    // TextChanged can arrive after a media command has already set busy_.
+    // Capture the text synchronously and preserve it across the short command.
+    SearchBox().TextChanging([this](auto&&, auto&&) {
+        if (switching_ || BrowserView().Visibility() != Visibility::Visible) return;
+        if (busy_) { searchPending_ = true; return; }
         if (!demo_ && Sections().SelectedIndex() != AUD_CATALOG && Sections().SelectedIndex() != AUD_DOWNLOADS) {
             if (SearchBox().Text().empty()) return;
             switching_ = true;
@@ -268,6 +271,7 @@ void MainWindow::logout() {
 
 void MainWindow::openBrowser(bool demo, bool offline) {
     switching_ = true;
+    searchPending_ = false;
     demo_ = demo;
     offline_ = offline;
     if (!demo) progressTimer_.Start();
@@ -422,6 +426,15 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (offlineSmoke_ && job.action != Action::Thumbnail) {
+        wchar_t directory[MAX_PATH]{};
+        auto length = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
+        if (length && length < MAX_PATH) {
+            std::ofstream trace(std::filesystem::path(directory) / "steps.txt", std::ios::app);
+            trace << playerStep_ << ' ' << static_cast<int>(job.action) << ' ' << result.audio.state
+                  << ' ' << result.audio.position << ' ' << backgroundQuery_ << '\n';
+        }
+    }
     if (job.action == Action::Thumbnail) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
         else if (job.index < covers_.size() && !result.png.empty())
@@ -444,6 +457,11 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     polling_ = false;
     busy_ = false;
+    if (searchPending_ && (job.action == Action::Control || job.action == Action::SleepTimer ||
+                           job.action == Action::Speed || job.action == Action::Sync)) {
+        searchPending_ = false;
+        if (BrowserView().Visibility() == Visibility::Visible && !result.signedOut) request(0, true);
+    }
     if (job.action == Action::Restore || job.action == Action::Forget) {
         if (!result.error.empty()) {
             if (restoreTest_ || clearedTest_) ExitProcess(65);

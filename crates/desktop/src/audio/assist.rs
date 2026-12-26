@@ -21,7 +21,6 @@ pub(crate) struct Timer {
     finish: bool,
     fade: u32,
     fired: bool,
-    at_boundary: bool,
 }
 #[derive(Clone, Copy, Debug)]
 struct Region {
@@ -33,6 +32,9 @@ pub(super) struct Schedule {
     regions: Vec<Region>,
     rule: Rule,
     pub timer: Timer,
+    // Replacing a fired timer must not forget that the next chapter is unplayed.
+    resume_intro: bool,
+    cuts: Vec<(i64, i64)>,
     next: Option<(i64, i64)>, // trigger and destination
 }
 impl Schedule {
@@ -54,12 +56,13 @@ impl Schedule {
                 end: t.offset_ms + t.duration_ms,
             }));
         }
-        Self {
+        let mut s = Self {
             regions,
-            rule,
             timer,
-            next: None,
-        }
+            ..Self::default()
+        };
+        s.update_rule(rule);
+        s
     }
     fn index(&self, at: i64) -> usize {
         self.regions.partition_point(|c| c.end <= at)
@@ -77,25 +80,33 @@ impl Schedule {
             at
         }
     }
-    fn plan(&mut self, at: i64) {
-        self.next = None;
-        if self.rule.intro_seconds == 0 && self.rule.outro_seconds == 0 {
+    // Build the list outside the output callback, including for a book with
+    // thousands of consecutive chapters too short for these settings.
+    fn update_rule(&mut self, rule: Rule) {
+        self.rule = rule;
+        self.cuts.clear();
+        if rule.intro_seconds == 0 && rule.outro_seconds == 0 {
             return;
         }
-        for &c in &self.regions[self.index(at)..] {
+        for &c in &self.regions {
             if !self.fits(c) {
                 continue;
             }
-            if at < c.start && self.rule.intro_seconds > 0 {
-                self.next = Some((c.start, c.start + i64::from(self.rule.intro_seconds) * 1000));
-                break;
+            if rule.intro_seconds > 0 {
+                self.cuts
+                    .push((c.start, c.start + i64::from(rule.intro_seconds) * 1000));
             }
-            let tail = c.end - i64::from(self.rule.outro_seconds) * 1000;
-            if at < tail && self.rule.outro_seconds > 0 {
-                self.next = Some((tail, c.end));
-                break;
+            if rule.outro_seconds > 0 {
+                self.cuts
+                    .push((c.end - i64::from(rule.outro_seconds) * 1000, c.end));
             }
         }
+    }
+    fn plan(&mut self, at: i64) {
+        // An explicit seek onto a trigger is exact. Only crossing it from
+        // earlier audio, or selecting a chapter, should skip that material.
+        let i = self.cuts.partition_point(|&(cut, _)| cut <= at);
+        self.next = self.cuts.get(i).copied();
     }
     fn limit(&self, at: i64, count: u32) -> Option<i64> {
         let regions = self.regions.get(self.index(at)..)?;
@@ -182,6 +193,15 @@ pub(crate) fn chapter_target(layout: &Layout, rule: Rule, at: i64) -> i64 {
 
 impl Flow {
     pub(super) fn locate(&mut self, at: i64, automatic: bool) -> i64 {
+        // A chapter count armed while the initial position was being fetched
+        // is relative to the resolved bookmark, not necessarily chapter one.
+        if let Some(end) = self.schedule.timer.end {
+            let count = self
+                .schedule
+                .index(end)
+                .saturating_sub(self.schedule.index(self.position));
+            self.schedule.timer.end = self.schedule.limit(at, count as u32);
+        }
         let dest = if automatic {
             self.schedule.intro(at)
         } else {
@@ -204,26 +224,26 @@ impl Flow {
         self.schedule.plan(at);
     }
     pub(super) fn manual(&mut self, at: i64) {
+        self.schedule.resume_intro = false;
         if self.schedule.timer.end.is_some_and(|end| at >= end) || self.schedule.timer.fired {
             self.schedule.timer = Timer::default();
         }
         self.jump(at)
     }
-    fn finish_timer(&mut self, boundary: bool) {
+    fn finish_timer(&mut self) {
         if !self.paused {
             self.mark(Action::Pause);
         }
         self.paused = true;
         self.schedule.timer = Timer {
             fired: true,
-            at_boundary: boundary,
             ..Timer::default()
         };
     }
     pub(super) fn resume(&mut self) {
         if self.paused {
             self.mark(Action::Resume);
-            if self.schedule.timer.at_boundary {
+            if std::mem::take(&mut self.schedule.resume_intro) {
                 let at = self.schedule.intro(self.position);
                 if at != self.position {
                     self.jump(at);
@@ -248,7 +268,7 @@ impl Flow {
                     ..Timer::default()
                 };
             } else {
-                self.finish_timer(false);
+                self.finish_timer();
             }
         }
     }
@@ -259,7 +279,8 @@ impl Flow {
             && self.schedule.sleep_cut().is_some_and(|cut| at >= cut)
         {
             self.jump(end);
-            self.finish_timer(true);
+            self.schedule.resume_intro = true;
+            self.finish_timer();
             return true;
         }
         if let Some((trigger, target)) = self.schedule.next
@@ -296,8 +317,11 @@ impl Flow {
 impl Player {
     pub fn set_rule(&self, rule: Rule) {
         let mut f = self.control.flow.lock().unwrap();
+        if f.schedule.rule == rule {
+            return;
+        }
         let at = f.position;
-        f.schedule.rule = rule;
+        f.schedule.update_rule(rule);
         f.schedule.plan(at);
     }
     pub fn timer(&self) -> Sleep {
@@ -325,5 +349,213 @@ impl Player {
         let at = f.position;
         f.schedule
             .configure(at, Instant::now(), mode, value, finish, fade)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audnext_site::media::{Chapter, Track};
+    use uuid::Uuid;
+
+    fn layout(spans: &[(i64, i64)]) -> Layout {
+        Layout {
+            media_version_id: Uuid::new_v4(),
+            duration_ms: 30_000,
+            tracks: (0..2)
+                .map(|i| Track {
+                    track_id: Uuid::new_v4(),
+                    label: None,
+                    offset_ms: i * 15_000,
+                    duration_ms: 15_000,
+                })
+                .collect(),
+            chapters: spans
+                .iter()
+                .map(|&(start_ms, end_ms)| Chapter {
+                    start_ms,
+                    end_ms,
+                    title: String::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn flow() -> Flow {
+        Flow {
+            schedule: Schedule::new(
+                &layout(&[(0, 10_000), (10_000, 20_000), (20_000, 30_000)]),
+                Rule {
+                    revision: 1,
+                    intro_seconds: 1,
+                    outro_seconds: 2,
+                },
+                Timer::default(),
+            ),
+            percent: 100,
+            ..Flow::default()
+        }
+    }
+
+    #[test]
+    fn exact_manual_targets_are_never_forced_out_of_a_skipped_region() {
+        let mut f = flow();
+        assert_eq!(f.locate(0, true), 1000);
+        assert_eq!(f.seek.take(), Some(1000));
+        assert!(!f.crossing(7999));
+        assert!(f.crossing(8000));
+        assert_eq!(f.seek.take(), Some(11000));
+        assert_eq!(f.locate(150, true), 150);
+        for at in [0, 150, 8000, 9250, 10000, 10500] {
+            f.manual(at);
+            assert_eq!(f.seek.take(), Some(at));
+            assert!(!f.crossing(at));
+        }
+        assert!(!f.crossing(15000)); // a track transition inside chapter two
+        assert!(f.crossing(18000));
+        assert_eq!(f.seek, Some(21000));
+    }
+
+    #[test]
+    fn short_sections_gaps_and_track_fallback() {
+        let mut f = flow();
+        let rule = f.schedule.rule;
+        let book = layout(&[
+            (-2, 1),
+            (0, 3000),
+            (3000, 4000),
+            (5000, 16000),
+            (16000, 31000),
+        ]);
+        f.schedule = Schedule::new(&book, rule, Timer::default());
+        assert_eq!(f.locate(0, true), 0);
+        assert_eq!(chapter_target(&book, rule, 3000), 3000);
+        assert!(!f.crossing(4999));
+        assert!(f.crossing(5000));
+        assert_eq!(f.seek.take(), Some(6000));
+        assert!(f.crossing(14000));
+        assert_eq!(f.seek.take(), Some(16000));
+        assert!(!f.crossing(30000));
+        for spans in [vec![], vec![(0, 0), (1, 30001)]] {
+            let mut s = Schedule::new(&layout(&spans), rule, Timer::default());
+            s.plan(12000);
+            assert_eq!(s.next, Some((13000, 15000)));
+            assert_eq!(s.intro(15000), 16000);
+            assert_eq!(s.limit(2000, 999), Some(30000));
+        }
+    }
+
+    #[test]
+    fn chapter_timer_stops_before_outro_and_defers_intro_until_resume() {
+        let now = Instant::now();
+        let mut f = flow();
+        f.locate(4000, false);
+        f.schedule.configure(4000, now, 2, 1, false, 5).unwrap();
+        f.percent = 200;
+        assert!((f.gain(now) - 0.4).abs() < 0.001);
+        f.rendered = 1234;
+        assert!(!f.crossing(7999));
+        assert!(f.crossing(8000));
+        assert!(f.paused);
+        assert_eq!(f.position, 10000);
+        assert_eq!(f.schedule.info(f.position, now).mode, 3);
+        assert!(matches!(f.marks[0].action, Action::Seek(10000)));
+        assert_eq!(f.marks[0].rendered, 1234);
+        assert!(matches!(f.marks[1].action, Action::Pause));
+        assert_eq!(f.gain(now), 1.);
+        f.schedule.configure(10000, now, 2, 1, false, 0).unwrap();
+        f.resume();
+        assert_eq!(f.seek.take(), Some(11000));
+        assert_eq!(f.schedule.timer.end, Some(20000));
+        assert!(f.crossing(18000));
+        f.manual(20000);
+        f.resume();
+        assert_eq!(f.seek, Some(20000));
+        assert_eq!(f.schedule.info(f.position, now).mode, 0);
+    }
+
+    #[test]
+    fn count_uses_resolved_resume_position_and_extension_stops_at_book_end() {
+        let now = Instant::now();
+        let mut f = flow();
+        f.schedule.configure(0, now, 2, 1, false, 0).unwrap();
+        f.locate(15000, true);
+        assert_eq!(f.schedule.timer.end, Some(20000));
+        f.schedule.configure(15000, now, 4, 0, false, 0).unwrap();
+        assert_eq!(f.schedule.info(15000, now).chapters, 2);
+        assert!(f.schedule.configure(15000, now, 4, 0, false, 0).is_err());
+        assert_eq!(f.schedule.info(21000, now).chapters, 1);
+        assert_eq!(f.schedule.timer.end, Some(30000));
+        f.schedule.configure(15000, now, 2, 1, false, 0).unwrap();
+        f.manual(20000);
+        assert_eq!(f.schedule.info(f.position, now).mode, 0);
+    }
+
+    #[test]
+    fn clock_uses_elapsed_time_and_only_fades_during_the_last_seconds() {
+        let now = Instant::now();
+        for paused in [false, true] {
+            let mut f = flow();
+            f.paused = paused;
+            f.buffering = true;
+            f.percent = 300;
+            f.schedule.configure(0, now, 1, 10, false, 5).unwrap();
+            assert_eq!(f.gain(now), 1.);
+            assert_eq!(f.gain(now + Duration::from_millis(7500)), 0.5);
+            assert_eq!(
+                f.schedule
+                    .info(0, now + Duration::from_millis(9999))
+                    .seconds,
+                1
+            );
+            f.tick(now + Duration::from_secs(10));
+            assert!(f.paused);
+            assert_eq!(f.schedule.info(0, now).mode, 3);
+            assert_eq!(f.marks.len(), usize::from(!paused));
+            f.resume();
+            assert_eq!(f.gain(now), 1.);
+            assert_eq!(f.schedule.info(0, now).mode, 0);
+        }
+    }
+
+    #[test]
+    fn finish_current_chapter_delays_fade_but_never_restarts_paused_audio() {
+        let now = Instant::now();
+        let mut f = flow();
+        f.locate(15500, false);
+        f.schedule.configure(15500, now, 1, 2, true, 5).unwrap();
+        assert_eq!(f.gain(now), 1.);
+        f.tick(now + Duration::from_secs(2));
+        assert!(!f.paused);
+        assert_eq!(f.schedule.timer.end, Some(20000));
+        assert_eq!(f.gain(now), 0.5);
+        assert!(f.crossing(18000));
+        f.schedule.configure(20000, now, 1, 2, true, 5).unwrap();
+        f.tick(now + Duration::from_secs(3));
+        assert!(f.paused && f.schedule.timer.fired);
+        f.resume();
+        assert_eq!(f.position, 21000);
+    }
+
+    #[test]
+    fn invalid_configuration_preserves_previous_deadline_and_cancel_drops_it() {
+        let now = Instant::now();
+        let mut s = flow().schedule;
+        s.configure(0, now, 1, 21599, true, 5).unwrap();
+        s.configure(0, now, 3, 300, false, 0).unwrap();
+        for (mode, value, fade) in [
+            (1, 0, 0),
+            (1, 21601, 0),
+            (2, 0, 0),
+            (2, 1000, 0),
+            (4, 1, 0),
+            (1, 10, 61),
+        ] {
+            assert!(s.configure(0, now, mode, value, false, fade).is_err());
+        }
+        let t = s.info(0, now);
+        assert_eq!((t.seconds, t.finish_chapter, t.fade_seconds), (21600, 1, 5));
+        s.configure(0, now, 0, 0, false, 0).unwrap();
+        assert_eq!(s.info(0, now).mode, 0);
     }
 }

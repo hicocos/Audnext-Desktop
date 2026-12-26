@@ -201,6 +201,7 @@ impl Player {
         if flow.ended || flow.error.is_some() {
             return Err("播放已结束");
         }
+        flow.tick(Instant::now());
         match action {
             1 => {
                 if !flow.paused {
@@ -416,9 +417,7 @@ impl Engine {
                 }
             }
             self.record(false)?;
-            if let Some(copy) = &self.local {
-                copy.check()?;
-            }
+            self.check_lease()?;
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -472,6 +471,9 @@ impl Engine {
     fn check(&mut self) -> Result<()> {
         self.record(false)?;
         self.c.state.check()?;
+        self.check_lease()
+    }
+    fn check_lease(&mut self) -> Result<()> {
         if let Some(copy) = &self.local {
             return copy.check();
         }
@@ -561,6 +563,9 @@ impl Engine {
             self.check()?;
             {
                 let mut f = self.c.state.flow.lock().unwrap();
+                if f.stop || f.seek.is_some() {
+                    return Err(INTERRUPTED);
+                }
                 if f.queue.is_empty() && f.source.is_empty() && !f.stretching {
                     if f.crossing(end) {
                         return Err(INTERRUPTED);
