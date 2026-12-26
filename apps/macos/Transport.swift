@@ -27,6 +27,7 @@ final class PlaybackController {
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
     var timeMode = 0
+    private(set) var substituted = false
     private(set) var speed: UInt32 = 100
     private(set) var artwork: NSImage?
     var active: Bool { (1...3).contains(status.state) }
@@ -50,6 +51,7 @@ final class PlaybackController {
         sleep = AudSleep()
         speed = 100
         timeMode = 0
+        substituted = false
         setActivity(false)
     }
 
@@ -65,6 +67,7 @@ final class PlaybackController {
 
     func command(_ action: Int32, at: Int64 = 0, start: Album? = nil, probe: Bool = false) {
         if let start {
+            substituted = false
             album = start
             artwork = start.artwork.flatMap { NSImage(data: $0) }
             status = AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
@@ -105,6 +108,7 @@ final class PlaybackController {
                     segment = controls.segment
                     queue = controls.queue
                     jump = controls.jump
+                    substituted = controls.substituted
                     if let current = newAlbum {
                         album = current
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
@@ -358,7 +362,7 @@ final class TransportView: NSView {
         let timerText = sleepLabel(player.sleep, track: player.queue.track != 0)
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
-        chapter.stringValue = [device, timerText, repeatLabel(player.segment), order, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        chapter.stringValue = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         clock.stringValue = "\(timestamp(s.position)) / \(timestamp(s.duration))"
         position.maxValue = Double(max(1, s.duration))
         position.doubleValue = Double(s.position)

@@ -1,6 +1,6 @@
 //! Device-scoped offline grants and strictly validated, resumable transfers.
 use super::{
-    INVALID_RESPONSE, NEED_LOGIN, NETWORK, Result, Session, StatusCode, bytes,
+    INVALID_RESPONSE, NEED_LOGIN, Result, Session, StatusCode, TEMPORARY, TRANSPORT, bytes,
     media::{Album, Layout, Point},
     sync,
 };
@@ -32,7 +32,7 @@ pub fn denied(reason: &str) -> bool {
     )
 }
 pub fn unavailable(reason: &str) -> bool {
-    reason == NETWORK || reason == "站点暂时不可用，请稍后重试"
+    matches!(reason, TRANSPORT | TEMPORARY)
 }
 
 #[derive(Serialize, Deserialize, Clone)]

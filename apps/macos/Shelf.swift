@@ -326,10 +326,12 @@ extension Shelf {
         let segment: AudRepeat
         let queue: AudQueue
         let jump: UInt32
+        let substituted: Bool
     }
     func playerControls() -> Controls {
         Controls(timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
-                 segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader))
+                 segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader),
+                 substituted: aud_reader_substituted(reader) == 1)
     }
     func heart() -> AudHeart { aud_reader_heart(reader) }
     func like(_ token: UInt64, save: Bool) throws -> AudHeart {

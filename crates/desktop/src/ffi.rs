@@ -582,6 +582,10 @@ extern "C" fn aud_reader_control(client: Option<&mut Client>, action: i32, at: i
     )
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_substituted(client: Option<&Client>) -> i32 {
+    i32::from(client.is_some_and(|c| c.reader.substituted()))
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_status(client: Option<&mut Client>) -> crate::audio::Status {
     client
         .and_then(|c| c.call(Reader::status))

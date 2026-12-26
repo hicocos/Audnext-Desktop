@@ -68,7 +68,7 @@ impl Read for Ranges {
             let end = (self.pos + CHUNK).min(self.size) - 1;
             let chunk = self
                 .c
-                .call(async |s| s.range(self.version, &self.media, self.pos, end).await)
+                .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)
                 .map_err(|e| self.c.state.media_error(e))?;
             self.start = self.pos;
             self.data = chunk;
@@ -155,8 +155,11 @@ pub(super) struct Hls {
 }
 impl Hls {
     pub fn new(c: Connection, version: Uuid, m: &Media, at: i64) -> Result<(Self, i64)> {
-        let list = playlist(version, &c.call(async |s| s.manifest(version, m).await)?)?;
-        let init = c.call(async |s| s.segment(version, list.init).await)?;
+        let list = playlist(
+            version,
+            &c.media_get(async |s| s.manifest(version, m).await)?,
+        )?;
+        let init = c.media_get(async |s| s.segment(version, list.init).await)?;
         let mut index = 0;
         let mut skip = 0;
         for &(_, duration) in &list.parts {
@@ -196,7 +199,7 @@ impl Hls {
                 self.version,
                 &self
                     .c
-                    .call(async |s| s.manifest(self.version, &self.media).await)?,
+                    .media_get(async |s| s.manifest(self.version, &self.media).await)?,
             )?;
             if next.init != self.list.init || !next.parts.starts_with(&self.list.parts) {
                 return Err(BAD);
@@ -204,7 +207,9 @@ impl Hls {
             self.list = next;
         }
         let id = self.list.parts[self.index].0;
-        let bytes = self.c.call(async |s| s.segment(self.version, id).await)?;
+        let bytes = self
+            .c
+            .media_get(async |s| s.segment(self.version, id).await)?;
         if bytes.is_empty() {
             return Err(BAD);
         }

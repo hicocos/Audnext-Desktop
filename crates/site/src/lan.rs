@@ -97,7 +97,7 @@ impl Grant {
             _ = changed.changed() => Err(PAUSED),
             result = client.execute(req) => {
                 self.check()?;
-                let mut response = result.map_err(|_| "局域网站点连接失败，请检查地址和端口")?;
+                let mut response = result.map_err(super::transport_error)?;
                 if response.remote_addr() != Some(self.remote) { return Err(PAUSED); }
                 response.extensions_mut().insert(self.clone());
                 Ok(response)
@@ -148,7 +148,7 @@ impl Site {
         if let Some(lan) = &self.lan {
             lan.send(request).await
         } else {
-            request.send().await.map_err(|_| NETWORK)
+            request.send().await.map_err(super::transport_error)
         }
     }
     pub(super) async fn send(&self, request: RequestBuilder) -> Result<Response> {

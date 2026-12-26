@@ -431,7 +431,9 @@ impl Reader {
                 .playing
                 .as_ref()
                 .zip(self.selected.as_ref())
-                .is_some_and(|(p, s)| p.local && p.album.item_id == s.album.item_id)
+                .is_some_and(|(p, s)| {
+                    (p.local || self.substituted()) && p.album.item_id == s.album.item_id
+                })
         {
             self.stop()?;
         }
@@ -772,7 +774,14 @@ impl Reader {
                     .playable(&selected.album)?,
             ))
         } else {
-            Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone())
+            let backup = if self.prefs.fallback && selected.allowed {
+                self.downloads
+                    .as_ref()
+                    .and_then(|m| m.standby(&selected.album))
+            } else {
+                None
+            };
+            Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone(), backup)
         };
         let selected = selected.clone();
         let speed = service.speed();
@@ -988,10 +997,25 @@ impl Reader {
         }
         Ok(())
     }
+    pub fn substituted(&self) -> bool {
+        self.player.as_ref().is_some_and(Player::substituted)
+    }
     pub fn status(&mut self) -> Result<Status> {
         self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);
+        }
+        if self.substituted()
+            && let Some(now) = &mut self.playing
+            && !now.local
+        {
+            now.local = true;
+            if let Some(selected) = &mut self.selected
+                && selected.album.item_id == now.album.item_id
+                && selected.album.media_version_id == now.album.media_version_id
+            {
+                selected.local = true;
+            }
         }
         self.record_bedtime();
         // A retry can discover that another device won a revision conflict.

@@ -88,6 +88,7 @@ private:
         bool current{};
         bool advanced{};
         bool publicMetadata{};
+        bool substituted{};
     };
 
     static constexpr uint32_t pageSize = 100;
@@ -171,6 +172,7 @@ private:
     winrt::event_token mediaToken_{};
     int32_t mediaState_{};
     bool publicMetadata_{};
+    bool substituted_{};
     bool downloadsEdited_{};
     int mediaChapter_{-2};
     std::string mediaAlbum_;

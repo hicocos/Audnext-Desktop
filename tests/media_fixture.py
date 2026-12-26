@@ -186,6 +186,11 @@ def respond(h, path, query, body, item, device):
         a, b = map(int, match.groups())
         assert 0 <= a <= b < len(audio) and b - a < 512 * 1024
         state.ranges += 1
+        if state.exercise_conflict and state.ranges == 1:
+            state.fault_range = (path, a, b)
+            return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
+        if state.exercise_conflict and state.ranges == 2:
+            assert state.fault_range == (path, a, b)
         if state.details == 4:
             return h.reply(403, {"code": "FORBIDDEN", "message": "do not display"})
         etag = '"changed"' if state.details == 3 else '"sample"'
@@ -208,6 +213,10 @@ def respond(h, path, query, body, item, device):
         data = json.loads(body)
         assert data["device_id"] == device and data["item_id"] == item and data["media_version_id"] == V
         assert data["preference"] == "auto"
+        if state.fault == "cannot-start":
+            return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
+        if state.fault == "playback-full":
+            return h.reply(429, {"code": "QUOTA_EXCEEDED", "details": {"reason": "playback"}})
         state.starts += 1
         pos = data.get("start_position", {"book_ms": 0, "track_ms": 0, "track_id": TRACK, "media_version_id": V})
         state.branch = sync.BRANCH if state.downloads or state.details == 1 else str(uuid.uuid4())

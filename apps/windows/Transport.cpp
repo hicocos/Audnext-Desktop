@@ -248,6 +248,7 @@ void MainWindow::renderTransport() {
     if (queue_.total) NowChapter().Text(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total)) + L"  ·  " + NowChapter().Text());
     if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
     if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
+    if (substituted_) NowChapter().Text(hstring(L"已转本机  ·  ")+NowChapter().Text());
     if (volume_.disconnected) NowChapter().Text(L"音频设备已断开，请选择输出设备");
     NowTime().Text(displayTime(audio_.position) + L" / " + displayTime(audio_.duration));
     NowToggle().Content(winrt::box_value(hstring(audio_.state == 3 ? L"继续" : L"暂停")));

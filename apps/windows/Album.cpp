@@ -658,6 +658,7 @@ void MainWindow::renderStatus(AudStatus status) {
     }
     if (active && sleep_.mode == 3) label = L"定时结束，已暂停";
     if (active && repeat_.current) label = std::wstring(repeatLabel().c_str()) + L"  ·  " + label;
+    if (active && substituted_) label = L"网络中断，已转本机  ·  " + label;
     if (active && volume_.disconnected) label = L"音频设备已断开，已暂停。点音量按钮选择输出设备。";
     PlayerStatus().Text(label);
 }

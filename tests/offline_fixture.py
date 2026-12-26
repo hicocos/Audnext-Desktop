@@ -417,6 +417,24 @@ def check_api(lib, folder, server, item, media):
         select()
         assert download(client, 1)
         finish()
+        select(False)
+        switched = method("reader_substituted", num, ptr)
+        assert not switched(client)
+        assert panel("playback.fallback", arg=1)
+        server.fault = "cannot-start"
+        assert play(client, 4200, 1)
+        wait(lambda: audio(client).audible > 0 or audio(client).state < 0)
+        assert switched(client) and info(client).local and audio(client).position >= 4200
+        assert control(client, 0, 0)
+        wait(lambda: progress(client, 1).state == 0)
+        select(False)
+        server.fault = "playback-full"
+        assert play(client, 4200, 1)
+        wait(lambda: audio(client).state < 0)
+        assert not switched(client) and not audio(client).audible
+        server.fault = None
+        restart()
+        login()
         assert logout(client) and not offline(client)
         login(b"other-profile")
         assert not read(3) and progress(client, 1).speed == 100

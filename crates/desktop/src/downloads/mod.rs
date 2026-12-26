@@ -435,6 +435,15 @@ impl Manager {
         Ok(())
     }
     pub fn playable(&self, book: &Album) -> Result<Copy> {
+        self.open_copy(book, true)
+    }
+    pub fn standby(&self, book: &Album) -> Option<Box<Copy>> {
+        if !self.enabled || !book.permissions.download || !book.permissions.play {
+            return None;
+        }
+        self.open_copy(book, false).ok().map(Box::new)
+    }
+    fn open_copy(&self, book: &Album, refresh: bool) -> Result<Copy> {
         let id = book.item_id;
         let (mut status, _) = self.catalog.get(id)?;
         if !matches!(status.state, READY | EXPIRED) {
@@ -444,7 +453,7 @@ impl Manager {
         let layout = book.timeline.as_ref().ok_or(CORRUPT)?;
         manifest.validate(id, layout)?;
         let mut confirmed = false;
-        if let Some(link) = &self.link {
+        if refresh && let Some(link) = &self.link {
             match link.refresh(book) {
                 Ok(fresh) if fresh.compatible(&manifest) => {
                     manifest = fresh;
@@ -453,10 +462,12 @@ impl Manager {
                     status = self.catalog.get(id)?.0;
                     confirmed = true;
                 }
-                Err(e) if download::unavailable(e) && status.state == READY => {}
+                Err(e)
+                    if (download::unavailable(e) || e == audnext_site::lan::PAUSED)
+                        && status.state == READY => {}
                 outcome => {
                     let reason = outcome.err().unwrap_or(download::CHANGED);
-                    if !download::unavailable(reason) {
+                    if download::denied(reason) || reason == download::CHANGED {
                         let _ = self.catalog.step(id, READY, DENIED, reason);
                     }
                     return Err(reason);

@@ -297,7 +297,7 @@ impl Session {
             .await;
         let result: Result<Playback> = match response {
             Ok(response) => read(response).await,
-            Err(NETWORK) => Err(NETWORK),
+            Err(e @ (NETWORK | TRANSPORT)) => Err(e),
             Err(error) => return Err(error),
         };
         let result = result.and_then(|p| {

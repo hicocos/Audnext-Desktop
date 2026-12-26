@@ -29,6 +29,7 @@ pub(super) struct Preferences {
     pub jump: u32,
     pub rewind: u32,
     pub continuous: bool,
+    pub fallback: bool,
     enabled: bool,
     last: Option<Bedtime>,
     #[serde(skip)]
@@ -41,6 +42,7 @@ impl Default for Preferences {
             jump: 15,
             rewind: 0,
             continuous: true,
+            fallback: false,
             enabled: true,
             last: None,
             pending: None,
@@ -216,6 +218,7 @@ impl Reader {
             "playback.jump" if JUMPS.contains(&value) => v.jump = value,
             "playback.rewind" if REWINDS.contains(&value) => v.rewind = value,
             "playback.next" if value < 2 => v.continuous = value != 0,
+            "playback.fallback" if value < 2 => v.fallback = value != 0,
             "bedtime.enable" if value < 2 => {
                 v.enabled = value != 0;
                 if !v.enabled {
@@ -299,6 +302,12 @@ impl Reader {
                     title: "书单与收藏自动连播".into(),
                     info: "关闭后在当前队列项结束时停止，整本专辑内仍连续播放。".into(),
                     actions: vec![Cmd::new(next, "playback.next").arg(i64::from(!v.continuous))],
+                    ..Default::default()
+                },
+                Entry {
+                    title: "播放开始时断网".into(),
+                    info: "在线会话因网络故障无法建立时，可自动使用同版本且许可有效的本机副本。证书、权限和名额错误不会触发切换。".into(),
+                    actions:vec![Cmd::new(if v.fallback{"关闭自动换源"}else{"开启自动换源"},"playback.fallback").arg(i64::from(!v.fallback))],
                     ..Default::default()
                 },
                 Entry {

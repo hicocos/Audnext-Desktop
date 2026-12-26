@@ -48,6 +48,7 @@ struct Frame {
 }
 #[derive(Default)]
 struct Flow {
+    substituted: bool,
     schedule: assist::Schedule,
     sound: sound::Sound,
     mixer: output::Fader,
@@ -125,7 +126,7 @@ impl Control {
 }
 
 pub(crate) enum Input {
-    Online(Account),
+    Online(Account, Option<Box<crate::downloads::Copy>>),
     Local(Box<crate::downloads::Copy>),
 }
 
@@ -182,7 +183,7 @@ impl Player {
             .name("audnext-decoder".into())
             .spawn(move || {
                 let (session, local) = match input {
-                    Input::Online(session) => (Some(session), None),
+                    Input::Online(session, standby) => (Some(session), standby),
                     Input::Local(copy) => (None, Some(copy)),
                 };
                 let connection = Connection {
@@ -213,6 +214,9 @@ impl Player {
             duration,
             probe,
         })
+    }
+    pub fn substituted(&self) -> bool {
+        self.control.flow.lock().unwrap().substituted
     }
     pub fn probing(&self) -> bool {
         self.probe
@@ -304,6 +308,31 @@ struct Connection {
     state: Arc<Control>,
 }
 impl Connection {
+    /// Retry only immutable media GETs. Keep decoded audio flowing, release
+    /// the session between attempts, and abandon the old range on seek/stop.
+    fn media_get<T>(&self, fetch: impl AsyncFn(&mut Session) -> Result<T>) -> Result<T> {
+        let started = Instant::now();
+        let mut delays = [5, 16].into_iter();
+        loop {
+            self.state.check()?;
+            let result = self.call(&fetch);
+            let Err(error) = result else {
+                return result;
+            };
+            if !audnext_site::download::unavailable(error)
+                || started.elapsed() > Duration::from_secs(2)
+            {
+                return Err(error);
+            }
+            let Some(steps) = delays.next() else {
+                return Err(error);
+            };
+            for _ in 0..steps {
+                self.state.check()?;
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
     fn call<T>(&self, f: impl AsyncFnOnce(&mut Session) -> Result<T>) -> Result<T> {
         self.rt.block_on(async {
             let mut s = self.session.as_ref().ok_or("当前为离线模式")?.lock().await;
@@ -334,7 +363,32 @@ fn play(
     let _stage = tempo::Stage::start(&c.state, output.rate)?;
     let timeline = album::timeline(&edition.layout)?;
     let meter = crate::progress::daily::Meter::new(&log, edition.item, output.rate);
-    if let Some(copy) = local {
+    // Never swap sources after the online journal has begun. Quota,
+    // authentication, TLS, and changed versions are terminal for this request.
+    let online = if c.session.is_some() {
+        let start = (at >= 0).then(|| point(timeline.position(at)));
+        let device = c.call(async |s| Ok(s.device_id()))?;
+        let result = c.call(async |s| {
+            s.create_playback(edition.item, edition.layout.media_version_id, start)
+                .await
+        });
+        match result {
+            Ok(first) => Some((device, first)),
+            Err(e)
+                if audnext_site::download::unavailable(e)
+                    && local.is_some()
+                    && c.call(async |s| Ok(s.is_active() && s.download_channel()))? =>
+            {
+                c.state.flow.lock().unwrap().substituted = true;
+                None
+            }
+            Err(e) => return Err(e),
+        }
+    } else {
+        None
+    };
+    if online.is_none() {
+        let copy = local.ok_or(INVALID)?;
         copy.check()?;
         let lease = copy.lease.as_ref().filter(|_| copy.sync_allowed());
         let journal = lease
@@ -371,12 +425,8 @@ fn play(
         engine.record(true)?;
         return result;
     }
-    let start = (at >= 0).then(|| point(timeline.position(at)));
-    let device = c.call(async |s| Ok(s.device_id()))?;
-    let first = c.call(async |s| {
-        s.create_playback(edition.item, edition.layout.media_version_id, start)
-            .await
-    })?;
+    let (device, first) = online.ok_or(INVALID)?;
+    drop(local);
     let id = first.session.session_id;
     if id.is_nil() || first.session.device_id != device || first.session.item_id != edition.item {
         return Err(INVALID);

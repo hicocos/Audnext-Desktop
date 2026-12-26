@@ -91,6 +91,7 @@ MainWindow::MainWindow() {
                 result.queue = aud_reader_queue(reader.get());
                 result.jumpSeconds = aud_reader_jump_seconds(reader.get());
                 result.heart = aud_reader_heart(reader.get());
+                result.substituted = aud_reader_substituted(reader.get()) != 0;
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
                 if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
                     job.action == Action::Progress)
@@ -580,6 +581,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         return;
     }
+    if (job.action > Action::Offline && job.action != Action::Logout) substituted_ = result.substituted;
     if (job.action > Action::Offline && job.action != Action::Logout && publicMetadata_ != result.publicMetadata) {
         publicMetadata_ = result.publicMetadata;
         mediaChapter_ = -2;

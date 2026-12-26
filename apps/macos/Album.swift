@@ -483,6 +483,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if active && controller.segment.current > 0 {
             status.stringValue = repeatLabel(controller.segment) + "  ·  " + status.stringValue
         }
+        if active && controller.substituted {
+            status.stringValue = "网络中断，已转本机  ·  " + status.stringValue
+            if !download.local && !changingDownload { changeDownload(0) }
+        }
         if active && controller.volume.disconnected == 1 {
             status.stringValue = "设备已断开，播放已暂停。点击音量按钮重新选择输出。"
         }

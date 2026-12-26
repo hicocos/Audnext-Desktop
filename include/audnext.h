@@ -149,6 +149,7 @@ int32_t aud_reader_like(AudReader *reader, uint64_t token, int32_t save);
 int32_t aud_reader_media_public(const AudReader *reader);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter, 6 seek and play
 AudStatus aud_reader_status(AudReader *reader);
+int32_t aud_reader_substituted(const AudReader *reader); // active local fallback after an online outage
 // Chapter selections apply the intro rule. Explicit seek positions are exact.
 int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);
 // Caption snapshots and every nested string belong to the caller until free.
