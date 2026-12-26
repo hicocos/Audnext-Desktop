@@ -1469,7 +1469,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "tools", "account", "points", "storage", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "tools", "account", "points", "storage", "listen", "sound", "inbox", "download"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

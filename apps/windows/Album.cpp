@@ -119,10 +119,10 @@ void MainWindow::addRows(int selection) {
         Grid line;
         line.Padding({7,8,7,8});
         if (grid_) {
-            line.Width(148);
-            line.Height(234);
+            line.Width(138);
+            line.Height(222);
             RowDefinition artRow, textRow;
-            artRow.Height({164,GridUnitType::Pixel});
+            artRow.Height({152,GridUnitType::Pixel});
             line.RowDefinitions().Append(artRow);
             line.RowDefinitions().Append(textRow);
             line.RowSpacing(7);
@@ -135,8 +135,8 @@ void MainWindow::addRows(int selection) {
         }
         if (!demo_) {
             Image cover;
-            cover.Width(grid_ ? 134 : 54);
-            cover.Height(grid_ ? 164 : 64);
+            cover.Width(grid_ ? 124 : 54);
+            cover.Height(grid_ ? 152 : 64);
             cover.Loaded([weak = get_weak(), serial = serial_, i](auto&&, auto&&) {
                 if (auto window = weak.get()) window->loadCover(i, serial);
             });
@@ -175,7 +175,7 @@ void MainWindow::addRows(int selection) {
             ProgressBar progress;
             progress.Maximum(10000);
             progress.Value(row.progress);
-            progress.Width(grid_ ? 130 : 164);
+            progress.Width(grid_ ? 120 : 164);
             progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
             progress.Margin({0,3,0,0});
             text.Children().Append(progress);

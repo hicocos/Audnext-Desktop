@@ -8,7 +8,7 @@ final class CoverGrid: NSCollectionView {
     func prepare() {
         let flow = NSCollectionViewFlowLayout()
         flow.scrollDirection = .vertical
-        flow.itemSize = NSSize(width: 148, height: 234)
+        flow.itemSize = NSSize(width: 138, height: 222)
         flow.minimumInteritemSpacing = 6
         flow.minimumLineSpacing = 9
         flow.sectionInset = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -54,7 +54,7 @@ private final class TileSurface: NSView {
 @MainActor
 final class CoverTile: NSCollectionViewItem {
     static let key = NSUserInterfaceItemIdentifier("CoverTile")
-    private let surface = TileSurface(frame: NSRect(x: 0, y: 0, width: 148, height: 234))
+    private let surface = TileSurface(frame: NSRect(x: 0, y: 0, width: 138, height: 222))
     private let plate = NSView()
     private let spine = NSView()
     private let printTitle = NSTextField(wrappingLabelWithString: "")
@@ -75,7 +75,7 @@ final class CoverTile: NSCollectionViewItem {
         printTitle.textColor = .white
         printTitle.maximumNumberOfLines = 3
         printTitle.lineBreakMode = .byTruncatingTail
-        printTitle.preferredMaxLayoutWidth = 103
+        printTitle.preferredMaxLayoutWidth = 93
         let symbol = NSImageView()
         symbol.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 19, weight: .regular))
@@ -102,8 +102,8 @@ final class CoverTile: NSCollectionViewItem {
         NSLayoutConstraint.activate([
             plate.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7),
             plate.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8),
-            plate.widthAnchor.constraint(equalToConstant: 134),
-            plate.heightAnchor.constraint(equalToConstant: 164),
+            plate.widthAnchor.constraint(equalToConstant: 124),
+            plate.heightAnchor.constraint(equalToConstant: 152),
             picture.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
             picture.trailingAnchor.constraint(equalTo: plate.trailingAnchor),
             picture.topAnchor.constraint(equalTo: plate.topAnchor),

@@ -93,8 +93,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         parent.beginSheet(sheet, completionHandler: nil)
-        for op in ["inbox", "tools", "account", "points", "storage", "sound"] {
-            let value = try await shelf.panel(op)
+        for op in ["inbox", "tools", "account", "points", "storage", "listen", "sound"] {
+            let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0)
             guard !value.rows.isEmpty else { exit(93) }
             render(value)
             await withCheckedContinuation { done in snapshot(sheet, op) { done.resume() } }
@@ -242,6 +242,67 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         }
     }
 
+    @objc private func selectPeriod(_ sender: NSButton) {
+        if !running { note.stringValue = sender.toolTip ?? "" }
+    }
+
+    private func addJournal(_ data: PanelData) {
+        let hours = data.flags == 32
+        let cols = hours ? 6 : 7
+        let width: CGFloat = hours ? 95 : 80
+        let calendar = NSStackView()
+        calendar.orientation = .vertical
+        calendar.alignment = .leading
+        calendar.spacing = 6
+        func newLine() -> NSStackView {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.spacing = 6
+            calendar.addArrangedSubview(row)
+            return row
+        }
+        if !hours {
+            let days = newLine()
+            for day in ["一","二","三","四","五","六","日"] {
+                let label = NSTextField(labelWithString: day)
+                label.alignment = .center
+                label.textColor = .secondaryLabelColor
+                label.widthAnchor.constraint(equalToConstant: width).isActive = true
+                days.addArrangedSubview(label)
+            }
+        }
+        let offset = hours ? 0 : min(6, max(0,Int(data.value)))
+        let cells = data.rows.filter { $0.flags == data.flags }
+        var row = newLine()
+        for index in 0..<(offset + cells.count) {
+            if index > 0 && index % cols == 0 { row = newLine() }
+            if index < offset {
+                let spacer = NSView()
+                spacer.widthAnchor.constraint(equalToConstant: width).isActive = true
+                row.addArrangedSubview(spacer)
+                continue
+            }
+            let cell = cells[index - offset]
+            let b = NSButton(title: cell.title + "\n" + cell.info, target: self, action: #selector(selectPeriod(_:)))
+            b.isBordered = false
+            b.bezelStyle = .regularSquare
+            b.cell?.wraps = true
+            b.font = .monospacedDigitSystemFont(ofSize: 12, weight: cell.at > 0 ? .medium : .regular)
+            b.alignment = .center
+            b.wantsLayer = true
+            b.layer?.cornerRadius = 8
+            b.layer?.backgroundColor = cell.at > 0 ?
+                NSColor.systemTeal.withAlphaComponent(0.12 + CGFloat(cell.at) * 0.0036).cgColor :
+                NSColor.secondaryLabelColor.withAlphaComponent(0.08).cgColor
+            b.toolTip = cell.detail
+            b.setAccessibilityLabel(cell.detail)
+            b.widthAnchor.constraint(equalToConstant: width).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 45).isActive = true
+            row.addArrangedSubview(b)
+        }
+        list.addArrangedSubview(calendar)
+    }
+
     private func render(_ data: PanelData) {
         header.stringValue = data.title
         note.stringValue = data.note
@@ -267,7 +328,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate {
         } else {
             actions(data.actions, in: list, width: 604)
         }
+        var plotted = false
         for item in data.rows {
+            if (data.flags == 31 || data.flags == 32) && item.flags == data.flags {
+                if !plotted { addJournal(data); plotted = true }
+                continue
+            }
             let box = NSStackView()
             box.wantsLayer = true
             box.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor

@@ -156,6 +156,14 @@ class Fixture(BaseHTTPRequestHandler):
             return self.reply(200, {"username": "示例读者", "administrator": False, "avatar_id": None,
                                     "limits": {"device_limit": 4, "playback_limit": 2, "download_limit": 2,
                                                "download_seconds": 300}})
+        if state.native_download and path == "me/listening":
+            assert query == {"days": ["30"], "time_zone": ["Asia/Shanghai"]}
+            series = [{"listened_ms": m * 60000, "books": 1 if m else 0, "label": str(i)} for i, m in enumerate(
+                [32, 0, 15, 27, 44, 82, 0, 14, 8, 0, 26, 52, 44, 67, 79, 0, 26, 33, 84, 0, 9, 33, 28, 56, 81, 75, 13, 0, 12, 35])]
+            return self.reply(200, {"start_date": "2026-11-27", "series": series,
+                "totals": {"listened_ms": sum(v["listened_ms"] for v in series), "books": 12},
+                "previous": {"listened_ms": 43200000, "books": 8},
+                "top": [{"title": "森林来信", "item_id": ITEM, "listened_ms": 12000000}]})
         if state.native_download and path == "me/membership-points":
             return self.reply(200, {
                 "enabled": True, "balance": 158, "points_per_day": 5, "membership_status": "active",

@@ -9,7 +9,6 @@ use audnext_site::{
     media::{Layout, Point, Track},
     sync,
 };
-use serde_json::Value;
 pub(super) const STALE: &str = "专辑或音轨已变化，请刷新后重试";
 pub(super) fn id(value: &str) -> Result<Uuid> {
     value
@@ -22,7 +21,7 @@ pub(super) fn clock(ms: i64) -> String {
     let s = ms.max(0) / 1000;
     format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
-fn duration(ms: i64) -> String {
+pub(super) fn duration(ms: i64) -> String {
     let s = ms / 1000;
     if s < 60 {
         format!("{s} 秒")
@@ -221,8 +220,7 @@ impl Reader {
             | "marks.delete" => self.marks(op, key, value, arg),
             "chapter.tools" | "chapter.play" | "chapter.loop" => self.chapter_tools(op, key, arg),
             "history" => self.history(key),
-            "listen" => self.footprint(arg),
-            "local.days" => self.local_days(arg),
+            "listen" | "local.days" | "goal" | "goal.set" => self.journal(op, key, arg),
             "exact" => {
                 self.verify_album(key)?;
                 let end = self.edition.as_ref().ok_or(STALE)?.layout.duration_ms;
@@ -934,89 +932,6 @@ impl Reader {
         }
         if p.rows.is_empty() {
             p.note = "还没有已同步的收听记录".into()
-        }
-        Ok(p)
-    }
-
-    fn local_days(&self, arg: i64) -> Result<Panel> {
-        let days = if matches!(arg, 1 | 7 | 30) { arg } else { 30 };
-        let t = self.sync.as_ref().ok_or(SIGN_IN)?.local_listening(days)?;
-        let mut p = Panel {
-            title: "本机收听足迹".into(),
-            note: "仅统计本机实际播放的时长，按北京时间分日，保留最近 30 天。".into(),
-            actions: vec![
-                Cmd::new("今天", "local.days").arg(1),
-                Cmd::new("近 7 天", "local.days").arg(7),
-                Cmd::new("近 30 天", "local.days").arg(30),
-            ],
-            ..Default::default()
-        };
-        if !self.offline {
-            p.actions.push(Cmd::new("查看同步足迹", "listen").arg(days));
-        }
-        p.rows.push(Entry {
-            title: format!("累计收听 {}", duration(t.total)),
-            info: format!("{} 天收听了 {} 本", t.days.len(), t.count),
-            ..Default::default()
-        });
-        let max = t
-            .days
-            .iter()
-            .map(|(_, ms, _)| *ms)
-            .max()
-            .unwrap_or(1)
-            .max(1);
-        for (date, ms, n) in t.days {
-            p.rows.push(Entry {
-                title: format!("{date}     {}", duration(ms)),
-                info: format!("{}   {} 本", "▰".repeat((ms * 18 / max).max(1) as usize), n),
-                ..Default::default()
-            })
-        }
-        Ok(p)
-    }
-    fn footprint(&mut self, arg: i64) -> Result<Panel> {
-        let days = if matches!(arg, 1 | 7 | 30) {
-            arg as u32
-        } else {
-            7
-        };
-        let r = self.online(async |s| s.listening(days, "Asia/Shanghai").await)?;
-        let n = |v: &Value, field: &str| v[field].as_i64().unwrap_or_default();
-        let mut p = Panel {
-            title: "收听足迹".into(),
-            note: format!("{} 起的 {} 天  ·  北京时间", r.start_date, days),
-            actions: vec![
-                Cmd::new("今天", "listen").arg(1),
-                Cmd::new("近 7 天", "listen").arg(7),
-                Cmd::new("近 30 天", "listen").arg(30),
-            ],
-            ..Panel::default()
-        };
-        p.rows.push(Entry {
-            title: format!("累计收听 {}", duration(n(&r.totals, "listened_ms"))),
-            info: format!("共 {} 本", n(&r.totals, "books")),
-            ..Entry::default()
-        });
-        p.actions
-            .push(Cmd::new("查看本机足迹", "local.days").arg(days.into()));
-        for (i, book) in r.top.iter().take(8).enumerate() {
-            p.rows.push(Entry {
-                title: format!("{}   {}", i + 1, book["title"].as_str().unwrap_or("未命名")),
-                info: duration(n(book, "listened_ms")),
-                ..Entry::default()
-            });
-        }
-        for day in r.series.iter().rev() {
-            p.rows.push(Entry {
-                title: day["label"].as_str().unwrap_or("").into(),
-                info: format!(
-                    "{}  ·  {} 本",
-                    duration(n(day, "listened_ms")),
-                    n(day, "books")
-                ),
-                ..Entry::default()
-            });
         }
         Ok(p)
     }

@@ -925,7 +925,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"tools") requestPanel("account");
     else if (name == L"account") requestPanel("points");
     else if (name == L"points") requestPanel("storage");
-    else if (name == L"storage") requestPanel("sound");
+    else if (name == L"storage") requestPanel("listen",{},{},30);
+    else if (name == L"listen") requestPanel("sound");
     else if (name == L"sound") { closeLibrary(); selectSection(AUD_CATALOG); }
     else if (name == L"shelf") openAlbum();
     else if (name == L"skip") saveSkip();

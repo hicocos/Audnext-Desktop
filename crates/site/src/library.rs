@@ -63,9 +63,23 @@ pub struct Completion {
 #[derive(Deserialize)]
 pub struct Listening {
     pub start_date: String,
-    pub totals: Value,
-    pub series: Vec<Value>,
-    pub top: Vec<Value>,
+    pub totals: Activity,
+    pub previous: Option<Activity>,
+    pub series: Vec<Activity>,
+    #[serde(default)]
+    pub previous_series: Vec<Activity>,
+    pub top: Vec<Activity>,
+}
+#[derive(Deserialize)]
+pub struct Activity {
+    pub listened_ms: i64,
+    #[serde(default)]
+    pub books: u32,
+    #[serde(default)]
+    pub label: String,
+    pub item_id: Option<Uuid>,
+    #[serde(default)]
+    pub title: String,
 }
 
 impl Session {

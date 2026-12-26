@@ -90,7 +90,62 @@ void MainWindow::renderLibrary(PanelData const& data) {
         LibraryRows().Children().Append(profile);
         showImage(photo,data.picture);
     } else appendActions(LibraryRows(), data.actions);
+    bool plotted = false;
     for (auto const& row : data.rows) {
+        if ((data.flags==31 || data.flags==32) && row.flags==data.flags) {
+            if (plotted) continue;
+            plotted = true;
+            Grid calendar;
+            const bool hours=data.flags==32;
+            const int columns=hours ? 6 : 7;
+            calendar.ColumnSpacing(6);
+            calendar.RowSpacing(6);
+            const wchar_t* labels[]{L"一",L"二",L"三",L"四",L"五",L"六",L"日"};
+            for (int col=0;col<columns;++col) {
+                calendar.ColumnDefinitions().Append(ColumnDefinition());
+                if (!hours) {
+                    TextBlock day;
+                    day.Text(labels[col]);
+                    day.Opacity(0.7);
+                    day.HorizontalAlignment(HorizontalAlignment::Center);
+                    Grid::SetColumn(day,col);
+                    calendar.Children().Append(day);
+                }
+            }
+            int slot=hours ? 0 : columns+static_cast<int>(data.value);
+            for (auto const& mark:data.rows) {
+                if (mark.flags!=data.flags) continue;
+                Button day;
+                day.HorizontalAlignment(HorizontalAlignment::Stretch);
+                day.CornerRadius({8,8,8,8});
+                day.Padding({1,4,1,4});
+                day.MinWidth(0);
+                auto shade=mark.at>0 ? Windows::UI::Color{static_cast<uint8_t>(28+mark.at*91/100),14,161,138} :
+                    Windows::UI::Color{17,107,124,144};
+                day.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(shade));
+                TextBlock label;
+                label.Text(winrt::to_hstring(mark.title)+L"\n"+winrt::to_hstring(mark.info));
+                label.TextAlignment(TextAlignment::Center);
+                label.FontSize(12);
+                day.Content(label);
+                auto detail=winrt::to_hstring(mark.detail);
+                ToolTipService::SetToolTip(day,box_value(detail));
+                day.Click([weak=get_weak(),detail](auto&&,auto&&) {
+                    if (auto window=weak.get()) window->LibraryNote().Text(detail);
+                });
+                Grid::SetColumn(day,slot%columns);
+                Grid::SetRow(day,slot/columns);
+                calendar.Children().Append(day);
+                ++slot;
+            }
+            for (int i=0;i<(slot+columns-1)/columns;++i) {
+                RowDefinition r;
+                r.Height({1,GridUnitType::Auto});
+                calendar.RowDefinitions().Append(r);
+            }
+            LibraryRows().Children().Append(calendar);
+            continue;
+        }
         Border card;
         card.CornerRadius({10,10,10,10});
         card.Padding({16,13,16,13});

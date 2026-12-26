@@ -11,7 +11,7 @@ pub(super) struct Discover {
     cursor: String,
     any: bool,
     index: usize,
-    visible: Vec<Uuid>,
+    pub(super) visible: Vec<Uuid>,
     pub next: Option<Uuid>,
 }
 fn row(book: &Book, feature: bool) -> Entry {

@@ -9,6 +9,7 @@ mod collections;
 mod discovery;
 mod feedback;
 mod inbox;
+mod journal;
 mod library;
 mod membership;
 mod panels;
