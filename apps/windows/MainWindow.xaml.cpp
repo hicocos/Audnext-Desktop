@@ -33,6 +33,15 @@ MainWindow::MainWindow() {
         auto h = args.NewSize().Height;
         if (h < 1) return;
         bool compact = h < 600;
+        const auto width = args.NewSize().Width;
+        const bool narrow = width<855;
+        MiniButton().Content(winrt::box_value(hstring(narrow ? L"迷你" : L"迷你播放器")));
+        BackToShelf().Content(winrt::box_value(hstring(narrow ? L"返回" : L"返回书架")));
+        AlbumTools().Spacing(narrow ? 5 : 10);
+        ChapterQuery().Width(narrow ? 146 : 220);
+        ChapterHeading().MaxWidth(narrow ? 118 : 198);
+        Credits().MaxLines(compact ? 2 : 3);
+        Summary().MaxLines(compact ? 1 : 4);
         AlbumHeader().Height(compact ? 112 : 174);
         CoverFrame().Width(compact ? 70 : 120);
         AlbumView().RowSpacing(compact ? 6 : 10);
@@ -1121,6 +1130,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         closeCaptions();
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
+    }
+    else if (name == L"player" && offlineSmoke_) {
+        auto point=AppWindow().Position();
+        auto bounds=AppWindow().Size();
+        normalBounds_={point.X,point.Y,bounds.Width,bounds.Height};
+        const auto scale=Root().XamlRoot().RasterizationScale();
+        AppWindow().Resize({static_cast<int32_t>(768*scale),static_cast<int32_t>(585*scale)});
+        snapshot(L"compact");
+    }
+    else if (name == L"compact") {
+        AppWindow().MoveAndResize(normalBounds_);
+        leaveAlbum();
     }
     else if (name == L"player") leaveAlbum();
     else if (name == L"background") {

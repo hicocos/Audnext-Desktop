@@ -38,10 +38,29 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
 }
 
 void MainWindow::setupShelf() {
+    SidebarToggle().Click([this](auto&&,auto&&) {
+        if (busy_) return;
+        Sidebar().Visibility(Sidebar().Visibility()==Visibility::Visible ? Visibility::Collapsed : Visibility::Visible);
+    });
     BrowserView().SizeChanged([this](auto&&,auto&& args) {
         auto size=args.NewSize();
         if (size.Width < 1 || size.Height < 1) return;
+        using namespace Microsoft::UI::Xaml;
+        using Microsoft::UI::Xaml::Controls::Grid;
         const bool narrow=size.Width<880;
+        const bool folded=size.Width<790;
+        const bool firstFold=SidebarToggle().Visibility()!=Visibility::Visible;
+        if (!folded || firstFold) Sidebar().Visibility(folded ? Visibility::Collapsed : Visibility::Visible);
+        SidebarToggle().Visibility(folded ? Visibility::Visible : Visibility::Collapsed);
+        Heading().Visibility(folded ? Visibility::Collapsed : Visibility::Visible);
+        HeadingWidth().Width(folded ? GridLength{42,GridUnitType::Pixel} : GridLength{1,GridUnitType::Star});
+        SearchWidth().MaxWidth(folded ? 910 : 325);
+        Grid::SetColumnSpan(Status(),narrow ? 2 : 1);
+        Grid::SetColumnSpan(Pager(),narrow ? 2 : 1);
+        Grid::SetColumn(Pager(),narrow ? 0 : 1);
+        Grid::SetRow(Pager(),narrow ? 1 : 0);
+        Status().Margin(narrow ? Thickness{0,0,0,5} : Thickness{0,0,0,0});
+        Pager().Spacing(narrow ? 4 : 7);
         Sidebar().Width(narrow ? 162 : 190);
         ShelfContent().Padding(narrow ? Microsoft::UI::Xaml::Thickness{14,12,14,12} :
                                      Microsoft::UI::Xaml::Thickness{24,20,24,16});

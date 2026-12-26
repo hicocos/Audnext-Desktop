@@ -47,7 +47,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var backgroundTest = false
     private var lastFrames: UInt64 = 0
     private lazy var mini: NSWindow = {
-        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 446, height: 166),
+        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 506, height: 172),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         value.title = "Audnext · 迷你播放器"
         value.isReleasedWhenClosed = false
@@ -265,6 +265,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let resized = notification.object as? NSWindow, resized === window else { return }
+        let narrow = resized.contentLayoutRect.width < 920
+        syncButton.useCompactIcon(narrow)
+        for index in 0..<searchModes.segmentCount {
+            searchModes.setWidth(narrow ? (index == 2 ? 64 : 48) : 0, forSegment: index)
+        }
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === window && player.active && !disconnecting {

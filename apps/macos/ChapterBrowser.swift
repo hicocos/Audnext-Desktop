@@ -16,6 +16,7 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
     private var results: [Int] = []
     private(set) var visible: [Int] = []
     private var follow = true
+    private var searchWidth: NSLayoutConstraint!
     private var current = -1
     var changed: (Int?) -> Void = { _ in }
 
@@ -25,7 +26,8 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         heading.font = .systemFont(ofSize: 15, weight: .semibold)
         heading.lineBreakMode = .byTruncatingTail
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        search.widthAnchor.constraint(equalToConstant: 206).isActive = true
+        searchWidth = search.widthAnchor.constraint(equalToConstant: 206)
+        searchWidth.isActive = true
         search.placeholderString = "搜章名、序号或范围"
         search.toolTip = "输入标题、序号或范围，如 1,5-12"
         search.setAccessibilityLabel("搜索章节")
@@ -46,6 +48,10 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         }
         tools.spacing = 6
         filter()
+    }
+
+    func smallWidth(_ narrow: Bool) {
+        searchWidth.constant = narrow ? 150 : 206
     }
 
     func controlTextDidChange(_ notification: Notification) { filter() }

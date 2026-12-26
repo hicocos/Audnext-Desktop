@@ -180,6 +180,10 @@ private:
     void updateHeart();
     void setupTransport();
     void renderTransport();
+    void layoutTransport();
+    int64_t transportStart() const;
+    int64_t transportEnd() const;
+    void publishTimeline();
     void clearTransport();
     void setCompact(bool value);
     void expandPlayer();
@@ -190,7 +194,12 @@ private:
     void releaseMediaKeys();
     void remote(Windows::Media::SystemMediaTransportControlsButton button);
     Windows::Media::SystemMediaTransportControls mediaKeys_{nullptr};
-    winrt::event_token mediaToken_{};
+    winrt::event_token mediaToken_{}, seekToken_{};
+    int64_t mediaSecond_{-1}, mediaStart_{-1}, mediaEnd_{-1};
+    uint32_t mediaSpeed_{};
+    uint64_t seekVersion_{};
+    std::string timelineKey_;
+    bool trackButtons_{};
     int32_t mediaState_{};
     bool publicMetadata_{};
     bool substituted_{};

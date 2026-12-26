@@ -2,6 +2,7 @@
 #include "MainWindow.xaml.h"
 #include <microsoft.ui.xaml.window.h>
 #include <SystemMediaTransportControlsInterop.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -108,6 +109,16 @@ void MainWindow::setupTransport() {
         scrub_.Start();
     });
     NowToggle().Click([this](auto&&,auto&&) { audio(Action::Control, audio_.state == 3 ? 2 : 1); });
+    TransportBar().SizeChanged([this](auto&&,auto&&) { layoutTransport(); });
+    NowPrevious().Click([this](auto&&,auto&&) { audio(Action::Control,4); });
+    NowNext().Click([this](auto&&,auto&&) { audio(Action::Control,5); });
+    NowClock().Click([this](auto&&,auto&&) {
+        timeMode_=(timeMode_+1)%3;
+        style_.clock=timeMode_;
+        rememberDisplay(0,timeMode_);
+        renderTransport();
+        if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
+    });
     NowRewind().Click([this](auto&&,auto&&) { skipSeconds(-1); });
     NowForward().Click([this](auto&&,auto&&) { skipSeconds(1); });
     NowStop().Click([this](auto&&,auto&&) { audio(Action::Control, 0); });
@@ -130,6 +141,17 @@ void MainWindow::setupTransport() {
 
 // The mini player uses the same window, worker and transport controls. Switching
 // presenters must never create another device, output stream or playback branch.
+void MainWindow::layoutTransport() {
+    const bool stacked=compact_ || (TransportBar().ActualWidth()>0 && TransportBar().ActualWidth()<855);
+    Grid::SetColumn(TransportActions(),stacked ? 0 : 1);
+    Grid::SetRow(TransportActions(),stacked ? 2 : 0);
+    Grid::SetColumnSpan(TransportActions(),stacked ? 2 : 1);
+    Grid::SetColumnSpan(NowDetails(),stacked ? 2 : 1);
+    TransportGrid().ColumnSpacing(stacked ? 0 : 14);
+    TransportGrid().RowSpacing(compact_ ? 8 : 0);
+    TransportBar().Padding(compact_ ? Thickness{15,12,15,12} : Thickness{14,6,14,6});
+}
+
 void MainWindow::setCompact(bool value) {
     if (value == compact_ || (value && !activePlayer())) return;
     auto window = AppWindow();
@@ -151,13 +173,7 @@ void MainWindow::setCompact(bool value) {
         y = (std::clamp)(y, area.Y, area.Y + area.Height - h);
         Workspace().Visibility(Visibility::Collapsed);
         Grid::SetRow(TransportBar(), 0);
-        Grid::SetColumn(TransportActions(), 0);
-        Grid::SetRow(TransportActions(), 2);
-        Grid::SetRowSpan(TransportActions(), 1);
-        Grid::SetColumnSpan(TransportActions(), 2);
-        Grid::SetColumnSpan(NowDetails(), 2);
-        Grid::SetColumnSpan(NowSeek(), 2);
-        TransportGrid().ColumnSpacing(0);
+        layoutTransport();
         NowMini().Visibility(Visibility::Collapsed);
         PinMini().Visibility(Visibility::Visible);
         PinMini().IsChecked(pinned_);
@@ -178,13 +194,7 @@ void MainWindow::setCompact(bool value) {
         if (maximized_) presenter.Maximize();
         Workspace().Visibility(Visibility::Visible);
         Grid::SetRow(TransportBar(), 1);
-        Grid::SetColumnSpan(TransportActions(), 1);
-        Grid::SetColumn(TransportActions(), 1);
-        Grid::SetRow(TransportActions(), 0);
-        Grid::SetRowSpan(TransportActions(), 2);
-        Grid::SetColumnSpan(NowDetails(), 1);
-        Grid::SetColumnSpan(NowSeek(), 1);
-        TransportGrid().ColumnSpacing(18);
+        layoutTransport();
         NowMini().Visibility(Visibility::Visible);
         PinMini().Visibility(Visibility::Collapsed);
         Title(L"Audnext");
@@ -202,9 +212,16 @@ void MainWindow::expandPlayer() {
     enqueue(std::move(job));
 }
 
+int64_t MainWindow::transportStart() const {
+    return queue_.track && repeat_.upper > repeat_.lower ? repeat_.lower : 0;
+}
+int64_t MainWindow::transportEnd() const {
+    return queue_.track && repeat_.upper > repeat_.lower ? repeat_.upper : audio_.duration;
+}
+
 void MainWindow::seekNow(int64_t at) {
     if (!activePlayer() || audio_.duration < 1) return;
-    audio(Action::Control, 3, (std::clamp)(at, int64_t{0}, audio_.duration - 1));
+    audio(Action::Control, 3, (std::clamp)(at,transportStart(),transportEnd()-1));
 }
 
 void MainWindow::skipSeconds(int direction) {
@@ -244,7 +261,9 @@ void MainWindow::renderTransport() {
     if (!show) return;
     NowTitle().Text(winrt::to_hstring(playing_.title));
     auto label = audio_.state == 3 ? L"已暂停" : audio_.state == 1 ? L"缓冲中" : L"正在播放";
-    auto next = std::upper_bound(playing_.chapters.begin(), playing_.chapters.end(), audio_.position,
+    const auto start = transportStart(), end = transportEnd();
+    const auto pos = (std::clamp)(audio_.position,start,(std::max)(start,end-1));
+    auto next = std::upper_bound(playing_.chapters.begin(), playing_.chapters.end(), pos,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
     if (next == playing_.chapters.begin()) NowChapter().Text(label);
     else NowChapter().Text(hstring(label) + L"  ·  " + winrt::to_hstring((next - 1)->name));
@@ -253,12 +272,36 @@ void MainWindow::renderTransport() {
     if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
     if (substituted_) NowChapter().Text(hstring(L"已转本机  ·  ")+NowChapter().Text());
     if (volume_.disconnected) NowChapter().Text(L"音频设备已断开，请选择输出设备");
-    NowTime().Text(displayTime(audio_.position) + L" / " + displayTime(audio_.duration));
+    const bool single = queue_.track != 0;
+    NowNext().IsEnabled(single ? queue_.number < queue_.total : next != playing_.chapters.end());
+    if (trackButtons_!=single) {
+        trackButtons_=single;
+        const hstring before(single ? L"队列上一项" : L"上一章"), after(single ? L"队列下一项" : L"下一章");
+        ToolTipService::SetToolTip(NowPrevious(),box_value(before));
+        ToolTipService::SetToolTip(NowNext(),box_value(after));
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(NowPrevious(),before);
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(NowNext(),after);
+    }
+    if (timeMode_==2) {
+        auto speed=transportRate_.percent ? transportRate_.percent : 100u;
+        NowTime().Text(L"预计剩余 " + displayTime((end-pos)*100/speed));
+    } else if (timeMode_==1 && next!=playing_.chapters.begin()) {
+        const auto& chapter=*(next-1);
+        auto from=(std::max)(start,chapter.offset), until=(std::min)(end,chapter.end);
+        NowTime().Text(L"本章 " + displayTime(pos-from) + L" / " + displayTime(until-from));
+    } else {
+        auto timeLabel=std::wstring(single ? L"本集 " : L"") + displayTime(pos-start) + L" / " + displayTime(end-start);
+        NowTime().Text(timeLabel);
+    }
     NowToggle().Content(winrt::box_value(hstring(audio_.state == 3 ? L"继续" : L"暂停")));
     if (!scrub_.IsRunning()) {
         moving_ = true;
-        NowSeek().Maximum(static_cast<double>((std::max)(audio_.duration, int64_t{1})));
-        NowSeek().Value(static_cast<double>(audio_.position));
+        if (NowSeek().Minimum()!=start || NowSeek().Maximum()!=end) {
+            NowSeek().Minimum(0);
+            NowSeek().Maximum(static_cast<double>((std::max)(end,int64_t{1})));
+            NowSeek().Minimum(static_cast<double>(start));
+        }
+        NowSeek().Value(static_cast<double>(pos));
         moving_ = false;
     }
 }
@@ -283,7 +326,12 @@ void MainWindow::remote(Windows::Media::SystemMediaTransportControlsButton butto
 }
 
 void MainWindow::releaseMediaKeys() {
+    ++seekVersion_;
     if (mediaKeys_) {
+        if (seekToken_.value) {
+            try { mediaKeys_.PlaybackPositionChangeRequested(seekToken_); } catch (hresult_error const&) {}
+            seekToken_={};
+        }
         try {
             mediaKeys_.ButtonPressed(mediaToken_);
             mediaKeys_.PlaybackStatus(Windows::Media::MediaPlaybackStatus::Stopped);
@@ -291,6 +339,9 @@ void MainWindow::releaseMediaKeys() {
         } catch (winrt::hresult_error const&) {}
         mediaKeys_ = nullptr;
     }
+    mediaSecond_=mediaStart_=mediaEnd_=-1;
+    mediaSpeed_=0;
+    timelineKey_.clear();
     mediaState_ = 0;
     mediaChapter_ = -2;
     mediaAlbum_.clear();
@@ -314,16 +365,70 @@ winrt::fire_and_forget MainWindow::publishArtwork(std::vector<uint8_t> data, uin
     } catch (winrt::hresult_error const&) {}
 }
 
+// The OS scrubber uses the selected episode's coordinates. A delayed seek
+// from a previous album, version or queue entry must never reach the new one.
+void MainWindow::publishTimeline() {
+    using namespace Windows::Media;
+    if (!mediaKeys_ || audio_.duration < 1) return;
+    const auto start=transportStart(), end=transportEnd();
+    if (end<=start) return;
+    const auto pos=(std::clamp)(audio_.position,start,end)-start;
+    const auto rate=transportRate_.percent ? transportRate_.percent : 100u;
+    const auto second=pos/1000;
+    const bool changed=mediaStart_!=start || mediaEnd_!=end || timelineKey_!=playing_.key;
+    if (!changed && mediaSecond_==second && mediaSpeed_==rate && mediaState_==audio_.state) return;
+    try {
+        if (changed) {
+            auto version=++seekVersion_;
+            if (seekToken_.value) {
+                mediaKeys_.PlaybackPositionChangeRequested(seekToken_);
+                seekToken_={};
+            }
+            auto dispatcher=Root().DispatcherQueue();
+            seekToken_=mediaKeys_.PlaybackPositionChangeRequested([weak=get_weak(),dispatcher,version,start,end](auto&&,auto&& args) {
+                auto at=std::chrono::duration_cast<std::chrono::milliseconds>(args.RequestedPlaybackPosition()).count();
+                dispatcher.TryEnqueue([weak,version,start,end,at] {
+                    if (auto self=weak.get(); self && self->seekVersion_==version && !self->busy_ &&
+                        self->activePlayer() && self->transportStart()==start && self->transportEnd()==end) {
+                        self->seekNow(start + (std::clamp)(static_cast<int64_t>(at),int64_t{0},end-start-1));
+                    }
+                });
+            });
+            timelineKey_=playing_.key;
+            mediaStart_=start;
+            mediaEnd_=end;
+        }
+        SystemMediaTransportControlsTimelineProperties view;
+        view.StartTime(std::chrono::milliseconds(0));
+        view.EndTime(std::chrono::milliseconds(end-start));
+        view.MinSeekTime(std::chrono::milliseconds(0));
+        view.MaxSeekTime(std::chrono::milliseconds(end-start));
+        view.Position(std::chrono::milliseconds(pos));
+        mediaKeys_.PlaybackRate(static_cast<double>(rate)/100.0);
+        mediaKeys_.UpdateTimelineProperties(view);
+        mediaSecond_=second;
+        mediaSpeed_=rate;
+    } catch (hresult_error const&) {
+        // Some endpoints support hardware buttons without timeline updates.
+    }
+}
+
 void MainWindow::updateMediaKeys() {
     using namespace Windows::Media;
     if (!activePlayer()) { releaseMediaKeys(); return; }
     int chapter=-1;
+    const auto& identity=playing_.key.empty() ? playing_.title : playing_.key;
     if (publicMetadata_) {
-        auto next=std::upper_bound(playing_.chapters.begin(),playing_.chapters.end(),audio_.position,
+        const auto at=(std::min)(audio_.position,(std::max)(int64_t{0},transportEnd()-1));
+        auto next=std::upper_bound(playing_.chapters.begin(),playing_.chapters.end(),at,
             [](int64_t at, Chapter const& c){ return at<c.offset; });
         chapter=static_cast<int>(next-playing_.chapters.begin())-1;
     }
-    if (mediaState_ == -1 || (mediaState_ == audio_.state && mediaChapter_ == chapter && mediaAlbum_ == playing_.title)) return;
+    if (mediaState_ == -1) return;
+    if (mediaState_ == audio_.state && mediaChapter_ == chapter && mediaAlbum_ == identity) {
+        publishTimeline();
+        return;
+    }
     try {
         if (!mediaKeys_) {
             HWND handle{};
@@ -347,9 +452,9 @@ void MainWindow::updateMediaKeys() {
             mediaKeys_.IsFastForwardEnabled(true);
             mediaKeys_.IsEnabled(true);
         }
-        if (mediaChapter_ != chapter || mediaAlbum_ != playing_.title) {
+        if (mediaChapter_ != chapter || mediaAlbum_ != identity) {
             auto display = mediaKeys_.DisplayUpdater();
-            bool changed = mediaAlbum_ != playing_.title || mediaChapter_ == -2;
+            bool changed = mediaAlbum_ != identity || mediaChapter_ == -2;
             if (changed) { ++metadataVersion_; display.ClearAll(); }
             display.Type(MediaPlaybackType::Music);
             auto music=display.MusicProperties();
@@ -361,10 +466,11 @@ void MainWindow::updateMediaKeys() {
             display.Update();
             if (changed && publicMetadata_ && !playing_.artwork.empty()) publishArtwork(playing_.artwork, metadataVersion_);
             mediaChapter_=chapter;
-            mediaAlbum_=playing_.title;
+            mediaAlbum_=identity;
         }
         mediaKeys_.PlaybackStatus(audio_.state == 3 ? MediaPlaybackStatus::Paused :
             audio_.state == 1 ? MediaPlaybackStatus::Changing : MediaPlaybackStatus::Playing);
+        publishTimeline();
         mediaState_ = audio_.state;
     } catch (winrt::hresult_error const&) {
         // Some remote desktops have no transport control service.

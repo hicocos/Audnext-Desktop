@@ -235,6 +235,16 @@ final class PlaybackController {
     func pause() { if status.state == 1 || status.state == 2 { command(1) } }
     func resume() { if status.state == 3 { command(2) } }
     func toggle() { if status.state == 3 { resume() } else { pause() } }
+    var transportStart: Int64 {
+        queue.track != 0 && segment.upper > segment.lower ? segment.lower : 0
+    }
+    var transportEnd: Int64 {
+        queue.track != 0 && segment.upper > segment.lower ? segment.upper : max(1,status.duration)
+    }
+    var transportPosition: Int64 {
+        min(max(transportStart,status.position),transportEnd - 1)
+    }
+
     func skipSeconds(_ direction: Int64) {
         var at = status.position + Int64(jump) * 1000 * direction
         if queue.track != 0, segment.upper > segment.lower {
@@ -254,7 +264,7 @@ final class TransportView: NSView {
     private let cover = NSImageView()
     private let name = NSButton(title: "", target: nil, action: nil)
     private let chapter = NSTextField(labelWithString: "")
-    private let clock = NSTextField(labelWithString: "")
+    private let clock = NSButton(title: "", target: nil, action: nil)
     private let position = NSSlider()
     private lazy var speed = RateButton(player, transport: true)
     private lazy var play = button("pause.fill", "暂停", #selector(toggle))
@@ -262,6 +272,8 @@ final class TransportView: NSView {
     private lazy var pin = button("pin.fill", "取消置顶", #selector(togglePin))
     private lazy var timer = SleepButton(player, iconOnly: true)
     private lazy var level = VolumeButton(player)
+    private lazy var previous = button("backward.end.fill", "上一章", #selector(previousChapter))
+    private lazy var next = button("forward.end.fill", "下一章", #selector(nextChapter))
     private lazy var earlier = button("gobackward.15", "快退 15 秒", #selector(rewind))
     private lazy var later = button("goforward.15", "快进 15 秒", #selector(advance))
 
@@ -288,7 +300,12 @@ final class TransportView: NSView {
         chapter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         chapter.textColor = .secondaryLabelColor
         clock.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        clock.textColor = .secondaryLabelColor
+        clock.contentTintColor = .secondaryLabelColor
+        clock.alignment = .left
+        clock.isBordered = false
+        clock.target = self
+        clock.action = #selector(switchTime)
+        clock.toolTip = "切换全书、本章和预计剩余时间"
         position.minValue = 0
         position.isContinuous = false
         position.controlSize = .small
@@ -300,16 +317,16 @@ final class TransportView: NSView {
         let stop = button("stop.fill", "停止播放", #selector(stopPlaying))
         let full = button("arrow.up.left.and.arrow.down.right", "展开播放器", #selector(expand))
         let mini = button("pip.enter", "迷你播放器", #selector(openMini))
-        for button in [earlier, later, stop, full, mini, pin] {
+        for button in [previous, earlier, later, next, stop, full, mini, pin, level, love] {
             button.widthAnchor.constraint(equalToConstant: compact ? 35 : 34).isActive = true
         }
         play.bezelColor = .controlAccentColor
         play.keyEquivalent = compact ? " " : ""
         play.widthAnchor.constraint(equalToConstant: 54).isActive = true
         timer.widthAnchor.constraint(equalToConstant: compact ? 40 : 36).isActive = true
-        let controls = NSStackView(views: compact ? [earlier, play, later, stop, speed, timer, level, love] :
-                                   [earlier, play, later, stop, speed, timer, level, love, mini, full])
-        controls.spacing = compact ? 8 : 5
+        let buttons: [NSView] = [previous, earlier, play, later, next, stop, speed, timer, level, love]
+        let controls = NSStackView(views: compact ? buttons : buttons + [mini, full])
+        controls.spacing = compact ? 7 : 5
         controls.setHuggingPriority(.required, for: .horizontal)
         let tools = NSStackView(views: compact ? [pin, full] : [])
         tools.spacing = 5
@@ -347,9 +364,9 @@ final class TransportView: NSView {
         } else {
             NSLayoutConstraint.activate([
                 controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-                controls.centerYAnchor.constraint(equalTo: centerYAnchor),
+                controls.centerYAnchor.constraint(equalTo: cover.topAnchor, constant: 19),
                 position.leadingAnchor.constraint(equalTo: clock.trailingAnchor, constant: 12),
-                position.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -16),
+                position.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
                 position.centerYAnchor.constraint(equalTo: clock.centerYAnchor)
             ])
         }
@@ -386,7 +403,19 @@ final class TransportView: NSView {
         guard let album = player.album else { return }
         let s = player.status
         let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "正在播放")
-        let track = album.chapters.last(where: { $0.offset <= s.position })?.name ?? ""
+        let start = player.transportStart
+        let end = player.transportEnd
+        let pos = player.transportPosition
+        let row = album.chapters.lastIndex(where: { $0.offset <= pos })
+        let current = row.map { album.chapters[$0] }
+        let track = current?.name ?? ""
+        let episode = player.queue.track != 0
+        previous.toolTip = episode ? "队列上一项" : "上一章"
+        next.toolTip = episode ? "队列下一项" : "下一章"
+        previous.setAccessibilityLabel(previous.toolTip)
+        next.setAccessibilityLabel(next.toolTip)
+        next.isEnabled = episode ? player.queue.number < player.queue.total :
+            (row ?? -1) + 1 < album.chapters.count
         name.title = album.title
         name.toolTip = "打开《\(album.title)》"
         cover.image = player.artwork ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
@@ -396,9 +425,20 @@ final class TransportView: NSView {
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
         chapter.stringValue = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label, track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        clock.stringValue = "\(timestamp(s.position)) / \(timestamp(s.duration))"
-        position.maxValue = Double(max(1, s.duration))
-        position.doubleValue = Double(s.position)
+        chapter.toolTip = chapter.stringValue + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
+        if player.timeMode == 2 {
+            clock.title = "预计剩余 " + timestamp((end-pos) * 100 / Int64(max(50, player.speed)))
+        } else if player.timeMode == 1, let current {
+            let from = max(start,current.offset), until = min(end,current.end)
+            clock.title = "本章 \(timestamp(pos-from)) / \(timestamp(until-from))"
+        } else {
+            clock.title = (episode ? "本集 " : "") + "\(timestamp(pos-start)) / \(timestamp(end-start))"
+        }
+        clock.setAccessibilityValue(clock.title)
+        position.maxValue = Double(max(1,end-start))
+        if window?.firstResponder !== position || NSEvent.pressedMouseButtons == 0 {
+            position.doubleValue = Double(pos-start)
+        }
         let action = s.state == 3 ? "继续播放" : "暂停"
         play.image = NSImage(systemSymbolName: s.state == 3 ? "play.fill" : "pause.fill", accessibilityDescription: action)
         play.toolTip = action
@@ -411,7 +451,18 @@ final class TransportView: NSView {
     @objc private func rewind() { player.skipSeconds(-1) }
     @objc private func advance() { player.skipSeconds(1) }
     @objc private func stopPlaying() { player.command(0) }
-    @objc private func seek() { player.seek(Int64(position.doubleValue)) }
+    @objc private func previousChapter() { player.command(4) }
+    @objc private func nextChapter() { player.command(5) }
+    @objc private func switchTime() {
+        player.timeMode = (player.timeMode + 1) % 3
+        player.rememberDisplay(0,player.timeMode)
+        render()
+    }
+    @objc private func seek() {
+        guard player.active else { return }
+        let at = player.transportStart + Int64(position.doubleValue)
+        player.seek(min(at,player.transportEnd - 1))
+    }
     @objc private func openMini() { player.showMini() }
     @objc private func expand() { player.showFull() }
     @objc func togglePin() {
@@ -431,6 +482,6 @@ final class TransportView: NSView {
         name.toolTip = nil
         cover.image = nil
         chapter.stringValue = ""
-        clock.stringValue = ""
+        clock.title = ""
     }
 }

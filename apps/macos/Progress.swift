@@ -29,6 +29,16 @@ final class SyncButton: NSButton {
         toolTip = nil
     }
 
+    func useCompactIcon(_ compact: Bool) {
+        if compact {
+            image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "收听进度同步")
+            imagePosition = .imageOnly
+        } else {
+            image = nil
+            imagePosition = .noImage
+        }
+    }
+
     func monitor() {
         reset()
         poll = Task { [weak self, shelf, global] in

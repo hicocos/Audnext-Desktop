@@ -45,6 +45,11 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var testFrames: UInt64 = 0
     private var selected = -1
     private var closing = false
+    private var headerHeight: NSLayoutConstraint!
+    private var pictureWidth: NSLayoutConstraint!
+    private var pictureHeight: NSLayoutConstraint!
+    private var narrowLayout: Bool?
+    private var shortLayout: Bool?
 
     private let artwork = NSImageView()
     private let bookName = NSTextField(labelWithString: "")
@@ -91,8 +96,37 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     required init?(coder: NSCoder) { return nil }
 
+    override func layout() {
+        super.layout()
+        guard headerHeight != nil, bounds.width > 0, bounds.height > 0 else { return }
+        let narrow = bounds.width < 925, short = bounds.height < 610
+        if narrowLayout != narrow {
+            narrowLayout = narrow
+            syncButton.useCompactIcon(narrow)
+            mini.imagePosition = narrow ? .imageOnly : .imageLeading
+            mini.setAccessibilityLabel("迷你播放器")
+            skip.imagePosition = narrow ? .imageOnly : .imageLeading
+            skip.setAccessibilityLabel("跳过片头片尾")
+            directory.smallWidth(narrow)
+            pick.title = narrow ? "播放选中" : "播放选中章节"
+            actionsButton.title = narrow ? "章节" : "章节操作"
+            queue.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "播放队列")
+            queue.imagePosition = narrow ? .imageOnly : .noImage
+            queue.setAccessibilityLabel("播放队列")
+        }
+        if shortLayout != short {
+            shortLayout = short
+            headerHeight.constant = short ? 112 : 174
+            pictureHeight.constant = short ? 88 : 150
+            pictureWidth.constant = short ? 70 : 120
+            bookCredits.maximumNumberOfLines = short ? 1 : 3
+            bookSummary.maximumNumberOfLines = short ? 1 : 4
+            bookName.font = .systemFont(ofSize: min(short ? 23 : 30,ReadingStyle.text(23)), weight: .bold)
+        }
+    }
+
     func applyDisplay() {
-        bookName.font = .systemFont(ofSize: min(30,ReadingStyle.text(23)), weight: .bold)
+        bookName.font = .systemFont(ofSize: min(shortLayout == true ? 23 : 30,ReadingStyle.text(23)), weight: .bold)
         bookCredits.font = .systemFont(ofSize: min(17, ReadingStyle.text(13)))
         bookSummary.font = .systemFont(ofSize: ReadingStyle.text(13))
         chapters.rowHeight = max(38, ReadingStyle.text(24) + 9)
@@ -220,7 +254,9 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             }
         }
         let controls = NSStackView(views: [previousChapter, rewind, play, advance, nextChapter, stop, speed, level, segment, queue])
-        play.widthAnchor.constraint(greaterThanOrEqualToConstant: 102).isActive = true
+        controls.spacing = 5
+        play.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
+        level.widthAnchor.constraint(equalToConstant: 40).isActive = true
         downloadInfo.textColor = .secondaryLabelColor
         downloadInfo.lineBreakMode = .byTruncatingTail
         downloadInfo.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -248,19 +284,22 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let views: [NSView] = [backdrop, tools, syncButton, artwork, title, fullInfo, credits, summary, downloadInfo, progress, actions,
                                heading, directory.tools, scroll, slider, elapsed, controls, status, choice, captions]
         for v in views { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        headerHeight = backdrop.heightAnchor.constraint(equalToConstant:174)
+        pictureHeight = artwork.heightAnchor.constraint(equalToConstant:150)
+        pictureWidth = artwork.widthAnchor.constraint(equalToConstant:120)
         NSLayoutConstraint.activate([
             syncButton.centerYAnchor.constraint(equalTo: back.centerYAnchor),
             syncButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
             tools.topAnchor.constraint(equalTo: topAnchor, constant: 14),
+            tools.trailingAnchor.constraint(lessThanOrEqualTo: syncButton.leadingAnchor,constant: -8),
             tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
             backdrop.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             backdrop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -22),
             backdrop.topAnchor.constraint(equalTo: back.bottomAnchor, constant: 10),
-            backdrop.heightAnchor.constraint(equalToConstant: 174),
+            headerHeight,
             artwork.topAnchor.constraint(equalTo: backdrop.topAnchor, constant: 12),
             artwork.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor, constant: 17),
-            artwork.widthAnchor.constraint(equalToConstant: 120),
-            artwork.heightAnchor.constraint(equalToConstant: 150),
+            pictureWidth, pictureHeight,
             title.leadingAnchor.constraint(equalTo: artwork.trailingAnchor, constant: 20),
             fullInfo.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             fullInfo.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor, constant: -17),
@@ -305,6 +344,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             elapsed.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             controls.leadingAnchor.constraint(equalTo: back.leadingAnchor),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+            controls.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor,constant: -6),
             choice.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor),
             choice.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
         ])
@@ -498,7 +538,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if active && !controller.sourceName.isEmpty && !controller.substituted {
             status.stringValue = controller.sourceName + "  ·  " + status.stringValue
         }
-        status.toolTip = active ? "已解码约 \(controller.delivery.buffered_ms / 1000) 秒的音频" : nil
         if active && controller.substituted {
             status.stringValue = "网络中断，已转本机  ·  " + status.stringValue
             if !download.local && !changingDownload { changeDownload(0) }
@@ -508,7 +547,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
         status.textColor = active ? .labelColor : .secondaryLabelColor
-        status.toolTip = status.stringValue
+        status.toolTip = status.stringValue + (active ? String(format: "  ·  已解码约 %.1f 秒的音频", Double(controller.delivery.buffered_ms) / 1000) : "")
     }
 
     private func setCaptionMode(_ visible: Bool) {
@@ -711,7 +750,16 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
             toggle()
         case 3 where state == 2 && current >= 9000 && value.audible > testFrames:
             testStep = 4
-            snapshot(window, "player") { [weak self] in self?.closePanel() }
+            snapshot(window, "player") { [weak self] in
+                guard let self else { return }
+                guard offline, let window else { closePanel(); return }
+                let frame = window.frame
+                window.setContentSize(NSSize(width: 744, height: 544))
+                snapshot(window, "compact") { [weak self] in
+                    window.setFrame(frame, display: true)
+                    self?.closePanel()
+                }
+            }
         default: break
         }
     }

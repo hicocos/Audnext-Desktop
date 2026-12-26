@@ -183,11 +183,15 @@
                 </Grid.RowDefinitions>
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="2*" MaxWidth="325"/>
+                        <ColumnDefinition x:Name="HeadingWidth" Width="*"/><ColumnDefinition x:Name="SearchWidth" Width="2*" MaxWidth="325"/>
                         <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="我的书架" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
+                    <Button x:Name="SidebarToggle" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}"
+                            HorizontalAlignment="Left" AutomationProperties.Name="展开或收起侧栏" ToolTipService.ToolTip="展开或收起侧栏">
+                        <FontIcon Glyph="&#xE700;" FontSize="17"/>
+                    </Button>
                     <Grid Grid.Column="1" ColumnSpacing="4">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBox x:Name="SearchBox" VerticalAlignment="Center" MaxLength="3000" PlaceholderText="搜索书名、作者或演播者"
@@ -310,10 +314,11 @@
                     </Grid>
                 </Border>
                 <Grid Grid.Row="3" ColumnSpacing="10">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock x:Name="Status" TextWrapping="Wrap" MaxLines="2" VerticalAlignment="Center" Opacity="0.78"
                                AutomationProperties.LiveSetting="Polite"/>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
+                    <StackPanel x:Name="Pager" Grid.Column="1" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right">
                         <Button x:Name="DetailButton" Content="专辑详情" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}"/>
                         <Button x:Name="FavoriteButton" Content="加入收藏" Visibility="Collapsed"/>
                         <Button x:Name="ReloadButton" Content="刷新"/>
@@ -332,8 +337,11 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Grid>
-                <StackPanel Orientation="Horizontal" Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="AlbumTools" Orientation="Horizontal" Spacing="10">
                     <Button x:Name="BackToShelf" Content="返回书架" ToolTipService.ToolTip="返回书架，收听不间断"/>
                     <Button x:Name="MiniButton" Content="迷你播放器" Visibility="Collapsed"
                             ToolTipService.ToolTip="切换到可置顶的迷你窗口"/>
@@ -420,7 +428,8 @@
                         </Button.Flyout>
                     </Button>
                 </StackPanel>
-                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                </ScrollViewer>
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PlaybackSpeed" MinWidth="98" Content="倍速  1×" AutomationProperties.Name="播放倍速">
                         <Button.Flyout>
                             <Flyout x:Name="RateOptions">
@@ -518,10 +527,12 @@
                 </Grid>
                 <Grid Grid.Row="1" ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto" MaxWidth="198"/><ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="ChapterHeading" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <ScrollViewer Grid.Column="1" HorizontalAlignment="Right" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBox x:Name="ChapterQuery" Width="220" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
                             ToolTipService.ToolTip="输入标题、序号或范围，如 1,5-12"/>
                         <ComboBox x:Name="ChapterGroup" MinWidth="105" MaxWidth="142" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
@@ -541,6 +552,7 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
+                    </ScrollViewer>
                 </Grid>
                 <ListView x:Name="Chapters" Grid.Row="2" SelectionMode="Single"
                           Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8"
@@ -725,22 +737,31 @@
                         <TextBlock x:Name="NowTitle" FontSize="16" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="打开正在收听的专辑"/>
                         <TextBlock x:Name="NowChapter" FontSize="13" TextTrimming="CharacterEllipsis" Opacity="0.76"/>
-                        <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" Opacity="0.78"/>
+                        <Button x:Name="NowClock" Style="{StaticResource SubtleButtonStyle}" Padding="0" MinHeight="0"
+                                HorizontalContentAlignment="Left" ToolTipService.ToolTip="切换全书、本章和预计剩余时间">
+                            <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" Opacity="0.82" TextTrimming="CharacterEllipsis"/>
+                        </Button>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Spacing="5" VerticalAlignment="Center">
                         <Button x:Name="ExpandPlayer" Content="展开" AutomationProperties.Name="展开播放器" HorizontalAlignment="Stretch"/>
                         <ToggleButton x:Name="PinMini" Content="置顶" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
                     </StackPanel>
                 </Grid>
-                <Slider x:Name="NowSeek" Grid.Row="1" VerticalAlignment="Center" IsThumbToolTipEnabled="False"
+                <Slider x:Name="NowSeek" Grid.Row="1" Grid.ColumnSpan="2" VerticalAlignment="Center" IsThumbToolTipEnabled="False"
                         AutomationProperties.Name="当前播放位置" StepFrequency="1000"/>
-                <StackPanel x:Name="TransportActions" Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal"
-                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="7">
-                    <Button x:Name="NowRewind" Content="−15 秒" AutomationProperties.Name="快退 15 秒"/>
+                <StackPanel x:Name="TransportActions" Grid.Column="1" Orientation="Horizontal"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="5">
+                    <Button x:Name="NowPrevious" Padding="7,6" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章">
+                        <FontIcon Glyph="&#xE892;" FontSize="14"/>
+                    </Button>
+                    <Button x:Name="NowRewind" Padding="7,5" Content="−15 秒" AutomationProperties.Name="快退 15 秒"/>
                     <Button x:Name="NowToggle" Content="暂停" Style="{StaticResource AccentButtonStyle}" MinWidth="68"/>
-                    <Button x:Name="NowForward" Content="+15 秒" AutomationProperties.Name="快进 15 秒"/>
-                    <Button x:Name="NowStop" Content="停止"/>
-                    <Button x:Name="NowLike" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
+                    <Button x:Name="NowForward" Padding="7,5" Content="+15 秒" AutomationProperties.Name="快进 15 秒"/>
+                    <Button x:Name="NowNext" Padding="7,6" AutomationProperties.Name="下一章" ToolTipService.ToolTip="下一章">
+                        <FontIcon Glyph="&#xE893;" FontSize="14"/>
+                    </Button>
+                    <Button x:Name="NowStop" Padding="8,5" Content="停止"/>
+                    <Button x:Name="NowLike" Padding="7,6" Visibility="Collapsed" ToolTipService.ToolTip="收藏当前音频" AutomationProperties.Name="收藏当前音频">
                         <FontIcon x:Name="NowLikeIcon" FontSize="15" Glyph="&#xEB51;"/>
                     </Button>
                     <Button x:Name="NowSpeed" Width="76" Content="1×" Padding="6,4" AutomationProperties.Name="当前播放倍速"/>
@@ -760,7 +781,7 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
-                    <Button x:Name="NowMini" Content="迷你" AutomationProperties.Name="迷你播放器"/>
+                    <Button x:Name="NowMini" Padding="7,5" Content="迷你" AutomationProperties.Name="迷你播放器"/>
                 </StackPanel>
             </Grid>
         </Border>
