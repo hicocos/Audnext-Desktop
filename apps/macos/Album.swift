@@ -76,6 +76,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private var underlay: GlassScene?
     private let tintAmount = GlassSpring()
     private let consoleLens = GlassLens()
+    private let transportLens = GlassLens()
     private let toolsLens = GlassLens()
     var glassPlane: GlassPlane? {
         guard Glass.clear, !closing else {
@@ -152,6 +153,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             let start = slider.frame.minY - 9
             let rect = NSRect(x: pad, y: start, width: bounds.width - 2*pad, height: bounds.height-start)
             consoleLens.draw(self, rect: rect, as: .player, radius: 26, inset: 6)
+            let transport = previousChapter.frame.union(nextChapter.frame).insetBy(dx: -9, dy: -11)
+            transportLens.draw(self, rect: transport, as: .transport, radius: 26, inset: 3)
             if !timer.isHidden, !more.isHidden {
                 let tools = timer.frame.union(more.frame).insetBy(dx: -5, dy: -4)
                 toolsLens.draw(self, rect: tools, as: .control, radius: tools.height/2)

@@ -381,6 +381,7 @@ final class PlaybackController {
 final class TransportView: NSView, GlassSource {
     static let height: CGFloat = 106
     private let lens = GlassLens()
+    private let transportLens = GlassLens()
     var glassPlane: GlassPlane? {
         compact ? Glass.wallpaper(self) : nil
     }
@@ -541,6 +542,8 @@ final class TransportView: NSView, GlassSource {
                     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 6), xRadius: 23, yRadius: 23)
                     NSGradient(colors: [color.withAlphaComponent(0.20),color.withAlphaComponent(0)])?.draw(in: path, angle: -24)
                 }
+                let group = previous.frame.union(next.frame).insetBy(dx: -8, dy: compact ? -9 : -11)
+                transportLens.draw(self, rect: group, as: .transport, radius: group.height/2, inset: 3)
                 return
             }
         }

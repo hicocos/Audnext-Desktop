@@ -23,7 +23,8 @@ using Media::ImageBrush;
 using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
-enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field, readout, jacket, reading };
+enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
+                       thumb, field, readout, jacket, reading, transportGroup, playKey };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -536,6 +537,7 @@ void MainWindow::discardAlbumGlass() {
     // A window can change albums without a resize. Clear optical pixels
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
+    AlbumTransportLens().Background(nullptr);
     RoomGlass().Background(nullptr);
     RoomMarker().Background(desk::color(0x143D45));
     RoomField().Opacity(1);
@@ -547,7 +549,8 @@ void MainWindow::discardAlbumGlass() {
     }
     std::erase_if(g.layers,[this](auto const& layer) {
         return layer.spec.role==jacket || layer.spec.role==reading || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
-               layer.target==DeckPlate() || layer.target==ChapterQuery() || layer.target==ReadAlong() ||
+               layer.target==DeckPlate() || layer.target==AlbumTransportLens() ||
+               layer.target==ChapterQuery() || layer.target==ReadAlong() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
     });
 }
@@ -846,6 +849,8 @@ void MainWindow::updateMaterial() {
         LoginScene().Background(nullptr);
         LoginPlate().Background(nullptr);
         DeckPlate().Background(nullptr);
+        AlbumTransportLens().Background(nullptr);
+        DockTransportLens().Background(nullptr);
         AlbumGlass().Background(nullptr);
         AlbumToolPlate().Background(nullptr);
         MaterialButton().Background(desk::color(0x132838,119));
@@ -1244,11 +1249,13 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(DeckPlate(),stage,player,26,5);
                 add(AlbumToolPlate(),stage,control,24);
                 add(FocusButton(),stage,focus ? selection:control,18);
-                add(ToggleAudio(),stage,primary,24);
+                add(AlbumTransportLens(),stage,transportGroup,26,3);
+                add(ToggleAudio(),stage,playKey,24);
             }
             if (visible(TransportBar())) {
                 add(TransportBar(),page,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
-                add(NowToggle(),page,primary,24);
+                add(DockTransportLens(),page,transportGroup,26,3);
+                add(NowToggle(),page,playKey,24);
             }
         }
         co_await winrt::resume_background();

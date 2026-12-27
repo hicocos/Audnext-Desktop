@@ -225,7 +225,8 @@ class DeskButton: NSButton {
             feedback.transform(in: bounds, direction: pressDirection)
         }
         let active = selected && !selectionBehind
-        let role: Glass.Role? = active ? .selection : (kind == .main || kind == .primary) ? .primary : opticalRole
+        let role: Glass.Role? = active ? .selection : kind == .main && playback != nil ? .playKey :
+            (kind == .main || kind == .primary) ? .primary : opticalRole
         let glass = Glass.clear && !(kind == .caption || kind == .heading)
         let dark = Glass.dark(self)
         let visible = isEnabled && glass && (role.map { lens.draw(self, as: $0, radius: glassRadius) } ?? false)

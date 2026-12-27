@@ -1084,6 +1084,8 @@
                             <TextBlock x:Name="Elapsed" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         </Button>
                 </StackPanel>
+                <Border x:Name="AlbumTransportLens" Grid.Row="1" Grid.Column="1" Height="58" VerticalAlignment="Center"
+                        Margin="-9,-5" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 <StackPanel x:Name="PlaybackButtons" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
                     <Button x:Name="PreviousChapter" Style="{StaticResource IconAction}" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章">
                         <BitmapIcon UriSource="ms-appx:///Controls/skip-back-fill.png" Width="19" Height="19"/>
@@ -1292,6 +1294,8 @@
                     <Border x:Name="NowSeekTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
                             AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
                 </Grid>
+                <Border x:Name="DockTransportLens" Grid.Row="1" Grid.Column="1" Height="58" VerticalAlignment="Center"
+                        Margin="-8,-5,7,-5" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 <StackPanel x:Name="TransportActions" Grid.Row="1" Grid.Column="1" Orientation="Horizontal"
                             VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="11">
                     <Button x:Name="NowPrevious" Style="{StaticResource IconAction}" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章">

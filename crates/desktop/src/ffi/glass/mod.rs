@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn readout_keeps_mint_text_legible_on_white_and_dark_artwork() {
+    fn transport_keeps_icons_and_text_legible_on_white_and_dark_artwork() {
         let linear = |v: u8| {
             let x = v as f32 / 255.;
             if x <= 0.04045 {
@@ -350,6 +350,25 @@ mod tests {
             for row in card.0.chunks_exact(296 * 4).skip(14).take(49) {
                 for pixel in row.chunks_exact(4).skip(20).take(256) {
                     assert!((text + 0.05) / (luminance(pixel) + 0.05) >= 4.5);
+                }
+            }
+            let key = optics::render(
+                &scene,
+                Lens {
+                    width: 96,
+                    height: 96,
+                    radius: 24.,
+                    inset: 0.,
+                    scale: 2.,
+                    role: 15,
+                    ..lens
+                },
+            )
+            .unwrap();
+            assert_eq!(key.0[3], 0);
+            for row in key.0.chunks_exact(96 * 4).skip(29).take(38) {
+                for pixel in row.chunks_exact(4).skip(29).take(38) {
+                    assert!(1.05 / (luminance(pixel) + 0.05) >= 3.);
                 }
             }
         }

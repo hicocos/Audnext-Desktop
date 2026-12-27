@@ -67,7 +67,7 @@ impl Finish {
         let (tint, dye, depth, blur, zoom) = match lens.role {
             0 => (paper, if dark { 0.28 } else { 0.48 }, 16., 0.18, 0.055),
             1 => (paper, if dark { 0.32 } else { 0.38 }, 25., 0.80, 0.016),
-            2 => (paper, if dark { 0.47 } else { 0.52 }, 32., 0.74, 0.024),
+            2 => (paper, if dark { 0.39 } else { 0.42 }, 39., 0.59, 0.028),
             3 => (paper, if dark { 0.86 } else { 0.81 }, 30., 1., 0.012),
             4 => (paper, if dark { 0.71 } else { 0.79 }, 38., 1., 0.023),
             5 => (
@@ -95,6 +95,15 @@ impl Finish {
             // The reading highlight glides beneath text. Its rim is
             // deliberately quieter than one around a clickable chip.
             13 => ([85., 91., 16.], 0.36, 21., 0.59, 0.036),
+            // A single convex control group inside the broader player bar.
+            14 => (
+                if dark { [78., 60., 39.] } else { paper },
+                if dark { 0.46 } else { 0.69 },
+                21.,
+                0.18,
+                0.072,
+            ),
+            15 => ([97., 110., 0.], 0.93, 19., 0.12, 0.12),
             _ => return None,
         };
         Some(Self {
@@ -140,6 +149,25 @@ fn pack(px: &mut [u8], bgr: Bgr, alpha: f32) {
     }
 }
 
+// A domed play key with a dark centre under the white symbol. The facets
+// share the same refracted image as the surrounding playback controls.
+fn play_key(light: Bgr, x: f32, y: f32) -> Bgr {
+    let r2 = x * x + y * y;
+    let top = (0.45 - 0.72 * y - 0.28 * x).clamp(0., 1.);
+    let arc = (1. - (y + 0.72 - 0.48 * x * x).abs() * 3.2).max(0.);
+    let bounce = (1. - ((y - 0.8) + x * x * 0.6).abs() * 3.7).max(0.);
+    let edge = smooth((r2 - 0.36) * 1.6);
+    let tint = mix([70., 73., 0.], [130., 148., 3.], top);
+    let glass = mix(tint, light, 0.045 + 0.16 * edge);
+    let gleam = (1. - ((x + 0.39).powi(2) + (y + 0.65).powi(2)) * 11.).max(0.);
+    let colour = mix(glass, [215., 250., 103.], bounce * bounce * 0.50 * edge);
+    mix(
+        colour,
+        [255.; 3],
+        0.16 * arc * top * edge + 0.22 * gleam.powi(2),
+    )
+}
+
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     raster(&scene.base, &scene.soft, &scene.frost, lens)
 }
@@ -171,6 +199,8 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     }
     let radius = lens.radius.min(half);
     let jacket = lens.role == 12;
+    let disc = lens.role == 15;
+    let console = lens.role == 2 || lens.role == 14;
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -179,7 +209,9 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let dy = 1. / lens.scene_height;
     let mut pixels = vec![0; n];
     let tint = material.tint;
-    let strength = if lens.role == 13 {
+    let strength = if disc {
+        0.91
+    } else if lens.role == 13 {
         0.24
     } else if jacket {
         0.56
@@ -213,7 +245,15 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         let y = (j as f32 + 0.5) / lens.scale - h;
         let sy = (lens.top + h + y * (1. - material.zoom)) * dy;
         let wash = (0.5 - y / (2. * h)).powi(3);
-        let ambient = 0.016 + wash * if lens.role == 6 { 0.134 } else { 0.059 };
+        let ambient = 0.016
+            + wash
+                * if lens.role == 6 {
+                    0.134
+                } else if console {
+                    0.106
+                } else {
+                    0.059
+                };
         for (i, px) in line.chunks_exact_mut(4).enumerate() {
             let x = (i as f32 + 0.5) / lens.scale - w;
             let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
@@ -224,7 +264,12 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             // Most of a large panel is flat. It still refracts through
             // the centre magnification, but has no shoulder or edge lighting.
             if d >= bevel.max(2.) && d * lens.scale >= 0.5 {
-                let colour = tint_sample(sample(sx, sy), material.dye);
+                let light = sample(sx, sy);
+                let colour = if disc {
+                    play_key(light, x / half, y / half)
+                } else {
+                    tint_sample(light, material.dye)
+                };
                 pack(px, mix(colour, [255.; 3], ambient * strength), 1.);
                 continue;
             }
@@ -234,7 +279,13 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             }
             let shadow = if lens.inset > 0. && coverage < 1. {
                 let k = (1. + d / lens.inset).clamp(0., 1.);
-                let alpha = if material.dark { 0.39 } else { 0.18 };
+                let alpha = if material.dark {
+                    0.39
+                } else if console {
+                    0.27
+                } else {
+                    0.18
+                };
                 k * k * k * alpha * (0.62 + 0.38 * ny)
             } else {
                 0.
@@ -260,10 +311,26 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 let clear = if lens.role == 3 { 0.29 } else { 0.77 };
                 light = mix(light, edge, clear * smooth((slope - 0.2) * 1.55));
             }
-            let mut surface = tint_sample(light, material.dye * (1. - 0.45 * slope.powi(3)));
+            let mut surface = if disc {
+                play_key(light, x / half, y / half)
+            } else {
+                tint_sample(light, material.dye * (1. - 0.45 * slope.powi(3)))
+            };
             // A thin caustic, a recessed inner band and two lights grazing
             // opposite shoulders. Keep the reading plane calm at the centre.
             let side = nx * -0.51 + ny * -0.86;
+            if console || disc {
+                // Reflection from a broad softbox breaks up the straight
+                // edge. Two small caustics follow opposite curved corners.
+                let along = x / w * 0.78 + y / h * 0.22;
+                let softbox = (1. - (along + 0.36 * side).abs() * 1.36).max(0.);
+                let flash = (1. - (nx * 0.77 - ny * 0.64).abs() * 3.6).max(0.);
+                let glimmer = 0.26 * softbox * softbox + 0.55 * flash * flash;
+                let band = (1. - (slope - 0.67).abs() * 4.5).max(0.);
+                let sink = (1. - (slope - 0.83).abs() * 8.).max(0.);
+                surface = mix(surface, [54., 37., 8.], sink * (0.09 - 0.04 * side));
+                surface = mix(surface, [250., 255., 239.], glimmer * band * band);
+            }
             let rim = 1. - smooth((d - 0.4) / 1.1);
             let ring = smooth((slope - 0.15) * 2.25) * (1. - smooth((slope - 0.62) * 3.4));
             let shade_factor = ring * (0.014 + 0.044 * (1. - side) * 0.5);
