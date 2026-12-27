@@ -43,31 +43,13 @@ private func separator() -> NSView {
 
 @MainActor
 private func present(_ popup: NSPopover, from button: NSButton, views: [NSView]) {
-    let content = NSViewController()
     let stack = NSStackView(views: views)
     stack.orientation = .vertical
     stack.alignment = .leading
     stack.spacing = 11
     stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
     stack.frame.size = NSSize(width: 328, height: stack.fittingSize.height)
-    let height = (button.window?.screen?.visibleFrame.height ?? 800) - 88
-    let surface: NSView
-    if stack.frame.height > height {
-        // A short display still needs to expose the confirmation controls.
-        let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:328,height:max(190,height)))
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = stack
-        scroll.contentView.scroll(to: NSPoint(x:0, y: stack.isFlipped ? 0 : stack.frame.height-scroll.contentSize.height))
-        surface = scroll
-    } else { surface = stack }
-    content.view = GlassSheet.wrap(surface, from: button)
-    popup.animates = Glass.popoverMotion
-    popup.behavior = .transient
-    popup.contentViewController = content
-    popup.contentSize = surface.frame.size
-    popup.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    GlassSheet.show(popup, body:stack, from:button)
 }
 
 @MainActor

@@ -118,13 +118,8 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
             }
         }
         if let confirmed { reflect(confirmed.0, fast: confirmed.1, animate: false) }
-        let content = NSViewController()
         stack.frame.size = NSSize(width: 342, height: stack.fittingSize.height)
-        content.view = GlassSheet.wrap(stack, from: button)
-        popup.animates = Glass.popoverMotion
-        popup.contentViewController = content
-        popup.contentSize = stack.frame.size
-        popup.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        GlassSheet.show(popup, body:stack, from:button)
     }
 
     private func makeStack() -> NSStackView {

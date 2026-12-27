@@ -27,11 +27,6 @@ enum Glass {
     static var moves: Bool {
         enabled && flags & AUD_MATERIAL_STILL == 0 && (preview || !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
-    // Re-evaluate on every opening, including after the user switches motion
-    // back on. Snapshot runs present without a native popover transition.
-    static var popoverMotion: Bool {
-        moves && !preview && !CommandLine.arguments.contains("--site-smoke")
-    }
     static func dark(_ view: NSView) -> Bool {
         view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
@@ -44,6 +39,7 @@ enum Glass {
             view.needsDisplay = true
             view.needsLayout = true
             if view is GlassSwitch { view.superview?.invalidateIntrinsicContentSize() }
+            if !moves { view.layer?.removeAnimation(forKey: "audnext.unfold") }
             view.subviews.forEach(redraw)
         }
         for window in NSApp.windows {
@@ -455,6 +451,15 @@ final class GlassFeedback {
         speed = 0
     }
 
+    func releaseLight(_ view: NSView) {
+        guard Glass.clear, Glass.moves, view.window?.isVisible == true, !view.isHiddenOrHasHiddenAncestor else { return }
+        position = NSPoint(x:view.bounds.midX,y:view.bounds.midY)
+        target = position
+        intensity = 0.86
+        speed = 9
+        track(view,event:nil)
+    }
+
     func transform(in rect: NSRect, direction: CGFloat = 0) {
         guard Glass.moves, rect.width > 0, rect.height > 0,
               let g = NSGraphicsContext.current?.cgContext else { return }
@@ -496,6 +501,7 @@ final class GlassSheet: NSView, GlassSource {
     private let lens = GlassLens()
     private var backdrop: GlassScene?
     private weak var parentView: NSView?
+    private weak var opener: DeskButton?
     private var login = false
     private var capture: Task<Void, Never>?
     private var tracking: NSTrackingArea?
@@ -550,6 +556,7 @@ final class GlassSheet: NSView, GlassSource {
         }
     }
     func reset() {
+        layer?.removeAnimation(forKey: "audnext.unfold")
         feedback.stop()
         capture?.cancel()
         capture = nil
@@ -562,17 +569,74 @@ final class GlassSheet: NSView, GlassSource {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let window { window.acceptsMouseMovedEvents = true }
-        else { reset() }
+        else {
+            opener?.finishPopover()
+            opener = nil
+            reset()
+        }
     }
 
-    static func wrap(_ content: NSView, from button: NSButton) -> NSView {
-        guard Glass.clear, let window = button.window else { return content }
-        let sheet = GlassSheet(frame: NSRect(origin: .zero, size: content.frame.size))
-        sheet.addSubview(content)
-        content.frame = sheet.bounds
-        content.autoresizingMask = [.width, .height]
-        sheet.open(over: window)
-        return sheet
+    static func show(_ popup: NSPopover, body: NSView, from button: NSButton) {
+        guard let window = button.window, !button.isHiddenOrHasHiddenAncestor else { return }
+        let controller = NSViewController()
+        let height = max(190,(window.screen?.visibleFrame.height ?? 800) - 88)
+        let surface: NSView
+        if body.frame.height > height {
+            let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:body.frame.width,height:height))
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.documentView = body
+            scroll.contentView.scroll(to:NSPoint(x:0,y:body.isFlipped ? 0:body.frame.height-scroll.contentSize.height))
+            surface = scroll
+        } else { surface = body }
+        if Glass.clear {
+            let sheet = GlassSheet(frame: NSRect(origin:.zero,size:surface.frame.size))
+            sheet.addSubview(surface)
+            surface.frame = sheet.bounds
+            surface.autoresizingMask = [.width,.height]
+            sheet.open(over:window)
+            sheet.opener = button as? DeskButton
+            controller.view = sheet
+        } else { controller.view = surface }
+        let anchor = window.convertToScreen(button.convert(button.bounds,to:nil))
+        popup.animates = false
+        popup.behavior = .transient
+        popup.contentViewController = controller
+        popup.contentSize = surface.frame.size
+        popup.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+        guard Glass.moves, let child = controller.view.window else { return }
+        let rect = controller.view.convert(child.convertFromScreen(anchor),from:nil)
+        unfold(controller.view, from:NSPoint(x:rect.midX,y:rect.midY))
+    }
+
+    // Use the placement chosen by NSPopover, including when the OS flips
+    // the arrow at a display edge. Only the presentation layer moves.
+    private static func unfold(_ view: NSView, from point: NSPoint) {
+        view.wantsLayer = true
+        guard let layer = view.layer, !layer.bounds.isEmpty else { return }
+        let w = layer.bounds.width, h = layer.bounds.height
+        let dx = min(w,max(0,point.x)) - layer.anchorPoint.x*w
+        let dy = min(h,max(0,point.y)) - layer.anchorPoint.y*h
+        let duration = 0.28
+        let movement = CAKeyframeAnimation(keyPath:"transform")
+        movement.values = (0...18).map { frame -> NSValue in
+            let state = aud_glass_step(AudGlassSpring(value:0,velocity:0),1,duration*Double(frame)/18,AUD_SPRING_CONTROL)
+            let delta = frame == 18 ? 0:CGFloat(1-state.value)
+            var transform = CATransform3DMakeScale(1-0.075*delta,1-0.105*delta,1)
+            transform.m41 = dx*0.075*delta
+            transform.m42 = dy*0.105*delta
+            return NSValue(caTransform3D:transform)
+        }
+        movement.duration = duration
+        let fade = CABasicAnimation(keyPath:"opacity")
+        fade.fromValue = 0.60
+        fade.toValue = 1
+        fade.duration = 0.11
+        let arrival = CAAnimationGroup()
+        arrival.animations = [movement,fade]
+        arrival.duration = duration
+        layer.add(arrival,forKey:"audnext.unfold")
     }
 
     override func updateTrackingAreas() {

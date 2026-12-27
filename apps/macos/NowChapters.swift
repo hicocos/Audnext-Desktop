@@ -80,13 +80,8 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
         place(counter,20,height-36,259,20)
         place(previous,293,height-44,34,34)
         place(next,332,height-44,34,34)
-        let content = NSViewController()
-        content.view = GlassSheet.wrap(canvas, from: button)
-        popup.animates = Glass.popoverMotion
-        popup.contentViewController = content
-        popup.contentSize = canvas.frame.size
         reset()
-        popup.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        GlassSheet.show(popup, body:canvas, from:button)
         canvas.window?.makeFirstResponder(search)
     }
 

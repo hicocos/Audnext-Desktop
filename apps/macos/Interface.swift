@@ -101,6 +101,7 @@ class DeskButton: NSButton {
     }
     var opticalRole: Glass.Role?
     var selectionBehind = false
+    private var onSheet = false
     var pressDirection: CGFloat = 0
     private var glassRadius: CGFloat {
         if kind == .round || kind == .main { return bounds.height / 2 }
@@ -170,6 +171,9 @@ class DeskButton: NSButton {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { playback?.suspend(); feedback.stop(); lens.clear(); hovering = false }
+        var parent = superview
+        while let view = parent, !(view is GlassSheet) { parent = view.superview }
+        onSheet = parent != nil
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -186,6 +190,7 @@ class DeskButton: NSButton {
         let r = glassRadius
         return NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
     }
+    func finishPopover() { if isEnabled { feedback.releaseLight(self) } }
     func drawGlint() {
         feedback.shine(outline, radius: glassRadius, dark: Glass.dark(self))
     }
@@ -236,9 +241,21 @@ class DeskButton: NSButton {
                     bg = NSColor.white.withAlphaComponent(dark ? 0.10 : 0.51)
                 }
             }
-            bg.withAlphaComponent(bg.alphaComponent * alpha).setFill()
-            outline.fill()
-            if glass, bg.alphaComponent > 0, kind != .rail || !selectionBehind {
+            if glass && onSheet && kind == .soft && !selected && isEnabled {
+                // Small actions need a readable edge against a bright
+                // frosted sheet, without sampling clear artwork through it.
+                let path = NSBezierPath(roundedRect:bounds.insetBy(dx:0.6,dy:0.6),xRadius:glassRadius,yRadius:glassRadius)
+                let top = NSColor.white.withAlphaComponent(dark ? (hot ? 0.19:0.12):0.91)
+                let bottom = dark ? NSColor.white.withAlphaComponent(hot ? 0.12:0.055) :
+                    Palette.accent.withAlphaComponent(hot ? 0.095:0.035)
+                NSGradient(starting:top,ending:bottom)?.draw(in:path,angle:isFlipped ? 90:-90)
+                (dark ? NSColor.white:Palette.accent).withAlphaComponent(hot ? 0.33:0.16).setStroke()
+                path.stroke()
+            } else {
+                bg.withAlphaComponent(bg.alphaComponent * alpha).setFill()
+                outline.fill()
+            }
+            if glass, bg.alphaComponent > 0, kind != .rail || !selectionBehind, !(onSheet && kind == .soft) {
                 NSColor.white.withAlphaComponent(dark ? 0.21 : 0.64).setStroke()
                 outline.lineWidth = 1.7
                 outline.stroke()

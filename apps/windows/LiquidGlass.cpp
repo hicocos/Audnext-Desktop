@@ -86,6 +86,61 @@ struct PlayFace {
     bool running{};
 };
 
+// Animate the actual presenter. The pointer can complete the arrival
+// immediately, so a fast second click acts on the final control geometry.
+struct SheetMotion {
+    Timer clock{nullptr};
+    weak_ref<FrameworkElement> view;
+    motion::Clock::time_point start{};
+
+    void finish() {
+        if (clock) clock.Stop();
+        if (auto panel=view.get()) {
+            panel.Scale({1,1,1});
+            panel.Opacity(1);
+        }
+        view=weak_ref<FrameworkElement>{};
+    }
+
+    void step() {
+        auto panel=view.get();
+        const auto dt=std::chrono::duration<double>(motion::Clock::now()-start).count();
+        if (dt>=0.28 || !visible(panel)) { finish(); return; }
+        const auto delta=static_cast<float>(1-aud_glass_step({0,0},1,dt,AUD_SPRING_CONTROL).value);
+        panel.Scale({1-0.075f*delta,1-0.105f*delta,1});
+        panel.Opacity(std::min(1.,0.60+dt*3.64));
+    }
+
+    void unfold(Grid const& surface,FrameworkElement const& anchor,Grid const& root) {
+        finish();
+        if (!visible(surface) || !visible(anchor)) return;
+        try {
+            auto panel=surface.as<FrameworkElement>();
+            auto node=Media::VisualTreeHelper::GetParent(surface);
+            while (node) {
+                if (auto presenter=node.try_as<FlyoutPresenter>()) { panel=presenter; break; }
+                node=Media::VisualTreeHelper::GetParent(node);
+            }
+            const auto w=static_cast<float>(panel.ActualWidth()),h=static_cast<float>(panel.ActualHeight());
+            if (w<2 || h<2) return;
+            const Point mid{static_cast<float>(anchor.ActualWidth()/2),static_cast<float>(anchor.ActualHeight()/2)};
+            Point pivot{};
+            try {
+                pivot=anchor.TransformToVisual(panel).TransformPoint(mid);
+            } catch (hresult_error const&) {
+                // Some unconstrained flyouts have a separate XamlRoot.
+                auto p=anchor.TransformToVisual(root).TransformPoint(mid);
+                pivot={w*static_cast<float>(p.X/std::max(1.,root.ActualWidth())),p.Y<root.ActualHeight()/2 ? 0.f:h};
+            }
+            panel.CenterPoint({std::clamp(pivot.X,0.f,w),std::clamp(pivot.Y,0.f,h),0});
+            view=winrt::make_weak(panel);
+            start=motion::Clock::now();
+            step();
+            clock.Start();
+        } catch (hresult_error const&) { finish(); }
+    }
+};
+
 struct GlassState {
     Windows::UI::ViewManagement::UISettings ui{};
     Windows::UI::ViewManagement::AccessibilitySettings accessibility{};
@@ -93,6 +148,8 @@ struct GlassState {
     Timer redraw{nullptr};
     Timer motion{nullptr};
     Timer selectionTimer{nullptr};
+    SheetMotion sheetMotion;
+    weak_ref<FrameworkElement> opener;
     Timer playback{nullptr};
     std::array<PlayFace,2> faces;
     struct {
@@ -230,6 +287,12 @@ void MainWindow::setupGlass() {
             if (auto self=weak.get();self && sender==self->glass_->lightHost) self->clearReflection();
         });
     };
+    g.sheetMotion.clock=ui.CreateTimer();
+    g.sheetMotion.clock.Interval(16ms);
+    g.sheetMotion.clock.Tick([weak](auto&& sender,auto&&) {
+        if (auto self=weak.get(); self && self->glassMoves()) self->glass_->sheetMotion.step();
+        else sender.Stop();
+    });
     g.lightHost=Root();
     g.highlight=Reflection();
     g.lightOffset=LightOffset();
@@ -263,13 +326,18 @@ void MainWindow::setupGlass() {
                 if (auto self=weak.get(); self && self->glass_->lightHost==surface.get()) self->clearReflection();
             });
         }
-        flyout.Opened([weak,target,surface,glow,offset](auto&&,auto&&) {
+        flyout.Opened([weak,target,surface,glow,offset](auto&& sender,auto&&) {
             if (auto self=weak.get()) {
                 self->clearReflection();
                 auto& state=*self->glass_;
                 state.lightHost=surface.get();
                 state.highlight=glow;
                 state.lightOffset=offset;
+                auto opener=sender.template as<Flyout>().Target();
+                if (self->glassMoves() && opener) {
+                    state.opener=winrt::make_weak(opener);
+                    state.sheetMotion.unfold(surface.get(),opener,self->Root());
+                } else state.opener=weak_ref<FrameworkElement>{};
                 if (auto view=target.get()) self->glassPopup(view);
             }
         });
@@ -278,10 +346,19 @@ void MainWindow::setupGlass() {
                 auto& state=*self->glass_;
                 if (state.lightHost==surface.get()) {
                     ++state.popup;
+                    state.sheetMotion.finish();
                     self->clearReflection();
                     state.lightHost=self->Root();
                     state.highlight=self->Reflection();
                     state.lightOffset=self->LightOffset();
+                    auto anchor=state.opener.get();
+                    state.opener=weak_ref<FrameworkElement>{};
+                    if (self->glassMoves() && self->usesGlass() && visible(anchor)) {
+                        const Point center{static_cast<float>(anchor.ActualWidth()/2),static_cast<float>(anchor.ActualHeight()/2)};
+                        self->reflectAt(anchor,center,false,true);
+                        state.brightness.value=0.86;
+                        state.press.speed=9;
+                    }
                 }
                 if (auto view=target.get()) paint(view,state.paper(view.ActualTheme()==ElementTheme::Dark));
             }
@@ -391,6 +468,7 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    g.sheetMotion.finish();
     stopCoverMove();
     resetRoomMotion();
     refreshSwitches();
@@ -575,9 +653,11 @@ void MainWindow::clearReflection() {
 }
 
 void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mode) {
-    if (!usesGlass() || !glass_->moving) return;
+    if (!glassMoves()) return;
     auto& g=*glass_;
     try {
+        if (mode==1 && g.sheetMotion.clock.IsRunning()) g.sheetMotion.finish();
+        if (!usesGlass()) return;
         if (mode==3) { clearReflection(); return; }
         auto node=args.OriginalSource().try_as<DependencyObject>();
         FrameworkElement view{nullptr};
@@ -695,10 +775,13 @@ void MainWindow::updateMaterial() {
         updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()),false);
         if (room_) sizeRoom();
     }
+    if (!motion) g.sheetMotion.finish();
     if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }
     g.started=true;
     g.clear=clear;
+    for (auto const& flyout:{SleepOptions(),SkipOptions(),RateOptions(),SoundOptions(),VolumeOptions(),RepeatOptions(),NowDirectory()})
+        flyout.AreOpenCloseAnimationsEnabled(!enabled && !(flags&AUD_MATERIAL_STILL));
     updateGlassFrame();
     moveGlassSelection(false);
     ++g.revision;
@@ -762,8 +845,8 @@ void MainWindow::updateMaterial() {
         input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
-         DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),ApplyChapters(),ApplyCount(),
-         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),ChooseSound(),DownloadButton(),
+         DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),ApplyChapters(),ApplyCount(),
+         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),ChooseSound(),SoundOriginal(),DownloadButton(),
          ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),RoomSource(),
          RoomLocate(),PlaybackSpeed(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
          RepeatRecent(),HereA(),HereB(),NowSpeed(),NowEffects(),NowSkip(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
