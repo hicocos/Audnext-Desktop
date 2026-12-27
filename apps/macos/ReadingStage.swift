@@ -29,13 +29,13 @@ final class ReadingStage: NSView {
         addSubview(marker)
         for row in rows {
             row.target = self
-            row.action = #selector(selectLine(_:))
+            row.action = #selector(activateReadingLine(_:))
             addSubview(row)
         }
     }
     required init?(coder: NSCoder) { return nil }
 
-    @objc private func selectLine(_ sender: ReadingLine) {
+    @objc private func activateReadingLine(_ sender: ReadingLine) {
         guard let line = sender.item, line.index >= 0, sender.canActivate else { return }
         activate(line.index)
     }

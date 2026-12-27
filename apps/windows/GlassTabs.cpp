@@ -38,7 +38,7 @@ struct Segment {
 }
 
 struct GlassTabs {
-    std::array<Segment,4> segments;
+    std::array<Segment,5> segments;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -182,6 +182,7 @@ void MainWindow::setupTabs() {
     bind(1,SearchModes(),SearchModesLens(),{FindBooks(),FindAuthors(),FindNarrators(),FindLocal()});
     bind(2,SortStrip(),SortStripLens(),{ByRelevance(),ByTitle(),ByRecent()});
     bind(3,AlbumTabs(),AlbumTabsLens(),{ChapterTab(),SynopsisTab()});
+    bind(4,RoomTabs(),RoomTabsLens(),{RoomTextTab(),RoomChapterTab()});
 }
 
 void MainWindow::refreshTabs() {
@@ -207,7 +208,11 @@ void MainWindow::commitTab(size_t group,int index) {
         selectTab(group,item.selected);
         return;
     }
-    if (group==3) albumPage(index==1);
+    if (group==4) {
+        if (!room_ || RoomTabs().Visibility()!=Visibility::Visible) return;
+        roomText_=index==0;
+        followRoom();
+    } else if (group==3) albumPage(index==1);
     else if (group==0) switchFeed(index==1,true);
     else if (group==1) {
         constexpr uint32_t scopes[]{0,256,512,3};
@@ -235,6 +240,7 @@ void MainWindow::drawTab(size_t group,bool layout) {
         ((group==1 || group==2) && CatalogBar().Visibility()!=Visibility::Visible) ||
         (group==2 && OrderBar().Visibility()!=Visibility::Visible) ||
         (group<3 && BrowserView().Visibility()!=Visibility::Visible) ||
+        (group==4 && (AlbumView().Visibility()!=Visibility::Visible || !room_)) ||
         (group==3 && (AlbumView().Visibility()!=Visibility::Visible || room_ || AlbumDirectory().Visibility()!=Visibility::Visible)) ||
         item.bar.Visibility()!=Visibility::Visible ||
         item.options[item.selected].Visibility()!=Visibility::Visible) {

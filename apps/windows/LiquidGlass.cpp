@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey };
+                       albumLight, roomLight, coverKey, previewLine };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -751,6 +751,9 @@ void MainWindow::discardAlbumGlass() {
     NotesGlass().Background(nullptr);
     AlbumAura().Background(nullptr);
     RoomAura().Background(nullptr);
+    RoomTabs().Background(nullptr);
+    RoomArrows().Background(nullptr);
+    RoomLocate().ClearValue(Control::BackgroundProperty());
     AlbumTransportLens().Background(nullptr);
     AlbumKeyLight().Background(nullptr);
     g.keys.reset();
@@ -765,7 +768,8 @@ void MainWindow::discardAlbumGlass() {
         AlbumToolPlate().Background(nullptr);
     }
     std::erase_if(g.layers,[this](auto const& layer) {
-        return layer.spec.role==jacket || layer.spec.role==reading ||
+        return layer.spec.role==jacket || layer.spec.role==reading || layer.spec.role==previewLine ||
+               layer.target==RoomTabs() || layer.target==RoomArrows() || layer.target==RoomLocate() ||
                layer.spec.role==albumLight || layer.spec.role==roomLight || layer.spec.role==coverKey ||
                layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
@@ -1202,7 +1206,7 @@ void MainWindow::updateMaterial() {
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
          DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),ApplyChapters(),ApplyCount(),
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),DownloadButton(),
-         ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),RoomSource(),
+         ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),
          RoomLocate(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
          RepeatRecent(),HereA(),HereB(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
         button.Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
@@ -1341,7 +1345,7 @@ void MainWindow::tickReadout() {
 
 Media::Brush MainWindow::tabBrush(Grid const& bar,double x,double width) {
     const bool dark=bar.ActualTheme()==ElementTheme::Dark;
-    const bool local=bar==AlbumTabs() && glass_->albumPlane;
+    const bool local=(bar==AlbumTabs() || bar==RoomTabs()) && glass_->albumPlane;
     const auto scene=local ? glass_->albumPlane:glass_->sources[dark ? 1:0];
     const auto surface=local ? AlbumView():Root();
     if (usesGlass() && scene && visible(surface)) {
@@ -1520,7 +1524,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         auto add=[&](FrameworkElement const& view,Plane const& src,Role role,float radius,float inset=0) {
             if (!visible(view) || !src.scene || src.width<1 || src.height<1) return;
             auto origin=at(view);
-            if (role==reading) {
+            if (role==reading || role==previewLine) {
                 origin=at(RoomLines());
                 origin.Y+=static_cast<float>(roomMarkerGoal_);
             }
@@ -1604,7 +1608,13 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                     add(ReadAlong(),stage,control,18);
                     add(DownloadButton(),stage,control,17);
                 }
-                if (focus && visible(RoomMarker())) add(RoomMarker(),stage,reading,18);
+                if (focus) {
+                    add(RoomTabs(),stage,control,17);
+                    add(RoomArrows(),stage,control,17);
+                    add(RoomLocate(),stage,selection,17);
+                    if (visible(RoomMarker()))
+                        add(RoomMarker(),stage,roomManual_>=0 || roomCurrent_<0 ? previewLine:reading,21);
+                }
                 add(DeckPlate(),stage,player,26,5);
                 add(AlbumToolPlate(),stage,control,24);
                 add(FocusButton(),stage,focus ? selection:control,18);

@@ -1140,37 +1140,79 @@
                     <TextBlock x:Name="RoomTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="RoomCredits" FontSize="14" TextTrimming="CharacterEllipsis" Opacity="0.74"/>
                 </StackPanel>
-                <Grid x:Name="RoomContext" Grid.Column="1" Margin="0,0,25,0" MaxHeight="552" RowSpacing="6" Background="Transparent">
+                <Grid x:Name="RoomContext" Grid.Column="1" Margin="0,0,25,0" MaxHeight="595" RowSpacing="10" Background="Transparent">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                        <RowDefinition Height="35"/><RowDefinition Height="*"/><RowDefinition Height="35"/>
                     </Grid.RowDefinitions>
-                    <Button x:Name="RoomHeading" Style="{StaticResource Quiet}" ToolTipService.ToolTip="返回当前播放位置">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="17" Height="17" Foreground="#97EBD7"/>
-                            <TextBlock x:Name="RoomLabel" Text="专注收听"/>
-                        </StackPanel>
-                    </Button>
-                    <Grid Grid.Row="1" VerticalAlignment="Center">
-                        <Border x:Name="RoomMarker" VerticalAlignment="Top" Background="#143D45" CornerRadius="18"
-                                IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">
-                            <Border x:Name="RoomProgressRail" Margin="18,0,18,7" VerticalAlignment="Bottom"
-                                    Background="#2997EBD7" Height="2" CornerRadius="1">
-                                <Border x:Name="RoomProgress" Background="#D597EBD7" HorizontalAlignment="Left"
-                                        CornerRadius="1"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Grid x:Name="RoomTabs" Height="34" CornerRadius="17" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="专注收听内容">
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="RoomTabsLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                            </Canvas>
+                            <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                                <ToggleButton x:Name="RoomTextTab" Height="30" MinHeight="0" Padding="12,1" Style="{StaticResource ShelfChoice}" Content="字幕" MinWidth="61"/>
+                                <ToggleButton x:Name="RoomChapterTab" Height="30" MinHeight="0" Padding="12,1" Style="{StaticResource ShelfChoice}" Content="章节" MinWidth="61"/>
+                            </StackPanel>
+                        </Grid>
+                        <Button x:Name="RoomHeading" Style="{StaticResource Quiet}" ToolTipService.ToolTip="回到当前播放位置 (Ctrl+L)">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <BitmapIcon x:Name="RoomHeadingIcon" UriSource="ms-appx:///Controls/audio-lines.png" Width="17" Height="17" Foreground="#97EBD7"/>
+                                <TextBlock x:Name="RoomLabel" Text="专注收听"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <Grid Grid.Row="1" x:Name="RoomViewport">
+                        <Grid x:Name="RoomClip" VerticalAlignment="Center">
+                            <Border x:Name="RoomMarker" VerticalAlignment="Top" Background="#143D45" CornerRadius="21"
+                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">
+                                <Grid x:Name="RoomFoot" Margin="20,0,20,7" Height="20" VerticalAlignment="Bottom">
+                                    <Grid x:Name="RoomMeter" ColumnSpacing="11">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="RoomStart" Foreground="#DF97EBD7" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                                        <Grid x:Name="RoomProgressRail" Grid.Column="1" VerticalAlignment="Center" Height="12">
+                                            <Border Background="#3397EBD7" Height="2" CornerRadius="1" VerticalAlignment="Center"/>
+                                            <Border x:Name="RoomProgress" Background="#E397EBD7" Height="2" CornerRadius="1" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                            <Grid x:Name="RoomBead" Width="12" Height="12" HorizontalAlignment="Left" Margin="-6,0,0,0">
+                                                <Ellipse Fill="#3697EBD7"/>
+                                                <Ellipse Width="6" Height="6" Fill="White"/>
+                                            </Grid>
+                                        </Grid>
+                                        <TextBlock Grid.Column="2" x:Name="RoomEnd" Foreground="#DF97EBD7" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <StackPanel x:Name="RoomHint" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                                        <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Foreground="#C7E3FF" Width="11" Height="11"/>
+                                        <TextBlock x:Name="RoomHintLabel" Foreground="#C7E3FF" FontSize="12" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
                             </Border>
-                        </Border>
-                        <StackPanel x:Name="RoomLines" VerticalAlignment="Center" Spacing="2"/>
+                            <Canvas x:Name="RoomLines" Background="Transparent"/>
+                        </Grid>
                     </Grid>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="RoomSource" Content="看章节" Style="{StaticResource SoftAction}" CornerRadius="18" Visibility="Collapsed"/>
-                        <Button x:Name="RoomEdit" Style="{StaticResource Quiet}">
+                    <Grid Grid.Row="2" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="RoomArrows" Height="34" CornerRadius="17" VerticalAlignment="Center">
+                            <StackPanel Margin="2,1" Orientation="Horizontal" Spacing="1">
+                                <Button x:Name="RoomPrevious" Style="{StaticResource IconAction}" Width="34" Height="32">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/chevron-left.png" Width="16" Height="16"/>
+                                </Button>
+                                <Button x:Name="RoomNext" Style="{StaticResource IconAction}" Width="34" Height="32">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/chevron-right.png" Width="16" Height="16"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <Button x:Name="RoomLocate" Grid.Column="1" Content="回到当前" Style="{StaticResource SoftAction}" CornerRadius="18"
+                                ToolTipService.ToolTip="回到当前播放位置 (Ctrl+L)" Visibility="Collapsed"/>
+                        <Button x:Name="RoomEdit" Grid.Column="2" Style="{StaticResource Quiet}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <BitmapIcon UriSource="ms-appx:///Controls/book-open.png" Width="16" Height="16"/>
                                 <TextBlock x:Name="RoomEditLabel" Text="管理字幕"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RoomLocate" Content="回到当前" Style="{StaticResource SoftAction}" CornerRadius="18" Visibility="Collapsed"/>
-                    </StackPanel>
+                    </Grid>
                 </Grid>
             </Grid>
             <Border Grid.Row="2" x:Name="DeckPlate" Margin="-19,-9,-19,-13" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>

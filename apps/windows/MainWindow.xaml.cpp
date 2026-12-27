@@ -1295,6 +1295,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if ((offlineSmoke_ || downloadSmoke_) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
+            if (name==L"focusroll") {
+                co_await winrt::resume_after(std::chrono::milliseconds(420));
+                co_await ui;
+                browseRoom(1);
+            }
             if (name==L"rate") {
                 co_await winrt::resume_after(std::chrono::milliseconds(90));
                 co_await ui;
@@ -1305,7 +1310,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 co_await ui;
                 ratePreview(editingRate_.percent);
             }
-            co_await winrt::resume_after(std::chrono::milliseconds(name==L"arrival" ? 115:400));
+            co_await winrt::resume_after(std::chrono::milliseconds(name==L"arrival" || name==L"focusroll" ? 115:400));
             co_await ui;
             // The synthetic home has four real covers and one title plate.
             // A slower hosted runner can still be decoding the last image.
@@ -1506,6 +1511,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"focus");
     }
     else if (name == L"focus") {
+        browseRoom(2);
+        snapshot(L"focusroll");
+    }
+    else if (name == L"focusroll") {
+        if (roomManual_==2) browseRoom(1);
+        browseRoom(2);
+        snapshot(L"focusbrowse");
+    }
+    else if (name == L"focusbrowse") {
+        if (roomManual_!=5 || audio_.audible!=frames_) ExitProcess(117);
+        followRoom();
+        if (roomManual_!=-1) ExitProcess(117);
         roomText_=false;
         followRoom();
         if (roomReading_ || roomCount_!=2 || audio_.audible!=frames_) ExitProcess(113);

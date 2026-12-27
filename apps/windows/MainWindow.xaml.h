@@ -623,6 +623,9 @@ private:
     void exitRoom(bool editor);
     void hideRoom();
     void sizeRoom(bool animate=false);
+    void browseRoom(int steps);
+    void chooseRoom(int index);
+    void roomProgress();
     void stepRoom();
     void resetRoomMotion();
     std::shared_ptr<RoomMotion> roomMotion_;
@@ -636,7 +639,9 @@ private:
     struct RoomLine {
         Microsoft::UI::Xaml::Controls::Button button;
         Microsoft::UI::Xaml::Controls::TextBlock text;
+        int index{-1};
         int64_t time{-1};
+        uint64_t revision{},pressed{};
     };
     std::vector<RoomLine> roomLines_;
     void setupCaptions();
