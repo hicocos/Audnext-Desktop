@@ -1091,6 +1091,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         featuredCard.isHidden = true
         featuredCard.name.stringValue = ""
         featuredCard.detail.stringValue = ""
+        featuredCard.name.toolTip = nil
+        featuredCard.detail.toolTip = nil
+        featuredCard.play.setAccessibilityLabel("播放")
+        featuredCard.counter.stringValue = ""
         featuredCard.artwork.image = nil
     }
 
@@ -1165,9 +1169,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         profileButton.toolTip = "账号中心"
         scopes.title = "全部书库"
         scopes.toolTip = nil
+        scopes.setAccessibilityLabel("选择书库范围")
+        sections.setLabel("本机下载", forSegment: 4)
         forget.isHidden = true
         search.stringValue = ""
         status.stringValue = ""
+        status.toolTip = nil
         notice.textColor = message.isEmpty ? .secondaryLabelColor : .systemRed
         notice.stringValue = message.isEmpty ? "密码不会保存。自动登录凭据由系统钥匙串保护。" : message
         window.makeFirstResponder(site.stringValue.isEmpty ? site : user)

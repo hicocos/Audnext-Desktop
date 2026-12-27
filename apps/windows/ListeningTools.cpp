@@ -184,6 +184,7 @@ void MainWindow::setupListeningTools() {
     prepare(RateOptions(),RateContent());
     prepare(SkipOptions(),SkipContent());
     prepare(RepeatOptions(),RepeatContent());
+    prepare(NowDirectory(),DirectoryPanel());
     ChooseSound().Click([this](auto&&,auto&&){requestPanel("sound");});
     auto like = [this](auto&&,auto&&) {
         if (busy_ || !heart_.token) return;

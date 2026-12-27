@@ -439,6 +439,9 @@ void MainWindow::clearTransport() {
     NowCover().Source(nullptr);
     NowTitle().Text(L"");
     NowChapter().Text(L"");
+    ToolTipService::SetToolTip(NowTitle(),nullptr);
+    ToolTipService::SetToolTip(NowFrame(),nullptr);
+    ToolTipService::SetToolTip(NowChapter(),nullptr);
     NowTime().Text(L"");
     TransportBar().Visibility(Visibility::Collapsed);
 }
@@ -456,24 +459,34 @@ void MainWindow::renderTransport() {
     if (active && !timer_.IsRunning()) timer_.Start();
     else if (!active) timer_.Stop();
     if (!show) return;
-    NowTitle().Text(winrt::to_hstring(playing_.title));
     const hstring label(audio_.state == 3 ? L"已暂停" : audio_.state == 1 ? L"缓冲中" : L"");
-    if (tintedKey_ != playing_.key) {
+    const auto playingTitle=winrt::to_hstring(playing_.title);
+    if (tintedKey_ != playing_.key || NowTitle().Text()!=playingTitle) {
         tintedKey_ = playing_.key;
+        NowTitle().Text(playingTitle);
+        auto hint=box_value(hstring(L"打开《")+NowTitle().Text()+L"》");
+        ToolTipService::SetToolTip(NowTitle(),hint);
+        ToolTipService::SetToolTip(NowFrame(),hint);
         layoutTransport();
     }
     const auto start = transportStart(), end = transportEnd();
     const auto pos = (std::clamp)(audio_.position,start,(std::max)(start,end-1));
     auto next = std::upper_bound(playing_.chapters.begin(), playing_.chapters.end(), pos,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
-    if (next == playing_.chapters.begin()) NowChapter().Text(label.empty() ? hstring(L"正在播放") : label);
-    else NowChapter().Text((label.empty() ? label : label + L"  ·  ") + winrt::to_hstring((next - 1)->name));
-    if (queue_.total) NowChapter().Text(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total)) + L"  ·  " + NowChapter().Text());
-    if (sleep_.mode) NowChapter().Text(sleepLabel() + L"  ·  " + NowChapter().Text());
-    if (repeat_.current) NowChapter().Text(repeatLabel() + L"  ·  " + NowChapter().Text());
-    if (substituted_) NowChapter().Text(hstring(L"已转本机  ·  ")+NowChapter().Text());
-    if (GetTickCount64()<markUntil_) NowChapter().Text(markResult_);
-    if (volume_.disconnected) NowChapter().Text(L"音频设备已断开，请选择输出设备");
+    hstring caption;
+    if (next==playing_.chapters.begin()) caption=label.empty() ? hstring(L"正在播放") : label;
+    else caption=(label.empty() ? label : label+L"  ·  ")+winrt::to_hstring((next-1)->name);
+    if (queue_.total) caption=hstring(L"队列 "+std::to_wstring(queue_.number)+L"/"+
+        std::to_wstring(queue_.total))+L"  ·  "+caption;
+    if (sleep_.mode) caption=sleepLabel()+L"  ·  "+caption;
+    if (repeat_.current) caption=repeatLabel()+L"  ·  "+caption;
+    if (substituted_) caption=hstring(L"已转本机  ·  ")+caption;
+    if (GetTickCount64()<markUntil_) caption=markResult_;
+    if (volume_.disconnected) caption=L"音频设备已断开，请选择输出设备";
+    if (caption!=NowChapter().Text()) {
+        NowChapter().Text(caption);
+        ToolTipService::SetToolTip(NowChapter(),box_value(caption));
+    }
     const bool single = queue_.track != 0;
     NowNext().IsEnabled(single ? queue_.number < queue_.total : next != playing_.chapters.end());
     if (trackButtons_!=single) {

@@ -363,6 +363,11 @@ void MainWindow::showLogin(hstring const& message) {
     LoginView().Visibility(Visibility::Visible);
     clearPage();
     AccountLabel().Text(L"");
+    ScopeLabel().Text(L"全部书库");
+    desk::tip(ScopeButton(),L"选择书库范围");
+    DownloadTab().Text(L"本机下载");
+    InboxBadge().Text(L"消息");
+    NoticeDot().Visibility(Visibility::Collapsed);
     SearchBox().Text(L"");
     PasswordInput().Password(L"");
     LoginStatus().Text(message);
@@ -466,6 +471,9 @@ void MainWindow::clearPage() {
     ContinueCover().Source(nullptr);
     ContinueTitle().Text(L"");
     ContinueSubtitle().Text(L"");
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),nullptr);
+    desk::tip(ContinuePlay(),L"继续收听");
+    desk::tip(PlaySelected(),L"播放或续听选中的专辑 (Ctrl+Enter)");
     localRows_.clear();
     localRefreshIn_ = 0;
     EmptyPanel().Visibility(Visibility::Collapsed);

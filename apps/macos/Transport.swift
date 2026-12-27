@@ -493,8 +493,10 @@ final class TransportView: NSView {
     }
     private func displayTime() {
         let text = preview.map { "定位到 " + timestamp($0) } ?? timeText
-        if clock.title != text { clock.title = text }
-        clock.setAccessibilityValue(text)
+        if clock.title != text {
+            clock.title = text
+            clock.setAccessibilityValue(text)
+        }
     }
 
     @objc private func toggleHeart() { player.likeCurrent() }
@@ -540,9 +542,12 @@ final class TransportView: NSView {
         let timerText = sleepLabel(player.sleep, track: player.queue.track != 0)
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
-        chapter.stringValue = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label, track.isEmpty ? "正在播放" : track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        if let note = player.markNotice { chapter.stringValue = note }
-        chapter.toolTip = chapter.stringValue + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
+        let state = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label,
+                     track.isEmpty ? "正在播放" : track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let caption = device.isEmpty ? (player.markNotice ?? state) : state
+        if chapter.stringValue != caption { chapter.stringValue = caption }
+        let tip = caption + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
+        if chapter.toolTip != tip { chapter.toolTip = tip }
         if player.timeMode == 2 {
             timeText = "预计剩余 " + timestamp((end-pos) * 100 / Int64(max(50, player.speed)))
         } else if player.timeMode == 1, let current {
@@ -555,8 +560,10 @@ final class TransportView: NSView {
         displayTime()
         let action = s.state == 3 ? "继续播放" : "暂停"
         play.glyph = s.state == 3 ? "play-fill" : "pause-fill"
-        play.toolTip = action
-        play.setAccessibilityLabel(action)
+        if play.toolTip != action {
+            play.toolTip = action
+            play.setAccessibilityLabel(action)
+        }
         speed.refresh()
     }
 
@@ -615,6 +622,8 @@ final class TransportView: NSView {
         cover.toolTip = nil
         cover.image = nil
         chapter.stringValue = ""
+        chapter.toolTip = nil
         clock.title = ""
+        clock.setAccessibilityValue("")
     }
 }

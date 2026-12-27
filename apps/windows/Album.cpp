@@ -658,6 +658,8 @@ void MainWindow::openAlbum() {
 }
 
 void MainWindow::resetAlbum() {
+    for (auto const& menu : {JumpOptions(),SkipOptions(),SleepOptions(),RemoveFlyout(),RemoveCaptionsFlyout()})
+        if (menu.IsOpen()) menu.Hide();
     closeCaptions();
     scrub_.Stop();
     clearPreview();
@@ -666,7 +668,15 @@ void MainWindow::resetAlbum() {
     AlbumTitle().Text(L"");
     Credits().Text(L"");
     Summary().Text(L"");
+    for (auto const& text : {Credits(),AlbumTitle(),PlayerStatus(),DownloadInfo()})
+        ToolTipService::SetToolTip(text,nullptr);
+    arrangingChapters_=true;
+    ChapterQuery().Text(L"");
+    ChapterGroup().Items().Clear();
     Chapters().ItemsSource(nullptr);
+    arrangingChapters_=false;
+    JumpTarget().Text(L"");
+    Elapsed().Text(L"");
     chapterLabels_.clear();
     chapterMatches_.clear();
     sounding_ = -1;
