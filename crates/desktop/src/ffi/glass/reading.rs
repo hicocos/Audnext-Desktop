@@ -153,9 +153,76 @@ extern "C" fn aud_glass_line(layout: Lines, index: i32, origin: f64, focus: f64)
     }
 }
 
+/// A thin strip of caustic light, mirrored on the opposite edge of
+/// the reading lens. Generate once, ahead of any scrolling. The native
+/// compositor controls position and opacity without resampling text.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_reading_rim() -> *mut super::Image {
+    use super::optics::over;
+    let mut bytes = vec![0; 384 * 36 * 4];
+    for (y, row) in bytes.chunks_exact_mut(384 * 4).enumerate() {
+        let v = (y as f32 + 0.5) * 0.5;
+        for (x, px) in row.chunks_exact_mut(4).enumerate() {
+            let u = (x as f32 + 0.5) / 192. - 1.;
+            let band = (1. - u * u).powi(3);
+            let light = (1. - v / 18.).powi(3);
+            let curve = 1.7 + (u + 0.12).powi(2) * 5.1;
+            let crest = (1. - (v - curve).abs() * 0.84).max(0.);
+            let rim = (1. - (v - 0.68).abs() * 0.93).max(0.);
+            over(px, [241., 240., 107.], 0.29 * light * band);
+            over(px, [255., 252., 195.], 0.26 * crest * band);
+            over(px, [255., 255., 250.], 0.94 * rim * band);
+        }
+    }
+    Box::into_raw(Box::new(super::Image(bytes)))
+}
+
+#[repr(C)]
+#[derive(Debug, Default)]
+struct Rim {
+    x: f64,
+    width: f64,
+    opacity: f64,
+}
+
+/// Use line velocity even if the marker stays centred. A fast page
+/// gesture produces one pass across the glass, not one flash per row.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_rim_pose(width: f64, velocity: f64, remaining: f64) -> Rim {
+    if !(96.0..=8192.).contains(&width) || !velocity.is_finite() || !remaining.is_finite() {
+        return Rim::default();
+    }
+    let amount = (velocity.abs() / 7.5).min(1.);
+    let length = (width * 0.46).clamp(48., 192.);
+    let free = width - length - 44.;
+    let phase = 0.35 / (0.35 + remaining.abs());
+    let t = if velocity >= 0. { phase } else { 1. - phase };
+    Rim {
+        x: 22. + free * t,
+        width: length,
+        opacity: 0.91 * amount * (2. - amount),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_rim_light_has_a_clear_centre_and_stops_on_the_glass() {
+        let strip = unsafe { Box::from_raw(aud_glass_reading_rim()) };
+        assert_eq!(strip.0.len(), 384 * 36 * 4);
+        let column = |y: usize| &strip.0[4 * (384 * y + 192)..4 * (384 * y + 193)];
+        assert!(column(1)[3] > 200);
+        assert_eq!(column(35)[3], 0);
+        for width in [96., 205., 420., 736., 1440.] {
+            assert_eq!(aud_glass_rim_pose(width, 0., 0.).opacity, 0.);
+            let a = aud_glass_rim_pose(width, 4., 0.8);
+            let b = aud_glass_rim_pose(width, -4., 0.8);
+            assert!(a.x >= 22. && b.x + b.width <= width - 22.);
+            assert!((a.x + b.x + a.width - width).abs() < 1e-5);
+        }
+    }
+
     #[test]
     fn short_caption_gaps_hold_the_finished_line_until_the_next_cue() {
         let cue = |at, next| aud_glass_cue_fraction(at, 1_000, 3_000, next);

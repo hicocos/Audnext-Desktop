@@ -856,6 +856,31 @@ void MainWindow::updateGlassFrame() {
     DwmSetWindowAttribute(window,DWMWA_TEXT_COLOR,&text,sizeof(text));
 }
 
+// The two strips share one small bitmap for the lifetime of the window.
+// Their positions follow the same spring as the real text.
+void MainWindow::lightRoomRim(AudGlassRim pose,double height) {
+    if (!usesGlass() || !glassMoves() || pose.opacity<=0.01 || height<=45) {
+        RoomRim().Visibility(Visibility::Collapsed);
+        return;
+    }
+    if (!RoomRimTop().Background()) {
+        Pixels pixels(aud_glass_reading_rim(),aud_image_free);
+        auto brush=imageBrush(pixels.get(),384,36);
+        if (!brush) return;
+        RoomRimTop().Background(brush);
+        RoomRimBottom().Background(brush);
+        RoomRimBottom().Scale({-1,-1,1});
+    }
+    const auto width=RoomViewport().ActualWidth();
+    RoomRimTop().Width(pose.width);
+    RoomRimBottom().Width(pose.width);
+    RoomRimTop().Translation({static_cast<float>(pose.x),0,0});
+    RoomRimBottom().CenterPoint({static_cast<float>(pose.width/2),9,0});
+    RoomRimBottom().Translation({static_cast<float>(width-pose.x-pose.width),static_cast<float>(height-18),0});
+    RoomRim().Opacity(pose.opacity);
+    RoomRim().Visibility(Visibility::Visible);
+}
+
 // The travelling cover keeps the decoded print. Only a narrow strip of
 // refracted rays changes, in a bounded bitmap shared by the flight frames.
 void MainWindow::showCoverBand(double phase) {

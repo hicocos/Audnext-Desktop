@@ -410,6 +410,7 @@ void MainWindow::stepRoom() {
     // Even with the glass stationary the text can be scrolling through
     // the centre. Keep the destination clock out of its path.
     const auto remaining=std::max(std::abs(m.focus-m.emphasis.value),std::abs(m.plan.first-m.origin.value));
+    lightRoomRim(aud_glass_rim_pose(m.width,m.emphasis.speed,remaining),h);
     RoomFoot().Translation({0,static_cast<float>(y+h-29),0});
     RoomFoot().Opacity(m.pull.active ? 0.:std::max(0.,1-remaining*7));
     RoomFoot().IsHitTestVisible(!m.preview && remaining<0.1);

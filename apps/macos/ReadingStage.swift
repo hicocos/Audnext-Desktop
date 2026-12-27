@@ -235,7 +235,8 @@ final class ReadingStage: NSView {
         bindRows()
         let distance = max(abs(emphasis.value-Double(focus)),abs(origin.value-Double(plan.first)))
         marker.move(to:(emphasis.value-origin.value)*plan.stride,
-                    speed:(emphasis.velocity-origin.velocity)*plan.stride, remaining:pull == nil ? distance:1)
+                    speed:(emphasis.velocity-origin.velocity)*plan.stride,
+                    velocity:emphasis.velocity, remaining:pull == nil ? distance:1)
         if !rail.isHidden {
             rail.frame = marker.trackRect
             rail.alphaValue = marker.trackAlpha
@@ -347,6 +348,8 @@ private final class ReadingMarker: NSView {
     private var target = NSRect.zero
     private var position: CGFloat = 0
     private var stretch: CGFloat = 0
+    private lazy var rim = GlassScene.readingRim()
+    private var light = AudGlassRim()
     private var labelAlpha: CGFloat = 1
     private var foot: CGFloat = 0
     private var preview = false
@@ -385,7 +388,8 @@ private final class ReadingMarker: NSView {
         needsDisplay = true
     }
 
-    func move(to y: CGFloat, speed: CGFloat, remaining: CGFloat) {
+    func move(to y: CGFloat, speed: CGFloat, velocity:CGFloat, remaining: CGFloat) {
+        light = aud_glass_rim_pose(target.width,velocity,remaining)
         labelAlpha = max(0,1-remaining*7)
         position = y+2
         stretch = min(4,abs(speed)*0.003)
@@ -406,6 +410,15 @@ private final class ReadingMarker: NSView {
         if !lens.draw(self,rect:target,as:preview ? .previewLine:.reading,radius:21) {
             Palette.color(preview ? 0x233852:0x143D45).setFill()
             NSBezierPath(roundedRect:target,xRadius:21,yRadius:21).fill()
+        }
+        if Glass.clear, Glass.moves, light.opacity>0.01, target.height>45, let rim {
+            let strip = NSRect(x:target.minX+light.x,y:target.minY,width:light.width,height:18)
+            Glass.paint(rim,in:strip,fraction:light.opacity)
+            g.saveGState()
+            g.translateBy(x:2*target.midX,y:2*target.midY)
+            g.scaleBy(x:-1,y:-1)
+            Glass.paint(rim,in:strip,fraction:light.opacity*0.53)
+            g.restoreGState()
         }
         guard foot > 0, target.width > 155 else { return }
         let y = target.maxY-17

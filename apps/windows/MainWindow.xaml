@@ -1229,7 +1229,12 @@
                     <Grid Grid.Row="1" x:Name="RoomViewport">
                         <Grid x:Name="RoomClip" VerticalAlignment="Center">
                             <Border x:Name="RoomMarker" VerticalAlignment="Top" Background="#143D45" CornerRadius="21"
-                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">
+                                <Canvas x:Name="RoomRim" Visibility="Collapsed">
+                                    <Border x:Name="RoomRimTop" Height="18"/>
+                                    <Border x:Name="RoomRimBottom" Height="18" Opacity="0.53"/>
+                                </Canvas>
+                            </Border>
                             <Canvas x:Name="RoomLines" Background="Transparent"/>
                             <Grid x:Name="RoomFoot" Margin="20,0" Height="24" VerticalAlignment="Top" Visibility="Collapsed">
                                 <Grid x:Name="RoomMeter">

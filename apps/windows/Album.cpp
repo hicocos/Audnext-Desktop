@@ -1158,7 +1158,8 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
         if (!download_.allowed || download_.state != 0 || DownloadButton().Visibility() != Visibility::Visible) ExitProcess(62);
         download(1);
     } else if (siteSmoke_ || offlineSmoke_) {
-        if (chapterMatches_.size() != 2 || album_.artwork.empty() || album_.summary != "森林 & 海岸" || !ToggleAudio().IsEnabled()) ExitProcess(51);
+        if (chapterMatches_.size() != 2 || album_.artwork.empty() || !album_.summary.starts_with("森林 & 海岸\n") ||
+            !album_.summary.ends_with("朝灯塔走去。") || !ToggleAudio().IsEnabled()) ExitProcess(51);
         applyRate(selectionRate_,false,150,0);
     }
 }

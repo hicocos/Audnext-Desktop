@@ -23,6 +23,18 @@ MEDIA = "/api/v1/media/" + V + "/"
 COVER_INFO = {"media_version_id": V, "resource_id": COVER, "url": MEDIA + "covers/" + COVER}
 
 
+# A short heading with an entity, followed by paragraphs long enough to
+# exercise line wrapping and scroll preservation in both native readers.
+NOTES = (
+    "森林 & 海岸",
+    "第一次遇见那座灯塔，是在六月的一个清晨。雾从海上漫过来，松针上挂着水珠。一只海鸟停在路牌上，朝我偏了偏头。",
+    "许多年后，我又沿着这条小路回到岸边。旧邮局已经关门，信箱里却多了两封写给我的信。第一封夹着一片干枯的蕨叶，第二封只画了一张地图。",
+    "地图上的线穿过整片松林，尽头是一个用铅笔画的小圆圈。退潮以后，那块地方才会露出水面。",
+    "我把两封信放进口袋，朝灯塔走去。"
+)
+DESCRIPTION = "".join("<p>" + line.replace("&", "&amp;") + "</p>" for line in NOTES)
+
+
 def artwork(i):
     resource = f"00000000-0000-4000-8000-{111 + i:012d}"
     return {"media_version_id": V, "resource_id": resource, "url": MEDIA + "covers/" + resource}
@@ -155,7 +167,7 @@ def respond(h, path, query, body, item, device):
             state.details += 1
         return h.reply(200, {"item_id": item, "title": "森林来信", "authors": [{"name": "林舟"}],
                              "narrators": [{"name": "闻溪"}], "series": [], "cover": COVER_INFO,
-                             "description": "<p>森林 &amp; 海岸</p>", "availability": "available",
+                             "description": DESCRIPTION, "availability": "available",
                              "permissions": {"play": state.downloads or state.details != 2,
                                              "download": state.downloads and state.fault != "grant"}, "duration_ms": 16000,
                              "media_version_id": V, "timeline": LAYOUT})
@@ -288,7 +300,7 @@ def check(method, reader, item, negative):
         matches = method("chapter_matches", num, num, text, text)
         assert matches(107, b"Quiet Shore", b"2,104-110")
         assert matches(107, b"Quiet Shore", b"shore") and not matches(110, b"Shore", b"10")
-        assert method("album_text", text, ptr, num)(album, 2).decode() == "森林 & 海岸"
+        assert method("album_text", text, ptr, num)(album, 2).decode() == "\n".join(NOTES)
         source = method("album_cover", ptr, ptr)(album)
         assert size(source) > 0 and method("album_jacket", ptr, ptr)(album) == source
     finally:

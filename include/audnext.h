@@ -258,6 +258,12 @@ AudGlassLine aud_glass_line(AudGlassLines layout, int32_t index, double origin, 
 typedef struct AudGlassPull { int32_t index; double origin, emphasis; } AudGlassPull;
 AudGlassPull aud_glass_pull(AudGlassLines layout, int32_t count, int32_t anchor, double dy, int32_t animate);
 
+// Owned 384 x 36 premultiplied BGRA strip. The presentation follows
+// line speed (lines per second), and requires no separate animation clock.
+AudImage *aud_glass_reading_rim(void);
+typedef struct AudGlassRim { double x, width, opacity; } AudGlassRim;
+AudGlassRim aud_glass_rim_pose(double width, double velocity, double remaining);
+
 // 156 x 96 premultiplied BGRA pixels. Phase goes from off (0) to on (1).
 // Only replaces the visible switch, not native input or accessibility.
 AudImage *aud_glass_switch(float phase, float press, float hover, uint32_t dark);

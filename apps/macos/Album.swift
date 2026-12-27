@@ -1130,7 +1130,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func checkPlayer() {
-        guard verify, album.chapters.count == 2, album.summary == "森林 & 海岸",
+        guard verify, album.chapters.count == 2, album.summary.hasPrefix("森林 & 海岸\n"),
+              album.summary.hasSuffix("朝灯塔走去。"),
               album.artwork != nil, artwork.image != nil, play.isEnabled else { exit(EXIT_FAILURE) }
     }
 

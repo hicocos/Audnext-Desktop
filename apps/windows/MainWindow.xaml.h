@@ -643,6 +643,7 @@ private:
     void checkRoomPull(bool begin);
     bool roomScrubValid() const;
     void stepRoom();
+    void lightRoomRim(AudGlassRim pose,double height);
     void resetRoomMotion();
     std::shared_ptr<RoomMotion> roomMotion_;
     double roomMarkerGoal_{};
