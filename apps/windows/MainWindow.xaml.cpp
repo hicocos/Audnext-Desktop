@@ -159,6 +159,7 @@ MainWindow::MainWindow() {
         releaseMediaKeys();
         if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
         volumeTask_.Stop();
+        volumePreview_.Stop();
         rateTask_.Stop();
         progressTimer_.Stop();
         timer_.Stop();
@@ -357,6 +358,7 @@ void MainWindow::showLogin(hstring const& message) {
     showTimerOptions({30,4,0});
     closeLibrary();
     volumeTask_.Stop();
+    previewVolume(-1);
     rateTask_.Stop();
     RateOptions().Hide();
     showRates({},{});

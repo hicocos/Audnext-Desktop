@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <winrt/Microsoft.UI.Input.h>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -30,7 +31,7 @@ void MainWindow::showMixer(AudVolume v, AudRepeat r) {
     NowVolumeGlyph().Glyph(icon);
     auto info = v.disconnected ? std::wstring(L"输出设备已断开，播放已暂停") :
         L"音量 " + std::to_wstring(v.percent) + L"%" + (mute ? L"  ·  已静音" : L"");
-    auto hint = box_value(hstring(info + L"  ·  音频输出"));
+    auto hint = box_value(hstring(info + L"  ·  滚轮调节，右键静音"));
     ToolTipService::SetToolTip(VolumeButton(),hint);
     ToolTipService::SetToolTip(NowVolume(),hint);
     if (!volumeTask_.IsRunning()) VolumeValue().Text(info);
@@ -47,6 +48,31 @@ void MainWindow::setVolume(uint32_t percent, bool muted) {
     job.index = percent;
     job.save = muted;
     enqueue(std::move(job));
+}
+
+void MainWindow::previewVolume(int percent) {
+    volumePreview_.Stop();
+    for (auto const& glyph : {VolumeGlyph(),NowVolumeGlyph()})
+        glyph.Visibility(percent<0 ? Visibility::Visible : Visibility::Collapsed);
+    for (auto const& label : {VolumePreviewText(),NowVolumePreviewText()}) {
+        label.Visibility(percent<0 ? Visibility::Collapsed : Visibility::Visible);
+        label.Text(percent<0 ? hstring{} : hstring(std::to_wstring(percent)+L"%"));
+    }
+    if (percent>=0) volumePreview_.Start();
+    else volumeWheel_=0;
+}
+
+void MainWindow::toggleMute() {
+    bool pending=volumeTask_.IsRunning() || volumePreview_.IsRunning();
+    auto percent=pending ? static_cast<uint32_t>(VolumeLevel().Value()) : volume_.percent;
+    volumeTask_.Stop();
+    previewVolume(-1);
+    bool mute=(pending || !volume_.muted) && percent>0;
+    if (!percent) percent=50;
+    adjustingVolume_=true;
+    VolumeLevel().Value(percent);
+    adjustingVolume_=false;
+    setVolume(percent,mute);
 }
 
 void MainWindow::setRepeat(bool cancel) {
@@ -82,10 +108,44 @@ void MainWindow::setupMixer() {
     volumeTask_.Tick([weak=get_weak()](auto&&,auto&&) {
         if (auto self = weak.get()) self->setVolume(static_cast<uint32_t>(self->VolumeLevel().Value()),false);
     });
+    volumePreview_=Root().DispatcherQueue().CreateTimer();
+    volumePreview_.Interval(std::chrono::milliseconds(950));
+    volumePreview_.IsRepeating(false);
+    volumePreview_.Tick([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) self->previewVolume(-1);
+    });
+    for (auto const& button : {VolumeButton(),NowVolume()}) {
+        button.RightTapped([this](auto&&,auto&& args){
+            args.Handled(true);
+            toggleMute();
+        });
+        button.PointerWheelChanged([this](auto&&,auto&& args){
+            const auto props=args.GetCurrentPoint(Root()).Properties();
+            if (props.IsHorizontalMouseWheel()) return;
+            args.Handled(true);
+            volumeWheel_+=props.MouseWheelDelta();
+            const int steps=volumeWheel_/WHEEL_DELTA;
+            volumeWheel_%=WHEEL_DELTA;
+            if (steps==0) return;
+            // Start quietly when turning the volume up from mute.
+            const auto base=volumeTask_.IsRunning() || volumePreview_.IsRunning()
+                ? static_cast<int>(VolumeLevel().Value()) : volume_.muted ? 0 : static_cast<int>(volume_.percent);
+            const auto value=(std::clamp)(base+steps*5,0,100);
+            if (base==value && volume_.muted) return;
+            adjustingVolume_=true;
+            VolumeLevel().Value(value);
+            adjustingVolume_=false;
+            previewVolume(value);
+            if (value!=base) {
+                volumeTask_.Stop();
+                volumeTask_.Start();
+            }
+        });
+    }
     NowVolume().Click([this](auto&&,auto&&) { VolumeOptions().ShowAt(NowVolume()); });
     VolumeOptions().Opening([this](auto&&,auto&&) {
         adjustingVolume_ = true;
-        if (!volumeTask_.IsRunning()) VolumeLevel().Value(volume_.percent);
+        if (!volumeTask_.IsRunning() && !volumePreview_.IsRunning()) VolumeLevel().Value(volume_.percent);
         adjustingVolume_ = false;
     });
     VolumeLevel().ValueChanged([this](auto&&,auto&&) {
@@ -94,18 +154,7 @@ void MainWindow::setupMixer() {
         volumeTask_.Stop();
         volumeTask_.Start();
     });
-    VolumeMute().Click([this](auto&&,auto&&) {
-        auto percent = static_cast<uint32_t>(VolumeLevel().Value());
-        volumeTask_.Stop();
-        bool mute = !volume_.muted && percent > 0;
-        if (!percent) {
-            adjustingVolume_ = true;
-            percent = 50;
-            VolumeLevel().Value(percent);
-            adjustingVolume_ = false;
-        }
-        setVolume(percent, mute);
-    });
+    VolumeMute().Click([this](auto&&,auto&&) { toggleMute(); });
     ChangeOutput().Click([this](auto&&,auto&&) {
         VolumeOptions().Hide();
         if (compact_) setCompact(false);

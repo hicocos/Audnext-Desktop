@@ -57,7 +57,7 @@ final class PlaybackController {
     var likeError: (Error) -> Void = { _ in }
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
-    private var session = UUID()
+    private(set) var session = UUID()
     var playerThemeChanged: () -> Void = {}
     var timerOptions = AudTimerOptions(minutes: 30, chapters: 4, night: 0) {
         didSet { if oldValue.night != timerOptions.night { playerThemeChanged() } }
@@ -219,7 +219,12 @@ final class PlaybackController {
     }
 
     func setVolume(_ value: UInt32, muted: Bool) async throws {
-        volume = try await shelf.changeVolume(value, muted: muted)
+        let request = session
+        try Task.checkCancellation()
+        let next = try await shelf.changeVolume(value, muted: muted)
+        try Task.checkCancellation()
+        guard request == session else { throw CancellationError() }
+        volume = next
     }
     func repeatAudio(_ start: Int64, _ end: Int64, _ count: UInt32) async throws {
         segment = try await shelf.repeatAudio(start, end, count)

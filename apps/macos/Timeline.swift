@@ -75,11 +75,21 @@ final class Timeline: NSSlider {
     }
 }
 
+/// Use the same track geometry and keyboard behavior in audio tool popovers.
+final class MixerSlider: NSSlider {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        cell = TrackCell()
+    }
+    required init?(coder: NSCoder) { return nil }
+    override var intrinsicContentSize: NSSize { NSSize(width: 100, height: 23) }
+}
+
 private final class TrackCell: NSSliderCell {
     override func drawBar(inside rect: NSRect, flipped: Bool) {
-        guard let slider = controlView as? Timeline else { return }
+        guard let slider = controlView as? NSSlider else { return }
         let inset = CGFloat(knobThickness) / 2
-        let height: CGFloat = slider.emphasized ? 5 : 3
+        let height: CGFloat = (slider as? Timeline)?.emphasized != false ? 5 : 3
         let track = NSRect(x: inset, y: slider.bounds.midY-height/2,
                            width: max(1, slider.bounds.width-2*inset), height: height)
         let path = NSBezierPath(roundedRect: track, xRadius: height/2, yRadius: height/2)
@@ -88,7 +98,7 @@ private final class TrackCell: NSSliderCell {
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
         var fill = track
-        if let hover = slider.hover {
+        if let hover = (slider as? Timeline)?.hover {
             fill.size.width *= CGFloat((hover-minValue) / max(1,maxValue-minValue))
             Palette.accent.withAlphaComponent(0.24).setFill()
             fill.fill()
@@ -99,8 +109,8 @@ private final class TrackCell: NSSliderCell {
         NSGraphicsContext.restoreGraphicsState()
     }
     override func drawKnob(_ rect: NSRect) {
-        guard let slider = controlView as? Timeline else { return }
-        let radius: CGFloat = slider.emphasized ? 6.5 : 4.5
+        guard let slider = controlView as? NSSlider else { return }
+        let radius: CGFloat = (slider as? Timeline)?.emphasized != false ? 6.5 : 4.5
         let dot = NSRect(x: rect.midX-radius, y: slider.bounds.midY-radius, width: 2*radius, height: 2*radius)
         Palette.accent.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
         NSBezierPath(ovalIn: dot).fill()

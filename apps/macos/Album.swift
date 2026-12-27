@@ -344,6 +344,13 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         for button in [rewind,advance,previousChapter,nextChapter] { button.iconSize = 20 }
         instant.toolTip = "在播放处加书签 (⌘⌥B)"
         mini.toolTip = "切换至浮动播放器，收听不会中断"
+        skip.sample = { [weak self] in
+            guard let self, self.follows, self.controller.active, self.controller.album?.key == self.album.key else { return nil }
+            let at = self.controller.transportPosition
+            guard let chapter = self.album.chapters.last(where: { $0.offset <= at }),
+                  at < chapter.end else { return nil }
+            return (at-chapter.offset,chapter.end-chapter.offset)
+        }
         syncButton.useCompactIcon(true)
         speed.changed = { [weak self] in guard let self else { return }; renderTime(chapter: selected) }
         speed.isEnabled = false

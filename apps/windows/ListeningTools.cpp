@@ -104,6 +104,41 @@ void MainWindow::showRule(AudSkip rule) {
     OutroSeconds().Value(rule.outro);
 }
 
+void MainWindow::sampleSkip() {
+    sampleDuration_=sampleIntro_=sampleOutro_=0;
+    if (follows_ && activePlayer() && playing_.key==album_.key) {
+        auto at=(std::min)(audio_.position,transportEnd()-1);
+        auto next=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),at,
+            [](int64_t pos,Chapter const& chapter){ return pos<chapter.offset; });
+        if (next!=album_.chapters.begin() && at<(next-1)->end) {
+            auto const& chapter=*(next-1);
+            sampleDuration_=chapter.end-chapter.offset;
+            sampleIntro_=(at-chapter.offset)/1000;
+            sampleOutro_=(chapter.end-at+999)/1000;
+            SkipSample().Text(L"打开时的章节进度   "+clockLabel(sampleIntro_)+L" / "+clockLabel(sampleDuration_/1000));
+        }
+    }
+    SkipSample().Visibility(sampleDuration_>0 ? Visibility::Visible : Visibility::Collapsed);
+    const auto fill=[](auto const& button, int64_t value, std::wstring prefix) {
+        const bool show=value>=1 && value<=180;
+        button.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+        if (show) button.Content(box_value(hstring(prefix+std::to_wstring(value)+L" 秒")));
+        return show;
+    };
+    const bool a=fill(UseIntro(),sampleIntro_,L"用当前 ");
+    const bool b=fill(UseOutro(),sampleOutro_,L"用剩余 ");
+    SkipSamples().Visibility(a || b ? Visibility::Visible : Visibility::Collapsed);
+    guideSkip();
+}
+
+void MainWindow::guideSkip() {
+    auto a=IntroSeconds().Value(), b=OutroSeconds().Value();
+    if (!whole(a,0,180) || !whole(b,0,180)) SkipGuide().Text(L"请输入 0 至 180 的整数秒。");
+    else if (sampleDuration_>0 && (a+b)*1000>=sampleDuration_)
+        SkipGuide().Text(L"片头片尾合计不短于本章，本章将完整播放。");
+    else SkipGuide().Text(L"每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。");
+}
+
 void MainWindow::saveSkip() {
     if (busy_ || rule_.state < 0) return;
     double a = IntroSeconds().Value(), b = OutroSeconds().Value();
@@ -144,7 +179,11 @@ void MainWindow::setupListeningTools() {
     };
     LikeTrack().Click(like);
     NowLike().Click(like);
-    SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); });
+    SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); sampleSkip(); });
+    UseIntro().Click([this](auto&&,auto&&) { IntroSeconds().Value(static_cast<double>(sampleIntro_)); });
+    UseOutro().Click([this](auto&&,auto&&) { OutroSeconds().Value(static_cast<double>(sampleOutro_)); });
+    IntroSeconds().ValueChanged([this](auto&&,auto&&){ guideSkip(); });
+    OutroSeconds().ValueChanged([this](auto&&,auto&&){ guideSkip(); });
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
     ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });
     PlayerNight().Click([this](auto&&,auto&&) {

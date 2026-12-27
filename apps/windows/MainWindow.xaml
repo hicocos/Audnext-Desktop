@@ -529,15 +529,15 @@
                                         </Grid>
                                         <TextBlock x:Name="SleepHint" TextWrapping="Wrap" Opacity="0.8"/>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="After15" Content="15 分钟"/>
-                                            <Button x:Name="After30" Content="30 分钟"/>
-                                            <Button x:Name="After60" Content="60 分钟"/>
+                                            <Button x:Name="After15" Style="{StaticResource SoftAction}" Content="15 分钟"/>
+                                            <Button x:Name="After30" Style="{StaticResource SoftAction}" Content="30 分钟"/>
+                                            <Button x:Name="After60" Style="{StaticResource SoftAction}" Content="60 分钟"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <NumberBox x:Name="SleepMinutes" Minimum="1" Maximum="360" Value="30"
                                                        SpinButtonPlacementMode="Inline" Width="136" AutomationProperties.Name="自定义分钟数"/>
                                             <TextBlock Text="分钟" VerticalAlignment="Center"/>
-                                            <Button x:Name="ApplyMinutes" Content="开始定时" Style="{StaticResource AccentButtonStyle}"/>
+                                            <Button x:Name="ApplyMinutes" Content="开始定时" Style="{StaticResource CallToAction}"/>
                                         </StackPanel>
                                         <CheckBox x:Name="FinishChapter" Content="到时播完本章再停"/>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -556,18 +556,18 @@
                                                 <ComboBoxItem Content="听完 5 章"/>
                                                 <ComboBoxItem Content="听完 10 章"/>
                                             </ComboBox>
-                                            <Button x:Name="ApplyChapters" Content="按章定时"/>
+                                            <Button x:Name="ApplyChapters" Style="{StaticResource SoftAction}" Content="按章定时"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <NumberBox x:Name="CountInput" Minimum="1" Maximum="999" Value="4"
                                                        SpinButtonPlacementMode="Inline" Width="160" AutomationProperties.Name="自定义章节数"/>
-                                            <Button x:Name="ApplyCount" Content="自定义章数"/>
+                                            <Button x:Name="ApplyCount" Style="{StaticResource SoftAction}" Content="自定义章数"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button x:Name="ExtendSleep" Content="+5 分" ToolTipService.ToolTip="延长定时"/>
-                                            <Button x:Name="ExtendTen" Content="+10 分" Visibility="Collapsed" Padding="7,5"/>
-                                            <Button x:Name="ExtendFifteen" Content="+15 分" Visibility="Collapsed" Padding="7,5"/>
-                                            <Button x:Name="CancelSleep" Content="取消定时"/>
+                                            <Button x:Name="ExtendSleep" Padding="7,5" Style="{StaticResource SoftAction}" Content="+5 分" ToolTipService.ToolTip="延长定时"/>
+                                            <Button x:Name="ExtendTen" Style="{StaticResource SoftAction}" Content="+10 分" Visibility="Collapsed" Padding="7,5"/>
+                                            <Button x:Name="ExtendFifteen" Style="{StaticResource SoftAction}" Content="+15 分" Visibility="Collapsed" Padding="7,5"/>
+                                            <Button x:Name="CancelSleep" Style="{StaticResource PanelRemove}" Content="取消定时"/>
                                         </StackPanel>
                                         <TextBlock x:Name="SleepError" TextWrapping="Wrap" Visibility="Collapsed"/>
                                     </StackPanel>
@@ -584,7 +584,8 @@
                             <Flyout x:Name="SkipOptions">
                                 <StackPanel x:Name="SkipContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="294" Spacing="14">
                                     <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}"/>
-                                    <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Opacity="0.8"/>
+                                    <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Style="{StaticResource Note}"/>
+                                    <TextBlock x:Name="SkipSample" Foreground="{ThemeResource DeskAccent}" TextWrapping="Wrap" FontSize="13" Visibility="Collapsed"/>
                                     <Grid ColumnSpacing="14">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
@@ -594,10 +595,17 @@
                                         <NumberBox x:Name="OutroSeconds" Grid.Column="1" Header="每章片尾（秒）" Minimum="0"
                                                    Maximum="180" Value="0" SpinButtonPlacementMode="Inline"/>
                                     </Grid>
-                                    <TextBlock Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Opacity="0.72"/>
+                                    <Grid x:Name="SkipSamples" ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="UseIntro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                                        <Button x:Name="UseOutro" Grid.Column="1" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                                    </Grid>
+                                    <TextBlock x:Name="SkipGuide" Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Style="{StaticResource Note}"/>
                                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                                        <Button x:Name="ClearSkip" Content="全部清零"/>
-                                        <Button x:Name="ApplySkip" Content="保存" Style="{StaticResource AccentButtonStyle}"/>
+                                        <Button x:Name="ClearSkip" Content="全部清零" Style="{StaticResource Quiet}"/>
+                                        <Button x:Name="ApplySkip" Content="保存设置" Style="{StaticResource CallToAction}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Flyout>
@@ -928,11 +936,11 @@
                                 <StackPanel x:Name="RateContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="294" Spacing="12">
                                     <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <Grid>
-                                        <Button x:Name="RateDown" Content="−" FontSize="20" HorizontalAlignment="Left"
+                                        <Button x:Name="RateDown" Style="{StaticResource SoftAction}" Content="−" FontSize="20" HorizontalAlignment="Left"
                                                 AutomationProperties.Name="减速 0.05 倍"/>
-                                        <TextBlock x:Name="RateText" Text="1×" FontSize="28" FontWeight="SemiBold"
+                                        <TextBlock x:Name="RateText" Foreground="{ThemeResource DeskAccent}" Text="1×" FontSize="28" FontWeight="SemiBold"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        <Button x:Name="RateUp" Content="+" FontSize="20" HorizontalAlignment="Right"
+                                        <Button x:Name="RateUp" Style="{StaticResource SoftAction}" Content="+" FontSize="20" HorizontalAlignment="Right"
                                                 AutomationProperties.Name="加速 0.05 倍"/>
                                     </Grid>
                                     <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5" TickFrequency="25"
@@ -946,7 +954,10 @@
                         </Button.Flyout>
                     </Button>
                     <Button x:Name="VolumeButton" Style="{StaticResource IconAction}" AutomationProperties.Name="应用音量与输出设备" ToolTipService.ToolTip="应用音量与输出设备">
-                        <FontIcon x:Name="VolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
+                        <Grid>
+                            <FontIcon x:Name="VolumeGlyph" Glyph="&#xE767;" FontSize="16"/>
+                            <TextBlock x:Name="VolumePreviewText" Foreground="{ThemeResource DeskAccent}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </Grid>
                         <Button.Flyout>
                             <Flyout x:Name="VolumeOptions">
                                 <StackPanel x:Name="VolumeContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="272" Spacing="10">
@@ -955,8 +966,8 @@
                                     <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
                                             AutomationProperties.Name="应用音量"/>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="VolumeMute" Content="静音"/>
-                                        <Button x:Name="ChangeOutput" Content="音频输出…"/>
+                                        <Button x:Name="VolumeMute" Style="{StaticResource SoftAction}" Content="静音"/>
+                                        <Button x:Name="ChangeOutput" Style="{StaticResource SoftAction}" Content="音频输出…"/>
                                     </StackPanel>
                                     <TextBlock Text="只调节 Audnext，不改变系统音量。" TextWrapping="Wrap" Opacity="0.75"/>
                                 </StackPanel>
@@ -970,18 +981,18 @@
                                 <StackPanel x:Name="RepeatContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="304" Spacing="12">
                                     <TextBlock Text="片段复听" FontSize="18" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="RepeatChapter" Content="本章"/>
-                                        <Button x:Name="RepeatRecent" Content="刚才 30 秒"/>
+                                        <Button x:Name="RepeatChapter" Style="{StaticResource SoftAction}" Content="本章"/>
+                                        <Button x:Name="RepeatRecent" Style="{StaticResource SoftAction}" Content="刚才 30 秒"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <TextBlock Text="起点 A" Width="48" VerticalAlignment="Center"/>
                                         <TextBox x:Name="RepeatStart" AutomationProperties.Name="复听起点" Width="138" MaxLength="24" FontFamily="Consolas"/>
-                                        <Button x:Name="HereA" Content="用当前"/>
+                                        <Button x:Name="HereA" Style="{StaticResource SoftAction}" Content="用当前"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <TextBlock Text="终点 B" Width="48" VerticalAlignment="Center"/>
                                         <TextBox x:Name="RepeatEnd" AutomationProperties.Name="复听终点" Width="138" MaxLength="24" FontFamily="Consolas"/>
-                                        <Button x:Name="HereB" Content="用当前"/>
+                                        <Button x:Name="HereB" Style="{StaticResource SoftAction}" Content="用当前"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <TextBlock Text="播放次数" VerticalAlignment="Center"/>
@@ -992,8 +1003,8 @@
                                     </StackPanel>
                                     <TextBlock x:Name="RepeatNote" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                     <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Button x:Name="BeginRepeat" Content="开始复听" Style="{StaticResource AccentButtonStyle}"/>
-                                        <Button x:Name="CancelRepeat" Content="结束复听"/>
+                                        <Button x:Name="BeginRepeat" Content="开始复听" Style="{StaticResource CallToAction}"/>
+                                        <Button x:Name="CancelRepeat" Style="{StaticResource PanelRemove}" Content="结束复听"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Flyout>
@@ -1099,7 +1110,10 @@
                     </StackPanel>
                     <StackPanel x:Name="DockSound" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="NowVolume" ToolTipService.ToolTip="应用音量与输出设备" AutomationProperties.Name="应用音量与输出设备" Style="{StaticResource IconAction}">
-                            <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="17"/>
+                            <Grid>
+                                <FontIcon x:Name="NowVolumeGlyph" Glyph="&#xE767;" FontSize="17"/>
+                                <TextBlock x:Name="NowVolumePreviewText" Foreground="{ThemeResource DeskAccent}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            </Grid>
                         </Button>
                         <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Style="{StaticResource IconAction}">
                             <BitmapIcon UriSource="ms-appx:///Controls/timer.png" Width="18" Height="18"/>

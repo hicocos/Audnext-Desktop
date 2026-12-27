@@ -18,9 +18,27 @@ func sleepLabel(_ value: AudSleep, track: Bool = false) -> String {
 private func label(_ text: String, heading: Bool = false) -> NSTextField {
     let field = NSTextField(wrappingLabelWithString: text)
     field.font = .systemFont(ofSize: heading ? 17 : 13, weight: heading ? .semibold : .regular)
-    field.textColor = heading ? .labelColor : .secondaryLabelColor
+    field.textColor = heading ? Palette.ink : Palette.secondary
     field.preferredMaxLayoutWidth = 290
     return field
+}
+
+@MainActor
+private func option(_ title: String, _ target: AnyObject?, _ action: Selector?,
+                    kind: DeskButton.Kind = .soft, icon: String? = nil) -> DeskButton {
+    let button = DeskButton(title: title,target: target,action: action,kind: kind,glyph: icon,height: 31)
+    button.inset = 11
+    button.iconSize = 15
+    button.gap = 6
+    return button
+}
+
+@MainActor
+private func separator() -> NSView {
+    let rule = PaintedView(Palette.rule)
+    rule.widthAnchor.constraint(equalToConstant: 290).isActive = true
+    rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
+    return rule
 }
 
 @MainActor
@@ -29,7 +47,7 @@ private func present(_ popup: NSPopover, from button: NSButton, views: [NSView])
     let stack = NSStackView(views: views)
     stack.orientation = .vertical
     stack.alignment = .leading
-    stack.spacing = 13
+    stack.spacing = 11
     stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
     stack.frame.size = NSSize(width: 328, height: stack.fittingSize.height)
     content.view = stack
@@ -50,11 +68,12 @@ final class SleepButton: DeskButton {
     private let amount = NSTextField(string: "4")
     private let note = label("")
     private let plan = NSPopUpButton(frame: .zero, pullsDown: false)
-    private lazy var extra = NSButton(title: "延长 5 分钟", target: self, action: #selector(extendTimer))
+    private var errorNote: String?
+    private lazy var extra = option("延长 5 分钟",self,#selector(extendTimer))
     private lazy var night = NSButton(checkboxWithTitle: "夜间播放器", target: self, action: #selector(switchNight))
-    private lazy var ten = NSButton(title: "+10 分", target: self, action: #selector(extendTen))
-    private lazy var fifteen = NSButton(title: "+15 分", target: self, action: #selector(extendFifteen))
-    private lazy var cancel = NSButton(title: "取消定时", target: self, action: #selector(cancelTimer))
+    private lazy var ten = option("+10 分",self,#selector(extendTen))
+    private lazy var fifteen = option("+15 分",self,#selector(extendFifteen))
+    private lazy var cancel = option("取消定时",self,#selector(cancelTimer),kind: .danger)
 
     init(_ controller: PlaybackController, iconOnly: Bool) {
         player = controller
@@ -78,6 +97,12 @@ final class SleepButton: DeskButton {
         }
         plan.setAccessibilityLabel("按章定时")
         minutes.setAccessibilityLabel("自定义分钟数")
+        for field in [amount,minutes] {
+            field.controlSize = .large
+            field.alignment = .center
+            field.bezelStyle = .roundedBezel
+        }
+        for b in [extra,ten,fifteen,cancel] { b.inset = 8 }
         minutes.widthAnchor.constraint(equalToConstant: 62).isActive = true
         refresh()
     }
@@ -101,6 +126,7 @@ final class SleepButton: DeskButton {
     private func updateNote() {
         let s = player.sleep
         let text = sleepLabel(s, track: player.queue.track != 0)
+        note.textColor = Palette.secondary
         switch s.mode {
         case 1: note.stringValue = "剩余 \(text)" + (s.finish_chapter == 1 ? " · 到时播完本章" : "")
         case 2 where s.end_ms < 0: note.stringValue = "\(text) · 按队列顺序播放后暂停"
@@ -114,12 +140,14 @@ final class SleepButton: DeskButton {
         fifteen.isHidden = s.mode != 1
         extra.isEnabled = s.mode == 1 || (s.mode == 2 && (player.queue.track != 0 ? player.queue.can_extend == 1 : s.end_ms < player.status.duration))
         cancel.isEnabled = s.mode == 1 || s.mode == 2
+        if let errorNote { note.stringValue = errorNote; note.textColor = Palette.danger }
     }
 
     @objc func open() {
         guard player.active else { return }
         if popup.isShown { dismiss(); return }
         let s = player.sleep
+        errorNote = nil
         let options = player.timerOptions
         minutes.stringValue = String(options.minutes)
         amount.stringValue = String(options.chapters)
@@ -133,21 +161,22 @@ final class SleepButton: DeskButton {
         fade.selectItem(withTag: Int(s.fade_seconds))
         updateNote()
         let presets = [15, 30, 60].map { n -> NSButton in
-            let b = NSButton(title: "\(n) 分钟", target: self, action: #selector(preset(_:)))
+            let b = option("\(n) 分钟",self,#selector(preset(_:)))
             b.tag = n
+            b.widthAnchor.constraint(equalToConstant: 90).isActive = true
             return b
         }
-        let start = NSButton(title: "开始定时", target: self, action: #selector(custom))
-        let chapters = NSButton(title: "按\(unit)定时", target: self, action: #selector(byChapter))
-        let customCount = NSButton(title: "自定义\(unit)数", target: self, action: #selector(countChapters))
+        let start = option("开始定时",self,#selector(custom),kind: .primary,icon: "timer")
+        let chapters = option("按\(unit)定时",self,#selector(byChapter))
+        let customCount = option("自定义\(unit)数",self,#selector(countChapters))
         let heading = NSStackView(views: [label("定时关闭", heading: true), night])
-        heading.spacing = 36
+        heading.spacing = 74
         let extensions = NSStackView(views: [extra, ten, fifteen, cancel])
         extensions.spacing = 4
         present(popup, from: self, views: [heading, note, NSStackView(views: presets),
             NSStackView(views: [minutes, label("分钟"), start]), finish,
             NSStackView(views: [label("结束时渐弱"),fade]),
-            NSStackView(views: [plan, chapters]), NSStackView(views: [amount,label(unit),customCount]),
+            separator(), NSStackView(views: [plan, chapters]), NSStackView(views: [amount,label(unit),customCount]),
             extensions])
     }
 
@@ -172,21 +201,22 @@ final class SleepButton: DeskButton {
     @objc private func extendTen() { submit(3,600) }
     @objc private func extendFifteen() { submit(3,900) }
     @objc private func changeOptions() {
+        errorNote = nil
         let complete = finish.state == .on
         let seconds = UInt32(fade.selectedItem?.tag ?? 0)
         Task {
             do {
                 try await player.schedule(5, finish: complete, fade: seconds)
                 refresh()
-            } catch { note.stringValue = (error as? ShelfError)?.message ?? "无法更新定时选项" }
+            } catch { errorNote = (error as? ShelfError)?.message ?? "无法更新定时选项"; updateNote() }
         }
     }
     @objc private func preset(_ sender: NSButton) { submit(1, UInt32(sender.tag) * 60) }
     @objc private func custom() {
         guard let value = UInt32(minutes.stringValue), (1...360).contains(value) else {
             minutes.selectText(nil)
-            minutes.toolTip = "请输入 1–360 分钟的整数"
-            NSSound.beep()
+            errorNote = "请输入 1–360 分钟的整数"
+            updateNote()
             return
         }
         submit(1, value * 60)
@@ -194,8 +224,8 @@ final class SleepButton: DeskButton {
     @objc private func countChapters() {
         guard let count = UInt32(amount.stringValue), (1...999).contains(count) else {
             amount.selectText(nil)
-            amount.toolTip = "请输入 1–999 的整数"
-            NSSound.beep()
+            errorNote = "请输入 1–999 的整数章节数"
+            updateNote()
             return
         }
         submit(2,count)
@@ -205,6 +235,7 @@ final class SleepButton: DeskButton {
     @objc private func cancelTimer() { submit(0, 0) }
 
     private func submit(_ mode: Int32, _ value: UInt32) {
+        errorNote = nil
         let complete = finish.state == .on
         let seconds = UInt32(fade.selectedItem?.tag ?? 0)
         Task {
@@ -212,7 +243,11 @@ final class SleepButton: DeskButton {
                 try await player.schedule(mode, value: value, finish: complete, fade: seconds)
                 refresh()
                 dismiss()
-            } catch { dismiss(); NSSound.beep() }
+            } catch {
+                if (error as? ShelfError)?.signedOut == true { dismiss(); player.likeError(error); return }
+                errorNote = (error as? ShelfError)?.message ?? "定时设置失败，请重试"
+                updateNote()
+            }
         }
     }
 
@@ -235,7 +270,12 @@ final class SleepButton: DeskButton {
 }
 
 @MainActor
-final class SkipButton: DeskButton {
+final class SkipButton: DeskButton, NSTextFieldDelegate {
+    var sample: () -> (elapsed: Int64, duration: Int64)? = { nil }
+    private var duration: Int64?
+    private let guidance = label("")
+    private lazy var setIntro = option("", self, #selector(useIntro))
+    private lazy var setOutro = option("", self, #selector(useOutro))
     private let shelf: Shelf
     private let offline: Bool
     private let token: UUID
@@ -245,7 +285,7 @@ final class SkipButton: DeskButton {
     private let intro = NSTextField()
     private let outro = NSTextField()
     private let note = label("")
-    private lazy var save = NSButton(title: "保存", target: self, action: #selector(commit))
+    private lazy var save = option("保存设置",self,#selector(commit),kind: .primary)
 
     init(_ shelf: Shelf, album: Album, offline: Bool) {
         self.shelf = shelf
@@ -258,12 +298,18 @@ final class SkipButton: DeskButton {
         action = #selector(open)
         isHidden = rule.state < 0
         for (field, name) in [(intro, "片头秒数"), (outro, "片尾秒数")] {
-            field.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            field.widthAnchor.constraint(equalToConstant: 65).isActive = true
+            field.delegate = self
+            field.bezelStyle = .roundedBezel
+            field.alignment = .center
+            field.controlSize = .large
             field.setAccessibilityLabel(name)
         }
         note.widthAnchor.constraint(equalToConstant: 290).isActive = true
         note.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
         update()
+        guidance.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 35).isActive = true
         monitorPending()
     }
     required init?(coder: NSCoder) { return nil }
@@ -303,7 +349,8 @@ final class SkipButton: DeskButton {
         case 3: note.stringValue = "站点暂不支持同步，此设置仅在本机生效。"; title += " · 本机"
         default: note.stringValue = offline ? "离线修改会在登录原账号后同步。" : "仅作用于此专辑，随账号同步。"
         }
-        toolTip = note.stringValue
+        toolTip = title + "  ·  " + note.stringValue
+        superview?.needsLayout = true
     }
 
     func dismiss() { popup.close() }
@@ -311,16 +358,48 @@ final class SkipButton: DeskButton {
     @objc func open() {
         if popup.isShown { dismiss(); return }
         update()
-        let clear = NSButton(title: "全部清零", target: self, action: #selector(resetRule))
-        save.bezelColor = .controlAccentColor
-        present(popup, from: self, views: [label("跳过片头片尾", heading: true), note,
-            NSStackView(views: [label("每章片头"), intro, label("秒")]),
-            NSStackView(views: [label("每章片尾"), outro, label("秒")]),
-            label("每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。"),
-            NSStackView(views: [clear, save])])
+        let clear = option("全部清零",self,#selector(resetRule),kind: .plain)
+        let point = sample()
+        duration = point?.duration
+        let a = (point?.elapsed ?? 0)/1000
+        let b = ((duration ?? 0)-(point?.elapsed ?? 0)+999)/1000
+        for (button,value,format) in [(setIntro,a,"用当前"),(setOutro,b,"用剩余")] {
+            button.tag = Int(value)
+            button.title = "\(format) \(value) 秒"
+            button.isHidden = !(1...180).contains(value)
+            button.inset = 9
+        }
+        showGuidance()
+        var views: [NSView] = [label("跳过片头片尾", heading: true),note]
+        if let point {
+            let elapsed = label("打开时的章节进度   \(timestamp(point.elapsed)) / \(timestamp(point.duration))")
+            elapsed.textColor = Palette.accent
+            views.append(elapsed)
+        }
+        views.append(contentsOf: [NSStackView(views: [label("每章片头"),intro,label("秒"),setIntro]),
+                                  NSStackView(views: [label("每章片尾"),outro,label("秒"),setOutro]),
+                                  guidance, separator(),NSStackView(views: [save,clear])])
+        present(popup, from: self, views: views)
     }
-
-    @objc private func resetRule() { intro.stringValue = "0"; outro.stringValue = "0" }
+    private func showGuidance() {
+        let a = Int64(intro.stringValue), b = Int64(outro.stringValue)
+        if let a, let b, (0...180).contains(a), (0...180).contains(b) {
+            if let duration, (a+b)*1000 >= duration {
+                guidance.textColor = .systemOrange
+                guidance.stringValue = "片头片尾合计不短于本章，本章将完整播放。"
+            } else {
+                guidance.textColor = Palette.secondary
+                guidance.stringValue = "每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。"
+            }
+        } else {
+            guidance.textColor = Palette.danger
+            guidance.stringValue = "请输入 0 至 180 的整数秒。"
+        }
+    }
+    func controlTextDidChange(_ notification: Notification) { showGuidance() }
+    @objc private func useIntro() { intro.stringValue = String(setIntro.tag); showGuidance() }
+    @objc private func useOutro() { outro.stringValue = String(setOutro.tag); showGuidance() }
+    @objc private func resetRule() { intro.stringValue = "0"; outro.stringValue = "0"; showGuidance() }
     @objc private func commit() {
         guard let a = UInt32(intro.stringValue), let b = UInt32(outro.stringValue), a <= 180, b <= 180 else {
             note.textColor = .systemOrange
@@ -369,10 +448,15 @@ func preciseTime(_ at: Int64) -> String {
 final class VolumeButton: DeskButton {
     private let player: PlaybackController
     private let popup = NSPopover()
-    private let slider = NSSlider()
+    private let slider = MixerSlider()
     private let current = label("")
-    private lazy var mute = NSButton(title: "静音", target: self, action: #selector(toggleMute))
-    private lazy var device = NSButton(title: "音频输出…", target: self, action: #selector(output))
+    private var adjustment: Task<Void,Never>?
+    private var previewEnd: Task<Void,Never>?
+    private var previewValue: UInt32?
+    private var previewSession: UUID?
+    private var wheelDelta: CGFloat = 0
+    private lazy var mute = option("静音",self,#selector(toggleMute),icon: "volume")
+    private lazy var device = option("音频输出…",self,#selector(output),icon: "headphones")
 
     init(_ player: PlaybackController) {
         self.player = player
@@ -392,23 +476,25 @@ final class VolumeButton: DeskButton {
     }
     required init?(coder: NSCoder) { return nil }
     func refresh() {
+        if previewSession != nil && previewSession != player.session { clearPreview() }
         let value = player.volume
         let muted = value.muted == 1 || value.percent == 0
         let symbol = value.disconnected == 1 ? "exclamationmark.triangle" : muted ? "speaker.slash.fill" :
             (value.percent > 60 ? "speaker.wave.3.fill" : "speaker.wave.1.fill")
-        glyph = muted || value.disconnected == 1 ? nil : "volume"
-        image = glyph == nil ? NSImage(systemSymbolName: symbol, accessibilityDescription: "音量和输出设备") : nil
+        glyph = muted || value.disconnected == 1 || previewValue != nil ? nil : "volume"
+        image = glyph == nil && previewValue == nil ? NSImage(systemSymbolName: symbol, accessibilityDescription: "音量和输出设备") : nil
         iconInk = value.disconnected == 1 ? .systemOrange : nil
-        toolTip = value.disconnected == 1 ? "音频设备已断开" : "应用音量 · \(value.percent)%"
+        toolTip = value.disconnected == 1 ? "音频设备已断开" : "应用音量 · \(value.percent)%\(muted ? " · 已静音" : "") · 滚轮调节，右键静音"
         setAccessibilityLabel(toolTip ?? "音量和输出设备")
         current.stringValue = value.disconnected == 1 ? "输出设备已断开，已暂停" :
             "音量 \(value.percent)%" + (muted ? "  ·  已静音" : "")
-        mute.title = muted ? "取消静音" : "静音"
+        if let previewValue { current.stringValue = "音量 \(previewValue)%" }
+        mute.title = (muted && previewValue == nil) || previewValue == 0 ? "取消静音" : "静音"
     }
     @objc func open() {
         if popup.isShown { dismiss(); return }
         refresh()
-        slider.integerValue = Int(player.volume.percent)
+        slider.integerValue = Int(previewValue ?? player.volume.percent)
         present(popup, from: self, views: [label("音量与设备", heading: true), current,
             slider, NSStackView(views: [mute, device]), label("只调节 Audnext，不改变系统音量。")])
     }
@@ -422,18 +508,76 @@ final class VolumeButton: DeskButton {
         dismiss()
     }
     @objc private func output() { dismiss(); player.tools("output") }
-    @objc private func change() { apply(UInt32(slider.integerValue), false) }
+    override var intrinsicContentSize: NSSize { NSSize(width: controlHeight, height: controlHeight) }
+    override func rightMouseDown(with event: NSEvent) {
+        if isEnabled { toggleMute() }
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard isEnabled, event.momentumPhase.isEmpty else { return }
+        if previewSession != player.session || event.phase == .began {
+            wheelDelta = 0
+            previewSession = player.session
+        }
+        wheelDelta += event.scrollingDeltaY / (event.hasPreciseScrollingDeltas ? 16 : 1)
+        let steps = Int(wheelDelta)
+        guard steps != 0 else { return }
+        wheelDelta -= CGFloat(steps)
+        let v = player.volume
+        let base = Int(previewValue ?? (v.muted == 1 ? 0 : v.percent))
+        let value = UInt32(max(0, min(100, base + steps * 5)))
+        if Int(value) == base && v.muted == 1 { return }
+        slider.integerValue = Int(value)
+        previewValue = value
+        title = "\(value)%"
+        font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        imagePosition = .noImage
+        refresh()
+        previewEnd?.cancel()
+        previewEnd = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 950_000_000)
+            guard !Task.isCancelled, let self else { return }
+            clearPreview()
+            refresh()
+        }
+        if Int(value) != base { apply(value, false, delayed: true) }
+    }
+    private func clearPreview() {
+        previewEnd?.cancel()
+        previewSession = nil
+        previewValue = nil
+        wheelDelta = 0
+        imagePosition = .imageOnly
+        title = ""
+    }
+    @objc private func change() {
+        clearPreview()
+        apply(UInt32(slider.integerValue), false)
+    }
     @objc private func toggleMute() {
         let v = player.volume
-        apply(v.percent == 0 ? 50 : v.percent, v.muted == 0 && v.percent > 0)
+        let percent = previewValue ?? v.percent
+        let muted = (previewValue != nil || v.muted == 0) && percent > 0
+        clearPreview()
+        apply(percent == 0 ? 50 : percent, muted)
     }
-    private func apply(_ percent: UInt32, _ muted: Bool) {
-        Task {
+    private func apply(_ percent: UInt32, _ muted: Bool, delayed: Bool = false) {
+        adjustment?.cancel()
+        let request = player.session
+        adjustment = Task { [weak self] in
+            if delayed { try? await Task.sleep(nanoseconds: 120_000_000) }
+            guard !Task.isCancelled, let self, player.session == request else { return }
             do {
                 try await player.setVolume(percent, muted: muted)
                 slider.integerValue = Int(player.volume.percent)
                 refresh()
-            } catch { current.stringValue = (error as? ShelfError)?.message ?? "无法调节音量" }
+            } catch is CancellationError { return }
+            catch {
+                guard !Task.isCancelled, request == player.session else { return }
+                clearPreview()
+                refresh()
+                current.stringValue = (error as? ShelfError)?.message ?? "无法调节音量"
+                if (error as? ShelfError)?.signedOut == true { player.likeError(error) }
+            }
         }
     }
 }
@@ -446,7 +590,7 @@ final class RepeatButton: DeskButton {
     private let b = NSTextField()
     private let times = NSPopUpButton(frame: .zero, pullsDown: false)
     private let note = label("")
-    private lazy var end = NSButton(title: "结束复听", target: self, action: #selector(cancelRepeat))
+    private lazy var end = option("结束复听",self,#selector(cancelRepeat),kind: .danger)
     private let presets: [UInt32] = [2,3,5,10,0]
 
     init(_ controller: PlaybackController) {
@@ -458,6 +602,8 @@ final class RepeatButton: DeskButton {
         times.addItems(withTitles: ["2 遍","3 遍","5 遍","10 遍","循环"])
         for (field, name) in [(a, "起点 A"),(b, "终点 B")] {
             field.widthAnchor.constraint(equalToConstant: 124).isActive = true
+            field.controlSize = .large
+            field.bezelStyle = .roundedBezel
             field.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
             field.setAccessibilityLabel(name)
         }
@@ -484,15 +630,14 @@ final class RepeatButton: DeskButton {
         note.textColor = .secondaryLabelColor
         note.stringValue = player.sleep.mode == 2 ? "开始复听将取消按章定时。" :
             "输入秒数或时:分:秒，至少 2 秒。最后一遍从终点继续播放。"
-        let start = NSButton(title: "开始复听", target: self, action: #selector(begin))
-        start.bezelColor = .controlAccentColor
+        let start = option("开始复听",self,#selector(begin),kind: .primary,icon: "repeat")
         present(popup, from: self, views: [
             label("片段复听", heading: true),
-            NSStackView(views: [NSButton(title: "本章", target: self, action: #selector(wholeChapter)),
-                                NSButton(title: "刚才 30 秒", target: self, action: #selector(lastThirty))]),
-            NSStackView(views: [label("起点 A"), a, NSButton(title: "用当前", target: self, action: #selector(hereA))]),
-            NSStackView(views: [label("终点 B"), b, NSButton(title: "用当前", target: self, action: #selector(hereB))]),
-            NSStackView(views: [label("播放次数"), times]), note, NSStackView(views: [start, end])])
+            NSStackView(views: [option("本章",self,#selector(wholeChapter)),
+                                option("刚才 30 秒",self,#selector(lastThirty))]),
+            NSStackView(views: [label("起点 A"), a, option("用当前",self,#selector(hereA))]),
+            NSStackView(views: [label("终点 B"), b, option("用当前",self,#selector(hereB))]),
+            NSStackView(views: [label("播放次数"), times]), note, separator(), NSStackView(views: [start, end])])
     }
     func preview() async {
         popup.animates = false
@@ -537,12 +682,12 @@ final class RateButton: DeskButton {
     private let player: PlaybackController
     private let transport: Bool
     private let popup = NSPopover()
-    private let slider = NSSlider()
+    private let slider = MixerSlider()
     private let current = label("")
     private let note = label("")
-    private var shortcuts: [NSButton] = []
-    private let slower = NSButton(title: "−", target: nil, action: nil)
-    private let faster = NSButton(title: "+", target: nil, action: nil)
+    private var shortcuts: [DeskButton] = []
+    private let slower = option("−",nil,nil)
+    private let faster = option("+",nil,nil)
     private let separate = NSButton(checkboxWithTitle: "本书单独记忆倍速", target: nil, action: nil)
     private var editing = AudRate()
     private var pending: Task<Void,Never>?
@@ -568,12 +713,12 @@ final class RateButton: DeskButton {
         slider.setAccessibilityLabel("倍速百分比")
         slider.widthAnchor.constraint(equalToConstant: 290).isActive = true
         current.alignment = .center
-        current.textColor = .labelColor
+        current.textColor = Palette.accent
         current.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
         current.widthAnchor.constraint(equalToConstant: 165).isActive = true
         note.widthAnchor.constraint(equalToConstant: 290).isActive = true
         for (button,n) in [(slower,-5), (faster,5)] {
-            button.controlSize = .large
+            button.font = .systemFont(ofSize: 19, weight: .medium)
             button.widthAnchor.constraint(equalToConstant: 54).isActive = true
             button.target = self
             button.action = #selector(step(_:))
@@ -583,7 +728,7 @@ final class RateButton: DeskButton {
         separate.target = self
         separate.action = #selector(scope)
         for n: UInt32 in [75,100,125,150,200,300] {
-            let b = NSButton(title: Self.name(n), target: self, action: #selector(selectPreset(_:)))
+            let b = option(Self.name(n),self,#selector(selectPreset(_:)))
             b.tag = Int(n)
             b.widthAnchor.constraint(equalToConstant: 91).isActive = true
             shortcuts.append(b)
@@ -596,7 +741,7 @@ final class RateButton: DeskButton {
         slider.integerValue = Int(value)
         slower.isEnabled = value > 50
         faster.isEnabled = value < 300
-        for b in shortcuts { b.bezelColor = b.tag == Int(value) ? .controlAccentColor : nil }
+        for b in shortcuts { b.selected = b.tag == Int(value) }
     }
 
     func refresh() {
@@ -629,7 +774,7 @@ final class RateButton: DeskButton {
         let row = NSStackView(views:[slower,current,faster])
         let first = NSStackView(views: Array(shortcuts.prefix(3)))
         let last = NSStackView(views: Array(shortcuts.suffix(3)))
-        present(popup, from: self, views: [label("播放倍速",heading:true), row, slider, first,last,separate,note])
+        present(popup, from: self, views: [label("播放倍速",heading:true), row, slider, first,last,separator(),separate,note])
     }
     func dismiss() { popup.close() }
     func preview() async {

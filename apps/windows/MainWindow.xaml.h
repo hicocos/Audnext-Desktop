@@ -238,6 +238,8 @@ private:
     void setupMixer();
     void showMixer(AudVolume v, AudRepeat r);
     void setVolume(uint32_t percent, bool muted);
+    void previewVolume(int percent);
+    void toggleMute();
     void setRepeat(bool cancel);
     void selectInterval(int64_t start, int64_t end);
     hstring repeatLabel() const;
@@ -247,9 +249,14 @@ private:
     uint32_t jumpSeconds_{15};
     bool settingTimer_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer volumeTask_{nullptr};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer volumePreview_{nullptr};
+    int volumeWheel_{};
     bool adjustingVolume_{};
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
+    int64_t sampleDuration_{}, sampleIntro_{}, sampleOutro_{};
+    void sampleSkip();
+    void guideSkip();
     void showRule(AudSkip rule);
     void showSleep(AudSleep sleep);
     hstring sleepLabel() const;
