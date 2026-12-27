@@ -3,7 +3,7 @@ use super::{
     *,
 };
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-// A zero patch is implicit in the public release name (e.g. v0.1).
+// A zero patch is implicit in the public release name (e.g. v0.2).
 fn display_version() -> &'static str {
     VERSION.strip_suffix(".0").unwrap_or(VERSION)
 }
@@ -202,6 +202,15 @@ impl Reader {
         self.prefer("update.available", &latest)?;
         Ok(latest)
     }
+    // The saved result can outlive the previous installation by six hours.
+    fn available_update(&self) -> Result<String> {
+        let saved = self.preference("update.available")?;
+        if audnext_site::releases::is_newer(&saved, VERSION) == Some(true) {
+            Ok(saved)
+        } else {
+            Ok(String::new())
+        }
+    }
     pub(super) fn update_reminder(&self) -> String {
         if self.preference("update.auto").unwrap_or_default() != "1" || self.offline {
             return String::new();
@@ -214,7 +223,7 @@ impl Reader {
         if now() - last >= 6 * 3600 {
             let _ = self.check_version();
         }
-        let version = self.preference("update.available").unwrap_or_default();
+        let version = self.available_update().unwrap_or_default();
         let later = self.preference("update.later").unwrap_or_default();
         if later
             .split_once('/')
@@ -271,7 +280,7 @@ impl Reader {
                 .arg(i64::from(!auto)),
             );
             p.actions.push(Cmd::new("正式发布页", "about.open"));
-            let next = self.preference("update.available")?;
+            let next = self.available_update()?;
             if op != "about.later" && !next.is_empty() {
                 p.actions
                     .push(Cmd::new("稍后提醒", "about.later").key(next));

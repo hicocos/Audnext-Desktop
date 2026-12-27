@@ -21,6 +21,12 @@ fn version(v: &str) -> Option<[u32; 3]> {
     let patch = number(parts.next().unwrap_or("0"))?;
     parts.next().is_none().then_some([major, minor, patch])
 }
+
+/// Compare GitHub tags and installed package versions using the same rules.
+pub fn is_newer(tag: &str, current: &str) -> Option<bool> {
+    Some(version(tag)? > version(current)?)
+}
+
 pub async fn newer(current: &str) -> Result<Option<String>> {
     let client = Client::builder()
         .https_only(true)
@@ -41,10 +47,7 @@ pub async fn newer(current: &str) -> Result<Option<String>> {
         return Err(CHECK);
     }
     let release: Release = read(r).await.map_err(|_| CHECK)?;
-    if !release.draft
-        && !release.prerelease
-        && version(&release.tag_name).ok_or(CHECK)? > version(current).ok_or(CHECK)?
-    {
+    if !release.draft && !release.prerelease && is_newer(&release.tag_name, current).ok_or(CHECK)? {
         return Ok(Some(release.tag_name));
     }
     Ok(None)
@@ -52,7 +55,16 @@ pub async fn newer(current: &str) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::version;
+    use super::{is_newer, version};
+
+    #[test]
+    fn a_cached_minor_release_is_not_an_update_after_installation() {
+        assert_eq!(is_newer("v0.2", "0.1.0"), Some(true));
+        assert_eq!(is_newer("v0.2", "0.2.0"), Some(false));
+        assert_eq!(is_newer("v0.1", "0.2"), Some(false));
+        assert_eq!(is_newer("v0.2.1", "0.2.0"), Some(true));
+        assert_eq!(is_newer("v0.2-rc1", "0.2.0"), None);
+    }
 
     #[test]
     fn public_minor_tags_and_cargo_versions_compare_numerically() {

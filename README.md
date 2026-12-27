@@ -2,11 +2,11 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.1](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.1)**　·　[Windows x64](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.1/Audnext-Desktop-0.1-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.1/Audnext-Desktop-0.1-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.1/SHA256SUMS.txt)
+**[下载 0.2](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.2)**　·　[Windows x64](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.2/Audnext-Desktop-0.2-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.2/Audnext-Desktop-0.2-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.2/SHA256SUMS.txt)
 
 Windows 便携包未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**开发版**　在 [main 的原生构建](https://github.com/hicocos/Audnext-Desktop/actions/workflows/desktop.yml?query=branch%3Amain) 可以试用新版[专辑详情](#专辑详情与时间定位)和[专注收听](#专注收听)。下方操作说明和截图以当前主分支为准。已发布的 0.1 包保留原有界面。
+**0.2 新功能**　在[专辑详情](#专辑详情与时间定位)切换目录和简介，点章节时长精确定位。在[专注收听](#专注收听)里拖动字幕查看前后文，或用当前句下方的小滑块调整收听位置。
 
 [液态玻璃](#液态玻璃) · [使用自己的站点](#登录自己的站点) · [播放设置](#播放设置与复听) · [键盘快捷键](#键盘快捷键) · [更新日志](CHANGELOG.md) · [架构和进度](docs/phase-one.md) · [本地开发](#本地开发)
 
@@ -30,14 +30,14 @@ Windows 便携包未签名。Mac 版使用临时签名，未经 Apple 公证。�
 系统可能提示无法验证开发者。请核对下载来源和校验值，按照系统提示决定是否打开。请勿关闭系统安全功能。验证 ZIP 时，在下载目录运行以下命令。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.1-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.2-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.1-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.2-macOS-arm64.zip
 ```
 
-从开发构建切回已发布的 0.1 时，请手动下载。开发包可能显示 0.1.0，更新检查会将它与 0.1 视为同一版本。请先退出应用，再更换程序。设备记录、书签和下载保存在系统用户目录，更新时请保留。
+从 0.1 升级时，可以在「我的收听 → 关于与更新」中点「检查更新」，或直接下载上方的 0.2 程序包。完全退出应用后再替换程序，保留系统用户目录中的设备记录、书签和下载。
 
 没有站点账号也可在登录页打开「浏览示例书架」，输入「森林」「林舟」或「099987」体验书名、作者和编号检索。示例不会连接站点，也不含音频。
 
