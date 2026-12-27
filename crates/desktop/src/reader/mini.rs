@@ -47,6 +47,15 @@ impl Reader {
         Ok(())
     }
 
+    pub(super) fn mini_layout(&self) -> &'static str {
+        match (self.mini & LINE != 0, self.mini & PIN != 0) {
+            (false, false) => "展开",
+            (true, false) => "单行",
+            (false, true) => "展开 · 窗口置顶",
+            (true, true) => "单行 · 窗口置顶",
+        }
+    }
+
     pub(super) fn mini_summary(&self) -> String {
         let layout = if self.mini & LINE != 0 {
             "单行"

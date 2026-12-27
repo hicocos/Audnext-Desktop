@@ -808,10 +808,54 @@ void MainWindow::clearTransport() {
     ToolTipService::SetToolTip(NowFrame(),nullptr);
     ToolTipService::SetToolTip(NowChapter(),nullptr);
     NowTime().Text(L"");
+    refreshPlayingSettings();
     TransportBar().Visibility(Visibility::Collapsed);
 }
 
+void MainWindow::refreshPlayingSettings() {
+    auto& panel=nowSettings_;
+    if (!panel.play) return;
+    auto set=[](TextBlock const& field,hstring const& text) {
+        if (field.Text()==text) return;
+        field.Text(text);
+        ToolTipService::SetToolTip(field,box_value(text));
+    };
+    if (!activePlayer() || !transportRate_.token || panel.token!=std::to_string(transportRate_.token)) {
+        if (panel.play.IsEnabled()) {
+            panel.play.IsEnabled(false);
+            panel.state=-1;
+            desk::tip(panel.play,L"播放内容已变化");
+            panel.artwork.Source(nullptr);
+            set(panel.title,L"播放内容已变化");
+            set(panel.chapter,L"重新打开“我的收听”查看当前播放");
+            set(panel.clock,L"");
+            panel.progress.Value(0);
+        }
+        return;
+    }
+    if (panel.state!=audio_.state) {
+        panel.state=audio_.state;
+        panel.play.IsEnabled(true);
+        panel.icon.UriSource(desk::symbol(audio_.state==3 ? L"play-fill":L"pause-fill"));
+        desk::tip(panel.play,audio_.state==3 ? L"继续播放":L"暂停");
+    }
+    if (panel.artwork.Source()!=NowCover().Source()) panel.artwork.Source(NowCover().Source());
+    set(panel.title,winrt::to_hstring(playing_.title));
+    const auto start=transportStart(),end=transportEnd();
+    const auto duration=std::max(int64_t{1},end-start);
+    const auto elapsed=std::clamp(audio_.position-start,int64_t{0},duration);
+    auto next=std::upper_bound(playing_.chapters.begin(),playing_.chapters.end(),start+elapsed,
+        [](int64_t pos,Chapter const& row) { return pos<row.offset; });
+    hstring caption(audio_.state==3 ? L"已暂停":audio_.state==1 ? L"缓冲中":L"正在播放");
+    if (next!=playing_.chapters.begin()) caption=caption+L" · "+winrt::to_hstring((next-1)->name);
+    set(panel.chapter,caption);
+    set(panel.clock,hstring(displayTime(elapsed)+L" / "+displayTime(duration)));
+    const auto fraction=static_cast<double>(elapsed)/duration;
+    if (fraction!=panel.progress.Value()) panel.progress.Value(fraction);
+}
+
 void MainWindow::renderTransport() {
+    refreshPlayingSettings();
     auto active = activePlayer();
     if (!active && SleepOptions().IsOpen()) SleepOptions().Hide();
     updateMediaKeys();

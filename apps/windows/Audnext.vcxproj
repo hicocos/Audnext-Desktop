@@ -94,6 +94,7 @@
     <ClCompile Include="Transport.cpp" />
     <ClCompile Include="MiniPlayer.cpp" />
     <ClCompile Include="MiniTools.cpp" />
+    <ClCompile Include="PlayingSettings.cpp" />
     <ClCompile Include="NowChapters.cpp" />
     <ClCompile Include="ListeningTools.cpp" />
     <ClCompile Include="SkipChoices.cpp" />

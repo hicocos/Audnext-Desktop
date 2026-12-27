@@ -1573,9 +1573,12 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         openSettings("tools");
     }
     else if (name == L"nowtools") {
+        if (!nowSettings_.play || !nowSettings_.play.IsEnabled() || nowSettings_.title.Text().empty() ||
+            !toolGroups_.front().grid || toolGroups_.front().commands.at(2).command.arg!=5 ||
+            toolGroups_.front().commands.at(4).command.arg!=6) ExitProcess(201);
         ToolFilter().Text(L"跳过片头");
         filterTools(true);
-        if (toolGroups_.empty() || !toolGroups_.front().first ||
+        if (toolGroups_.empty() || !toolGroups_.front().first || toolGroups_.front().pairs ||
             toolGroups_.front().first!=toolGroups_.front().commands.at(1).button) ExitProcess(169);
         ToolFilter().Text(L"");
         filterTools(true);

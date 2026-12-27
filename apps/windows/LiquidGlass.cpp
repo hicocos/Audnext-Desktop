@@ -2337,6 +2337,7 @@ winrt::fire_and_forget MainWindow::paintLibrary() {
             }
         }
         if (ToolEmpty().Visibility()==Visibility::Visible) add(ToolEmpty(),settingsCard,22,2);
+        if (nowSettings_.play) add(nowSettings_.play,playKey,23,0);
         for (auto const& card:settingCards_) add(card,settingsCard,17,1.5f);
         for (auto const& row:settings_) if (row.ring) add(row.ring,chosenPreset,16,0);
         if (settingsSound_.ring) add(settingsSound_.ring,chosenPreset,16,0);

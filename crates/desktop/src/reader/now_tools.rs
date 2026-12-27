@@ -18,7 +18,7 @@ impl Reader {
         let token = self.now_token()?;
         let playing = &self.playing.as_ref()?.album;
         let rate = self.rate(true);
-        let rule = self.listening_tools().1;
+        let (sound, rule) = self.listening_tools();
         let timer = self.sleep();
         let mut entries = Vec::new();
         let mut add = |id, label: &str, icon, tint, hint, words| {
@@ -47,8 +47,8 @@ impl Reader {
             "速度 变速 调速 快放 慢放 独立倍速",
         );
         let skip = match (rule.intro_seconds, rule.outro_seconds) {
-            (0, 0) => "设置本书每章要跳过的时长".into(),
-            (a, b) => format!("片头 {a} 秒  ·  片尾 {b} 秒"),
+            (0, 0) => "本书未设置".into(),
+            (a, b) => format!("头 {a} 秒 · 尾 {b} 秒"),
         };
         add(
             2,
@@ -58,12 +58,25 @@ impl Reader {
             skip,
             "跳过片头 跳过片尾 开头 结尾 片头尾 跳过时长",
         );
+        let name = crate::audio::sound::PRESETS[sound.choice].1;
+        add(
+            5,
+            "音效",
+            "equalizer",
+            1,
+            if sound.fast {
+                format!("{name} · 快节奏")
+            } else {
+                name.into()
+            },
+            "音色 人声 预设 原声 均衡 试听 快节奏",
+        );
         let hint = match timer.mode {
-            1 if timer.finish_chapter != 0 => "倒计时中，到时播完当前章节",
-            1 => "倒计时中，可延长或取消",
-            2 => "已按章节定时，可调整或取消",
-            3 => "定时已结束，可重新设置",
-            _ => "按时间或章节暂停，可在结束前淡出",
+            1 if timer.finish_chapter != 0 => "到时播完当前章",
+            1 => "倒计时中，可延长",
+            2 => "按章节定时",
+            3 => "定时已结束",
+            _ => "按时间或章节暂停",
         };
         add(
             3,
@@ -73,12 +86,28 @@ impl Reader {
             hint.into(),
             "睡前 睡眠 定时器 倒计时 停止 淡出",
         );
+        let volume = self.volume();
+        let output = if volume.disconnected != 0 {
+            "设备已断开".into()
+        } else if volume.muted != 0 || volume.percent == 0 {
+            "已静音".into()
+        } else {
+            format!("{}%", volume.percent)
+        };
+        add(
+            6,
+            "应用音量",
+            "volume",
+            5,
+            output,
+            "静音 调音量 声音大小 音量滑杆",
+        );
         add(
             4,
             "迷你播放器",
             "picture-in-picture",
             1,
-            "切换到可置顶、可收为单行的小窗".into(),
+            self.mini_layout().into(),
             "悬浮窗 紧凑模式 后台播放 迷你窗口",
         );
         Some(Entry {
@@ -92,7 +121,7 @@ impl Reader {
 
     pub(super) fn open_now_tool(&self, key: &str, arg: i64) -> Result<Panel> {
         let token = self.now_token().ok_or(CHANGED)?;
-        if token.to_string() != key || !(1..=4).contains(&arg) {
+        if token.to_string() != key || !(1..=6).contains(&arg) {
             return Err(CHANGED);
         }
         Ok(Panel {

@@ -415,6 +415,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func updateTransport() {
+        libraryTools.refreshPlaying()
         let show = player.active && panel?.follows != true
         if show { dock.render() }
         let key = player.active ? player.album?.key : nil
@@ -711,15 +712,24 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         playSelected.toolTip = "播放或续听选中的专辑 (⌘↩)"
         playSelected.isHidden = true
         let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, forward])
+        libraryTools.playback = player
         libraryTools.playerTool = { [weak self] route, returnToMini in
             guard let self, player.active, loginView.isHidden, window.attachedSheet == nil else { return }
             if let route, route.next != String(player.transportRate.token) { return }
             if returnToMini || route?.value == 4 { openMini() }
-            guard let route, (1...3).contains(route.value) else { return }
-            let action = ["speed","skip","timer"][Int(route.value-1)]
+            guard let route else { return }
+            let action: String
+            switch route.value {
+            case 1: action = "speed"
+            case 2: action = "skip"
+            case 3: action = "timer"
+            case 5: action = "sound"
+            case 6: action = "volume"
+            default: return
+            }
             if mini.isVisible { small.shortcut(action) }
             else if let panel, panel.follows {
-                guard action == "timer" || player.selectionRate.token == player.transportRate.token else { return }
+                guard route.value >= 3 || player.selectionRate.token == player.transportRate.token else { return }
                 panel.shortcut(action)
             } else { dock.shortcut(action) }
         }

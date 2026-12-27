@@ -467,8 +467,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             }
         }
         if (offlineSmoke_ && job.operation=="tools") {
-            if (!settingsFromMini_ || p.rows.empty() || p.rows.front().flags!=68 || p.rows.front().actions.size()!=4 ||
-                toolGroups_.empty() || toolGroups_.front().commands.size()!=4 || !activePlayer()) ExitProcess(168);
+            if (!settingsFromMini_ || p.rows.empty() || p.rows.front().flags!=68 || p.rows.front().actions.size()!=6 ||
+                toolGroups_.empty() || toolGroups_.front().commands.size()!=6 || !activePlayer()) ExitProcess(168);
             for (auto const& cmd:p.rows.front().actions)
                 if (cmd.action!="tools.now" || cmd.key!=std::to_string(transportRate_.token)) ExitProcess(168);
             snapshot(L"nowtools");

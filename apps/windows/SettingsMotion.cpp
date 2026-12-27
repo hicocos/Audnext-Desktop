@@ -29,6 +29,7 @@ void MainWindow::chooseCategory(std::string const& id) {
 bool MainWindow::moveCategory(Button const& source,Key key) {
     std::vector<Button> tabs,rows;
     Button current{nullptr},first{nullptr};
+    bool paired=false;
     std::string id;
     for (auto const& group:toolGroups_) {
         if (group.tab.Visibility()!=Visibility::Visible) continue;
@@ -39,7 +40,7 @@ bool MainWindow::moveCategory(Button const& source,Key key) {
             auto const& button=item.button;
             if (button.Visibility()!=Visibility::Visible) continue;
             rows.push_back(button);
-            if (source==button) current=group.tab;
+            if (source==button) { current=group.tab; paired=group.pairs; }
         }
     }
     auto focus=[](Button const& target) {
@@ -52,6 +53,19 @@ bool MainWindow::moveCategory(Button const& source,Key key) {
         chooseCategory(id);
         focus(first);
         return true;
+    }
+    if (paired) {
+        const auto index=std::find(rows.begin(),rows.end(),source)-rows.begin();
+        auto target=index;
+        if (key==Key::Right && index%2==0) ++target;
+        else if (key==Key::Left && index%2) --target;
+        else if (key==Key::Up) target-=2;
+        else if (key==Key::Down) target+=2;
+        if (target<0) { ToolFilter().Focus(FocusState::Keyboard); return true; }
+        if (target!=index || key==Key::Right) {
+            if (static_cast<size_t>(target)<rows.size()) focus(rows[static_cast<size_t>(target)]);
+            return true;
+        }
     }
     if (current && key==Key::Left) { focus(current); return true; }
     const auto& items=current ? rows:tabs;

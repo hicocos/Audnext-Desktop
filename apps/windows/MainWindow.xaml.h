@@ -215,7 +215,22 @@ private:
             PanelCommand command;
         };
         std::vector<Item> commands;
+        Microsoft::UI::Xaml::Controls::Grid grid{nullptr};
+        bool pairs{};
     };
+    struct PlayingSettings {
+        std::string token;
+        Microsoft::UI::Xaml::Controls::Image artwork{nullptr};
+        Microsoft::UI::Xaml::Controls::TextBlock title{nullptr},chapter{nullptr},clock{nullptr};
+        Microsoft::UI::Xaml::Controls::Button play{nullptr};
+        Microsoft::UI::Xaml::Controls::BitmapIcon icon{nullptr};
+        Microsoft::UI::Xaml::Controls::ProgressBar progress{nullptr};
+        int state{-1};
+    } nowSettings_;
+    void attachPlayingSettings(Microsoft::UI::Xaml::Controls::StackPanel const& body,std::string const& token);
+    void arrangePlayingSettings(ToolGroup& group);
+    void refreshPlayingSettings();
+    void sizeSettingsSearch();
     struct TransferMeter {
         Microsoft::UI::Xaml::Controls::TextBlock info;
         Microsoft::UI::Xaml::Controls::ProgressBar meter;

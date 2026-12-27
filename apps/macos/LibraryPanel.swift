@@ -91,7 +91,8 @@ private final class CommandButton: DeskButton, SettingsSurface {
             return
         }
         guard destination else { super.draw(dirtyRect); return }
-        drawSettingsTile(menuLens, palette:command.badge ?? 0, hint:command.hint ?? "", activation:activation.value)
+        drawSettingsTile(menuLens, palette:command.badge ?? 0, hint:command.hint ?? "", activation:activation.value,
+                         compact:command.action == "tools.now" && bounds.width < 300)
     }
 }
 
@@ -126,7 +127,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let box: NSStackView
         let tab: DeskButton
         let commands: [CommandButton]
+        let grid: PlayingGrid?
         let id: String
+    }
+    weak var playback: PlaybackController?
+    private weak var activeCard: PlayingSettings?
+    func refreshPlaying() {
+        guard let activeCard, !activeCard.isHiddenOrHasHiddenAncestor, sheet.sheetParent != nil else { return }
+        activeCard.refresh()
     }
     private var toolGroups: [Group] = []
     private var selectedGroup = ""
@@ -336,14 +344,16 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         guard CommandLine.arguments.contains("--offline-smoke") else { return }
         for _ in 0..<150 where running { try? await Task.sleep(nanoseconds:25_000_000) }
         guard token != 0, fromMini, sheet.sheetParent != nil,
-              let group = toolGroups.first, group.tab.selected, group.commands.count == 4,
+              let group = toolGroups.first, group.tab.selected, group.commands.count == 6,
+              group.grid?.columns == 2, activeCard != nil, group.commands[2].command.arg == 5,
+              group.commands[4].command.arg == 6,
               group.commands.allSatisfy({ $0.command.action == "tools.now" && $0.command.key == String(token) }),
               let mini = group.commands.first(where: { $0.command.arg == 4 }) else { exit(168) }
         await withCheckedContinuation { done in snapshot(sheet,"nowtools") { done.resume() } }
         filter.stringValue = "跳过片头"
         filterTools(top:true)
         let matches = toolGroups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden }
-        guard matches.count == 1, matches[0].command.arg == 2 else { exit(169) }
+        guard matches.count == 1, matches[0].command.arg == 2, group.grid?.columns == 1 else { exit(169) }
         filter.stringValue = ""
         filterTools(top:true)
         if (try? await shelf.panel("tools.now",key:"0",arg:4)) != nil { exit(170) }
@@ -487,7 +497,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             group.tab.setAccessibilityValue(group.tab.selected ? 1 : 0)
             group.box.isHidden = !found || (!all && !group.tab.selected)
             for key in group.commands { key.isHidden = !found || rank(key,in:group) != best }
+            group.grid?.arrange(search: !query.isEmpty)
         }
+        refreshPlaying()
         let shown = groups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden }
         soleTool = nil
         if !query.isEmpty, shown.count == 1, let key = shown.first, key.command.enter == true,
@@ -608,6 +620,28 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func moveCommand(_ button: CommandButton, key: UInt16) -> Bool {
         let shown = toolGroups.filter { !$0.box.isHidden }
         guard !running else { return false }
+        if let group = shown.first(where: { $0.commands.contains(button) }),
+           group.grid?.columns == 2, let index = group.commands.firstIndex(of:button) {
+            var next = index
+            switch key {
+            case 123 where index%2 == 1: next -= 1
+            case 124 where index%2 == 0: next += 1
+            case 125: next += 2
+            case 126: next -= 2
+            case 115: next = 0
+            case 119: next = group.commands.count-1
+            default: break
+            }
+            if next < 0 { return focusTools() }
+            if next != index || key == 124 {
+                if group.commands.indices.contains(next) {
+                    let target = group.commands[next]
+                    target.scrollToVisible(target.bounds)
+                    sheet.makeFirstResponder(target)
+                }
+                return true
+            }
+        }
         if key == 123, let group = shown.first(where: { $0.commands.contains(button) }) {
             group.tab.scrollToVisible(group.tab.bounds)
             return sheet.makeFirstResponder(group.tab)
@@ -654,6 +688,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         miniLayouts.removeAll()
         materialKeys.removeAll()
         materialSwitches.removeAll()
+        activeCard = nil
         rowCount = 0
         tabs.select(nil, animate: false)
         toolGroups.removeAll()
@@ -1305,10 +1340,23 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let title = line(item.title, width: 434, size: 18, bold: true)
         box.addArrangedSubview(title)
         box.setCustomSpacing(14, after: title)
-        for value in [item.info,item.detail] where !value.isEmpty {
-            let detail = line(value,width: 425,size: 13)
-            detail.textColor = Palette.secondary
-            box.addArrangedSubview(detail)
+        let grid: PlayingGrid?
+        if item.flags == 68, let playback, let first = item.actions.first,
+           let token = UInt64(first.key), token != 0 {
+            let card = PlayingSettings(player:playback,token:token)
+            card.available = { [weak self] in self?.running == false }
+            activeCard = card
+            box.addArrangedSubview(card)
+            let matrix = PlayingGrid(frame:.zero)
+            box.addArrangedSubview(matrix)
+            grid = matrix
+        } else {
+            grid = nil
+            for value in [item.info,item.detail] where !value.isEmpty {
+                let detail = line(value,width: 425,size: 13)
+                detail.textColor = Palette.secondary
+                box.addArrangedSubview(detail)
+            }
         }
         var commands = [CommandButton]()
         var words = [item.title,item.info,item.detail,standard ? item.key : ""]
@@ -1319,12 +1367,15 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             let button = CommandButton(command,self,#selector(performCommand(_:)),menu: true)
             button.menuArrow = { [weak self] key, code in self?.moveCommand(key, key: code) ?? false }
             button.controlHeight = 68
-            button.widthAnchor.constraint(equalToConstant: 434).isActive = true
-            box.addArrangedSubview(button)
+            if let grid { grid.addSubview(button) }
+            else {
+                button.widthAnchor.constraint(equalToConstant: 434).isActive = true
+                box.addArrangedSubview(button)
+            }
             commands.append(button)
         }
         toolGroups.append(Group(words: words.joined(separator: " ").lowercased(), box: box, tab: tab,
-                                commands: commands, id: item.title))
+                                commands: commands, grid: grid, id: item.title))
         list.addArrangedSubview(box)
     }
 

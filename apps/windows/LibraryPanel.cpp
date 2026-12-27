@@ -79,6 +79,7 @@ void MainWindow::filterTools(bool scroll, bool selecting) {
         else group.tab.ClearValue(Control::BackgroundProperty());
         Automation::AutomationProperties::SetItemStatus(group.tab,chosen ? L"已选中":L"");
         group.card.Visibility(expanded ? Visibility::Visible:Visibility::Collapsed);
+        if (expanded && group.grid) arrangePlayingSettings(group);
     }
     LibraryNote().Visibility(searching && groups ? Visibility::Visible:Visibility::Collapsed);
     if (searching && groups) {
@@ -136,7 +137,9 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     name.FontSize(readingSize(19));
     name.Margin({0,6,0,4});
     body.Children().Append(name);
-    for (auto const& value : {row.info,row.detail}) {
+    const bool playing=row.flags==68 && !row.actions.empty() && row.actions.front().action=="tools.now";
+    if (playing) attachPlayingSettings(body,row.actions.front().key);
+    else for (auto const& value : {row.info,row.detail}) {
         if (value.empty()) continue;
         TextBlock detail;
         detail.Style(desk::style(L"Note"));
@@ -146,6 +149,20 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     }
     std::string words=row.title+" "+(standard?row.key:"")+" "+row.info+" "+row.detail;
     ToolGroup group{std::string{},card,nullptr,tab,row.title,{}};
+    if (playing) {
+        group.grid=Grid();
+        group.grid.ColumnSpacing(9);
+        group.grid.RowSpacing(9);
+        group.grid.ColumnDefinitions().Append(ColumnDefinition{});
+        group.grid.ColumnDefinitions().Append(ColumnDefinition{});
+        group.grid.SizeChanged([weak=get_weak()](auto&& sender,auto&& args) {
+            auto self=weak.get();
+            if (!self || args.NewSize().Width==args.PreviousSize().Width) return;
+            for (auto& entry:self->toolGroups_)
+                if (entry.grid==sender) self->arrangePlayingSettings(entry);
+        });
+        body.Children().Append(group.grid);
+    }
     for (auto const& cmd:row.actions) {
         words+=" "+cmd.label+" "+cmd.hint+" "+cmd.keywords;
         Button button;
@@ -157,7 +174,7 @@ void MainWindow::appendCategory(PanelEntry const& row) {
         line.ColumnDefinitions().Append(a);
         line.ColumnDefinitions().Append(b);
         line.ColumnDefinitions().Append(c);
-        line.ColumnSpacing(13);
+        line.ColumnSpacing(playing ? 8:13);
         Border plate;
         plate.Background(desk::color(0x23C8AB,33));
         plate.CornerRadius({10,10,10,10});
@@ -190,14 +207,19 @@ void MainWindow::appendCategory(PanelEntry const& row) {
         Grid::SetColumn(arrow,2);
         line.Children().Append(arrow);
         button.Content(line);
-        button.MinHeight(68);
+        button.MinHeight(playing ? 72:68);
+        if (playing) {
+            button.Padding({10,6,8,6});
+            Automation::AutomationProperties::SetHelpText(button,winrt::to_hstring(cmd.hint));
+        }
         button.KeyDown(arrows);
         styleCommand(button,plate,arrow,cmd.badge);
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(button,caption.Text());
         button.Click([weak=get_weak(),cmd](auto&&,auto&&){
             if (auto self=weak.get(); self && !self->busy_) self->pickTool(cmd);
         });
-        body.Children().Append(button);
+        if (playing) group.grid.Children().Append(button);
+        else body.Children().Append(button);
         group.commands.push_back({normalized(cmd.label+" "+cmd.hint+" "+cmd.keywords),button,cmd});
     }
     card.Child(body);
@@ -219,7 +241,16 @@ void MainWindow::pickTool(PanelCommand const& command) {
     performPanel(command);
 }
 
+void MainWindow::sizeSettingsSearch() {
+    const bool narrow=LibraryPlate().ActualWidth()>0 && LibraryPlate().ActualWidth()<610;
+    ToolFilter().Width(narrow ? 165:248);
+    ToolFilter().PlaceholderText(narrow ? L"查找设置":L"查找设置和功能  Ctrl+K");
+}
+
 void MainWindow::setupLibrary() {
+    LibraryPlate().SizeChanged([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) self->sizeSettingsSearch();
+    });
     watchSearch(ToolFilter(),[this]{ filterTools(true); });
     for (auto const& key:{SuggestPlayback(),SuggestSound(),SuggestStyle(),SuggestStorage(),ClearTools()})
         key.Click([weak=get_weak()](auto&& sender,auto&&) {
@@ -321,6 +352,8 @@ void MainWindow::openPlayerTool(PanelData const& data) {
         else readPlayingSkip();
         break;
     case 3: SleepOptions().ShowAt(album ? SleepButton():toolAnchor(NowTimer())); break;
+    case 5: openSound(!album); break;
+    case 6: VolumeOptions().ShowAt(album ? VolumeButton():toolAnchor(NowVolume())); break;
     }
 }
 
@@ -331,6 +364,7 @@ void MainWindow::closeLibrary(bool restoreMini) {
     settingsSound_={};
     miniLayouts_.clear();
     materialControls_.clear();
+    nowSettings_={};
     detachReadingScale();
     clearTransferView();
     batchActive_=stopBatch_=false;
@@ -682,6 +716,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     settingsSound_={};
     miniLayouts_.clear();
     materialControls_.clear();
+    nowSettings_={};
     detachReadingScale();
     settingRows_=data.rows.size();
     const bool tools=data.flags==61;
@@ -693,7 +728,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     const bool appearance=std::any_of(data.rows.begin(),data.rows.end(),[](auto const& row) {
         return row.flags>=70 && row.flags<=74;
     });
-    ToolFilter().Width(Root().ActualWidth()<660 ? 165 : 248);
+    sizeSettingsSearch();
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
     LibraryRows().Children().Clear();
