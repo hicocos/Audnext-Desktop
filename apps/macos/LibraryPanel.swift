@@ -61,6 +61,7 @@ private final class CommandButton: DeskButton, SettingsSurface {
             NSBezierPath(roundedRect: photo, xRadius: 12, yRadius: 12).addClip()
             NSImage(named: art)?.draw(in: photo, from: .zero, operation: .sourceOver, fraction: 1,
                 respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            if command.arg == 0 { refractSample(in:photo) }
             NSGraphicsContext.restoreGraphicsState()
             let label = command.arg == 0 ? "液态玻璃" : "经典"
             (label as NSString).draw(at: NSPoint(x: 14,y: 86), withAttributes: [
@@ -172,6 +173,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private weak var soleTool: CommandButton?
     private let suggestions = PanelCard()
     private weak var firstSuggestion: DeskButton?
+    private weak var materialSample: CommandButton?
     private var soundControls: SoundSettings?
     private var preferences = [String:PreferenceRow]()
     private var readingScale: ReadingScale?
@@ -427,6 +429,16 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 guard clearFilter() else { exit(184) }
             }
             if op == "appearance" {
+                if let sample = materialSample {
+                    let point = sample.convert(NSPoint(x:sample.bounds.width*0.46,y:42),to:nil)
+                    if let hover = NSEvent.mouseEvent(with:.mouseMoved,location:point,modifierFlags:[],
+                        timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:sheet.windowNumber,
+                        context:nil,eventNumber:0,clickCount:0,pressure:0) {
+                        sample.mouseEntered(with:hover)
+                        await withCheckedContinuation { done in snapshot(sheet,"materialsample") { done.resume() } }
+                        sample.mouseExited(with:hover)
+                    }
+                }
                 guard let readingScale, readingScale.draft == 100 else { exit(165) }
                 readingScale.preview(120)
                 guard readingScale.draft == 120, ReadingStyle.current.percent == 100 else { exit(166) }
@@ -545,9 +557,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         backdrop.addSubview(suggestions)
         NSLayoutConstraint.activate([
             suggestions.centerXAnchor.constraint(equalTo:backdrop.centerXAnchor),
-            suggestions.centerYAnchor.constraint(equalTo:scroll.centerYAnchor)
+            suggestions.centerYAnchor.constraint(equalTo:scroll.centerYAnchor),
+            suggestions.widthAnchor.constraint(equalToConstant: 326)
         ])
         let icon = DeskButton(title:"",target:nil,action:nil,kind:.soft,glyph:"search",height:54)
+        icon.radius = 27
         icon.iconSize = 24
         icon.selected = true
         icon.setAccessibilityElement(false)
@@ -825,6 +839,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     @objc private func performCommand(_ button: CommandButton) {
         guard !running, button.window === sheet else { return }
         let c = button.command
+        if c.action == "appearance.material" && button.selected { return }
         if !filterBox.isHidden { toolFocus = (c.action,c.arg) }
         if c.action == "avatar.choose" {
             let picker = NSOpenPanel()
@@ -970,6 +985,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         styles.spacing = 12
         for command in commands where command.action == "appearance.material" {
             let button = CommandButton(command, self, #selector(performCommand(_:)), menu: true)
+            if command.arg == 0 { materialSample = button }
             button.controlHeight = 114
             button.radius = 17
             button.widthAnchor.constraint(equalToConstant: 284).isActive = true

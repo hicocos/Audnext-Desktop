@@ -200,6 +200,10 @@ class DeskButton: NSButton {
         return NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
     }
     func finishPopover() { if isEnabled { feedback.releaseLight(self) } }
+    func refractSample(in rect: NSRect) {
+        guard Glass.moves && Glass.clear, let image = Glass.scene(Glass.dark(self) ? 8:7) else { return }
+        feedback.refract(self,art:rect,source:rect,scene:image,sample:true)
+    }
     func drawGlint() {
         feedback.shine(outline, radius: glassRadius, dark: Glass.dark(self))
     }

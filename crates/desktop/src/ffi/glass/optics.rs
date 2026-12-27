@@ -191,6 +191,9 @@ impl Finish {
                 1.,
                 0.086,
             ),
+            // A small clear lens over the bundled material sample. The
+            // waveform stays sharp even where the rim bends its strokes.
+            35 => (paper, 0.046, 14., -1., 0.30),
             _ => return None,
         };
         Some(Self {
@@ -507,7 +510,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let disc = lens.role == 15;
     let console = matches!(
         lens.role,
-        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=34
+        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=35
     );
     let max_bevel = match lens.role {
         33 => 4.5,

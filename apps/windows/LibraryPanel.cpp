@@ -532,7 +532,19 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
                 auto image=sender.template as<Image>();
                 update(image,image.ActualTheme()==ElementTheme::Dark);
             });
-            frame.Child(preview);
+            if (liquid) {
+                Grid art;
+                art.Children().Append(preview);
+                Canvas light;
+                light.IsHitTestVisible(false);
+                Automation::AutomationProperties::SetAccessibilityView(light,Automation::Peers::AccessibilityView::Raw);
+                Border lens;
+                light.Children().Append(lens);
+                art.Children().Append(light);
+                frame.Child(art);
+                materialSample_=winrt::make_weak(choice);
+                sampleLight_=winrt::make_weak(lens);
+            } else frame.Child(preview);
             card.Children().Append(frame);
             Grid footer;
             footer.Margin({8,0,7,0});
@@ -551,7 +563,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             choice.Content(card);
             desk::tip(choice,title.Text());
             Automation::AutomationProperties::SetItemStatus(choice,selected ? L"已选中":L"");
-            choice.Click([weak=get_weak(),cmd](auto&&,auto&&) {
+            if (!selected) choice.Click([weak=get_weak(),cmd](auto&&,auto&&) {
                 if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
             });
             Grid::SetColumn(choice,liquid?0:1);

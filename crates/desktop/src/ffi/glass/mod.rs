@@ -171,6 +171,14 @@ unsafe extern "C" fn aud_glass_scene(
             include_bytes!("../../../../../apps/assets/Bay.jpg"),
             ImageFormat::Jpeg,
         ),
+        7 => Scene::photo(
+            include_bytes!("../../../../../apps/assets/Glass/LiquidDay.png"),
+            ImageFormat::Png,
+        ),
+        8 => Scene::photo(
+            include_bytes!("../../../../../apps/assets/Glass/LiquidNight.png"),
+            ImageFormat::Png,
+        ),
         4..=6 if !bytes.is_null() && (1..=33_554_432).contains(&size) => {
             let data = unsafe { std::slice::from_raw_parts(bytes, size as usize) };
             if source == 5 {

@@ -1497,6 +1497,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"shortcuts") requestPanel("sync.center");
     else if (name == L"sync") requestPanel("appearance");
     else if (name == L"appearance") {
+        auto preview=materialSample_.get();
+        if (!preview) ExitProcess(185);
+        reflectAt(preview,{static_cast<float>(preview.ActualWidth()*0.46),42},false,false);
+        snapshot(L"materialsample");
+    }
+    else if (name == L"materialsample") {
+        clearReflection();
         if (!readingScale_.host || readingScale_.draft!=100) ExitProcess(165);
         previewReadingScale(120);
         if (readingScale_.draft!=120 || style_.percent!=100 || readingScale_.selected!=2) ExitProcess(166);

@@ -190,6 +190,7 @@ void aud_image_free(AudImage *image);
 // packed, opaque BGRA8 and dimensions. For 5 pass a bounded cover or album backdrop PNG.
 // Source 6 takes the same input as 4 for application sheets and keeps only
 // a filtered pyramid. aud_glass_pixels returns its smaller, blurred base.
+// Sources 7 and 8 are the light and dark bundled material samples.
 // Input is copied during the call. Never sample text fields on the login page.
 typedef struct AudGlassScene AudGlassScene;
 AudGlassScene *aud_glass_scene(uint32_t source, const uint8_t *bytes, uint32_t size, uint32_t width, uint32_t height);
@@ -224,6 +225,7 @@ typedef struct AudGlassLens {
                    // 29 light only, same coordinates as 24/25, inset = 1 for focus
                    // 30 mini window, 31 floating control group
                    // 32 settings rail, 33 inset row, 34 moving category lens
+                   // 35 material sample loupe (use with sources 7 and 8)
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null

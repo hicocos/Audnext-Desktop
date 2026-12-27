@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category };
+                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category, sampleLens };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -101,7 +101,7 @@ struct CoverLight {
         picture.reset();
     }
 
-    void place(Border const& target,Scene const& scene,Point pointer,float level) {
+    void place(Border const& target,Scene const& scene,Point pointer,float level,bool sample=false,float pressure=0) {
         if (!scene || !target || !target.IsLoaded() || level<=0.012f) { clear(); return; }
         auto canvas=target.Parent().try_as<Canvas>();
         if (!visible(canvas) || !canvas.XamlRoot()) { clear(); return; }
@@ -114,12 +114,21 @@ struct CoverLight {
             layer=target;
             picture=scene;
         }
-        auto side=std::clamp(std::round(width*0.90f),42.f,168.f);
+        const auto side=sample ? std::min({64.f,height-4,width}):std::clamp(std::round(width*0.90f),42.f,168.f);
+        if (sample) {
+            if (side<10) { clear(); return; }
+            pointer.X=std::clamp(pointer.X,side/2,width-side/2);
+            pointer.Y=height/2;
+            layer.Opacity(std::clamp(2.*level,0.,1.));
+        }
         auto x=std::round(pointer.X-side/2),y=std::round(pointer.Y-side/2);
         auto px=static_cast<uint32_t>(std::round(std::min({side*2.,side*canvas.XamlRoot().RasterizationScale(),210.})));
         const auto zoom=std::max(width/sw,height/sh);
+        const auto radius=std::max(1.f,std::round(side*0.5f*std::min(1.f,level)));
+        const auto inset=sample ? std::max(3.f,side/2-radius+pressure*3):0.f;
         AudGlassLens spec{px,px,px/side,x+(zoom*sw-width)/2,y+(zoom*sh-height)/2,
-            zoom*sw,zoom*sh,std::max(1.f,std::round(side*0.5f*std::min(1.f,level))),0,coverHighlight,0};
+            zoom*sw,zoom*sh,radius,inset,sample ? sampleLens:coverHighlight,
+            sample && canvas.ActualTheme()==ElementTheme::Dark ? 1u:0u};
         if (bitmap && !std::memcmp(&stamp,&spec,sizeof(stamp))) return;
         Pixels patch(aud_glass_render(scene.get(),spec),aud_image_free);
         if (!patch) { clear(); return; }
@@ -332,6 +341,8 @@ struct GlassState {
     uint32_t dockMode{};
     Brush dockBrush{nullptr};
     Scene featureCover,banner;
+    Scene materialExample;
+    uint32_t exampleTone{};
     Brush bannerBrush{nullptr};
     uint64_t featureVersion{};
     float ratio{};
@@ -643,6 +654,18 @@ void MainWindow::setupGlass() {
             if (view==self->CoverFrame()) state.glint.place(self->CoverSpot(),state.cover,state.pointer,light);
             else if (view==self->RoomFrame()) state.glint.place(self->RoomSpot(),state.cover,state.pointer,light);
             else if (view==self->NowFrame()) state.glint.place(self->NowSpot(),state.dockCover,state.pointer,light);
+            else if (view==self->materialSample_.get()) {
+                if (auto lens=self->sampleLight_.get()) {
+                    const auto tone=view.ActualTheme()==ElementTheme::Dark ? 8u:7u;
+                    if (state.exampleTone!=tone || !state.materialExample) {
+                        state.exampleTone=tone;
+                        state.materialExample=Scene(aud_glass_scene(tone,nullptr,0,0,0),aud_glass_free);
+                    }
+                    auto canvas=lens.Parent().as<Canvas>();
+                    const auto p=view.TransformToVisual(canvas).TransformPoint(state.pointer);
+                    state.glint.place(lens,state.materialExample,p,light,true,static_cast<float>(state.press.value));
+                }
+            }
             else if (view==self->ContinueCoverFrame()) {
                 auto p=state.pointer;
                 p.X-=1;
