@@ -1,6 +1,81 @@
 import AppKit
 import QuartzCore
 
+/// The light sits below the whole group, outside the five controls.
+/// Crossing a gap changes its opacity target without resetting its velocity.
+final class TransportLight: NSView {
+    private let lens = GlassLens()
+    private let horizontal = GlassSpring()
+    private let brightness = GlassSpring()
+    private let pressure = GlassSpring()
+    private weak var owner: NSButton?
+    private let diameter = GlassSpring()
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func install(on host: NSView, keys: [DeskButton]) {
+        guard let first = keys.first else { return }
+        setAccessibilityElement(false)
+        host.addSubview(self, positioned: .below, relativeTo: first)
+        for key in keys { key.transportLight = self }
+    }
+
+    func target(_ control: DeskButton, event: NSEvent?, down: Bool = false) {
+        guard Glass.clear, Glass.moves, window?.isVisible == true, !isHiddenOrHasHiddenAncestor,
+              control.isEnabled, !bounds.isEmpty else { exit(control); return }
+        owner = control
+        diameter.set(control.kind == .main ? 1:0, in: self, animate: brightness.value > 0.02)
+        let local = convert(control.bounds, from: control)
+        var center = local.midX
+        if let event, event.window === window {
+            center += min(2.4,max(-2.4,(convert(event.locationInWindow, from:nil).x-center)*0.14))
+        }
+        horizontal.set(center, in: self, animate: brightness.value > 0.02, curve: AUD_SPRING_NAV)
+        brightness.set(1, in: self, curve: AUD_SPRING_LIGHT)
+        pressure.set(down ? 1 : 0, in: self, curve: down ? AUD_SPRING_PRESS : AUD_SPRING_CONTROL)
+        needsDisplay = true
+    }
+
+    func exit(_ control: DeskButton) {
+        guard owner === control else { return }
+        owner = nil
+        brightness.set(0, in: self, curve: AUD_SPRING_LEAVE)
+        pressure.set(0, in: self)
+        needsDisplay = true
+    }
+
+    func clear() {
+        owner = nil
+        brightness.set(0, in: self, animate: false)
+        pressure.set(0, in: self, animate: false)
+        horizontal.set(0, in: self, animate: false)
+        diameter.set(0, in: self, animate: false)
+        lens.clear()
+        needsDisplay = true
+    }
+    override func viewDidHide() { super.viewDidHide(); clear() }
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { clear() }
+        super.setFrameSize(newSize)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.moves, Glass.clear, brightness.value > 0.01,
+              let context = NSGraphicsContext.current?.cgContext else { return }
+        let amount = min(1,brightness.value)
+        let stretch = min(13,abs(horizontal.velocity)*0.009)
+        let size: CGFloat = min(43 + 9 * diameter.value, bounds.height-4)
+        let width = size + stretch + pressure.value*3
+        let height = size - stretch*0.26 - pressure.value*3
+        let center = min(bounds.width - width/2, max(width/2,horizontal.value))
+        let rect = NSRect(x: center-width/2, y: bounds.midY-height/2, width: width, height: height)
+        context.saveGState()
+        context.setAlpha(amount)
+        lens.draw(self, rect: rect, as: .keyLight, radius: height/2, inset: 1)
+        context.restoreGState()
+    }
+}
+
 /// Only the foreground moves. The original NSButton keeps its responder
 /// chain, tooltip, accessible action and the cached lighting underneath.
 @MainActor

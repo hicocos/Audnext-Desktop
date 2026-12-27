@@ -77,6 +77,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private let tintAmount = GlassSpring()
     private let consoleLens = GlassLens()
     private let transportLens = GlassLens()
+    private let transportLight = TransportLight()
     private let toolsLens = GlassLens()
     var glassPlane: GlassPlane? {
         guard Glass.clear, !closing else {
@@ -318,6 +319,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             let width: CGFloat = button === play ? 48 : 36
             button.frame = NSRect(x: round(w/2)+CGFloat(index-2)*gap-width/2, y: y-width/2, width: width, height: width)
         }
+        transportLight.frame = previousChapter.frame.union(nextChapter.frame).insetBy(dx: -9, dy: -11)
         let line = max(1, previousChapter.frame.minX - pad - 12)
         status.frame = NSRect(x: pad, y: y-23, width: line, height: 21)
         elapsed.frame = NSRect(x: pad+1, y: y, width: line, height: 23)
@@ -511,6 +513,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                           previousChapter, rewind, play, advance, nextChapter, speed, level, segment, instant, stop, mini] {
             addSubview(v)
         }
+        transportLight.install(on: self, keys: [previousChapter,rewind,play,advance,nextChapter])
         renderDownload(download)
         if download.busy { changeDownload(0) }
         if follows { update(controller.status.state, controller.status.position) }
@@ -1057,7 +1060,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     }
                     guard controller.status.position == 0, controller.status.state == 3,
                           controller.status.audible == testFrames else { exit(129) }
+                    transportLight.target(rewind, event: nil)
                     await withCheckedContinuation { done in snapshot(window,"rewind") { done.resume() } }
+                    transportLight.exit(rewind)
                     slider.clearPreview()
                     await speed.previewNudge()
                     guard controller.status.state == 3, controller.status.audible == testFrames else { exit(133) }

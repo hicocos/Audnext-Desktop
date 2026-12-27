@@ -104,6 +104,18 @@ impl Finish {
                 0.072,
             ),
             15 => ([97., 110., 0.], 0.93, 19., 0.12, 0.12),
+            // The travelling highlight bends the same field as the group.
+            16 => (
+                if dark {
+                    [107., 108., 8.]
+                } else {
+                    [219., 253., 168.]
+                },
+                if dark { 0.48 } else { 0.54 },
+                17.,
+                0.13,
+                0.11,
+            ),
             _ => return None,
         };
         Some(Self {
@@ -200,7 +212,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let radius = lens.radius.min(half);
     let jacket = lens.role == 12;
     let disc = lens.role == 15;
-    let console = lens.role == 2 || lens.role == 14;
+    let console = matches!(lens.role, 2 | 14 | 16);
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });

@@ -371,10 +371,12 @@ void MainWindow::layoutTransport() {
     NowSeekFrame().Margin(stacked ? Thickness{0,5,0,4} : Thickness{-7,-3,-7,0});
     Grid::SetRow(TransportActions(),stacked ? 2 : 1);
     Grid::SetRow(DockTransportLens(),stacked ? 2 : 1);
+    Grid::SetRow(DockKeyLight(),stacked ? 2 : 1);
     DockTransportLens().Height(stacked ? 54 : 58);
     DockTransportLens().Margin(stacked ? Thickness{-8,-3,-8,-3}:Thickness{-8,-5,tight ? 1.0:7.0,-5});
     TransportActions().Spacing(stacked ? 7 : tight ? 4 : 11);
     TransportActions().Margin(stacked ? Thickness{}:Thickness{0,0,tight ? 9.0:15.0,0});
+    DockKeyLight().Margin(TransportActions().Margin());
     Grid::SetColumn(DockTools(),stacked ? 0 : 2);
     Grid::SetColumnSpan(DockTools(),stacked ? 3 : 1);
     Grid::SetRow(DockTools(),stacked ? 0 : 1);

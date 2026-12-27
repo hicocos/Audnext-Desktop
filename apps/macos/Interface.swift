@@ -93,6 +93,7 @@ class DeskButton: NSButton {
     private let feedback = GlassFeedback()
     private let lens = GlassLens()
     private var playback: GlassPlayback?
+    weak var transportLight: TransportLight?
     func showPlayback(_ state: Int32) {
         let symbol = state == 1 || state == 2 ? "pause-fill" : "play-fill"
         if glyph != symbol { glyph = symbol }
@@ -138,31 +139,39 @@ class DeskButton: NSButton {
     }
     override func mouseEntered(with event: NSEvent) {
         hovering = true
+        transportLight?.target(self, event: event)
         if isEnabled { feedback.track(self, event: event) }
     }
     override func mouseMoved(with event: NSEvent) {
+        transportLight?.target(self, event: event, down: isHighlighted)
         if isEnabled { feedback.track(self, event: event) }
     }
     override func mouseExited(with event: NSEvent) {
         hovering = false
+        transportLight?.exit(self)
         feedback.track(self, event: nil)
     }
     override func mouseDown(with event: NSEvent) {
+        transportLight?.target(self, event: event, down: true)
         if isEnabled { feedback.track(self, event: event, down: true) }
         super.mouseDown(with: event)
         // Tracking may have ended off the button, or the action may have
         // opened a sheet, changed the page or disabled this control.
         guard let window, window.isKeyWindow, isEnabled, !isHiddenOrHasHiddenAncestor else {
             hovering = false
+            transportLight?.exit(self)
             feedback.stop()
             return
         }
         hovering = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
         let release = NSApp.currentEvent
+        if hovering { transportLight?.target(self, event: release) }
+        else { transportLight?.exit(self) }
         feedback.track(self, event: hovering ? (release?.window === window ? release : event) : nil)
     }
     override func viewDidHide() {
         super.viewDidHide()
+        transportLight?.exit(self)
         playback?.suspend()
         feedback.stop()
         lens.clear()
@@ -238,6 +247,8 @@ class DeskButton: NSButton {
                 else if kind == .soft || kind == .quietOnCard {
                     if !active { bg = dark ? NSColor.white.withAlphaComponent(hot ? 0.17 : 0.10)
                                           : NSColor.white.withAlphaComponent(hot ? 0.89 : 0.61) }
+                } else if transportLight != nil && Glass.moves && !active && bg == Palette.hover {
+                    bg = .clear
                 } else if hot && !active && bg == Palette.hover {
                     bg = NSColor.white.withAlphaComponent(dark ? 0.10 : 0.51)
                 }

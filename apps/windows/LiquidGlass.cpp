@@ -24,7 +24,7 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -85,6 +85,74 @@ struct PlayFace {
     int state{-1};
     float from{}, mix{};
     bool running{};
+};
+
+// A single lens below the controls. Changing keys retargets the spring
+// even if a pointer crossed the narrow space between two buttons.
+struct TransportLight {
+    Timer timer{nullptr};
+    weak_ref<Border> face;
+    motion::Spring horizontal,brightness,pressure,size;
+    motion::Clock::time_point last{};
+    double center{};
+    bool inside{},pressed{},middle{};
+
+    void reset() {
+        if (timer) timer.Stop();
+        if (auto spot=face.get()) {
+            spot.Opacity(0);
+            spot.Translation({0,0,0});
+            spot.Scale({1,1,1});
+        }
+        face=weak_ref<Border>{};
+        inside=pressed=middle=false;
+        horizontal=brightness=pressure=size={};
+        last={};
+    }
+
+    void start() {
+        if (!timer.IsRunning()) {
+            last=motion::Clock::now();
+            timer.Start();
+        }
+    }
+    void leave() {
+        if (inside) {
+            inside=pressed=false;
+            start();
+        }
+    }
+    void point(Border const& spot,StackPanel const& strip,FrameworkElement const& key,
+               Point p,bool down,bool play) {
+        if (spot!=face.get()) { reset(); face=winrt::make_weak(spot); }
+        double w=key.ActualWidth();
+        center=key.TransformToVisual(strip).TransformPoint({static_cast<float>(w/2),0}).X-
+            strip.ActualWidth()/2+std::clamp((p.X-w/2)*0.14,-2.4,2.4);
+        if (brightness.value<0.02) horizontal={center,0};
+        inside=true;
+        middle=play;
+        if (down && !pressed) pressure.speed=std::max(pressure.speed,12.);
+        pressed=down;
+        start();
+    }
+    void step(bool animate) {
+        auto spot=face.get();
+        if (!animate || !visible(spot)) { reset(); return; }
+        const auto dt=motion::elapsed(last);
+        bool live=horizontal.step(center,dt,true,AUD_SPRING_NAV);
+        live|=brightness.step(inside ? 1.:0.,dt,true,inside ? AUD_SPRING_LIGHT:AUD_SPRING_LEAVE);
+        live|=pressure.step(pressed ? 1.:0.,dt,true,pressed ? AUD_SPRING_PRESS:AUD_SPRING_CONTROL);
+        live|=size.step(middle ? 1.:0.,dt);
+        const auto stretch=std::min(13.,std::abs(horizontal.speed)*0.009);
+        const auto length=43+9*size.value;
+        spot.CenterPoint({22,22,0});
+        spot.Translation({static_cast<float>(horizontal.value),0,0});
+        spot.Scale({static_cast<float>((length+stretch+pressure.value*3)/44.),
+                    static_cast<float>((length-stretch*0.26-pressure.value*3)/44.),1});
+        spot.Opacity(std::clamp(brightness.value,0.,1.));
+        if (!inside && brightness.value<0.01) reset();
+        else if (!live) timer.Stop();
+    }
 };
 
 // Animate the actual presenter. The pointer can complete the arrival
@@ -152,6 +220,7 @@ struct GlassState {
     SheetMotion sheetMotion;
     weak_ref<FrameworkElement> opener;
     Timer playback{nullptr};
+    TransportLight keys;
     std::array<PlayFace,2> faces;
     struct {
         Layer patch;
@@ -389,6 +458,12 @@ void MainWindow::setupGlass() {
         }
     });
     setupTracks();
+    g.keys.timer=ui.CreateTimer();
+    g.keys.timer.Interval(16ms);
+    g.keys.timer.Tick([weak](auto&& sender,auto&&) {
+        if (auto self=weak.get()) self->glass_->keys.step(self->usesGlass() && self->glassMoves());
+        else sender.Stop();
+    });
     setupCounters();
     setupPresets();
     setupTabs();
@@ -482,6 +557,7 @@ void MainWindow::closeGlass() {
     counters_.reset();
     tabs_.reset();
     g.playback.Stop();
+    g.keys.reset();
     g.readout.timer.Stop();
     g.readout.linger.Stop();
     g.readout.patch={};
@@ -538,6 +614,8 @@ void MainWindow::discardAlbumGlass() {
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
     AlbumTransportLens().Background(nullptr);
+    AlbumKeyLight().Background(nullptr);
+    g.keys.reset();
     RoomGlass().Background(nullptr);
     RoomMarker().Background(desk::color(0x143D45));
     RoomField().Opacity(1);
@@ -549,7 +627,7 @@ void MainWindow::discardAlbumGlass() {
     }
     std::erase_if(g.layers,[this](auto const& layer) {
         return layer.spec.role==jacket || layer.spec.role==reading || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
-               layer.target==DeckPlate() || layer.target==AlbumTransportLens() ||
+               layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
                layer.target==ChapterQuery() || layer.target==ReadAlong() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
     });
@@ -667,6 +745,7 @@ void MainWindow::queueGlass() {
 void MainWindow::clearReflection() {
     if (!glass_) return;
     auto& g=*glass_;
+    g.keys.leave();
     if (g.motion) g.motion.Stop();
     if (g.lit) {
         if (g.litUnloaded.value) g.lit.Unloaded(g.litUnloaded);
@@ -701,6 +780,7 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
             node=Media::VisualTreeHelper::GetParent(node);
         }
         if (!visible(view)) {
+            g.keys.leave();
             if (g.lit && !g.outside) {
                 g.outside=true;
                 g.pressure=0;
@@ -746,6 +826,12 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
     }
     g.goal=pos;
     g.outside=leave;
+    if (!leave && (g.direction || view==ToggleAudio() || view==NowToggle())) {
+        const bool dock=view==NowToggle() || view==NowRewind() || view==NowForward() ||
+            view==NowNext() || view==NowPrevious();
+        g.keys.point(dock ? DockKeyLight():AlbumKeyLight(),dock ? TransportActions():PlaybackButtons(),
+                     view,pos,pressed,!g.direction);
+    } else g.keys.leave();
     // An impulse keeps very short clicks tactile even when release and
     // press are delivered before the next compositor frame.
     if (pressed && !g.pressure) g.press.speed=std::max(12.,g.press.speed);
@@ -783,6 +869,7 @@ void MainWindow::updateMaterial() {
     g.moving=motion;
     if (change) {
         g.clear=clear;
+        g.keys.reset();
         for (bool dock:{false,true}) {
             auto& face=g.faces[dock];
             face.running=motion && face.state==1;
@@ -851,6 +938,8 @@ void MainWindow::updateMaterial() {
         DeckPlate().Background(nullptr);
         AlbumTransportLens().Background(nullptr);
         DockTransportLens().Background(nullptr);
+        AlbumKeyLight().Background(nullptr);
+        DockKeyLight().Background(nullptr);
         AlbumGlass().Background(nullptr);
         AlbumToolPlate().Background(nullptr);
         MaterialButton().Background(desk::color(0x132838,119));
@@ -1250,11 +1339,13 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(AlbumToolPlate(),stage,control,24);
                 add(FocusButton(),stage,focus ? selection:control,18);
                 add(AlbumTransportLens(),stage,transportGroup,26,3);
+                add(AlbumKeyLight(),stage,keyLight,22,1);
                 add(ToggleAudio(),stage,playKey,24);
             }
             if (visible(TransportBar())) {
                 add(TransportBar(),page,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
                 add(DockTransportLens(),page,transportGroup,26,3);
+                add(DockKeyLight(),page,keyLight,22,1);
                 add(NowToggle(),page,playKey,24);
             }
         }

@@ -1495,6 +1495,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         previewDrag(false);
     }
     else if (name == L"rewind") {
+        clearReflection();
         if (audio_.state!=3 || audio_.audible!=frames_ || audio_.position!=0) ExitProcess(129);
         clearPreview();
         playerStep_=-5;

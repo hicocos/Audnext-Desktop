@@ -382,6 +382,7 @@ final class TransportView: NSView, GlassSource {
     static let height: CGFloat = 106
     private let lens = GlassLens()
     private let transportLens = GlassLens()
+    private let transportLight = TransportLight()
     var glassPlane: GlassPlane? {
         compact ? Glass.wallpaper(self) : nil
     }
@@ -473,6 +474,7 @@ final class TransportView: NSView, GlassSource {
                           stop, instant, speed, timer, level, love, mini, pin, full, directory, skip, effects] {
             addSubview(v)
         }
+        transportLight.install(on: self, keys: [previous,earlier,play,later,next])
     }
     required init?(coder: NSCoder) { return nil }
 
@@ -511,6 +513,7 @@ final class TransportView: NSView, GlassSource {
         for (index, control) in [previous, earlier, play, later, next].enumerated() {
             place(control, center+CGFloat(index-2)*gap, y, control === play ? size : 36)
         }
+        transportLight.frame = previous.frame.union(next.frame).insetBy(dx: -8, dy: compact ? -9 : -11)
         if compact {
             cover.frame = NSRect(x: pad, y: 15, width: 62, height: 77)
             speed.frame = NSRect(x: pad, y: y-15, width: 58, height: 30)

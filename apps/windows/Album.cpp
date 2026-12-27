@@ -1086,6 +1086,7 @@ void MainWindow::checkPlayer(AudStatus value) {
     } else if (playerStep_==-4 && value.state==3 && value.position==0) {
         if (value.audible!=frames_ || !showingSkip_) ExitProcess(129);
         playerStep_=-1;
+        reflectAt(RewindAudio(),{11,6},false,false);
         snapshot(L"rewind");
     } else if (playerStep_ == 2 && value.state == 3 && value.position >= 8000) {
         if (value.position != 9000 || value.audible != frames_) ExitProcess(84);
