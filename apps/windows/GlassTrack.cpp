@@ -119,6 +119,21 @@ void MainWindow::setupTracks() {
     setup(5,OutroSlider(),OutroSliderTrack(),36);
 }
 
+// Exercise the same ValueChanged and release paths on the isolated paused
+// offline fixture. No global mouse input, window activation or screen access.
+void MainWindow::previewDrag(bool down) {
+    if (!offlineSmoke_ || !tracks_) return;
+    seekPressed_=down;
+    tracks_->items[0].held=down;
+    drawTrack(0);
+    if (down) SeekBar().Value(12000);
+    else {
+        scrub_.Stop();
+        clearPreview(true);
+        jump(static_cast<int64_t>(SeekBar().Value()));
+    }
+}
+
 void MainWindow::trackPreview(bool dock,float fraction) {
     if (!tracks_) return;
     auto& view=tracks_->items[dock];

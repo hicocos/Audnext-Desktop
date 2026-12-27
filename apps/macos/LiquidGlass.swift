@@ -5,7 +5,7 @@ import QuartzCore
 /// colour for the current view, including a dark player over a light library.
 @MainActor
 enum Glass {
-    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field }
+    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field, readout }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
     // display preference. Regular windows always honor the system setting.
@@ -274,7 +274,7 @@ final class GlassLens {
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail
             case .album, .player, .rail: color = Palette.paper
-            case .thumb, .sheet, .login: return false
+            case .thumb, .sheet, .login, .readout: return false
             }
             let edge = inset + 0.5
             guard frame.width > 2*edge, frame.height > 2*edge else { return false }
@@ -304,7 +304,9 @@ final class GlassLens {
         local.origin.x -= plane.frame.minX
         local.origin.y = owner.isFlipped ? local.minY - plane.frame.minY : plane.frame.maxY - local.maxY
         let area = frame.width * frame.height
-        let pixelScale = min(view.window?.backingScaleFactor ?? 1, 2, sqrt(630_000 / area))
+        // The time readout moves with the cursor. Render its background at
+        // screen-point resolution, keeping all overlaid text at native DPI.
+        let pixelScale: CGFloat = role == .readout ? 1 : min(view.window?.backingScaleFactor ?? 1, 2, sqrt(630_000 / area))
         guard pixelScale >= 0.25, frame.width * pixelScale <= 8192, frame.height * pixelScale <= 8192 else { return false }
         let key = Key(scene: plane.scene.id, rect: local, extent: plane.frame.size, role: role,
                       radius: radius, inset: inset, scale: pixelScale, dark: Glass.dark(view))
@@ -587,6 +589,7 @@ final class GlassSpring {
     private var lastTick = 0.0
     private var destination: CGFloat = 0
     private(set) var value: CGFloat = 0
+    var settled: (() -> Void)?
     func set(_ target: CGFloat, in view: NSView, animate: Bool = true) {
         destination = target
         if !animate || !Glass.moves || view.window == nil {
@@ -619,6 +622,7 @@ final class GlassSpring {
         tick = nil
         value = destination
         velocity = 0
+        settled?()
     }
 }
 

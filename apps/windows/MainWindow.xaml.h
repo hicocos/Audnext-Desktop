@@ -37,6 +37,8 @@ private:
         bool editing{};
         bool preserve{};
         int32_t command{};
+        int skipDirection{};
+        int64_t skipFrom{};
         int64_t at{}, end{}, panelOffset{-1};
         bool probe{};
         uint64_t proof{};
@@ -243,6 +245,7 @@ private:
     void refreshTracks(bool reset=false);
     void drawTrack(size_t index);
     void trackPreview(bool dock,float fraction);
+    void previewDrag(bool down);
     void setupGlass();
     void closeGlass();
     void updateGlassFrame();
@@ -329,7 +332,12 @@ private:
     void layoutTransport();
     void setupTimeline(Microsoft::UI::Xaml::Controls::Slider const& slider, bool dock);
     void scrubPreview(bool dock, int64_t position);
-    void clearPreview();
+    void clearPreview(bool animate=false);
+    void placeReadout(bool dock,double anchor,double top,int direction=0);
+    void hideReadout(bool animate=false);
+    void tickReadout();
+    void acknowledgeSkip(int direction,int64_t before,int64_t after);
+    bool showingSkip_{};
     bool seekPressed_{};
     bool previewBar_{};
     bool previewAlbum_{};
@@ -392,7 +400,7 @@ private:
     static winrt::fire_and_forget showImage(Microsoft::UI::Xaml::Controls::Image image, std::vector<uint8_t> bytes);
     void openAlbum();
     void leaveAlbum();
-    void audio(Action action, int32_t command = 0, int64_t at = 0);
+    void audio(Action action, int32_t command = 0, int64_t at = 0, int skipDirection = 0);
     void jump(int64_t position);
     void sizeAlbum(double width, double height);
     void displayAlbum(Result const& result);

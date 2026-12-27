@@ -8,6 +8,7 @@ final class PlaybackController {
     var display: (AudStatus) -> Void = { _ in }
     var failure: (Error) -> Void = { _ in }
     var showMini: () -> Void = {}
+    var jumped: (Int64, Int64) -> Void = { _,_ in }
     var rateChanged: () -> Void = {}
     var skipChanged: (UInt64, AudSkip) -> Void = { _,_ in }
     var offline = false
@@ -151,7 +152,7 @@ final class PlaybackController {
         command(-1, start: item, current: current)
     }
     func command(_ action: Int32, at: Int64 = 0, start: Album? = nil, probe: Bool = false,
-                 current: AudStatus? = nil) {
+                 current: AudStatus? = nil, skipDirection: Int64 = 0) {
         if let start {
             substituted = false
             delivery = AudDelivery()
@@ -160,10 +161,12 @@ final class PlaybackController {
             status = current ?? AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
             display(status)
         } else if !active && action != -3 { return }
+        let original = (album?.token, status.position)
         task?.cancel()
         task = Task { [weak self, shelf] in
             do {
                 try Task.checkCancellation()
+                var acknowledge = skipDirection != 0
                 var newAlbum: Album?
                 if action == -3 { newAlbum = try await shelf.nextAlbum(false) }
                 else if action == -2 { try await shelf.chapter(at, probe: probe) }
@@ -211,6 +214,12 @@ final class PlaybackController {
                     mediaKeys.update(self)
                     display(value)
                     if !active { break }
+                    if acknowledge {
+                        acknowledge = false
+                        if original.0 == album?.token {
+                            jumped(skipDirection, max(0, (value.position-original.1)*skipDirection))
+                        }
+                    }
                     try await Task.sleep(nanoseconds: 200_000_000)
                 }
             } catch {
@@ -325,11 +334,9 @@ final class PlaybackController {
     }
 
     func skipSeconds(_ direction: Int64) {
-        var at = status.position + Int64(jump) * 1000 * direction
-        if queue.track != 0, segment.upper > segment.lower {
-            at = min(max(at, segment.lower), segment.upper - 1)
-        }
-        seek(at)
+        guard active, transportEnd > transportStart else { return }
+        let at = status.position + Int64(jump) * 1000 * direction
+        command(3, at: min(max(at, transportStart), transportEnd - 1), skipDirection: direction)
     }
     func choosePlayingChapter(_ book: Album, _ index: UInt32) {
         guard album?.token == book.token, active, queue.total == 0 else { return }
@@ -654,6 +661,10 @@ final class TransportView: NSView, GlassSource {
         ruleEditor?.reset()
         ruleEditor = nil
         ruleToken = 0
+    }
+
+    func acknowledgeSkip(_ direction: Int64, moved: Int64) {
+        position.acknowledgeSkip(direction, moved: moved)
     }
 
     func volumePopup() { level.open() }

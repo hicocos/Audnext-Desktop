@@ -804,6 +804,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     @objc private func markNow() { if follows && controller.active { controller.addInstant() } }
     @objc private func showMini() { controller.showMini() }
 
+    func acknowledgeSkip(_ direction: Int64, moved: Int64) {
+        slider.acknowledgeSkip(direction, moved: moved)
+    }
+
     func report(_ value: AudStatus) {
         guard follows, !closing else { return }
         speed.refresh()
@@ -930,8 +934,21 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     clearCaptions()
                     slider.showPreview(12_000)
                     await withCheckedContinuation { done in snapshot(window,"seek") { done.resume() } }
-                    slider.clearPreview()
                     guard controller.status.state == 3, controller.status.audible == testFrames else { exit(117) }
+                    await slider.previewDrag(to: 12_000)
+                    for _ in 0..<100 where controller.status.position != 12_000 {
+                        try? await Task.sleep(nanoseconds: 20_000_000)
+                    }
+                    guard controller.status.position == 12_000, controller.status.state == 3,
+                          controller.status.audible == testFrames else { exit(128) }
+                    earlier()
+                    for _ in 0..<100 where controller.status.position != 0 {
+                        try? await Task.sleep(nanoseconds: 20_000_000)
+                    }
+                    guard controller.status.position == 0, controller.status.state == 3,
+                          controller.status.audible == testFrames else { exit(129) }
+                    await withCheckedContinuation { done in snapshot(window,"rewind") { done.resume() } }
+                    slider.clearPreview()
                     await speed.preview()
                     await level.preview()
                     await segment.preview()

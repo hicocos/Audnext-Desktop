@@ -182,13 +182,11 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     return true;
 }
 
-void MainWindow::clearPreview() {
+void MainWindow::clearPreview(bool animate) {
     previewAlbum_=previewBar_=false;
     trackPreview(false,-1);
     trackPreview(true,-1);
-    SeekHint().Visibility(Visibility::Collapsed);
-    SeekHeading().Text(L"");
-    SeekPosition().Text(L"");
+    if (!showingSkip_ || !animate) hideReadout(animate);
 }
 
 void MainWindow::scrubPreview(bool dock, int64_t position) {
@@ -220,13 +218,15 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     trackPreview(dock,static_cast<float>(fraction));
     Windows::Foundation::Point origin{static_cast<float>(9.0+fraction*(slider.ActualWidth()-18.0)),0};
     const auto point=slider.TransformToVisual(Root()).TransformPoint(origin);
-    const auto width=SeekHint().Width();
-    SeekPlacement().X((std::clamp)(point.X-width/2,10.0,(std::max)(10.0,Root().ActualWidth()-width-10)));
-    SeekPlacement().Y((std::max)(6.0,point.Y-SeekHint().Height()-4));
+    const auto delta=time-((dock || follows_) ? audio_.position : 0);
+    const auto seconds=std::abs(delta)/1000;
+    auto amount=seconds<60 ? std::to_wstring(seconds)+L" 秒" : displayTime(std::abs(delta));
+    SeekDelta().Text(seconds==0 ? L"当前位置":(delta<0 ? L"−":L"+")+amount);
     SeekHeading().Text(name);
     SeekPosition().Text(detail);
-    SeekProgress().Width((width-30)*static_cast<double>(time-offset)/(limit-offset));
-    SeekHint().Visibility(Visibility::Visible);
+    SeekProgress().Width(256.0*static_cast<double>(time-offset)/(limit-offset));
+    placeReadout(dock,point.X,point.Y);
+
 }
 
 void MainWindow::setupTimeline(Slider const& slider, bool dock) {
@@ -273,7 +273,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
         if (dock) previewBar_ = false;
         else previewAlbum_ = false;
         if (scrub_.IsRunning()) return;
-        clearPreview();
+        clearPreview(true);
         if (busy_) return;
         if (dock) renderTransport();
         else if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
@@ -455,10 +455,29 @@ void MainWindow::seekNow(int64_t at) {
 }
 
 void MainWindow::skipSeconds(int direction) {
-    auto target = audio_.position + int64_t{1000} * jumpSeconds_ * direction;
-    if (queue_.track && repeat_.upper > repeat_.lower)
-        target = (std::clamp)(target,repeat_.lower,repeat_.upper-1);
-    seekNow(target);
+    if (!activePlayer() || busy_ || transportEnd()<=transportStart()) return;
+    auto target=audio_.position+int64_t{1000}*jumpSeconds_*direction;
+    audio(Action::Control,3,std::clamp(target,transportStart(),transportEnd()-1),direction);
+}
+
+void MainWindow::acknowledgeSkip(int direction,int64_t before,int64_t after) {
+    const bool dock=TransportBar().Visibility()==Visibility::Visible;
+    const auto slider=dock ? NowSeek():SeekBar();
+    if (!slider.IsLoaded() || slider.ActualWidth()<80 || (!dock && !follows_)) return;
+    const auto moved=std::max(int64_t{0},(after-before)*direction);
+    const auto sign=direction<0 ? L"−":L"+";
+    const auto count=(moved+500)/1000;
+    const auto label=moved==0 ? std::wstring(direction<0 ? L"已到开头":L"已到末尾"):
+        std::wstring(sign)+(count ? std::to_wstring(count)+L" 秒":L"不足 1 秒");
+    SkipAmount().Text(label);
+    const auto symbol=desk::symbol(direction<0 ? L"chevron-left":L"chevron-right");
+    SkipChevronA().UriSource(symbol);
+    SkipChevronB().UriSource(symbol);
+    SkipChevronA().Opacity(direction<0 ? 1.0:0.52);
+    SkipChevronB().Opacity(direction<0 ? 0.52:1.0);
+    const auto center=static_cast<float>(slider.ActualWidth()/2+direction*54);
+    auto point=slider.TransformToVisual(Root()).TransformPoint({center,0});
+    placeReadout(dock,point.X,point.Y,direction);
 }
 
 void MainWindow::clearTransport() {

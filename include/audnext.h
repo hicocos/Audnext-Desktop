@@ -198,7 +198,7 @@ typedef struct AudGlassLens {
     float scene_width, scene_height; // displayed scene extent, in points
     float radius, inset; // points
     uint32_t role; // 0 control, 1 rail, 2 player, 3 sheet, 4 login, 5 selection,
-                   // 6 primary, 7 inverse, 8 album, 9 slider thumb, 10 field
+                   // 6 primary, 7 inverse, 8 album, 9 slider thumb, 10 field, 11 time readout
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null

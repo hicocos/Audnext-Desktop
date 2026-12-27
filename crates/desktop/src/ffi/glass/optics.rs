@@ -47,7 +47,7 @@ struct Finish {
 
 impl Finish {
     fn new(lens: Lens) -> Option<Self> {
-        let dark = lens.dark != 0 || lens.role == 7;
+        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11);
         let paper = if dark {
             [48., 35., 22.]
         } else {
@@ -75,6 +75,9 @@ impl Finish {
             8 => (paper, if dark { 0.35 } else { 0.44 }, 26., 0.90, 0.018),
             9 => (paper, if dark { 0.18 } else { 0.24 }, 28., -1., 0.18),
             10 => (paper, if dark { 0.42 } else { 0.6 }, 14., 0.55, 0.04),
+            // Scrubbing and skip confirmations cross both pale paper and
+            // dark artwork. Keep the reading plane deep under white text.
+            11 => ([57., 39., 8.], 0.79, 20., 0.55, 0.09),
             _ => return None,
         };
         Some(Self {

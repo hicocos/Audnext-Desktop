@@ -1093,6 +1093,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         audio_ = result.audio;
         if (follows_) renderStatus(audio_);
         renderTransport();
+        if (job.skipDirection && !result.advanced && activePlayer() && playing_.key==job.item)
+            acknowledgeSkip(job.skipDirection,job.skipFrom,audio_.position);
         if (siteSmoke_ || offlineSmoke_) checkPlayer(result.audio);
         return;
     }
@@ -1418,6 +1420,17 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"seek") {
         if (audio_.state!=3 || audio_.audible!=frames_) ExitProcess(117);
+        previewDrag(true);
+        snapshot(L"drag");
+    }
+    else if (name == L"drag") {
+        if (audio_.state!=3 || audio_.audible!=frames_ || audio_.position>=12000 || !scrub_.IsRunning())
+            ExitProcess(128);
+        playerStep_=-3;
+        previewDrag(false);
+    }
+    else if (name == L"rewind") {
+        if (audio_.state!=3 || audio_.audible!=frames_ || audio_.position!=0) ExitProcess(129);
         clearPreview();
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);

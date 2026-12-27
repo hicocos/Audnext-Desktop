@@ -249,6 +249,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self?.panel?.report(value)
             self?.updateTransport()
         }
+        player.jumped = { [weak self] direction,moved in
+            guard let self else { return }
+            if mini.isVisible { small.acknowledgeSkip(direction, moved: moved) }
+            else if !dock.isHidden { dock.acknowledgeSkip(direction, moved: moved) }
+            else { panel?.acknowledgeSkip(direction, moved: moved) }
+        }
         player.rateChanged = { [weak self] in self?.panel?.refreshRate() }
         player.skipChanged = { [weak self] token, rule in
             guard let self, token == player.selectionRate.token, token == player.transportRate.token else { return }

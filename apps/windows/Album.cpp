@@ -629,7 +629,7 @@ void MainWindow::setupPlayback() {
                 return;
             }
             self->seekPressed_ = false;
-            self->clearPreview();
+            self->clearPreview(true);
             if (self->scrubbingBar_) {
                 if (self->playing_.key == self->scrubKey_ && self->transportStart() == self->scrubFrom_ &&
                     self->transportEnd() == self->scrubTo_)
@@ -819,12 +819,17 @@ void MainWindow::jump(int64_t position) {
     else audio(Action::Play, 0, position);
 }
 
-void MainWindow::audio(Action action, int32_t command, int64_t at) {
+void MainWindow::audio(Action action, int32_t command, int64_t at, int skipDirection) {
     if (busy_) return;
     Request job;
     job.action = action;
     job.command = command;
     job.at = at;
+    if (skipDirection) {
+        job.item=playing_.key;
+        job.skipDirection=skipDirection;
+        job.skipFrom=audio_.position;
+    }
     job.probe = siteSmoke_ || offlineSmoke_;
     if (action == Action::Poll) {
         // Monitoring must never supersede navigation, search or artwork.
@@ -837,7 +842,7 @@ void MainWindow::audio(Action action, int32_t command, int64_t at) {
         return;
     }
     scrub_.Stop();
-    clearPreview();
+    clearPreview(command==3 && !skipDirection);
     busy_ = true;
     enqueue(std::move(job));
 }
@@ -1005,6 +1010,14 @@ void MainWindow::checkPlayer(AudStatus value) {
         IntroSeconds().Value(1);
         OutroSeconds().Value(1);
         snapshot(L"skip");
+    } else if (playerStep_==-3 && value.state==3 && value.position==12000) {
+        if (value.audible!=frames_) ExitProcess(128);
+        playerStep_=-4;
+        skipSeconds(-1);
+    } else if (playerStep_==-4 && value.state==3 && value.position==0) {
+        if (value.audible!=frames_ || !showingSkip_) ExitProcess(129);
+        playerStep_=-1;
+        snapshot(L"rewind");
     } else if (playerStep_ == 2 && value.state == 3 && value.position >= 8000) {
         if (value.position != 9000 || value.audible != frames_) ExitProcess(84);
         ++playerStep_;

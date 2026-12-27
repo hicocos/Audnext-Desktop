@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "Interface.h"
+#include "GlassMotion.h"
 #include <dwmapi.h>
 #include <microsoft.ui.xaml.window.h>
 #include <winrt/Microsoft.UI.Input.h>
@@ -22,7 +23,7 @@ using Media::ImageBrush;
 using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
-enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field };
+enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field, readout };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -94,6 +95,15 @@ struct GlassState {
     Timer selectionTimer{nullptr};
     Timer playback{nullptr};
     std::array<PlayFace,2> faces;
+    struct {
+        Layer patch;
+        Timer timer{nullptr}, linger{nullptr};
+        motion::Spring amount;
+        motion::Clock::time_point last{};
+        float anchor{};
+        int direction{};
+        bool leaving{};
+    } readout;
     HWND host{};
     double navY{}, navGoal{}, navSpeed{};
     Button selected{nullptr};
@@ -242,6 +252,17 @@ void MainWindow::setupGlass() {
         }
     });
     setupTracks();
+    g.readout.timer=ui.CreateTimer();
+    g.readout.timer.Interval(16ms);
+    g.readout.timer.Tick([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->tickReadout();
+    });
+    g.readout.linger=ui.CreateTimer();
+    g.readout.linger.Interval(780ms);
+    g.readout.linger.IsRepeating(false);
+    g.readout.linger.Tick([weak](auto&&,auto&&) {
+        if (auto self=weak.get();self && self->showingSkip_) self->hideReadout(true);
+    });
     if (auto native=get_strong().try_as<::IWindowNative>()) native->get_WindowHandle(&g.host);
     g.playback=ui.CreateTimer();
     g.playback.Interval(16ms);
@@ -309,6 +330,9 @@ void MainWindow::closeGlass() {
     refreshTracks(true);
     tracks_.reset();
     g.playback.Stop();
+    g.readout.timer.Stop();
+    g.readout.linger.Stop();
+    g.readout.patch={};
     g.selectionTimer.Stop();
     g.redraw.Stop();
     clearReflection();
@@ -531,6 +555,7 @@ void MainWindow::updateMaterial() {
                 if (frame) positionCover(frame,false);
             }
         }
+        hideReadout();
         refreshTracks(true);
     }
     if (!motion || !clear) clearReflection();
@@ -668,6 +693,97 @@ void MainWindow::movePreset(Border const& ring, int columns, int previous, int s
     };
     if (ring.IsLoaded()) animate(ring);
     else ring.Loaded([animate](auto&& sender,auto&&) { animate(sender.template as<Border>()); });
+}
+
+// The anchor and live text update on every event. Only the appearance of
+// the card is spring-driven. Neither the spring nor the lens owns input.
+void MainWindow::placeReadout(bool dock,double anchor,double top,int direction) {
+    if (!glass_ || glass_->closed) return;
+    auto& g=*glass_;
+    auto& face=g.readout;
+    const bool jump=direction!=0;
+    const auto w=jump ? 134.:296., h=jump ? 48.:80.;
+    const auto x=std::round(std::clamp(anchor-w/2,7.,std::max(7.,Root().ActualWidth()-w-7)));
+    const auto y=std::round(std::clamp(top-h,2.,std::max(2.,Root().ActualHeight()-h-2)));
+    if (ReadoutOverlay().Visibility()!=Visibility::Visible || showingSkip_!=jump) {
+        face.amount={};
+        face.last={};
+    } else if (jump && glassMoves()) {
+        face.amount.value=std::min(0.78,face.amount.value);
+        face.amount.speed=0;
+        face.last={};
+    }
+    face.direction=direction;
+    face.leaving=false;
+    face.anchor=static_cast<float>(std::clamp(anchor-x,18.,w-18));
+    showingSkip_=jump;
+    SeekHint().Width(w);
+    SeekHint().Height(h);
+    SkipFeedback().Visibility(jump ? Visibility::Visible:Visibility::Collapsed);
+    SeekLabel().Visibility(jump ? Visibility::Collapsed:Visibility::Visible);
+    SeekPlacement().X(x);
+    SeekPlacement().Y(y);
+    face.linger.Stop();
+    if (jump) face.linger.Start();
+
+    // Sample the same immutable wallpaper as the deck. A Retina-style
+    // scale is unnecessary for the soft patch. Text stays at native DPI.
+    const auto owner=dock ? Root().as<FrameworkElement>():AlbumView().as<FrameworkElement>();
+    auto scene=usesGlass() ? (room_ && !dock && g.room ? g.room :
+        g.sources[owner.ActualTheme()==ElementTheme::Dark ? 1:0]) : Scene{};
+    auto& patch=face.patch;
+    if (scene) {
+        auto origin=owner.TransformToVisual(Root()).TransformPoint({});
+        AudGlassLens spec{static_cast<uint32_t>(w),static_cast<uint32_t>(h),1,
+            static_cast<float>(x)-origin.X,static_cast<float>(y)-origin.Y,
+            static_cast<float>(owner.ActualWidth()),static_cast<float>(owner.ActualHeight()),
+            18,5,readout,1};
+        if (scene!=patch.scene || spec.width!=patch.spec.width || spec.scene_width!=patch.spec.scene_width ||
+            spec.scene_height!=patch.spec.scene_height || std::abs(spec.left-patch.spec.left)>=5 ||
+            std::abs(spec.top-patch.spec.top)>=5) {
+            Pixels pixels(aud_glass_render(scene.get(),spec),aud_image_free);
+            patch.scene=scene;
+            patch.spec=spec;
+            patch.brush=imageBrush(pixels.get(),spec.width,spec.height);
+        }
+    } else patch={};
+    if (patch.brush) SeekHint().Background(patch.brush);
+    else SeekHint().Background(desk::color(0x102F3B));
+    ReadoutOverlay().Visibility(Visibility::Visible);
+    tickReadout();
+}
+
+void MainWindow::hideReadout(bool animate) {
+    if (!glass_ || ReadoutOverlay().Visibility()!=Visibility::Visible) return;
+    auto& face=glass_->readout;
+    face.linger.Stop();
+    face.leaving=true;
+    if (!animate) face.amount={};
+    tickReadout();
+}
+
+void MainWindow::tickReadout() {
+    auto& face=glass_->readout;
+    if (!face.timer.IsRunning()) face.last={};
+    const auto dt=motion::elapsed(face.last);
+    const bool running=face.amount.step(face.leaving ? 0.:1.,dt,glassMoves());
+    if (running && !face.timer.IsRunning()) face.timer.Start();
+    if (!running) face.timer.Stop();
+    if (face.leaving && !running) {
+        ReadoutOverlay().Visibility(Visibility::Collapsed);
+        SeekHeading().Text(L"");
+        SeekPosition().Text(L"");
+        SeekDelta().Text(L"");
+        SeekHint().Background(nullptr);
+        face.patch={};
+        showingSkip_=false;
+        return;
+    }
+    const auto p=static_cast<float>(std::clamp(face.amount.value,0.,1.04));
+    SeekHint().CenterPoint({face.anchor,static_cast<float>(SeekHint().Height()),0});
+    SeekHint().Scale({0.91f+0.09f*p,0.8f+0.2f*p,1});
+    SeekHint().Translation({(p-1)*face.direction*14,(1-p)*7,0});
+    SeekHint().Opacity(std::min(1.f,p*1.3f));
 }
 
 void MainWindow::moveGlassSelection(bool animate) {

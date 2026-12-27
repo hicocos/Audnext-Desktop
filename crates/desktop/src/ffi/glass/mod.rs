@@ -305,6 +305,42 @@ mod tests {
     }
 
     #[test]
+    fn readout_keeps_mint_text_legible_on_white_and_dark_artwork() {
+        let linear = |v: u8| {
+            let x = v as f32 / 255.;
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let luminance = |bgr: &[u8]| {
+            0.0722 * linear(bgr[0]) + 0.7152 * linear(bgr[1]) + 0.2126 * linear(bgr[2])
+        };
+        let text = luminance(&[215, 235, 151]); // #97EBD7
+        for ink in [0, 255] {
+            let scene = Scene::new(Level::new(1, 1, vec![ink, ink, ink, 255]));
+            let lens = Lens {
+                width: 296,
+                height: 80,
+                scale: 1.,
+                scene_width: 296.,
+                scene_height: 80.,
+                radius: 18.,
+                inset: 5.,
+                role: 11,
+                ..Lens::default()
+            };
+            let card = optics::render(&scene, lens).unwrap();
+            for row in card.0.chunks_exact(296 * 4).skip(14).take(49) {
+                for pixel in row.chunks_exact(4).skip(20).take(256) {
+                    assert!((text + 0.05) / (luminance(pixel) + 0.05) >= 4.5);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn reject_invalid_dimensions_or_missing_pixel_data() {
         let scene = strip(1, 1);
         let spec = Lens {

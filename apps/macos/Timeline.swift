@@ -7,10 +7,12 @@ final class Timeline: NSSlider {
     private var tracking: NSTrackingArea?
     fileprivate var marks: [Float] = []
     private let bubble = SeekHint(frame: .zero)
+    private let skipped = SkipReadout(frame: .zero)
     private(set) var dragging = false
     private(set) var hover: Double?
     var preview: (Int64?) -> Void = { _ in }
     var onSeek: (Int64) -> Void = { _ in }
+    private var actual: Int64 = 0
     var mediaKey = ""
     var emphasized: Bool { dragging || hover != nil || window?.firstResponder === self }
 
@@ -43,7 +45,7 @@ final class Timeline: NSSlider {
         let fraction = min(1, max(0, (x-padding) / max(1, bounds.width-2*padding)))
         showPreview(Int64(minValue + Double(fraction) * (maxValue-minValue)))
     }
-    override func mouseExited(with event: NSEvent) { clearPreview() }
+    override func mouseExited(with event: NSEvent) { if !dragging { clearPreview(animated: true) } }
     func showPreview(_ target: Int64) {
         hover = Double(target)
         preview(target)
@@ -55,26 +57,30 @@ final class Timeline: NSSlider {
         let fraction = min(1, max(0, CGFloat((Double(value)-minValue)/(maxValue-minValue))))
         let track = convert(bounds, to: root)
         let anchor = track.minX + pad + (track.width-2*pad) * fraction
-        let width = min(284, root.bounds.width-20)
-        guard width >= 120 else { return }
-        let x = max(10, min(root.bounds.width-width-10, anchor - width/2))
-        let y = root.isFlipped ? track.minY-68 : track.maxY+4
-        bubble.frame = NSRect(x: round(x), y: round(min(max(6,y),root.bounds.height-70)), width: width, height: 64)
-        let at = min(max(0,offset+value), max(0,min(album.duration,offset+Int64(maxValue))-1))
-        bubble.set(album, at: at, offset: offset)
-        if bubble.superview !== root { root.addSubview(bubble, positioned: .above, relativeTo: nil) }
+        let end = min(album.duration, offset + Int64(maxValue))
+        let at = min(max(offset, offset + value), max(offset, end-1))
+        skipped.dismiss()
+        bubble.set(album, at: at, offset: offset, end: end, delta: at - offset - actual)
+        bubble.present(above: self, at: anchor, size: NSSize(width: 296, height: 80))
+    }
+    func acknowledgeSkip(_ direction: Int64, moved: Int64) {
+        guard !dragging, hover == nil, window?.isVisible == true, !isHiddenOrHasHiddenAncestor else { return }
+        bubble.dismiss()
+        skipped.acknowledge(direction, moved: moved, on: self)
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { bubble.removeFromSuperview() }
+        if newWindow == nil { bubble.dismiss(); skipped.dismiss() }
         super.viewWillMove(toWindow: newWindow)
     }
     override func viewDidHide() {
         super.viewDidHide()
         (cell as? TrackCell)?.invalidate()
+        skipped.dismiss()
         if bubble.superview != nil || hover != nil { clearPreview() }
     }
-    func clearPreview() {
-        bubble.removeFromSuperview()
+    func clearPreview(animated: Bool = false) {
+        bubble.dismiss(animated: animated)
+        if !animated { skipped.dismiss() }
         hover = nil
         if !dragging { preview(nil) }
         needsDisplay = true
@@ -88,15 +94,32 @@ final class Timeline: NSSlider {
         (cell as? TrackCell)?.held(false, in: self)
         dragging = false
         let destination = Int64(doubleValue)
-        clearPreview()
+        clearPreview(animated: mediaKey == key)
         if isEnabled && mediaKey == key { onSeek(destination) }
+    }
+    // The isolated offline fixture can hold a real slider value across
+    // polls without synthesizing a system-wide mouse event.
+    func previewDrag(to target: Int64) async {
+        guard CommandLine.arguments.contains("--offline-smoke"), isEnabled, let window else { exit(128) }
+        let key = mediaKey
+        dragging = true
+        (cell as? TrackCell)?.held(true, in: self)
+        doubleValue = Double(target)
+        changed()
+        await withCheckedContinuation { done in snapshot(window,"drag") { done.resume() } }
+        (cell as? TrackCell)?.held(false, in: self)
+        dragging = false
+        guard key == mediaKey, Int64(doubleValue) == target, actual != target else { exit(128) }
+        clearPreview(animated: true)
+        onSeek(target)
     }
     @objc private func changed() {
         if dragging { preview(Int64(doubleValue)) }
         else { onSeek(Int64(doubleValue)) }
     }
     func update(value: Int64, duration: Int64, key: String, chapters: [Chapter], offset: Int64 = 0) {
-        if mediaKey != key {
+        actual = value
+        if mediaKey != key || maxValue != Double(max(1, duration)) {
             mediaKey = key
             // Only normalized positions leave this view. A single-track
             // queue displays the chapters within its playback window.
@@ -111,60 +134,13 @@ final class Timeline: NSSlider {
             }
             (cell as? TrackCell)?.invalidate()
             needsDisplay = true
+            skipped.dismiss()
             if hover != nil || bubble.superview != nil { clearPreview() }
         }
         guard !dragging else { return }
         let limit = Double(max(1, duration))
         if maxValue != limit { maxValue = limit }
         if doubleValue != Double(value) { doubleValue = Double(value) }
-    }
-}
-
-/// A non-interactive overlay inside the current window. A separate panel
-/// would take focus from the slider and interfere with thumb tracking.
-private final class SeekHint: NSView {
-    private var name = ""
-    private var detail = ""
-    private var fraction: CGFloat = 0
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func set(_ album: Album, at time: Int64, offset: Int64) {
-        name = album.title
-        detail = timestamp(max(0,time-offset))
-        fraction = CGFloat(time) / CGFloat(max(1,album.duration))
-        if let i = album.chapterIndex(at: time), time < album.chapters[i].end {
-            let chapter = album.chapters[i]
-            let start = max(offset, chapter.offset)
-            name = "\(i+1)   \(chapter.name)"
-            detail += "   ·   本章 " + timestamp(max(0,time-start))
-            fraction = CGFloat(time-start) / CGFloat(max(1,chapter.end-start))
-        }
-        needsDisplay = true
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 13, yRadius: 13)
-        Palette.color(0x102F3B).setFill()
-        card.fill()
-        NSColor.white.withAlphaComponent(0.24).setStroke()
-        card.stroke()
-        if let icon = Artwork.icon("audio-lines",16) {
-            Artwork.draw(icon,rect: NSRect(x: 14, y: 10, width: 16, height: 16),color: Palette.mint)
-        }
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        (name as NSString).draw(in: NSRect(x: 37,y: 9,width: bounds.width-51,height: 21),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 14,weight: .semibold),
-                             .foregroundColor: NSColor.white,.paragraphStyle: style])
-        (detail as NSString).draw(in: NSRect(x: 15,y: 31,width: bounds.width-30,height: 20),
-            withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12,weight: .regular),
-                             .foregroundColor: Palette.mint,.paragraphStyle: style])
-        var track = NSRect(x: 15, y: 52, width: bounds.width-30, height: 2)
-        NSColor.white.withAlphaComponent(0.23).setFill()
-        track.fill()
-        track.size.width *= min(1,max(0,fraction))
-        Palette.mint.setFill()
-        track.fill()
     }
 }
 
