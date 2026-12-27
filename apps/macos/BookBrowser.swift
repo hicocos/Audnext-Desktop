@@ -184,6 +184,9 @@ final class ShelfChoices: NSControl {
     }
     required init?(coder: NSCoder) { return nil }
 
+    func shortcuts(_ keys: [String]) {
+        for (button,key) in zip(buttons,keys) { button.toolTip = "搜索" + button.title + " (" + key + ")" }
+    }
     func setLabels(_ labels: [String]) {
         if buttons.map({ $0.title }) == labels { return }
         stop()

@@ -199,22 +199,33 @@ impl Reader {
         }
         preview
     }
-    fn preferred_order(&self, query: &str, options: u32, index: usize) -> Result<u32> {
+    fn preferred_order(&self, query: &str, options: u32, index: usize, works: bool) -> Result<u32> {
         let searching = !query.is_empty();
-        let mut saved = self.preference("browse.sort")?;
+        // Returning to a cursor requires the original sort. An order chosen in
+        // search or inside a contributor's works must not rewrite its parent.
+        let key = match (works, searching) {
+            (false, false) => "browse.catalog_sort",
+            (false, true) => "browse.results_sort",
+            (true, false) => "browse.works_sort",
+            (true, true) => "browse.works_results_sort",
+        };
         if options & 64 != 0 {
             if index != 0 {
                 return Err(INVALID_PAGE);
             }
-            saved = match options & 20 {
-                0 if searching && saved.starts_with("recent") => "recent:relevance",
-                0 if searching => "title:relevance",
+            let saved = match options & 20 {
+                0 if searching => "relevance",
                 4 => "title",
                 16 if self.browse.recent => "recent",
                 _ => return Err(INVALID_PAGE),
-            }
-            .into();
-            self.prefer("browse.sort", &saved)?;
+            };
+            self.prefer(key, saved)?;
+            return Ok(order(saved, searching, self.browse.recent));
+        }
+        let mut saved = self.preference(key)?;
+        if saved.is_empty() {
+            // 0.3 had a single choice, optionally suffixed with :relevance.
+            saved = self.preference("browse.sort")?;
         }
         Ok(order(&saved, searching, self.browse.recent))
     }
@@ -234,7 +245,7 @@ impl Reader {
                 }
                 mode
             } else if options & 96 != 0 {
-                options & 3 | self.preferred_order(query, options, index)?
+                options & 3 | self.preferred_order(query, options, index, contributor.is_some())?
             } else {
                 options & 23
             }

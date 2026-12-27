@@ -181,6 +181,15 @@ void MainWindow::setupShelf() {
     };
     BookGrid().KeyDown(enter);
     BookList().KeyDown(enter);
+    auto editFirst=[this](auto&&,auto&& args) {
+        if (args.Key()!=Windows::System::VirtualKey::Up || composing_ || busy_ || demo_ || selectedBook()!=0 ||
+            ::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
+        SearchBox().Focus(Microsoft::UI::Xaml::FocusState::Keyboard);
+        SearchBox().SelectAll();
+        args.Handled(true);
+    };
+    BookGrid().PreviewKeyDown(editFirst);
+    BookList().PreviewKeyDown(editFirst);
     ScopeButton().Click([this](auto&&,auto&&){requestPanel("library");});
     ListShortcut().Click([this](auto&&,auto&&){requestPanel("lists");});
     AudioFavorites().Click([this](auto&&,auto&&){requestPanel("tracks");});

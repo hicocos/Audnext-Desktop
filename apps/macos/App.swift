@@ -512,6 +512,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
         edit.addItem(withTitle: "搜索书架或目录", action: #selector(find), keyEquivalent: "f").target = self
+        for (index,label) in ["搜索书目","搜索作者","搜索演播者","搜索本机下载"].enumerated() {
+            let item = edit.addItem(withTitle:label,action:#selector(searchScopeShortcut(_:)),keyEquivalent:String(index+1))
+            item.tag = index
+            item.target = self
+        }
         let playback = NSMenu(title: "播放")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = playback
         let actions = [
@@ -919,6 +924,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchModes.target = self
         searchModes.action = #selector(selectScope)
         searchModes.setAccessibilityLabel("搜索范围")
+        searchModes.shortcuts(["⌘1","⌘2","⌘3","⌘4"])
         searchModes.isHidden = true
         shelfMaterial.kind = .round
         shelfMaterial.opticalRole = nil
@@ -1578,6 +1584,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             finder.sweep()
         }
     }
+    @objc private func searchScopeShortcut(_ item: NSMenuItem) {
+        guard window.isKeyWindow, window.attachedSheet == nil, !transitioning, !browser.isHidden,
+              !demo, panel == nil, contributor == nil, !search.isComposing, !search.stringValue.contains("://"),
+              searchOptions.indices.contains(item.tag), !offline || item.tag == 3 else { return }
+        history.dismiss()
+        let mode = searchOptions[item.tag]
+        if currentSection != (mode == 3 ? 3:2) || (mode != 3 && mode != searchMode) {
+            chooseScope(mode)
+        }
+        window.makeFirstResponder(search)
+        search.selectText(nil)
+        finder.sweep()
+    }
     @objc private func playbackShortcut(_ item: NSMenuItem) {
         if item.tag == 14 && libraryTools.focusTools() { return }
         guard !transitioning || panel != nil, window.attachedSheet == nil, window.isKeyWindow || mini.isKeyWindow else { return }
@@ -1658,9 +1677,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     history.dismiss()
                     return false
                 }
+                let bare = event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty
+                if bare, !history.requested, event.keyCode == 126, selectedBook == 0,
+                   window.firstResponder === table || window.firstResponder === wall {
+                    window.makeFirstResponder(search)
+                    search.selectText(nil)
+                    finder.sweep()
+                    return true
+                }
                 guard history.requested else { return false }
-                if event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty &&
-                    history.handle(event.keyCode) { return true }
+                if bare && history.handle(event.keyCode) { return true }
                 if event.keyCode == 48 || event.modifierFlags.contains(.command) { history.dismiss() }
                 return false
             }
@@ -2895,6 +2921,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             window.contentView?.layoutSubtreeIfNeeded()
             for book in books.prefix(10) { await images[book.id]?.value }
             await capture("catalog")
+            let old = window.appearance
+            window.appearance = NSAppearance(named:.darkAqua)
+            await capture("catalognight")
+            window.appearance = old
             next()
         case 1:
             guard books.count == 6, pageIndex == 1, back.isEnabled else { exit(188) }
@@ -2956,7 +2986,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             window.makeFirstResponder(search)
             showHistory(explicit:true)
             await capture("suggest")
-            guard !history.isHidden, history.handle(125), leaveSearchLayer() else { exit(199) }
+            guard !history.isHidden, history.handle(125), history.handle(117) else { exit(199) }
+            for _ in 0..<100 where history.changing {
+                try? await Task.sleep(nanoseconds:20_000_000)
+            }
+            guard let terms = try? await shelf.panel("search.history"),
+                  terms.rows.map({ $0.title }) == ["海"], !history.isHidden,
+                  leaveSearchLayer() else { exit(206) }
             search.stringValue = "遗失的群岛"
             chooseScope(0)
         case 11:
@@ -3014,7 +3050,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

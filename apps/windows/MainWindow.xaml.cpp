@@ -1655,7 +1655,14 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         filterTools(true);
         requestPanel("tools.now",std::to_string(transportRate_.token),{},4);
     }
-    else if (name==L"catalog") request(1);
+    else if (name==L"catalog") {
+        Root().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Dark);
+        snapshot(L"catalognight");
+    }
+    else if (name==L"catalognight") {
+        Root().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Default);
+        request(1);
+    }
     else if (name==L"matches") commitTab(5,2);
     else if (name==L"filtered") {
         auto at=AppWindow().Position();
@@ -1674,8 +1681,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name==L"works") SearchBox().Text(L"潮汐");
     else if (name==L"suggest") {
         if (FindPalette().Visibility()!=Visibility::Visible ||
-            !moveInHistory(Windows::System::VirtualKey::Down) || !leaveSearchLayer()) ExitProcess(206);
-        changeSearch(0,L"遗失的群岛",false);
+            !moveInHistory(Windows::System::VirtualKey::Down) ||
+            !moveInHistory(Windows::System::VirtualKey::Delete)) ExitProcess(206);
     }
     else if (name==L"nomatches") endSearch();
     else if (name == L"skip") {

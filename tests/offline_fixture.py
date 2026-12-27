@@ -21,7 +21,7 @@ def save_previews(folder, output):
         "login", "download", "shelf", "player", "background", "mini", "miniline", "minitools", "minidirectory", "miniskip", "minisound",
         "minitimer", "minicount", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches",
-        "turn", "catalog", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound", "sounddetail",
+        "turn", "catalog", "catalognight", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound", "sounddetail",
         "playback", "playbackchoices", "transfers", "access", "appearance", "materialsample", "readingscale", "miniprefs", "mininight", "night", "compact", "recent", "shortcuts",
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "nowtools", "focus",

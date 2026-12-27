@@ -526,6 +526,12 @@ def smoke_library(library, origin):
                     assert method("page_counts", text, ptr)(p).decode() == f"第 {i + 1} / 2 页"
                     free_page(p)
                 assert not browse(reader, 2, "森林".encode(), 1, 1)
+                # Changing sort within a search cannot invalidate the cursor
+                # or the original title order on the second catalog page.
+                p = browse(reader, 2, b"", 1, 2048 | 32)
+                assert p and title(p, 0).decode() == "书库第二页"
+                assert method("page_order", num, ptr)(p) == 4
+                free_page(p)
                 assert panel(reader, b"library.select", b"", b"", 0)
                 assert not browse(reader, 2, "森林".encode(), 1, 17)
             else:

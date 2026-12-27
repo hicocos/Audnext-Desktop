@@ -16,6 +16,10 @@ final class SearchPalette: NSView, GlassSource {
     private let hint = NSTextField(wrappingLabelWithString:"")
     private var commands: [PanelCommand] = []
     private var choices: [DeskButton] = []
+    private var removals: [PanelCommand?] = []
+    private var removeButtons: [DeskButton] = []
+    private var offline = false
+    private(set) var changing = false
     private var cursor: Int? {
         didSet {
             for item in choices { item.selected = item.tag == cursor }
@@ -50,6 +54,7 @@ final class SearchPalette: NSView, GlassSource {
     private weak var anchor: NSView?
     func show(_ shelf: Shelf, under field: NSView, local: Bool, offline: Bool) {
         guard !requested else { return }
+        self.offline = offline
         reader = shelf
         anchor = field
         requested = true
@@ -58,7 +63,7 @@ final class SearchPalette: NSView, GlassSource {
                 let history = try await shelf.panel("search.history",arg:local ? 1:0)
                 guard let self, !Task.isCancelled, self.requested, self.window?.attachedSheet == nil,
                       !field.isHiddenOrHasHiddenAncestor else { return }
-                self.populate(history,offline:offline)
+                self.populate(history)
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.dismiss()
@@ -71,22 +76,29 @@ final class SearchPalette: NSView, GlassSource {
         requested = false
         reading?.cancel()
         reading = nil
+        clearRows()
+        reader = nil
+        anchor = nil
+    }
+    private func clearRows() {
+        changing = false
         isHidden = true
         commands.removeAll()
         choices.forEach { $0.removeFromSuperview() }
         choices.removeAll()
+        removals.removeAll()
+        removeButtons.forEach { $0.removeFromSuperview() }
+        removeButtons.removeAll()
         header.stringValue = ""
         hint.stringValue = ""
         cursor = nil
         capture?.cancel()
         capture = nil
         source = nil
-        reader = nil
-        anchor = nil
         lens.clear()
     }
 
-    private func populate(_ data: PanelData, offline: Bool) {
+    private func populate(_ data: PanelData, replacing: Bool = false) {
         guard let host = superview, let field = anchor else { return }
         let maxRows = Int(min(5,max(1,(host.bounds.height-230)/42)))
         header.stringValue = data.title
@@ -95,13 +107,13 @@ final class SearchPalette: NSView, GlassSource {
             guard let command = row.actions.first else { continue }
             let item = DeskButton(title:row.title,target:self,action:#selector(chosen(_:)),kind:.plain,glyph:"history",height:39,size:14)
             item.leading = true
-            item.trailingInset = 90
+            item.trailingInset = 57
             item.iconSize = 15
             item.gap = 11
             item.tag = choices.count
             item.toolTip = row.title + " · " + row.info
             item.setAccessibilityLabel(item.toolTip)
-            let suffix = HistorySuffix(labelWithString:row.info + "   ›")
+            let suffix = HistorySuffix(labelWithString:row.info)
             suffix.alignment = .right
             suffix.font = .systemFont(ofSize:12)
             suffix.textColor = Palette.secondary
@@ -109,17 +121,28 @@ final class SearchPalette: NSView, GlassSource {
             choices.append(item)
             commands.append(command)
             addSubview(item)
+            let remove = row.actions.first { $0.action == "search.remove" }
+            removals.append(remove)
+            let button = DeskButton(title:"×",target:self,action:#selector(erase(_:)),kind:.plain,height:30,size:18)
+            button.tag = item.tag
+            button.inset = 0
+            button.isHidden = remove == nil
+            button.toolTip = "移除这条搜索记录 · " + row.title + " (⌦)"
+            button.setAccessibilityLabel("移除搜索记录 · " + row.title)
+            removeButtons.append(button)
+            addSubview(button)
         }
         hint.isHidden = !commands.isEmpty
         if commands.isEmpty {
             hint.stringValue = data.rows.isEmpty ? data.note:"按回车或打开搜索结果后，关键词会出现在这里。"
         }
         if !offline {
-            for label in ["书目","作者","演播者","本机"] {
+            for (index,label) in ["书目","作者","演播者","本机"].enumerated() {
                 let item = DeskButton(title:label,target:self,action:#selector(chosen(_:)),kind:.soft,height:32,size:13)
                 item.inset = 2
                 item.tag = choices.count
                 item.setAccessibilityLabel("搜索 · " + label)
+                item.toolTip = "搜索" + label + " (⌘\(index+1))"
                 choices.append(item)
                 addSubview(item)
             }
@@ -137,7 +160,7 @@ final class SearchPalette: NSView, GlassSource {
         isHidden = false
         needsDisplay = true
         needsLayout = true
-        revealCatalog(self,picker:true)
+        if !replacing { revealCatalog(self,picker:true) }
     }
 
     private func captureBackdrop(_ root: NSView, area: NSRect) {
@@ -168,10 +191,11 @@ final class SearchPalette: NSView, GlassSource {
             y += 47
         }
         for item in choices.prefix(commands.count) {
-            item.frame = NSRect(x:19,y:y,width:max(0,width-38),height:39)
-            if let suffix = item.subviews.first(where:{$0 is NSTextField}) {
-                suffix.frame = NSRect(x:item.bounds.width-99,y:11,width:84,height:17)
+            item.frame = NSRect(x:19,y:y,width:max(0,width-72),height:39)
+            if let suffix = item.subviews.first(where:{$0 is HistorySuffix}) {
+                suffix.frame = NSRect(x:item.bounds.width-63,y:11,width:52,height:17)
             }
+            removeButtons[item.tag].frame = NSRect(x:width-50,y:y+4,width:30,height:30)
             y += 41
         }
         separator = y + 3
@@ -198,9 +222,37 @@ final class SearchPalette: NSView, GlassSource {
         dismiss()
         onManage()
     }
+    @objc private func erase(_ sender: NSButton) {
+        guard removeButtons.indices.contains(sender.tag), removeButtons[sender.tag] === sender else { return }
+        removeEntry(sender.tag)
+    }
+    private func removeEntry(_ index: Int) {
+        guard !changing, requested, let shelf = reader, removals.indices.contains(index),
+              let command = removals[index] else { return }
+        changing = true
+        reading?.cancel()
+        reading = Task { [weak self] in
+            do {
+                let data = try await shelf.panel(command.action,key:command.key,arg:command.arg)
+                guard let self, !Task.isCancelled, self.requested else { return }
+                // The reader issues new per-scope row tokens after a deletion.
+                // Never apply a command from the previous order to a new term.
+                let cursor = self.cursor
+                self.clearRows()
+                self.populate(data,replacing:true)
+                if let cursor, !self.commands.isEmpty {
+                    self.cursor = min(cursor,self.commands.count-1)
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.dismiss()
+                self.onFailure(error)
+            }
+        }
+    }
     @objc private func chosen(_ sender: NSButton) {
         let index = sender.tag
-        guard requested, choices.indices.contains(index), choices[index] === sender else { return }
+        guard !changing, requested, choices.indices.contains(index), choices[index] === sender else { return }
         if index >= commands.count {
             let mode = [UInt32(0),256,512,3][index-commands.count]
             dismiss()
@@ -239,6 +291,9 @@ final class SearchPalette: NSView, GlassSource {
         case 123,124:
             guard let index = cursor, index >= commands.count else { return false }
             cursor = commands.count + (index-commands.count+(key == 124 ? 1:3))%4
+        case 117:
+            guard let cursor, removals.indices.contains(cursor) else { return false }
+            removeEntry(cursor)
         case 36,76:
             guard let cursor, choices.indices.contains(cursor) else { return false }
             chosen(choices[cursor])

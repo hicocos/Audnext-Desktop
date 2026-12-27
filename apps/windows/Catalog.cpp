@@ -28,6 +28,8 @@ struct FinderMotion {
     bool inside{}, requested{};
     uint64_t ticket{};
     std::vector<Button> choices;
+    std::vector<std::function<void()>> remove;
+    bool changing{};
 };
 
 namespace {
@@ -326,6 +328,8 @@ void MainWindow::hideHistory() {
     ++finder_->ticket;
     finder_->requested=false;
     finder_->choices.clear();
+    finder_->remove.clear();
+    finder_->changing=false;
     FindPalette().Visibility(Visibility::Collapsed);
     FindPalette().Background(nullptr);
     FindHistoryRows().Children().Clear();
@@ -338,13 +342,22 @@ void MainWindow::hideHistory() {
 
 void MainWindow::fillHistory(Request const& job,Result const& result) {
     if (!finder_ || !finder_->requested || job.proof!=finder_->ticket) return;
-    if (busy_ || composing_ || !result.error.empty() || (currentSection()==AUD_DOWNLOADS)!=(job.at!=0) ||
+    if (busy_ || composing_ || !result.error.empty() || (currentSection()==AUD_DOWNLOADS)!=((job.at&1)!=0) ||
         BrowserView().Visibility()!=Visibility::Visible || LibraryOverlay().Visibility()==Visibility::Visible) {
         hideHistory();
         if (!result.error.empty()) Status().Text(winrt::to_hstring(result.error));
         return;
     }
+    const bool replacing=job.operation=="search.remove";
     auto& choices=finder_->choices;
+    if (replacing) {
+        finder_->changing=false;
+        finder_->remove.clear();
+        choices.clear();
+        FindHistoryRows().Children().Clear();
+        FindRoutes().Children().Clear();
+        FindRoutes().ColumnDefinitions().Clear();
+    }
     auto weak=get_weak();
     auto const& p=result.panel;
     FindPaletteTitle().Text(winrt::to_hstring(p.title));
@@ -360,7 +373,7 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
         option.Height(39);
         Grid content;
         content.ColumnSpacing(11);
-        for (int i=0;i<4;++i) {
+        for (int i=0;i<3;++i) {
             ColumnDefinition column;
             if (i!=1) column.Width({1,GridUnitType::Auto});
             content.ColumnDefinitions().Append(column);
@@ -377,19 +390,54 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
         Grid::SetColumn(scope,2);
         content.Children().Append(term);
         content.Children().Append(scope);
-        auto next=desk::icon(L"chevron-right",13);
-        Grid::SetColumn(next,3);
-        content.Children().Append(next);
         option.Content(content);
         desk::tip(option,term.Text()+L" · "+scope.Text());
         option.Click([weak,command=row.actions.front()](auto&&,auto&&) {
-            if (auto self=weak.get()) self->requestPanel(command.action,command.key,{},command.arg);
+            if (auto self=weak.get();self && !self->finder_->changing)
+                self->requestPanel(command.action,command.key,{},command.arg);
         });
-        FindHistoryRows().Children().Append(option);
+        Grid line;
+        line.ColumnDefinitions().Append(ColumnDefinition{});
+        ColumnDefinition tail;
+        tail.Width({1,GridUnitType::Auto});
+        line.ColumnDefinitions().Append(tail);
+        line.Children().Append(option);
+        if (row.actions.size()>1 && row.actions[1].action=="search.remove") {
+            Button cross;
+            cross.Style(desk::style(L"Quiet"));
+            cross.Content(box_value(hstring(L"×")));
+            cross.FontSize(18);
+            cross.Width(31);
+            cross.Height(31);
+            cross.Padding(Thickness{});
+            cross.VerticalAlignment(VerticalAlignment::Center);
+            Grid::SetColumn(cross,1);
+            desk::tip(cross,L"移除搜索记录 · "+term.Text()+L" (Delete)");
+            auto erase=[weak,command=row.actions[1],index=choices.size(),proof=job.proof] {
+                auto self=weak.get();
+                if (!self || self->busy_ || self->composing_ || self->finder_->changing ||
+                    !self->finder_->requested || self->finder_->ticket!=proof) return;
+                self->finder_->changing=true;
+                Request read;
+                read.action=Action::Hints;
+                read.proof=++self->finder_->ticket;
+                read.operation=command.action;
+                read.at=command.arg;
+                read.item=command.key;
+                if (self->finder_->choices[index].FocusState()==FocusState::Keyboard)
+                    read.index=static_cast<uint32_t>(index+1);
+                self->SearchBox().Focus(FocusState::Programmatic);
+                self->enqueue(std::move(read));
+            };
+            finder_->remove.emplace_back(erase);
+            cross.Click([erase](auto&&,auto&&) { erase(); });
+            line.Children().Append(cross);
+        } else finder_->remove.emplace_back();
+        FindHistoryRows().Children().Append(line);
         choices.push_back(option);
         if (choices.size()>=count) break;
     }
-    if (downloadSmoke_ && catalogStep_==11 && (choices.size()!=2 || p.rows.front().title!="林" ||
+    if (!replacing && downloadSmoke_ && catalogStep_==11 && (choices.size()!=2 || p.rows.front().title!="林" ||
         p.rows.front().info!="作者" || p.rows.back().title!="海")) ExitProcess(204);
     bool empty=choices.empty();
     FindHistoryHint().Visibility(empty?Visibility::Visible:Visibility::Collapsed);
@@ -407,7 +455,8 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
             route.HorizontalAlignment(HorizontalAlignment::Stretch);
             Grid::SetColumn(route,static_cast<int>(FindRoutes().ColumnDefinitions().Size()));
             FindRoutes().ColumnDefinitions().Append(ColumnDefinition{});
-            desk::tip(route,hstring(L"搜索 · ")+label);
+            desk::tip(route,hstring(L"搜索 · ")+label+L" (Ctrl+"+
+                      winrt::to_hstring(FindRoutes().ColumnDefinitions().Size())+L")");
             route.Click([weak,mode](auto&&,auto&&) {
                 if (auto self=weak.get()) {
                     self->changeSearch(mode,self->SearchBox().Text(),false);
@@ -421,20 +470,37 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
     layoutCatalog();
     FindPalette().Visibility(Visibility::Visible);
     glassPopup(FindPalette());
-    if (glassMoves()) enter(FindPalette(),0,-8);
+    if (replacing && job.index && !finder_->remove.empty()) {
+        const size_t i=std::min<size_t>(job.index-1,finder_->remove.size()-1);
+        choices[i].Focus(FocusState::Keyboard);
+    }
+    if (!replacing && glassMoves()) enter(FindPalette(),0,-8);
     queueGlass();
-    if (downloadSmoke_ && catalogStep_==11) snapshot(L"suggest");
+    if (downloadSmoke_ && catalogStep_==11) {
+        if (!replacing) snapshot(L"suggest");
+        else {
+            if (p.rows.size()!=1 || p.rows.front().title!="海" || !leaveSearchLayer()) ExitProcess(207);
+            changeSearch(0,L"遗失的群岛",false);
+        }
+    }
 }
 
 bool MainWindow::moveInHistory(Key key) {
     if (!finder_ || !finder_->requested) return false;
     if (key==Key::Escape) return leaveSearchLayer();
-    if (key!=Key::Down && key!=Key::Up && key!=Key::Left && key!=Key::Right) return false;
+    if (key!=Key::Down && key!=Key::Up && key!=Key::Left && key!=Key::Right && key!=Key::Delete) return false;
     auto& choices=finder_->choices;
     int n=static_cast<int>(choices.size());
     if (!n) return false;
     int i=-1;
     for (int k=0;k<n;++k) if (choices[k].FocusState()!=FocusState::Unfocused) i=k;
+    if (key==Key::Delete) {
+        if (i<0 || static_cast<size_t>(i)>=finder_->remove.size() || !finder_->remove[i]) return false;
+        // The callback may invalidate the existing generation.
+        auto erase=finder_->remove[i];
+        erase();
+        return true;
+    }
     if (key==Key::Left || key==Key::Right) {
         const int routes=static_cast<int>(FindRoutes().Children().Size());
         if (!routes || i<n-routes) return false;

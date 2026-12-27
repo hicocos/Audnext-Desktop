@@ -44,6 +44,29 @@ void MainWindow::setupShortcuts() {
     Root().KeyboardAccelerators().Append(mark);
     AddInstant().Click([this](auto&&,auto&&) { addInstant(); });
     NowMark().Click([this](auto&&,auto&&) { addInstant(); });
+    for (const auto key:{Key::Number1,Key::Number2,Key::Number3,Key::Number4}) {
+        Input::KeyboardAccelerator scope;
+        scope.Key(key);
+        scope.Modifiers(Mod::Control);
+        scope.Invoked([weak=get_weak(),key](auto&&,auto&& args) {
+            auto self=weak.get();
+            if (!self || self->busy_ || self->compact_ || self->demo_ || self->composing_ ||
+                self->BrowserView().Visibility()!=Visibility::Visible || self->contributor_ ||
+                self->LibraryOverlay().Visibility()==Visibility::Visible ||
+                winrt::to_string(self->SearchBox().Text()).find("://")!=std::string::npos) return;
+            constexpr uint32_t modes[]{0,256,512,3};
+            const auto mode=modes[static_cast<int>(key)-static_cast<int>(Key::Number1)];
+            if (self->offline_ && mode!=3) return;
+            self->hideHistory();
+            if (self->currentSection()!=(mode==3 ? AUD_DOWNLOADS:AUD_CATALOG) ||
+                (mode!=3 && mode!=self->searchMode_)) self->changeSearch(mode,self->SearchBox().Text(),false);
+            self->SearchBox().Focus(FocusState::Keyboard);
+            self->SearchBox().SelectAll();
+            self->refreshFinder(true);
+            args.Handled(true);
+        });
+        Root().KeyboardAccelerators().Append(scope);
+    }
     Input::KeyboardAccelerator back;
     back.Key(Key::Left);
     back.Modifiers(Mod::Menu);
@@ -54,8 +77,7 @@ void MainWindow::setupShortcuts() {
             else if (self->CaptionPanel().Visibility()==Visibility::Visible) self->closeCaptions();
             else if (self->AlbumView().Visibility()==Visibility::Visible && self->readingNotes_) self->albumPage(false);
             else if (self->AlbumView().Visibility()==Visibility::Visible) self->leaveAlbum();
-            else if (self->searchOrigin_) self->endSearch();
-            else return;
+            else if (!self->leaveSearchLayer()) return;
             args.Handled(true);
         }
     });

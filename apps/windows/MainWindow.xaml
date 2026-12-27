@@ -384,10 +384,10 @@
                             <Border x:Name="SearchModesLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
                         </Canvas>
                         <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
-                            <ToggleButton x:Name="FindBooks" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书目"/>
-                            <ToggleButton x:Name="FindAuthors" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="作者"/>
-                            <ToggleButton x:Name="FindNarrators" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="演播者"/>
-                            <ToggleButton x:Name="FindLocal" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                            <ToggleButton x:Name="FindBooks" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书目" ToolTipService.ToolTip="搜索书目 (Ctrl+1)"/>
+                            <ToggleButton x:Name="FindAuthors" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="作者" ToolTipService.ToolTip="搜索作者 (Ctrl+2)"/>
+                            <ToggleButton x:Name="FindNarrators" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="演播者" ToolTipService.ToolTip="搜索演播者 (Ctrl+3)"/>
+                            <ToggleButton x:Name="FindLocal" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找 (Ctrl+4)"/>
                         </StackPanel>
                     </Grid>
                     <Grid x:Name="ProgressModes" Grid.Column="1" HorizontalAlignment="Center" Height="34" CornerRadius="17"
