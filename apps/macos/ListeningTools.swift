@@ -63,7 +63,12 @@ final class SleepButton: DeskButton {
     private let fade = NSPopUpButton(frame: .zero, pullsDown: false)
     private let amount = NSTextField(string: "4")
     private let note = label("")
-    private let plan = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let plate = TimerPlate(frame: .zero)
+    private weak var actions: NSStackView?
+    private weak var modeBar: GlassChoiceGrid?
+    private weak var timeForm: NSStackView?
+    private weak var countForm: NSStackView?
+    private var tabs: [PresetButton] = []
     private var errorNote: String?
     private lazy var extra = option("延长 5 分钟",self,#selector(extendTimer))
     private let night = GlassSwitch(frame: .zero)
@@ -79,7 +84,6 @@ final class SleepButton: DeskButton {
         iconSize = iconOnly ? 19 : 16
         target = self
         action = #selector(open)
-        plan.addItems(withTitles: ["本章结束", "听完 2 章", "听完 3 章", "听完 5 章", "听完 10 章"])
         for seconds in [0,5,10,30,60,120] {
             fade.addItem(withTitle: seconds == 0 ? "关闭" : "\(seconds) 秒")
             fade.lastItem?.tag = seconds
@@ -95,7 +99,6 @@ final class SleepButton: DeskButton {
         night.action = #selector(switchNight)
         night.setAccessibilityLabel("夜间播放器")
         night.toolTip = "只让专辑、字幕和迷你播放器使用深色"
-        plan.setAccessibilityLabel("按章定时")
         minutes.setAccessibilityLabel("自定义分钟数")
         for field in [amount,minutes] {
             field.controlSize = .large
@@ -127,22 +130,39 @@ final class SleepButton: DeskButton {
 
     private func updateNote() {
         let s = player.sleep
-        let text = sleepLabel(s, track: player.queue.track != 0)
-        note.textColor = Palette.secondary
-        switch s.mode {
-        case 1: note.stringValue = "剩余 \(text)" + (s.finish_chapter == 1 ? (player.queue.track != 0 ? " · 到时播完本集":" · 到时播完本章") : "")
-        case 2 where s.end_ms < 0: note.stringValue = "\(text) · 按队列顺序播放后暂停"
-        case 2: note.stringValue = "\(text) · 在 \(timestamp(s.end_ms)) 暂停"
-        case 3: note.stringValue = "定时结束，已暂停"
-        default: note.stringValue = "按实际时间倒计时，暂停时也计时。"
-        }
-        if player.segment.current != 0 { note.stringValue += " 设置按章定时将结束复听。" }
-        extra.title = s.mode == 2 ? (player.queue.track != 0 ? "再听一集" : "再听一章") : "+5 分"
+        let track = player.queue.track != 0
+        plate.display(s,track: track)
+        let more = s.mode == 2 ? (track ? "再听一集" : "再听一章") : "+5 分"
+        if extra.title != more { extra.title = more }
         ten.isHidden = s.mode != 1
         fifteen.isHidden = s.mode != 1
-        extra.isEnabled = s.mode == 1 || (s.mode == 2 && (player.queue.track != 0 ? player.queue.can_extend == 1 : s.end_ms < player.status.duration))
+        extra.isEnabled = s.mode == 1 || (s.mode == 2 && (track ? player.queue.can_extend == 1 : s.end_ms < player.status.duration))
         cancel.isEnabled = s.mode == 1 || s.mode == 2
-        if let errorNote { note.stringValue = errorNote; note.textColor = Palette.danger }
+        actions?.isHidden = !cancel.isEnabled
+        let hint = player.segment.current != 0 ? "按\(track ? "集" : "章")定时会结束片段复听" : "暂停时也会计时，最多 6 小时"
+        let text = errorNote ?? hint
+        if note.stringValue != text { note.stringValue = text }
+        note.textColor = errorNote == nil ? Palette.secondary : Palette.danger
+    }
+
+    @objc private func selectMode(_ key: NSButton) {
+        switchMode(chapters: key.tag == 1, animated: true)
+    }
+
+    private func switchMode(chapters: Bool, animated: Bool) {
+        guard tabs.count == 2 else { return }
+        for (i, button) in tabs.enumerated() {
+            button.selected = (i == 1) == chapters
+            button.setAccessibilityValue(button.selected ? 1 : 0)
+        }
+        modeBar?.select(tabs[chapters ? 1 : 0], animate: animated)
+        timeForm?.isHidden = chapters
+        countForm?.isHidden = !chapters
+        if animated, let column = chapters ? countForm : timeForm {
+            errorNote = nil
+            updateNote()
+            SettingsMotion.reveal(column.arrangedSubviews,direction: chapters ? 1 : -1)
+        }
     }
 
     @objc func open() {
@@ -155,41 +175,91 @@ final class SleepButton: DeskButton {
         amount.stringValue = String(options.chapters)
         night.state = options.night == 1 ? .on : .off
         let unit = player.queue.track != 0 ? "集" : "章"
-        for (i,n) in [1,2,3,5,10].enumerated() {
-            plan.item(at: i)?.title = i == 0 ? "本\(unit)结束" : "听完 \(n) \(unit)"
-        }
         let finishText = "到时播完本\(unit)再停"
         finish.setAccessibilityLabel(finishText)
-        plan.setAccessibilityLabel("按\(unit)定时")
         amount.setAccessibilityLabel("自定义\(unit)数")
         finish.state = s.finish_chapter == 1 ? .on : .off
         fade.selectItem(withTag: Int(s.fade_seconds))
-        updateNote()
         let presets = [15, 30, 60, 0].map { n -> NSButton in
             let b = option(n > 0 ? "\(n) 分":"本\(unit)结束",self,#selector(preset(_:)))
             b.tag = n
-            b.inset = 6
-            b.widthAnchor.constraint(equalToConstant: n > 0 ? 61:82).isActive = true
+            b.inset = 5
+            b.widthAnchor.constraint(equalToConstant: n > 0 ? 62:80).isActive = true
             return b
         }
-        let start = option("开始定时",self,#selector(custom),kind: .primary,icon: "timer")
-        let chapters = option("按\(unit)定时",self,#selector(byChapter))
-        let customCount = option("自定义\(unit)数",self,#selector(countChapters))
-        let heading = NSStackView(views: [label("定时关闭", heading: true), NSView(), label("夜间播放器"), night.surface])
+        let counts = [1,2,3,5,10].map { n -> DeskButton in
+            let b = option(n > 1 ? "\(n) \(unit)" : "本\(unit)",self,#selector(byChapter(_:)))
+            b.inset = 4
+            b.tag = n
+            b.setAccessibilityLabel("听完 \(n) \(unit)后暂停，含当前\(unit)")
+            b.widthAnchor.constraint(equalToConstant: 54).isActive = true
+            return b
+        }
+        let modes = GlassChoiceGrid()
+        modes.well = true
+        modes.edgeInsets = NSEdgeInsets(top: 3,left: 3,bottom: 3,right: 3)
+        tabs = ["按时间","按\(unit)数"].enumerated().map { i,title in
+            let key = PresetButton(title: title,target: self,action: #selector(selectMode(_:)),kind: .plain,height: 32)
+            key.tag = i
+            key.selectionBehind = true
+            key.setAccessibilityRole(.radioButton)
+            key.widthAnchor.constraint(equalToConstant:142).isActive = true
+            return key
+        }
+        let pair = NSStackView(views:tabs)
+        pair.spacing = 0
+        modes.addArrangedSubview(pair)
+        modeBar = modes
+
+        func row(_ views: [NSView], gap: CGFloat = 8) -> NSStackView {
+            let strip = NSStackView(views:views)
+            strip.spacing = gap
+            strip.alignment = .centerY
+            strip.widthAnchor.constraint(equalToConstant:290).isActive = true
+            return strip
+        }
+        func form(_ views: [NSView]) -> NSStackView {
+            let pane = NSStackView(views:views)
+            pane.orientation = .vertical
+            pane.spacing = 10
+            pane.alignment = .leading
+            return pane
+        }
+        let heading = row([label("定时关闭", heading: true), NSView(), label("夜间播放器"), night.surface])
+        let start = option("开始定时",self,#selector(custom),kind: .primary,icon:"timer")
+        let startCount = option("开始定时",self,#selector(countChapters),kind: .primary,icon:"timer")
         let caption = label(finishText)
         caption.textColor = Palette.ink
-        let completion = NSStackView(views: [caption, NSView(), finish.surface])
-        for row in [heading,completion] {
-            row.alignment = .centerY
-            row.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        let timed = form([
+            row(presets),
+            row([label("自定义"), minutes, label("分钟"), NSView(),start]),
+            row([caption, NSView(), finish.surface]),
+        ])
+        let countHint = label("从当前\(unit)开始计算，听完后自动暂停")
+        let counted = form([
+            row(counts, gap: 5),
+            row([label("自定义"),amount,label(unit),NSView(),startCount]),
+            row([countHint,NSView()]),
+        ])
+        timeForm = timed
+        countForm = counted
+        let box = NSView()
+        box.widthAnchor.constraint(equalToConstant:290).isActive = true
+        box.heightAnchor.constraint(equalToConstant:max(timed.fittingSize.height,counted.fittingSize.height)).isActive = true
+        for page in [timed,counted] {
+            box.addSubview(page)
+            page.translatesAutoresizingMaskIntoConstraints = false
+            page.leadingAnchor.constraint(equalTo:box.leadingAnchor).isActive = true
+            page.topAnchor.constraint(equalTo:box.topAnchor).isActive = true
         }
-        let extensions = NSStackView(views: [extra, ten, fifteen, cancel])
-        extensions.spacing = 4
-        present(popup, from: self, views: [heading, note, NSStackView(views: presets),
-            NSStackView(views: [minutes, label("分钟"), start]), completion,
-            NSStackView(views: [label("结束时渐弱"),fade]),
-            separator(), NSStackView(views: [plan, chapters]), NSStackView(views: [amount,label(unit),customCount]),
-            extensions])
+        let extensions = row([extra,ten,fifteen,NSView(),cancel],gap:4)
+        actions = extensions
+        note.font = .systemFont(ofSize:12)
+        let fadeRow = row([label("结束时渐弱"),NSView(),fade])
+        switchMode(chapters: s.mode == 2, animated: false)
+        updateNote()
+        present(popup, from: self, views: [heading,plate,extensions,modes,box,separator(),fadeRow,note])
+        popup.contentViewController?.view.window?.makeFirstResponder(tabs[s.mode == 2 ? 1 : 0])
     }
 
     @objc private func switchNight() {
@@ -206,7 +276,8 @@ final class SleepButton: DeskButton {
                     return
                 }
                 night.state = player.timerOptions.night == 1 ? .on : .off
-                note.stringValue = "无法保存夜间播放器设置"
+                errorNote = "无法保存夜间播放器设置"
+                updateNote()
             }
         }
     }
@@ -245,7 +316,7 @@ final class SleepButton: DeskButton {
         }
         submit(2,count)
     }
-    @objc private func byChapter() { submit(2, [1, 2, 3, 5, 10][plan.indexOfSelectedItem]) }
+    @objc private func byChapter(_ sender: NSButton) { submit(2, UInt32(sender.tag)) }
     @objc private func extendTimer() { submit(player.sleep.mode == 2 ? 4 : 3, 300) }
     @objc private func cancelTimer() { submit(0, 0) }
 
@@ -268,7 +339,13 @@ final class SleepButton: DeskButton {
 
     func previewMini() async {
         open()
-        guard popup.isShown, compact, player.active, finish.state == .on else { exit(132) }
+        guard popup.isShown, compact, player.active, finish.state == .on, player.sleep.mode == 1 else { exit(132) }
+        switchMode(chapters: true, animated: true)
+        guard tabs[1].selected, timeForm?.isHidden == true, player.sleep.mode == 1 else { exit(161) }
+        await withCheckedContinuation { done in
+            snapshot(popup.contentViewController?.view.window, "minicount") { done.resume() }
+        }
+        switchMode(chapters: false, animated: true)
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "minitimer") { done.resume() }
         }

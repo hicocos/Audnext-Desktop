@@ -54,7 +54,7 @@ void MainWindow::showSleep(AudSleep s) {
     else if (s.mode == 2) hint = label + L" · 在 " + clockLabel(s.end_ms / 1000) + L" 暂停";
     else if (s.mode == 3) hint = L"定时结束，已暂停";
     if (repeat_.current) hint = hint + L"  设置按章定时将结束复听。";
-    SleepHint().Text(hint);
+    if (SleepOptions().IsOpen()) updateAlarm();
     desk::tip(SleepButton(),s.mode ? hint : hstring(L"定时关闭"));
     desk::tip(NowTimer(),s.mode ? hint : hstring(L"定时关闭"));
     auto indicator=desk::color(0x20BA9A,s.mode==1 || s.mode==2 ? 42:0);
@@ -286,6 +286,7 @@ void MainWindow::setupListeningTools() {
     prepare(NowDirectory(),DirectoryPanel());
     prepare(SoundOptions(),SoundContent());
     setupSound();
+    setupTimerPanel();
     auto like = [this](auto&&,auto&&) {
         if (busy_ || !heart_.token) return;
         Request job;
@@ -340,17 +341,22 @@ void MainWindow::setupListeningTools() {
         settingTimer_=true;
         PlayerNight().IsOn(timerOptions_.night==1);
         auto unit = queue_.track ? L"集" : L"章";
-        auto items = SleepChapters().Items();
-        const uint32_t values[]{1,2,3,5,10};
-        for (uint32_t i=0;i<std::size(values);++i) {
-            auto text = i ? L"听完 " + std::to_wstring(values[i]) + L" " + unit : std::wstring(L"本")+unit+L"结束";
-            items.GetAt(i).as<Microsoft::UI::Xaml::Controls::ComboBoxItem>().Content(winrt::box_value(hstring(text)));
+        SleepCountTab().Content(box_value(hstring(L"按")+unit+L"数"));
+        TimerUnit().Text(unit);
+        desk::tip(CountInput(),hstring(L"自定义")+unit+L"数");
+        CountHint().Text(hstring(L"从当前")+unit+L"开始计算，听完后自动暂停");
+        constexpr uint32_t count[]{1,2,3,5,10};
+        size_t index=0;
+        for (auto const& key:{CountOne(),CountTwo(),CountThree(),CountFive(),CountTen()}) {
+            auto n=count[index++];
+            auto number=std::to_wstring(n);
+            key.Content(box_value(n==1 ? hstring(L"本")+unit : hstring(number+L" "+unit)));
+            desk::tip(key,hstring(L"听完 "+number+L" "+unit+L"后暂停，含当前"+unit));
         }
+        timerTab(sleep_.mode==2,false);
         FinishLabel().Text(queue_.track ? L"到时播完本集再停" : L"到时播完本章再停");
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(FinishChapter(),FinishLabel().Text());
-        ApplyChapters().Content(winrt::box_value(hstring(queue_.track ? L"按集定时" : L"按章定时")));
         FinishChapter().IsOn(sleep_.finish_chapter == 1);
-        ApplyCount().Content(winrt::box_value(hstring(queue_.track ? L"自定义集数" : L"自定义章数")));
         auto at = std::find(std::begin(fades),std::end(fades),sleep_.fade_seconds);
         FadeAudio().SelectedIndex(at == std::end(fades) ? 0 : static_cast<int32_t>(at-std::begin(fades)));
         settingTimer_ = false;
@@ -382,11 +388,6 @@ void MainWindow::setupListeningTools() {
             SleepError().Text(L"请输入 1 至 360 的整数分钟");
             SleepError().Visibility(Visibility::Visible);
         }
-    });
-    ApplyChapters().Click([this](auto&&,auto&&) {
-        const uint32_t choices[] = {1,2,3,5,10};
-        int index = SleepChapters().SelectedIndex();
-        if (index >= 0 && index < 5) schedule(2, choices[index]);
     });
     auto extend = [this](auto&&,auto&&) { schedule(sleep_.mode == 2 ? 4 : 3, 300,true); };
     auto cancel = [this](auto&&,auto&&) { schedule(0); };

@@ -95,6 +95,7 @@
     <ClCompile Include="MiniPlayer.cpp" />
     <ClCompile Include="NowChapters.cpp" />
     <ClCompile Include="ListeningTools.cpp" />
+    <ClCompile Include="TimerPanel.cpp" />
     <ClCompile Include="Mixer.cpp" />
     <ClCompile Include="Rates.cpp" />
     <ClCompile Include="SoundPicker.cpp" />

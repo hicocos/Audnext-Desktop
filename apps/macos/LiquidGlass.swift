@@ -211,6 +211,12 @@ final class GlassScene: @unchecked Sendable {
         return image
     }
 
+    static func alarm(_ minutes: Int32) -> CGImage? {
+        guard let image = aud_glass_alarm(minutes) else { return nil }
+        defer { aud_image_free(image) }
+        return Self.image(image,144,144)
+    }
+
     static func readingRim() -> CGImage? {
         guard let image = aud_glass_reading_rim() else { return nil }
         defer { aud_image_free(image) }

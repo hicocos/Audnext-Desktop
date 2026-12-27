@@ -523,6 +523,7 @@ void MainWindow::setupGlass() {
                     state.presetSurface.reset();
                     state.presetHost=weak_ref<FrameworkElement>{};
                     self->RateHighlight().Background(nullptr);
+                    self->SleepModeRing().Background(nullptr);
                     self->SoundRing().Background(nullptr);
                     self->JumpModeRing().Background(nullptr);
                     self->JumpPointRing().Background(nullptr);
@@ -1362,13 +1363,18 @@ void MainWindow::updateMaterial() {
         input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
-         DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),ApplyChapters(),ApplyCount(),
+         DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),
+         CountOne(),CountTwo(),CountThree(),CountFive(),CountTen(),
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),DownloadButton(),
          ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),
          RoomLocate(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
          RepeatRecent(),HereA(),HereB(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
         button.Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
     }
+    for (auto const& button:{ApplyMinutes(),ApplyCount()})
+        button.CornerRadius(enabled ? CornerRadius{18,18,18,18}:CornerRadius{10,10,10,10});
+    for (auto const& choice:{SleepTimeTab(),SleepCountTab()})
+        choice.Style(desk::style(enabled ? L"SegmentTab":L"ShelfChoice"));
     styleListening();
     auto preset=desk::style(clear ? L"GlassPreset":L"ShelfChoice");
     for (auto const& button:rateButtons_) button.Style(preset);
@@ -2040,7 +2046,8 @@ void MainWindow::paintPreset(Border const& ring) {
     }
     auto host=g.presetHost.get();
     if (!host || !g.presetSurface || !visible(host) || !visible(ring) ||
-        (ring==RateHighlight() ? host!=RateContent():ring==SoundRing() ? host!=SoundContent():host!=JumpContent())) return;
+        (ring==RateHighlight() ? host!=RateContent():ring==SoundRing() ? host!=SoundContent():
+            ring==SleepModeRing() ? host!=SleepContent():host!=JumpContent())) return;
     try {
         const auto point=ring.TransformToVisual(host).TransformPoint({});
         Plane plane{g.presetSurface,0,0,static_cast<float>(host.ActualWidth()),static_cast<float>(host.ActualHeight())};
@@ -2176,6 +2183,12 @@ winrt::fire_and_forget MainWindow::paintLibrary() {
         };
         add(LibraryClose(),primary,18,0);
         if (CategoryRail().Visibility()==Visibility::Visible) {
+            // The category can be added before its first arrange pass.
+            // Resolve the actual tab rect now, after the dispatch turn.
+            if (!g.categoryChosen) {
+                placeCategoryLens(false);
+                if (g.categoryChosen) CategoryTray().UpdateLayout();
+            }
             add(CategoryTray(),settingsRail,24,3);
             add(CategoryLens(),category,20,0);
             for (auto const& group:toolGroups_) {
@@ -2258,7 +2271,7 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
         }
         if (!page.scene || !usesGlass() || ticket!=g.popup || !visible(target)) co_return;
         const bool library=target==LibraryPlate();
-        const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent();
+        const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent() || target==SleepContent();
         auto spec=geometry(target,origin,page,library ? sheet:toolTray,library ? 22.f:16.f);
         co_await winrt::resume_background();
         Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
@@ -2281,7 +2294,8 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
                 if (target==JumpContent()) {
                     paintPreset(JumpModeRing());
                     paintPreset(JumpPointRing());
-                } else paintPreset(target==RateContent() ? RateHighlight():SoundRing());
+                } else if (target==SleepContent()) paintPreset(SleepModeRing());
+                else paintPreset(target==RateContent() ? RateHighlight():SoundRing());
             }
         }
     } catch (hresult_error const&) {

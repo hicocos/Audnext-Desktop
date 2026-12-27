@@ -632,55 +632,89 @@
                                             <Border x:Name="PlayerNightFace" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                     IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
                                         </Grid>
-                                        <TextBlock x:Name="SleepHint" TextWrapping="Wrap" Opacity="0.8"/>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="After15" Style="{StaticResource SoftAction}" Content="15 分" Width="66" Padding="7,4"/>
-                                            <Button x:Name="After30" Style="{StaticResource SoftAction}" Content="30 分" Width="66" Padding="7,4"/>
-                                            <Button x:Name="After60" Style="{StaticResource SoftAction}" Content="60 分" Width="66" Padding="7,4"/>
-                                            <Button x:Name="AfterCurrent" Style="{StaticResource SoftAction}" Content="本章结束" Width="90" Padding="7,4"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <NumberBox x:Name="SleepMinutes" Minimum="1" Maximum="360" Value="30"
-                                                       SpinButtonPlacementMode="Inline" Width="136" AutomationProperties.Name="自定义分钟数"/>
-                                            <TextBlock Text="分钟" VerticalAlignment="Center"/>
-                                            <Button x:Name="ApplyMinutes" Content="开始定时" Style="{StaticResource CallToAction}"/>
-                                        </StackPanel>
-                                        <Grid>
-                                            <TextBlock x:Name="FinishLabel" Text="到时播完本章再停" VerticalAlignment="Center"/>
-                                            <ToggleSwitch x:Name="FinishChapter" AutomationProperties.Name="到时播完本章再停" HorizontalAlignment="Right"
-                                                          MinWidth="0" OnContent="" OffContent=""/>
-                                            <Border x:Name="FinishFace" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                    IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+                                        <Grid Height="74" Padding="11,8" CornerRadius="17" ColumnSpacing="12"
+                                              Background="{ThemeResource GlassTint}" BorderThickness="1" BorderBrush="{ThemeResource GlassRim}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Image x:Name="TimerDial" Width="52" Height="52" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                            <BitmapIcon x:Name="TimerSymbol" UriSource="ms-appx:///Controls/timer.png" Width="30" Height="30"
+                                                        Foreground="{ThemeResource DeskAccent}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                                <TextBlock x:Name="TimerHeadline" FontWeight="SemiBold" FontSize="20" Typography.NumeralAlignment="Tabular"/>
+                                                <TextBlock x:Name="TimerDetail" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
                                         </Grid>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <Grid x:Name="SleepExtend">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <Button x:Name="ExtendSleep" Padding="9,5" Style="{StaticResource SoftAction}" Content="+5 分" ToolTipService.ToolTip="延长定时"/>
+                                                <Button x:Name="ExtendTen" Style="{StaticResource SoftAction}" Content="+10 分" Visibility="Collapsed" Padding="9,5"/>
+                                                <Button x:Name="ExtendFifteen" Style="{StaticResource SoftAction}" Content="+15 分" Visibility="Collapsed" Padding="9,5"/>
+                                            </StackPanel>
+                                            <Button x:Name="CancelSleep" HorizontalAlignment="Right" Style="{StaticResource PanelRemove}" Content="取消定时"/>
+                                        </Grid>
+                                        <Grid CornerRadius="20" Padding="3" BorderBrush="{ThemeResource GlassRim}" BorderThickness="1" Background="{ThemeResource DeskChip}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <Border x:Name="SleepModeRing" IsHitTestVisible="False" CornerRadius="16" AutomationProperties.AccessibilityView="Raw"/>
+                                            <ToggleButton x:Name="SleepTimeTab" Style="{StaticResource SegmentTab}" Height="32" HorizontalAlignment="Stretch" Content="按时间"/>
+                                            <ToggleButton x:Name="SleepCountTab" Style="{StaticResource SegmentTab}" Height="32" Grid.Column="1" HorizontalAlignment="Stretch" Content="按章数"/>
+                                        </Grid>
+                                        <Grid MinHeight="121">
+                                            <StackPanel x:Name="TimeForm" Spacing="10">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button x:Name="After15" Style="{StaticResource SoftAction}" Content="15 分" Width="66" Padding="7,4"/>
+                                                    <Button x:Name="After30" Style="{StaticResource SoftAction}" Content="30 分" Width="66" Padding="7,4"/>
+                                                    <Button x:Name="After60" Style="{StaticResource SoftAction}" Content="60 分" Width="66" Padding="7,4"/>
+                                                    <Button x:Name="AfterCurrent" Style="{StaticResource SoftAction}" Content="本章结束" Width="90" Padding="7,4"/>
+                                                </StackPanel>
+                                                <Grid>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="自定义" VerticalAlignment="Center"/>
+                                                        <NumberBox x:Name="SleepMinutes" Minimum="1" Maximum="360" Value="30"
+                                                                   SpinButtonPlacementMode="Inline" Width="125" AutomationProperties.Name="自定义分钟数"/>
+                                                        <TextBlock Text="分钟" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Button x:Name="ApplyMinutes" HorizontalAlignment="Right" Content="开始定时" Style="{StaticResource CallToAction}"/>
+                                                </Grid>
+                                                <Grid>
+                                                    <TextBlock x:Name="FinishLabel" Text="到时播完本章再停" VerticalAlignment="Center"/>
+                                                    <ToggleSwitch x:Name="FinishChapter" AutomationProperties.Name="到时播完本章再停" HorizontalAlignment="Right"
+                                                                  MinWidth="0" OnContent="" OffContent=""/>
+                                                    <Border x:Name="FinishFace" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel x:Name="CountForm" Spacing="10" Visibility="Collapsed">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <Button x:Name="CountOne" Style="{StaticResource SoftAction}" Width="57" Padding="3,4"/>
+                                                    <Button x:Name="CountTwo" Style="{StaticResource SoftAction}" Width="57" Padding="3,4"/>
+                                                    <Button x:Name="CountThree" Style="{StaticResource SoftAction}" Width="57" Padding="3,4"/>
+                                                    <Button x:Name="CountFive" Style="{StaticResource SoftAction}" Width="57" Padding="3,4"/>
+                                                    <Button x:Name="CountTen" Style="{StaticResource SoftAction}" Width="57" Padding="3,4"/>
+                                                </StackPanel>
+                                                <Grid>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="自定义" VerticalAlignment="Center"/>
+                                                        <NumberBox x:Name="CountInput" Minimum="1" Maximum="999" Value="4"
+                                                                   SpinButtonPlacementMode="Inline" Width="125" AutomationProperties.Name="自定义章节数"/>
+                                                        <TextBlock x:Name="TimerUnit" Text="章" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Button x:Name="ApplyCount" Style="{StaticResource CallToAction}" Content="开始定时" HorizontalAlignment="Right"/>
+                                                </Grid>
+                                                <TextBlock x:Name="CountHint" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="1,6,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Border Height="1" Background="{ThemeResource DeskRule}"/>
+                                        <Grid>
                                             <TextBlock Text="结束时渐弱" VerticalAlignment="Center"/>
-                                            <ComboBox x:Name="FadeAudio" SelectedIndex="0" MinWidth="130" AutomationProperties.Name="定时结束渐弱时长">
+                                            <ComboBox x:Name="FadeAudio" SelectedIndex="0" MinWidth="130" HorizontalAlignment="Right" AutomationProperties.Name="定时结束渐弱时长">
                                                 <ComboBoxItem Content="关闭"/><ComboBoxItem Content="5 秒"/>
                                                 <ComboBoxItem Content="10 秒"/><ComboBoxItem Content="30 秒"/>
                                                 <ComboBoxItem Content="60 秒"/><ComboBoxItem Content="120 秒"/>
                                             </ComboBox>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <ComboBox x:Name="SleepChapters" Width="160" SelectedIndex="0" AutomationProperties.Name="按章定时">
-                                                <ComboBoxItem Content="本章结束"/>
-                                                <ComboBoxItem Content="听完 2 章"/>
-                                                <ComboBoxItem Content="听完 3 章"/>
-                                                <ComboBoxItem Content="听完 5 章"/>
-                                                <ComboBoxItem Content="听完 10 章"/>
-                                            </ComboBox>
-                                            <Button x:Name="ApplyChapters" Style="{StaticResource SoftAction}" Content="按章定时"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <NumberBox x:Name="CountInput" Minimum="1" Maximum="999" Value="4"
-                                                       SpinButtonPlacementMode="Inline" Width="160" AutomationProperties.Name="自定义章节数"/>
-                                            <Button x:Name="ApplyCount" Style="{StaticResource SoftAction}" Content="自定义章数"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button x:Name="ExtendSleep" Padding="7,5" Style="{StaticResource SoftAction}" Content="+5 分" ToolTipService.ToolTip="延长定时"/>
-                                            <Button x:Name="ExtendTen" Style="{StaticResource SoftAction}" Content="+10 分" Visibility="Collapsed" Padding="7,5"/>
-                                            <Button x:Name="ExtendFifteen" Style="{StaticResource SoftAction}" Content="+15 分" Visibility="Collapsed" Padding="7,5"/>
-                                            <Button x:Name="CancelSleep" Style="{StaticResource PanelRemove}" Content="取消定时"/>
-                                        </StackPanel>
+                                        </Grid>
+                                        <TextBlock x:Name="SleepHint" Style="{StaticResource Note}" TextWrapping="Wrap"/>
                                         <TextBlock x:Name="SleepError" Foreground="{ThemeResource DeskDanger}" TextWrapping="Wrap" Visibility="Collapsed"/>
                                     </StackPanel>
                                 </ScrollViewer>

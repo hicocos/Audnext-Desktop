@@ -19,7 +19,7 @@ def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
     for name in (
         "login", "download", "shelf", "player", "background", "mini", "miniline", "minidirectory", "miniskip", "minisound",
-        "minitimer", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
+        "minitimer", "minicount", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "turn", "catalog", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound",
         "playback", "playbackchoices", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts",
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",

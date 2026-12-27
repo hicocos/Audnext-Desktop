@@ -94,6 +94,12 @@ void MainWindow::appendCategory(PanelEntry const& row) {
             self->moveCategory(sender.template as<Button>(),args.Key())) args.Handled(true);
     };
     tab.KeyDown(arrows);
+    tab.Loaded([weak=get_weak()](auto&& sender,auto&&) {
+        if (auto self=weak.get(); self && unbox_value_or<bool>(sender.template as<Button>().Tag(),false)) {
+            self->placeCategoryLens(false);
+            self->paintLibrary();
+        }
+    });
     Categories().Children().Append(tab);
     Border card;
     StackPanel body;

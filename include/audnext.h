@@ -233,6 +233,9 @@ double aud_glass_light_level(uint64_t history);
 // 0 lagoon, 1 iris, 2 blue, 3 orange, 4 rose, 5 leaf, 6 slate.
 // Owned, free with aud_image_free. Unsupported palettes return null.
 AudImage *aud_glass_badge(uint32_t palette);
+// 144 x 144 BGRA clock at local minute 0..1439. -1 draws a moon.
+// Only presentation. Free with aud_image_free.
+AudImage *aud_glass_alarm(int32_t minutes);
 AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
 // Exact spring response. Preserve velocity on retarget. dt is in seconds.

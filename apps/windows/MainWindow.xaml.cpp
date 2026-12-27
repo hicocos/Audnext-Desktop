@@ -1352,7 +1352,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                         (!covers_[i].Source() || !ContinueCover().Source())) ExitProcess(130);
             }
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
-            if (name == L"timer" || name == L"minitimer") co_await bitmap.RenderAsync(SleepContent());
+            if (name == L"timer" || name == L"minitimer" || name == L"minicount") co_await bitmap.RenderAsync(SleepContent());
             else if (name == L"skip" || name == L"miniskip") co_await bitmap.RenderAsync(SkipContent());
             else if (name == L"rate") co_await bitmap.RenderAsync(RateContent());
             else if (name == L"minisound") co_await bitmap.RenderAsync(SoundContent());
@@ -1714,6 +1714,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"minitimer") {
         if (singleLine_ || !compact_ || !activePlayer() || !SleepOptions().IsOpen() || !FinishChapter().IsOn()) ExitProcess(132);
+        timerTab(true,true);
+        snapshot(L"minicount");
+    }
+    else if (name == L"minicount") {
+        if (!timerTab_ || sleep_.mode!=1 || !SleepOptions().IsOpen() || CountForm().Visibility()!=Visibility::Visible) ExitProcess(161);
         SleepOptions().Hide();
         readPlayingSkip();
     }

@@ -376,6 +376,11 @@ private:
     void setupPlayback();
     void toggleAlbumAudio();
     void setupListeningTools();
+    void setupTimerPanel();
+    void updateAlarm();
+    void timerTab(bool chapters, bool animate);
+    int timerTab_{};
+    int alarmMinute_{-3};
     void setupMixer();
     void showMixer(AudVolume v, AudRepeat r);
     void setVolume(uint32_t percent, bool muted);
