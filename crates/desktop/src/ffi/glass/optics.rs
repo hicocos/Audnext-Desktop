@@ -5,9 +5,20 @@ use super::{Image, Lens, Level, Scene, length};
 
 type Bgr = [f32; 3];
 
-fn mix(a: Bgr, b: Bgr, t: f32) -> Bgr {
+pub(super) fn mix(a: Bgr, b: Bgr, t: f32) -> Bgr {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
+pub(super) fn over(out: &mut [u8], ink: Bgr, amount: f32) {
+    let amount = amount.clamp(0., 1.);
+    if amount == 0. {
+        return;
+    }
+    for c in 0..4 {
+        let v = if c == 3 { 255. } else { ink[c] };
+        out[c] = (v * amount + out[c] as f32 * (1. - amount) + 0.5) as u8;
+    }
+}
+
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)

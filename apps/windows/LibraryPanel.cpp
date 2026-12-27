@@ -449,6 +449,14 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
                 else view.IsOn(cmd.arg==0);
             });
             line.Children().Append(toggle);
+            Border face;
+            face.HorizontalAlignment(HorizontalAlignment::Right);
+            face.VerticalAlignment(VerticalAlignment::Center);
+            face.IsHitTestVisible(false);
+            face.Visibility(Visibility::Collapsed);
+            Automation::AutomationProperties::SetAccessibilityView(face,Automation::Peers::AccessibilityView::Raw);
+            line.Children().Append(face);
+            bindSwitch(toggle,face);
             Grid::SetColumn(line,reduceTransparency?0:1);
             options.Children().Append(line);
         }

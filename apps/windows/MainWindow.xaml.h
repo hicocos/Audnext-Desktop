@@ -5,6 +5,7 @@
 namespace winrt::Audnext::implementation {
 struct GlassState;
 struct GlassTracks;
+struct GlassSwitch;
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
@@ -241,6 +242,11 @@ private:
     std::shared_ptr<GlassState> glass_;
     std::shared_ptr<GlassTracks> tracks_;
     bool glassMoves() const;
+    std::vector<std::weak_ptr<GlassSwitch>> switches_;
+    void bindSwitch(Microsoft::UI::Xaml::Controls::ToggleSwitch const& toggle,
+                    Microsoft::UI::Xaml::Controls::Border const& face);
+    void refreshSwitches();
+    void drawSwitch(std::shared_ptr<GlassSwitch> const& face);
     void setupTracks();
     void refreshTracks(bool reset=false);
     void drawTrack(size_t index);

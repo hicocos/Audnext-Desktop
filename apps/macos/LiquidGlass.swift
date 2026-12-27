@@ -43,6 +43,7 @@ enum Glass {
         func redraw(_ view: NSView) {
             view.needsDisplay = true
             view.needsLayout = true
+            if view is GlassSwitch { view.invalidateIntrinsicContentSize() }
             view.subviews.forEach(redraw)
         }
         for window in NSApp.windows {
@@ -203,6 +204,12 @@ final class GlassScene: @unchecked Sendable {
         guard let image = aud_glass_play(state, from, elapsed, &mix) else { return nil }
         defer { aud_image_free(image) }
         return Self.image(image, 96, 96)
+    }
+
+    static func toggle(_ phase: Float, _ pressure: Float, _ hover: Float, _ dark: Bool) -> CGImage? {
+        guard let image = aud_glass_switch(phase, pressure, hover, dark ? 1:0) else { return nil }
+        defer { aud_image_free(image) }
+        return Self.image(image,156,96)
     }
 
     static func track(_ spec: AudGlassTrack, marks: [Float]) -> CGImage? {

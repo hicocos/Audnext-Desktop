@@ -3,6 +3,7 @@
 //! once, then sample in scene coordinates for every lens on that surface.
 mod motion;
 mod optics;
+mod switch;
 mod track;
 mod transport;
 use super::Image;

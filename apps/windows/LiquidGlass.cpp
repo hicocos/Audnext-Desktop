@@ -296,6 +296,8 @@ void MainWindow::setupGlass() {
         }
     });
     setupTracks();
+    bindSwitch(RateSeparate(),RateSeparateFace());
+    bindSwitch(SoundFast(),SoundFastFace());
     g.readout.timer=ui.CreateTimer();
     g.readout.timer.Interval(16ms);
     g.readout.timer.Tick([weak](auto&&,auto&&) {
@@ -371,6 +373,7 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    refreshSwitches();
     refreshTracks(true);
     tracks_.reset();
     g.playback.Stop();
@@ -628,6 +631,7 @@ void MainWindow::updateMaterial() {
         }
         hideReadout();
         refreshTracks(true);
+        refreshSwitches();
     }
     if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }

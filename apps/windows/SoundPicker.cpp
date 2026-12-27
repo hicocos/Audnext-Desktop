@@ -141,6 +141,8 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
                 button.Style(desk::style(L"ShelfChoice"));
                 button.HorizontalAlignment(HorizontalAlignment::Stretch);
                 button.Padding({6,2,6,2});
+                button.Height(32);
+                button.VerticalAlignment(VerticalAlignment::Stretch);
                 button.CornerRadius({16,16,16,16});
                 button.Content(box_value(winrt::to_hstring(command.label)));
                 ToolTipService::SetToolTip(button,box_value(winrt::to_hstring(command.hint)));

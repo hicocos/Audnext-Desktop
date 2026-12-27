@@ -720,6 +720,8 @@
                                         <ToggleSwitch x:Name="SoundFast" AutomationProperties.Name="快节奏" HorizontalAlignment="Right"
                                                       MinWidth="0" OnContent="" OffContent="" VerticalAlignment="Center"
                                                       AutomationProperties.HelpText="缩短较长的静音，可与音效一起使用"/>
+                                        <Border x:Name="SoundFastFace" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
                                     </Grid>
                                 </StackPanel>
                             </Flyout>
@@ -1074,6 +1076,8 @@
                                         <TextBlock Text="本书单独记忆倍速" VerticalAlignment="Center"/>
                                         <ToggleSwitch x:Name="RateSeparate" AutomationProperties.Name="本书单独记忆倍速"
                                                       HorizontalAlignment="Right" MinWidth="0" OnContent="" OffContent=""/>
+                                        <Border x:Name="RateSeparateFace" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
                                     </Grid>
                                     <Grid x:Name="RatePresets" ColumnSpacing="8" RowSpacing="8">
                                         <Grid.ColumnDefinitions>

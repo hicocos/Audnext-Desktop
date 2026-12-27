@@ -216,6 +216,10 @@ typedef struct AudGlassSpring { double value, velocity; } AudGlassSpring;
 #define AUD_SPRING_LEAVE 4u
 AudGlassSpring aud_glass_step(AudGlassSpring state, double goal, double dt, uint32_t curve);
 
+// 156 x 96 premultiplied BGRA pixels. Phase goes from off (0) to on (1).
+// Only replaces the visible switch, not native input or accessibility.
+AudImage *aud_glass_switch(float phase, float press, float hover, uint32_t dark);
+
 // Native sliders still own focus, capture, range, keyboard and value.
 // Raster dimensions are pixels. Padding is measured in points at scale.
 // Velocity only deforms the grip. The marker always stays at the true value.

@@ -781,7 +781,7 @@ final class RateButton: DeskButton {
     private var wheelTicks: CGFloat = 0
     private let slower = option("−",nil,nil)
     private let faster = option("+",nil,nil)
-    private let separate = NSSwitch()
+    private let separate = GlassSwitch(frame: .zero)
     private weak var presetGrid: GlassChoiceGrid?
     var bookTitle = ""
     private var editing = AudRate()

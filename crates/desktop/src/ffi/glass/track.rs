@@ -3,6 +3,8 @@
 //! A wider lens at either end moves inwards without moving the value marker.
 use super::{Image, Lens, Level, length, optics};
 
+use optics::{mix as blend, over};
+
 type Ink = [f32; 3];
 
 #[repr(C)]
@@ -48,21 +50,6 @@ impl Colours {
                 glass: [255.; 3],
             }
         }
-    }
-}
-
-fn blend(a: Ink, b: Ink, t: f32) -> Ink {
-    std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)
-}
-
-fn over(out: &mut [u8], ink: Ink, amount: f32) {
-    let amount = amount.clamp(0., 1.);
-    if amount == 0. {
-        return;
-    }
-    for c in 0..4 {
-        let v = if c == 3 { 255. } else { ink[c] };
-        out[c] = (v * amount + out[c] as f32 * (1. - amount) + 0.5) as u8;
     }
 }
 

@@ -706,7 +706,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let options = NSStackView()
         options.spacing = 12
         for command in commands where command.action != "appearance.material" {
-            let toggle = NSSwitch()
+            let toggle = GlassSwitch(frame: .zero)
             toggle.tag = command.action == "appearance.transparency" ? 0 : 1
             toggle.state = command.arg == 0 ? .on : .off
             toggle.target = self

@@ -10,7 +10,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
     private let grid = GlassChoiceGrid()
     private let heading = NSTextField(labelWithString: "")
     private let descriptionLine = NSTextField(labelWithString: "")
-    private let fast = NSSwitch()
+    private let fast = GlassSwitch(frame: .zero)
     private lazy var original = DeskButton(title: "恢复原声", target: self, action: #selector(resetSound), kind: .soft, height: 30)
     private var choices: [PanelCommand] = []
     private var buttons: [DeskButton] = []
