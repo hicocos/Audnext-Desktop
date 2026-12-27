@@ -20,6 +20,7 @@ final class SearchPalette: NSView, GlassSource {
     private var removeButtons: [DeskButton] = []
     private var offline = false
     private(set) var changing = false
+    private var deletionKey = false
     private var cursor: Int? {
         didSet {
             for item in choices { item.selected = item.tag == cursor }
@@ -74,6 +75,7 @@ final class SearchPalette: NSView, GlassSource {
     func dismiss() {
         guard requested else { return }
         requested = false
+        deletionKey = false
         reading?.cancel()
         reading = nil
         clearRows()
@@ -278,8 +280,9 @@ final class SearchPalette: NSView, GlassSource {
 
     /// Keep the field editor active, including while navigating the list.
     /// An unhandled key always continues through the normal responder chain.
-    func handle(_ key: UInt16) -> Bool {
+    func handle(_ key: UInt16, repeating: Bool = false) -> Bool {
         guard requested, !isHidden else { return false }
+        if !repeating { deletionKey = false }
         switch key {
         case 53: dismiss()
         case 125:
@@ -292,8 +295,14 @@ final class SearchPalette: NSView, GlassSource {
             guard let index = cursor, index >= commands.count else { return false }
             cursor = commands.count + (index-commands.count+(key == 124 ? 1:3))%4
         case 117:
+            // A held Forward Delete must never erase the next term that
+            // takes the vacated row, nor text in the active field editor.
+            if repeating && deletionKey { return true }
             guard let cursor, removals.indices.contains(cursor) else { return false }
-            removeEntry(cursor)
+            if !repeating {
+                deletionKey = true
+                removeEntry(cursor)
+            }
         case 36,76:
             guard let cursor, choices.indices.contains(cursor) else { return false }
             chosen(choices[cursor])

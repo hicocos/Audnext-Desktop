@@ -1693,7 +1693,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     return true
                 }
                 guard history.requested else { return false }
-                if bare && history.handle(event.keyCode) { return true }
+                if bare && history.handle(event.keyCode,repeating:event.isARepeat) { return true }
                 if event.keyCode == 48 || event.modifierFlags.contains(.command) { history.dismiss() }
                 return false
             }

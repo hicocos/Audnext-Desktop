@@ -30,7 +30,7 @@ struct FinderMotion {
     uint64_t ticket{};
     std::vector<Button> choices;
     std::vector<std::function<void()>> remove;
-    bool changing{};
+    bool changing{}, deletionKey{};
 };
 
 namespace {
@@ -145,6 +145,14 @@ void MainWindow::setupFinder() {
         }),true);
     ManageHistory().Click([weak](auto&&,auto&&) {
         if (auto self=weak.get()) self->requestPanel("search.history",{},{},self->currentSection()==AUD_DOWNLOADS ? 1:0);
+    });
+    // Deletion returns focus to the editor while the new row tokens are
+    // fetched. Swallow only repeats of the key that removed a history row.
+    Root().PreviewKeyDown([weak](auto&&,auto&& e) {
+        if (auto self=weak.get();self && self->finder_->requested) {
+            if (!e.KeyStatus().WasKeyDown) self->finder_->deletionKey=false;
+            else if (e.Key()==Key::Delete && self->finder_->deletionKey) e.Handled(true);
+        }
     });
     FindPalette().KeyDown([weak](auto&&,auto&& e) {
         if (auto self=weak.get();self && self->moveInHistory(e.Key())) e.Handled(true);
@@ -365,6 +373,7 @@ void MainWindow::hideHistory() {
     if (!finder_ || !finder_->requested) return;
     ++finder_->ticket;
     finder_->requested=false;
+    finder_->deletionKey=false;
     finder_->choices.clear();
     finder_->remove.clear();
     finder_->changing=false;
@@ -533,9 +542,11 @@ bool MainWindow::moveInHistory(Key key) {
     int i=-1;
     for (int k=0;k<n;++k) if (choices[k].FocusState()!=FocusState::Unfocused) i=k;
     if (key==Key::Delete) {
+        if (::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return false;
         if (i<0 || static_cast<size_t>(i)>=finder_->remove.size() || !finder_->remove[i]) return false;
         // The callback may invalidate the existing generation.
         auto erase=finder_->remove[i];
+        finder_->deletionKey=true;
         erase();
         return true;
     }
