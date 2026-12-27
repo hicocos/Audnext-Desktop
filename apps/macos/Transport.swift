@@ -383,8 +383,57 @@ final class TransportView: NSView, GlassSource {
     private let lens = GlassLens()
     private let transportLens = GlassLens()
     private let transportLight = TransportLight()
+    private var colourJob: Task<Void,Never>?
+    private var field: GlassScene?
+    private var fieldStyle: UInt32?
+    private var fieldKey: String?
+
+    // The playing book can differ from the open album. Both transport
+    // windows retain their own immutable patch, scoped to that book.
     var glassPlane: GlassPlane? {
-        compact ? Glass.wallpaper(self) : nil
+        guard Glass.clear else { discardField(); return nil }
+        let style: UInt32 = Glass.dark(self) ? 4:3
+        if let album = player.album, let png = album.artwork, player.active,
+           fieldKey != album.key || fieldStyle != style {
+            discardField()
+            fieldKey = album.key
+            fieldStyle = style
+            if let tide = Glass.scene(style-3) {
+                let key = album.key
+                colourJob = Task { [weak self] in
+                    let result = await Task.detached(priority:.userInitiated) { () -> (GlassScene?,GlassScene?) in
+                        guard let jacket = GlassScene(album:png) else { return (nil,nil) }
+                        return (jacket,tide.coloured(by:jacket,style:style))
+                    }.value
+                    guard !Task.isCancelled, let self, fieldKey == key, fieldStyle == style,
+                          Glass.clear, player.active, player.album?.key == key else { return }
+                    colourJob = nil
+                    cover.jacket = result.0
+                    field = result.1
+                    needsDisplay = true
+                    for v in subviews { v.needsDisplay = true }
+                }
+            }
+        }
+        if let field, fieldKey == player.album?.key {
+            if compact { return GlassPlane(scene:field,frame:bounds) }
+            if let root = window?.contentView {
+                return GlassPlane(scene:field,frame:root.convert(root.bounds,to:self))
+            }
+        }
+        return compact ? Glass.wallpaper(self) : nil
+    }
+
+    private func discardField() {
+        guard fieldKey != nil else { return }
+        colourJob?.cancel()
+        colourJob = nil
+        field = nil
+        fieldKey = nil
+        fieldStyle = nil
+        cover.jacket = nil
+        lens.clear()
+        transportLens.clear()
     }
     private let player: PlaybackController
     private let compact: Bool
@@ -427,6 +476,7 @@ final class TransportView: NSView, GlassSource {
         wantsLayer = true
         layer?.masksToBounds = true
         cover.corner = 8
+        cover.wantsLayer = true
         cover.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(expand)))
         name.font = .systemFont(ofSize: compact ? 18 : 15, weight: .semibold)
         name.target = self
@@ -535,12 +585,13 @@ final class TransportView: NSView, GlassSource {
         clock.frame = NSRect(x: start, y: cover.frame.maxY-18, width: lines, height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
+        if !Glass.clear { discardField() }
         if Glass.enabled {
             if Glass.solid { Palette.canvas.setFill(); bounds.fill() }
-            glassPlane?.draw()
+            if compact { glassPlane?.draw() }
             if lens.draw(self, rect: bounds.insetBy(dx: compact ? 0 : 4, dy: 0),
                          as: .player, radius: compact ? 23 : 27, inset: compact ? 6 : 7) {
-                if compact, let tint = player.album?.tint {
+                if compact, field == nil, let tint = player.album?.tint {
                     let color = Palette.color(Int(tint))
                     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 6), xRadius: 23, yRadius: 23)
                     NSGradient(colors: [color.withAlphaComponent(0.20),color.withAlphaComponent(0)])?.draw(in: path, angle: -24)
@@ -610,6 +661,17 @@ final class TransportView: NSView, GlassSource {
         next.isEnabled = episode ? player.queue.number < player.queue.total :
             (row ?? -1) + 1 < album.chapters.count
         if lastKey != album.key || cover.image !== player.artwork {
+            discardField()
+            cover.layer?.removeAnimation(forKey:"audnext.unfold")
+            if lastKey != nil, player.artwork != nil, Glass.moves, window?.isVisible == true,
+               !isHiddenOrHasHiddenAncestor {
+                let reveal = CABasicAnimation(keyPath:"transform.scale")
+                reveal.fromValue = 0.92
+                reveal.toValue = 1
+                reveal.duration = 0.24
+                reveal.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                cover.layer?.add(reveal,forKey:"audnext.unfold")
+            }
             name.title = album.title
             name.toolTip = "打开《\(album.title)》"
             cover.toolTip = name.toolTip
@@ -733,8 +795,13 @@ final class TransportView: NSView, GlassSource {
     func previewChapters() async { await chapterPopup.preview(from: directory) }
     override func viewDidHide() {
         super.viewDidHide()
+        discardField()
         dismissSkip()
         if !compact { chapterPopup.dismiss() }
+    }
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        needsDisplay = true
     }
     @objc private func openMini() { chapterPopup.dismiss(); player.showMini() }
     @objc private func expand() { player.showFull() }
@@ -749,6 +816,7 @@ final class TransportView: NSView, GlassSource {
         pin.setAccessibilityLabel(label)
     }
     func clear() {
+        discardField()
         dismissSkip()
         chapterPopup.dismiss()
         speed.dismiss()

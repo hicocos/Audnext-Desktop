@@ -22,71 +22,190 @@ fn falloff(x: f32, y: f32) -> f32 {
     (1. - x * x - y * y).max(0.).powi(2)
 }
 
+/// Average broad regions of the jacket, not individual bright pixels. Avoid
+/// promoting a white title to the dominant light on a dark illustration.
+struct JacketLight {
+    upper: Bgr,
+    lower: Bgr,
+    accent: Bgr,
+}
+
+impl JacketLight {
+    fn collect(cover: &Scene) -> Self {
+        let mut lamps = [[0.; 4]; 3];
+        for y in 0..9 {
+            let v = (y as f32 + 0.5) / 9.;
+            for x in 0..7 {
+                let u = (x as f32 + 0.5) / 7.;
+                let ink = cover.soft.sample(0.05 + 0.90 * u, 0.05 + 0.90 * v);
+                let [b, g, r] = ink;
+                let chroma = (b.max(g).max(r) - b.min(g).min(r)) / 255.;
+                let y = luma(ink) / 255.;
+                let weight = 0.13 + chroma * 1.9 + y * (1. - y);
+                let weights = [
+                    weight * (1. - v).powi(3),
+                    weight * v.powi(3),
+                    (0.01 + chroma) * y.powi(4),
+                ];
+                for (lamp, k) in lamps.iter_mut().zip(weights) {
+                    for c in 0..3 {
+                        lamp[c] += ink[c] * k;
+                    }
+                    lamp[3] += k;
+                }
+            }
+        }
+        let [upper, lower, accent] =
+            lamps.map(|[b, g, r, k]| pigment([b, g, r].map(|p| p / k.max(0.0001))));
+        Self {
+            upper,
+            lower,
+            accent,
+        }
+    }
+}
+
+/// The dock shares the library's coordinate space. Mix the playing jacket
+/// into the actual tide behind it, including in a separate mini window.
+/// A smaller field is enough for these already blurred controls.
+fn transport(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
+    let mut frame = tide.base.half().half();
+    let width = frame.width;
+    let height = frame.height;
+    for (j, row) in frame.pixels.0.chunks_exact_mut(4 * width).enumerate() {
+        let v = (j as f32 + 0.5) / height as f32;
+        for (i, pixel) in row.chunks_exact_mut(4).enumerate() {
+            let u = (i as f32 + 0.5) / width as f32;
+            let paper = [pixel[0] as f32, pixel[1] as f32, pixel[2] as f32];
+            let spill = falloff(u * 1.57, (v - 0.56) * 0.89);
+            let bounce = falloff((u - 0.96) * 2., (v - 0.79) * 1.43);
+            let ink = mix(
+                lamp.upper,
+                lamp.lower,
+                (0.63 * v + 0.84 * u - 0.13).clamp(0., 1.),
+            );
+            let tint = mix(ink, lamp.accent, (1. - v) * 0.34 * spill + 0.46 * bounce);
+            let dye = if dark {
+                tint.map(|c| 5. + 0.32 * c)
+            } else {
+                tint.map(|c| 157. + 0.39 * c)
+            };
+            let wash = mix(paper, dye, 0.29 + 0.54 * spill + 0.34 * bounce);
+            let y = luma(wash);
+            let balanced = if dark && y > 66. {
+                wash.map(|c| c * 66. / y)
+            } else if !dark && y < 195. {
+                mix(wash, [255.; 3], (195. - y) / (255. - y))
+            } else {
+                wash
+            };
+            for c in 0..3 {
+                pixel[c] = (balanced[c] + 0.5) as u8;
+            }
+        }
+    }
+    Scene::new(frame)
+}
+
 fn colour(tide: &Scene, cover: &Scene, style: u32) -> Option<Scene> {
-    if style > 2 || cover.base.width > 480 || cover.base.height > 480 {
+    if style > 4 || cover.base.width > 480 || cover.base.height > 480 {
         return None;
+    }
+    let lamp = JacketLight::collect(cover);
+    if style >= 3 {
+        return Some(transport(tide, &lamp, style == 4));
     }
     let light = style == 0;
     let focus = style == 2;
     let mut frame = tide.base.half();
     let width = frame.width;
     let height = frame.height;
-    // Sampling the coarsest blur layer also suppresses small printing
-    // on the cover. No characters or lines are projected behind the text.
-    let art = &cover.frost;
-    let crown = pigment(art.sample(0.48, 0.25));
-    let base = pigment(art.sample(0.51, 0.76));
+    // Sample a coarsely blurred layer so no printed lines can reappear
+    // behind the chapter list. The left pool follows the cover's aspect;
+    // the right only picks up a small amount of reflected colour.
     for (j, row) in frame.pixels.0.chunks_exact_mut(4 * width).enumerate() {
         let v = (j as f32 + 0.5) / height as f32;
         for (i, px) in row.chunks_exact_mut(4).enumerate() {
             let u = (i as f32 + 0.5) / width as f32;
             let paper = [px[0] as f32, px[1] as f32, px[2] as f32];
-            let middle = falloff((u - 0.18) * 1.62, (v - 0.41) * 1.32);
-            let top = falloff((u - 0.83) * 1.67, (v + 0.02) * 1.85);
-            let bottom = falloff((u - 0.75) * 1.37, (v - 0.95) * 1.7);
-            let paint = pigment(art.sample(0.08 + u * 0.71 + v * 0.18, 0.1 + v * 0.8));
-            let tint = mix(mix(paint, crown, top * 0.82), base, bottom * 0.89);
+            let local = pigment(
+                cover
+                    .frost
+                    .sample(0.08 + u * 0.74 + v * 0.19, 0.05 + v * 0.87),
+            );
+            let sky = falloff((u - 0.09) * 1.74, (v - 0.14) * 1.40);
+            let glow = falloff((u - 0.23) * 2.36, (v - 0.39) * 2.05);
+            let foot = falloff((u - 0.27) * 1.96, (v - 0.80) * 2.21);
+            let rim = falloff((u - 0.95) * 1.93, (v - 0.76) * 1.98);
+            let top = falloff((u - 0.75) * 1.7, (v + 0.02) * 2.56);
+            let line = mix(
+                lamp.upper,
+                lamp.lower,
+                ((v - 0.16 + u * 0.21) * 1.26).clamp(0., 1.),
+            );
+            let tint = mix(
+                mix(line, local, 0.31),
+                lamp.accent,
+                0.63 * top + 0.27 * glow,
+            );
             let level = luma(paper);
             let result = if light {
-                let dye = tint.map(|c| 185. + 0.27 * c);
-                let washed = mix(
+                let dye = tint.map(|c| 171. + 0.32 * c);
+                let wash = mix(
                     paper,
                     dye,
-                    0.29 + 0.38 * middle + 0.19 * top + 0.14 * bottom,
+                    (0.28 + 0.44 * sky + 0.29 * glow + 0.28 * foot + 0.23 * rim + 0.37 * top)
+                        .min(0.89),
                 );
-                // Preserve the narrow caustics, with the strongest variation
-                // around the jacket and a quieter reading area on the right.
-                washed.map(|c| (c + (level - 215.) * 0.26).clamp(155., 255.))
-            } else if focus {
-                let ink = mix(tint, base, (v * 0.47).min(1.));
-                let light = 0.067 + middle * 0.255 + top * 0.10 + bottom * 0.05;
-                let wash = ink.map(|c| c * light);
-                let y = luma(wash);
-                let shade = (1. - 0.5 * v * v) * (62. / y.max(62.));
-                let path = 0.15 + 0.43 * middle + 0.28 * bottom;
                 std::array::from_fn(|c| {
-                    let ink = [25., 15., 8.][c] + wash[c] * shade;
-                    (ink + (paper[c] - [51., 31., 12.][c]) * path).clamp(5., 111.)
+                    let highlight = glow * (6. + 0.047 * lamp.accent[c]) + 3. * top;
+                    (wash[c] + (level - 215.) * 0.34 + highlight).clamp(146., 255.)
+                })
+            } else if focus {
+                // The focused room has a dark reading plane and broad
+                // light just behind the art, with a faint reflection below.
+                let reflection = falloff(
+                    (u - 0.24) * 2.1,
+                    (v - 0.71 - (u - 0.24).powi(2) * 0.22) * 9.,
+                );
+                let sky_light = 0.18 * sky + 0.053 * top;
+                let side_light = 0.36 * glow + 0.046 * rim;
+                let under = 0.135 * foot + 0.04 * reflection;
+                std::array::from_fn(|c| {
+                    let hue = tint[c] * (0.055 + side_light)
+                        + lamp.upper[c] * sky_light
+                        + lamp.lower[c] * under;
+                    let ripple =
+                        (paper[c] - [51., 31., 12.][c]) * (0.11 + 0.31 * foot + 0.24 * rim);
+                    let gleam = (lamp.accent[c] + 28.) * (0.055 * reflection + 0.084 * glow);
+                    ([20., 13., 8.][c] + hue + ripple + gleam).clamp(4., 162.)
                 })
             } else {
-                let dye = tint.map(|c| 4. + 0.275 * c);
+                let dye = tint.map(|c| 5. + 0.29 * c);
                 let washed = mix(
                     paper,
                     dye,
-                    0.34 + 0.33 * middle + 0.21 * top + 0.12 * bottom,
+                    (0.30 + 0.31 * sky + 0.25 * glow + 0.29 * foot + 0.13 * rim + 0.18 * top)
+                        .min(0.87),
                 );
-                washed.map(|c| (c + (level - 34.) * 0.26).clamp(4., 105.))
+                std::array::from_fn(|c| {
+                    let halo = glow * (7. + 0.09 * lamp.accent[c]) + foot * 0.03 * lamp.lower[c];
+                    (washed[c] + (level - 34.) * 0.32 + halo).clamp(4., 139.)
+                })
             };
-            // Roll the highlights off before white text loses contrast.
-            // Scale the channels together so this does not shift the hue.
+            // Compress only the bright end in dark mode. On light paper
+            // use a white veil if necessary to protect muted text.
             let y = luma(result);
-            let gain = if !light && y > 56. {
-                (56. + 16. * (y - 56.) / (16. + y - 56.)) / y
+            let balanced = if !light && y > 53. {
+                let gain = (53. + 18. * (y - 53.) / (18. + y - 53.)) / y;
+                result.map(|c| c * gain)
+            } else if light && y < 191. {
+                mix(result, [255.; 3], (191. - y) / (255. - y))
             } else {
-                1.
+                result
             };
             for c in 0..3 {
-                px[c] = (gain * result[c] + 0.5) as u8;
+                px[c] = (balanced[c] + 0.5) as u8;
             }
         }
     }
@@ -199,8 +318,9 @@ mod tests {
         let day = solid([238, 231, 210]);
         let warm = solid([5, 53, 255]);
         let cool = solid([255, 71, 5]);
-        for style in 0..=2 {
-            let page = if style == 0 { &day } else { &night };
+        for style in 0..=4 {
+            let light = style == 0 || style == 3;
+            let page = if light { &day } else { &night };
             let red = colour(page, &warm, style).unwrap();
             let blue = colour(page, &cool, style).unwrap();
             assert_ne!(red.base.pixels.0, blue.base.pixels.0);
@@ -209,7 +329,7 @@ mod tests {
                 for p in field.base.pixels.0.chunks_exact(4) {
                     assert_eq!(p[3], 255);
                     let y = luma([p[0] as f32, p[1] as f32, p[2] as f32]);
-                    if style == 0 {
+                    if light {
                         assert!(y > 178.)
                     } else {
                         assert!(y < 73.)

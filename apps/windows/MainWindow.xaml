@@ -16,6 +16,10 @@
             <SolidColorBrush x:Key="ProgressBarForeground" Color="{ThemeResource DeskTrackTone}"/>
             <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="{ThemeResource DeskTrackTone}"/>
             <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="{ThemeResource DeskTrackTone}"/>
+            <CornerRadius x:Key="GridViewItemCornerRadius">15</CornerRadius>
+            <SolidColorBrush x:Key="GridViewItemSelectedInnerBorderBrush" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="GridViewItemPointerOverBorderBrush" Color="{ThemeResource DeskTrackTone}" Opacity="0.48"/>
+            <SolidColorBrush x:Key="GridViewItemSelectedPressedBorderBrush" Color="{ThemeResource DeskTrackTone}"/>
             <SolidColorBrush x:Key="GridViewItemSelectedBorderBrush" Color="{ThemeResource DeskTrackTone}"/>
             <SolidColorBrush x:Key="GridViewItemSelectedPointerOverBorderBrush" Color="{ThemeResource DeskTrackTone}"/>
             <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="{ThemeResource DeskTrackTone}"/>
@@ -1286,6 +1290,7 @@
                         <Grid>
                             <FontIcon x:Name="NowFallback" Glyph="&#xE736;" Opacity="0.6"/>
                             <Image x:Name="NowCover" Stretch="UniformToFill" AutomationProperties.Name="正在收听的专辑"/>
+                            <Border x:Name="NowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         </Grid>
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">

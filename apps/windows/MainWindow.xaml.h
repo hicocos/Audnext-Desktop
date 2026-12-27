@@ -299,6 +299,8 @@ private:
     void closeGlass();
     void updateGlassFrame();
     void discardAlbumGlass();
+    void discardTransportGlass();
+    void showPlayingArtwork();
     void prepareAlbumGlass();
     void playbackIcon(bool dock, int state);
     void tickPlaybackIcon(bool dock);

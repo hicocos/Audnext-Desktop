@@ -213,10 +213,12 @@ void MainWindow::refreshGlassRows(bool reset) {
         };
         for (auto key:{L"ListViewItemBackgroundSelected",L"ListViewItemBackgroundSelectedPointerOver",
                        L"GridViewItemBackgroundSelected",L"GridViewItemBackgroundSelectedPointerOver",
-                       L"GridViewItemSelectedBorderBrush",L"GridViewItemSelectedPointerOverBorderBrush"})
+                       L"GridViewItemSelectedBorderBrush",L"GridViewItemSelectedPointerOverBorderBrush",
+                       L"GridViewItemSelectedPressedBorderBrush",L"GridViewItemSelectedInnerBorderBrush"})
             ink(key);
         ink(L"ListViewItemBackgroundPointerOver",0.48);
         ink(L"GridViewItemBackgroundPointerOver",0.48);
+        ink(L"GridViewItemPointerOverBorderBrush",0.48);
     }
     for (size_t i=0;i<rows.panes.size();++i) {
         auto& pane=rows.panes[i];

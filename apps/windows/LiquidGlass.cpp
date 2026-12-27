@@ -254,6 +254,10 @@ struct GlassState {
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     Scene cover,albumPlane;
+    Scene dockCover,dockPlane;
+    std::string dockKey;
+    uint32_t dockMode{};
+    Brush dockBrush{nullptr};
     Scene featureCover,banner;
     Brush bannerBrush{nullptr};
     uint64_t featureVersion{};
@@ -331,6 +335,9 @@ void MainWindow::setupGlass() {
             }
         });
     }
+    NowCover().RegisterPropertyChangedCallback(UIElement::OpacityProperty(),[weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->NowGlass().Opacity(self->NowCover().Opacity());
+    });
     TransportBar().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get(); self && self->glassLayout() && !self->usesGlass())
             self->SolidPlayer().Visibility(self->TransportBar().Visibility());
@@ -531,7 +538,7 @@ void MainWindow::setupGlass() {
             state.highlight.Width(w);
             state.highlight.Height(h);
             const auto r=view==self->CoverFrame() ? 11.:view==self->RoomFrame() ? 16.:
-                shelfArt(view) ? 8.:std::min<double>(h/2,22);
+                (view==self->NowFrame() || shelfArt(view)) ? 8.:std::min<double>(h/2,22);
             state.highlight.CornerRadius({r,r,r,r});
             for (auto const& brush : {self->LightFill(),self->LightEdge()}) {
                 brush.Center({state.pointer.X,state.pointer.Y});
@@ -580,6 +587,10 @@ void MainWindow::closeGlass() {
     if (g.advanced.value) g.ui.AdvancedEffectsEnabledChanged(g.advanced);
     if (g.animations.value) g.ui.AnimationsEnabledChanged(g.animations);
     g.layers.clear();
+    g.dockCover.reset();
+    g.dockPlane.reset();
+    g.dockBrush=nullptr;
+    g.dockKey.clear();
     g.sources={};
     g.cover.reset();
     g.albumPlane.reset();
@@ -587,6 +598,28 @@ void MainWindow::closeGlass() {
     g.featureCover.reset();
     g.banner.reset();
     g.bannerBrush=nullptr;
+}
+
+void MainWindow::discardTransportGlass() {
+    if (!glass_ || glass_->closed) return;
+    auto& g=*glass_;
+    ++g.revision;
+    g.dockCover.reset();
+    g.dockPlane.reset();
+    g.dockKey.clear();
+    g.dockBrush=nullptr;
+    NowGlass().Background(nullptr);
+    if (usesGlass()) {
+        if (compact_) PaperScene().Background(g.wallpapers[Root().ActualTheme()==ElementTheme::Dark ? 1:0]);
+        TransportBar().Background(desk::color(0,0));
+        DockTransportLens().Background(nullptr);
+        DockKeyLight().Background(nullptr);
+        NowToggle().ClearValue(Control::BackgroundProperty());
+    }
+    std::erase_if(g.layers,[this](auto const& layer) {
+        return layer.target==NowGlass() || layer.target==TransportBar() || layer.target==DockTransportLens() ||
+            layer.target==DockKeyLight() || layer.target==NowToggle();
+    });
 }
 
 // The first layout must be legible while the artwork and optical
@@ -782,7 +815,7 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
         auto node=args.OriginalSource().try_as<DependencyObject>();
         FrameworkElement view{nullptr};
         while (node && node!=g.lightHost) {
-            if (node==CoverFrame() || node==RoomFrame() || shelfArt(node)) { view=node.as<FrameworkElement>(); break; }
+            if (node==CoverFrame() || node==RoomFrame() || node==NowFrame() || shelfArt(node)) { view=node.as<FrameworkElement>(); break; }
             if (auto button=node.try_as<Primitives::ButtonBase>()) {
                 if (button.IsEnabled()) view=button;
                 break;
@@ -831,7 +864,7 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
         LightEdge().RadiusX(std::min(reach,1.45*height));
         LightEdge().RadiusY(std::min(reach,1.45*height));
         const bool dark=view.ActualTheme()==ElementTheme::Dark || view==NowToggle() || view==ToggleAudio() ||
-            view==RoomFrame() || view==CoverFrame() || shelfArt(view);
+            view==RoomFrame() || view==CoverFrame() || view==NowFrame() || shelfArt(view);
         LightFill().GradientStops().GetAt(0).Color({static_cast<uint8_t>(dark ? 31:61),255,255,255});
     }
     g.goal=pos;
@@ -941,6 +974,7 @@ void MainWindow::updateMaterial() {
         BannerGlass().Background(nullptr);
         ContinueBevel().Background(nullptr);
         discardAlbumGlass();
+        discardTransportGlass();
         for (auto& wallpaper:g.wallpapers) wallpaper=nullptr;
         for (auto& entry:g.layers) {
             if (auto button=entry.target.try_as<Button>()) button.ClearValue(Control::BackgroundProperty());
@@ -1055,7 +1089,7 @@ void MainWindow::placeReadout(bool dock,double anchor,double top,int direction,b
     // Sample the same immutable wallpaper as the deck. A Retina-style
     // scale is unnecessary for the soft patch. Text stays at native DPI.
     const auto owner=dock ? Root().as<FrameworkElement>():AlbumView().as<FrameworkElement>();
-    auto scene=usesGlass() ? (!dock && g.albumPlane ? g.albumPlane :
+    auto scene=usesGlass() ? (dock && g.dockPlane ? g.dockPlane : !dock && g.albumPlane ? g.albumPlane :
         g.sources[owner.ActualTheme()==ElementTheme::Dark ? 1:0]) : Scene{};
     auto& patch=face.patch;
     if (scene) {
@@ -1218,6 +1252,13 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         const auto mode=focus ? 2u:tone;
         const auto index=login ? 2u:day;
         auto scenes=g.sources;
+        // A dock may remain visible while a different album is open.
+        // Use the transport key for every one of its layers.
+        const auto dockKey=!login && activePlayer() && visible(TransportBar()) ? playing_.key:std::string{};
+        const bool keepDock=!dockKey.empty() && g.dockKey==dockKey;
+        auto dockCover=keepDock ? g.dockCover:Scene{};
+        auto dockPlane=keepDock && g.dockMode==day ? g.dockPlane:Scene{};
+        const auto dockPng=!dockKey.empty() && !dockCover ? playing_.artwork:std::vector<uint8_t>{};
         auto cover=album ? g.cover:Scene{};
         auto stageImage=album && g.albumMode==mode ? g.albumPlane:Scene{};
         const auto png=album && !cover ? album_.artwork:std::vector<uint8_t>{};
@@ -1243,6 +1284,10 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 static_cast<uint32_t>(featureBytes.size()),0,0),aud_glass_free);
             banner=Scene(aud_glass_banner(scenes[3].get(),featureArt.get(),ratio,day),aud_glass_free);
         }
+        if (!dockPng.empty())
+            dockCover=Scene(aud_glass_scene(5,dockPng.data(),static_cast<uint32_t>(dockPng.size()),0,0),aud_glass_free);
+        if (dockCover && !dockPlane)
+            dockPlane=Scene(aud_glass_album(scenes[day].get(),dockCover.get(),3+day),aud_glass_free);
         if (!png.empty() && !cover)
             cover=Scene(aud_glass_scene(5,png.data(),static_cast<uint32_t>(png.size()),0,0),aud_glass_free);
         if (cover && !stageImage)
@@ -1256,6 +1301,11 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         g.featureCover=featureArt;
         g.banner=banner;
         g.ratio=ratio;
+        if (g.dockPlane!=dockPlane) g.dockBrush=nullptr;
+        g.dockCover=dockCover;
+        g.dockPlane=dockPlane;
+        g.dockMode=day;
+        g.dockKey=dockKey;
         g.cover=cover;
         if (g.albumPlane!=stageImage) g.albumBrush=nullptr;
         g.albumPlane=stageImage;
@@ -1357,10 +1407,12 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(ToggleAudio(),stage,playKey,24);
             }
             if (visible(TransportBar())) {
-                add(TransportBar(),page,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
-                add(DockTransportLens(),page,transportGroup,26,3);
-                add(DockKeyLight(),page,keyLight,22,1);
-                add(NowToggle(),page,playKey,24);
+                auto deck=plane(Root(),dockPlane ? dockPlane:scenes[day]);
+                addJacket(NowGlass(),dockCover,8);
+                add(TransportBar(),deck,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
+                add(DockTransportLens(),deck,transportGroup,26,3);
+                add(DockKeyLight(),deck,keyLight,22,1);
+                add(NowToggle(),deck,playKey,24);
             }
         }
         co_await winrt::resume_background();
@@ -1376,7 +1428,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             LoginScene().Background(wallpaper(2));
             ClassicCoast().Visibility(Visibility::Collapsed);
         } else {
-            PaperScene().Background(wallpaper(day));
+            if (compact_ && dockPlane && !g.dockBrush) g.dockBrush=sceneBrush(dockPlane);
+            PaperScene().Background(compact_ && g.dockBrush ? g.dockBrush:wallpaper(day));
             if (album) {
                 const bool arriving=stageImage && !g.albumBrush;
                 if (arriving) g.albumBrush=sceneBrush(stageImage);

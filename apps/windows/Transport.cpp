@@ -397,7 +397,7 @@ void MainWindow::layoutTransport() {
     } else {
         TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
     }
-    TransportGrid().Background(compact_ ? desk::color(playing_.tint,24) : desk::color(0,0));
+    TransportGrid().Background(compact_ && !usesGlass() ? desk::color(playing_.tint,24) : desk::color(0,0));
 }
 
 void MainWindow::setCompact(bool value) {
@@ -508,6 +508,14 @@ void MainWindow::acknowledgeSkip(int direction,int64_t before,int64_t after) {
     placeReadout(dock,point.X,point.Y,direction);
 }
 
+void MainWindow::showPlayingArtwork() {
+    discardTransportGlass();
+    NowCover().Source(nullptr);
+    NowFallback().Visibility(playing_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
+    if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
+    queueGlass();
+}
+
 void MainWindow::clearTransport() {
     SleepOptions().Hide();
     dismissSound();
@@ -523,6 +531,7 @@ void MainWindow::clearTransport() {
     updateHeart();
     releaseMediaKeys();
     playing_ = {};
+    discardTransportGlass();
     clearPreview();
     seekPressed_=false;
     tintedKey_.clear();

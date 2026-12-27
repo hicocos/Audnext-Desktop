@@ -1096,9 +1096,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             mediaChapter_ = -2;
             follows_ = false;
             markUntil_ = 0;
-            NowCover().Source(nullptr);
-            NowFallback().Visibility(playing_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
-            if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
+            showPlayingArtwork();
             Status().Text(winrt::to_hstring(job.query));
             renderTransport();
             return;
@@ -1107,8 +1105,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             audio_ = result.audio;
             mediaChapter_ = -2;
             playing_ = result.album;
-            NowCover().Source(nullptr);
-            if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
+            showPlayingArtwork();
         }
         displayAlbum(result,&job);
         return;
@@ -1137,9 +1134,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             mediaChapter_ = -2;
             playing_ = result.advanced ? result.album : album_;
             if (!result.advanced) follows_ = true;
-            NowCover().Source(nullptr);
-            NowFallback().Visibility(playing_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
-            if (!playing_.artwork.empty()) showImage(NowCover(), playing_.artwork);
+            showPlayingArtwork();
         }
         audio_ = result.audio;
         if (follows_) renderStatus(audio_);
