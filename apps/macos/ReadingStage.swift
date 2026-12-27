@@ -124,8 +124,9 @@ final class ReadingStage: NSView {
         }
     }
     private func displayRows() {
+        let distance = max(abs(emphasis.value-Double(focus)),abs(origin.value-Double(plan.first)))
         marker.move(to:(emphasis.value-origin.value)*plan.stride,
-                    speed:(emphasis.velocity-origin.velocity)*plan.stride)
+                    speed:(emphasis.velocity-origin.velocity)*plan.stride, remaining:distance)
         for row in rows {
             guard let item = row.item else { continue }
             let line = aud_glass_line(plan,Int32(clamping:item.index),origin.value,emphasis.value)
@@ -190,7 +191,8 @@ private final class ReadingLine: DeskButton {
         guard width > 0, height > 0 else { return }
         let text = title as NSString
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineBreakStrategy = .standard
         let color = active ? Palette.mint : NSColor.white
         let alpha = hot ? 1 : active ? max(0.83,ink):ink
         var attributes: [NSAttributedString.Key:Any] = [
@@ -202,9 +204,19 @@ private final class ReadingLine: DeskButton {
             return ceil(text.boundingRect(with:NSSize(width:width,height:.greatestFiniteMagnitude),
                                           options:options,attributes:attributes).height)
         }
+        // NSTextView truncation and paragraph truncation are different.
+        // Measure with wrapping, then truncate only the last visible line.
         var measured = measure(size)
+        // Keep a single orphan glyph or punctuation mark with the line.
+        if chosen && measured > size*1.8 {
+            let single = ceil(text.size(withAttributes:attributes).width)
+            if single>width && single<width*1.15 {
+                measured = measure(floor(size*(width-2)/single))
+            }
+        }
         if measured > height, chosen, size > 16 {
-            measured = measure(max(16,min(size,height/3.85)))
+            let compact = max(16,min(size,height/3.95))
+            measured = measure(compact)
         }
         let h = min(measured,height)
         let y = round((bounds.height-h+(isFlipped ? -foot:foot))/2)
@@ -220,6 +232,7 @@ private final class ReadingMarker: NSView {
     private var target = NSRect.zero
     private var position: CGFloat = 0
     private var stretch: CGFloat = 0
+    private var labelAlpha: CGFloat = 1
     private var foot: CGFloat = 0
     private var preview = false
     private var from = "", to = ""
@@ -243,7 +256,7 @@ private final class ReadingMarker: NSView {
         self.preview = preview
         foot = layout.foot
         func label(_ ms: Int64) -> String {
-            let clock = timestamp(ms)
+            let clock = preciseTime(ms)
             return line.end < 3_600_000 ? String(clock.dropFirst(3)):clock
         }
         from = label(line.start)
@@ -261,7 +274,8 @@ private final class ReadingMarker: NSView {
         needsDisplay = true
     }
 
-    func move(to y: CGFloat, speed: CGFloat) {
+    func move(to y: CGFloat, speed: CGFloat, remaining: CGFloat) {
+        labelAlpha = max(0,1-remaining*7)
         position = y+2
         stretch = min(4,abs(speed)*0.003)
         needsDisplay = true
@@ -287,7 +301,7 @@ private final class ReadingMarker: NSView {
         let inset: CGFloat = bounds.width < 380 ? 15:20
         let color = preview ? Palette.color(0xC7E3FF):Palette.mint
         // Dim the outgoing timestamp while the new line grows into place.
-        let alpha = max(0.06,1-abs(offset)/max(1,target.height*0.7))
+        let alpha = labelAlpha
         let a: [NSAttributedString.Key:Any] = [
             .font:NSFont.monospacedDigitSystemFont(ofSize:11.5,weight:.medium),
             .foregroundColor:color.withAlphaComponent(0.87*alpha)

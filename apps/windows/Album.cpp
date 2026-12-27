@@ -976,6 +976,8 @@ void MainWindow::resetAlbum() {
     ChapterGroup().Items().Clear();
     Chapters().ItemsSource(nullptr);
     arrangingChapters_=false;
+    locator_={};
+    jumpChapter_=-1;
     JumpTarget().Text(L"");
     Elapsed().Text(L"");
     chapterLabels_.clear();
@@ -1225,6 +1227,7 @@ void MainWindow::renderStatus(AudStatus status) {
     refreshChapterAction();
     SharedPoint().IsEnabled(allowed && album_.target>=0);
     JumpTime().IsEnabled(allowed && album_.duration > 0);
+    if (!allowed && JumpOptions().IsOpen()) JumpOptions().Hide();
     LocateChapter().IsEnabled(active);
     ReadAlong().IsEnabled(active);
     FocusButton().IsEnabled(allowed || room_);

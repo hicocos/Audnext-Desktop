@@ -173,6 +173,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         return line.isEmpty ? "专辑信息" : line
     }
     private let chapters = ListeningTable()
+    private var locator: ChapterLocator?
     private lazy var directory = ChapterBrowser(album.chapters,duration:album.duration)
     private lazy var actionsButton = DeskButton(title: "章节操作", target: self, action: #selector(chapterActions), kind: .plain, glyph: "more-horizontal")
     private lazy var elapsed = DeskButton(title: "", target: self, action: #selector(cycleTime), kind: .caption)
@@ -661,6 +662,12 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             chapters.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             if tools { chapterActions() } else { self.chapter() }
         }
+        cell.locate = { [weak self] button in
+            guard let self, !closing, canPlay, directory.visible.indices.contains(row),
+                  directory.visible[row] == index else { return }
+            chapters.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false)
+            showLocator(from:button,index:index,local:true)
+        }
         return cell
     }
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -1027,10 +1034,31 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
     @objc private func openSharedTime() { if album.sharedTarget >= 0 { go(album.sharedTarget) } }
     @objc private func jumpTime() {
-        guard canPlay, let at = requestTime(current,duration:album.duration), !closing, window != nil else { return }
-        directory.locateCurrent()
-        selected = -1
-        go(at)
+        guard !closing, canPlay, album.duration > 0 else { return }
+        if focusing { leaveFocus(editor:false) }
+        if !captions.isHidden { clearCaptions() }
+        showDirectory()
+        layoutSubtreeIfNeeded()
+        let row = chapters.selectedRow
+        let chapter = directory.visible.indices.contains(row) ? directory.visible[row] : album.chapterIndex(at:current)
+        showLocator(from:directory.jump,index:chapter,local:false)
+    }
+
+    private func showLocator(from anchor:NSButton,index:Int?,local:Bool) {
+        guard canPlay, album.duration > 0, !closing, !anchor.isHiddenOrHasHiddenAncestor else { return }
+        locator?.dismiss()
+        let sheet = ChapterLocator(album,index:index,at:current,local:local)
+        locator = sheet
+        sheet.open(from:anchor) { [weak self,weak sheet] at, inChapter in
+            guard let self, let sheet, locator === sheet, canPlay, !closing, window != nil,
+                  !focusing, captions.isHidden, at >= 0, at < album.duration else { return }
+            if inChapter { directory.choose() }
+            else {
+                directory.locateCurrent()
+                selected = -1
+            }
+            go(at)
+        }
     }
 
     func revealAlbum(fromWindow frame: NSRect) {
@@ -1043,6 +1071,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func cancelTasks() {
+        locator?.dismiss()
+        locator = nil
         travel.stop()
         discardColour()
         (window as? ReaderWindow)?.immersive = false
@@ -1103,6 +1133,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                         await withCheckedContinuation { done in snapshot(window,"synopsis") { done.resume() } }
                         cancelOperation(nil)
                         guard !inNotes, directory.visible == visible, controller.status.audible == testFrames else { exit(118) }
+                        layoutSubtreeIfNeeded()
+                        showLocator(from:directory.jump,index:1,local:true)
+                        guard let locator else { exit(138) }
+                        await locator.checkPreview()
+                        guard controller.status.audible == testFrames else { exit(138) }
                         try await controller.setNight(false)
                         guard window.appearance == nil else { exit(96) }
                         try await LibraryPanel(shelf).previewNotebook(window, key: album.key, position: value.position)

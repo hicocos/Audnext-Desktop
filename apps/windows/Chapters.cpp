@@ -14,6 +14,16 @@ std::wstring chapterTime(int64_t at) {
     else swprintf_s(text,L"%02lld:%02lld",s/60,s%60);
     return text;
 }
+
+std::wstring jumpClock(int64_t at) {
+    auto label=chapterTime(at);
+    if (at%1000) {
+        wchar_t fraction[8]{};
+        swprintf_s(fraction,L".%03lld",at%1000);
+        label+=fraction;
+    }
+    return label;
+}
 }
 
 int32_t MainWindow::chosenChapter() {
@@ -29,16 +39,102 @@ void MainWindow::refreshChapterAction() {
     ChapterActions().IsEnabled(ok && !album_.key.empty());
 }
 
+// The selected offset is always absolute. Only the editor and slider
+// use time relative to the chosen chapter. Changing scope never seeks.
+void MainWindow::openJumpAt(Button const& anchor,int32_t chapter) {
+    if (busy_ || !playable() || chapter<0 || static_cast<size_t>(chapter)>=album_.chapters.size() ||
+        JumpOptions().IsOpen() || !anchor.IsLoaded()) return;
+    jumpChapter_=chapter;
+    JumpOptions().ShowAt(anchor);
+}
+
+void MainWindow::setJumpMode(bool local) {
+    auto& j=locator_;
+    if (!j.showing || j.key!=album_.key || album_.duration<=0) return;
+    const bool valid=j.index>=0 && static_cast<size_t>(j.index)<album_.chapters.size() &&
+        album_.chapters[j.index].offset>=0 && album_.chapters[j.index].end>album_.chapters[j.index].offset &&
+        album_.chapters[j.index].end<=album_.duration;
+    local=local && valid;
+    j.changing=true;
+    JumpModes().Visibility(valid ? Visibility::Visible:Visibility::Collapsed);
+    JumpBook().IsChecked(!local);
+    JumpChapter().IsChecked(local);
+    const int previous=j.mode;
+    j.mode=local ? 1:0;
+    movePreset(JumpModeRing(),2,previous,j.mode);
+    j.start=local ? album_.chapters[j.index].offset:0;
+    j.length=local ? album_.chapters[j.index].end-j.start:album_.duration;
+    JumpLength().Text(L" / "+jumpClock(j.length));
+    JumpSlider().Maximum(static_cast<double>(std::max(int64_t{1},j.length-1)));
+    JumpSlider().IsEnabled(j.length>1);
+    JumpSlider().SmallChange(j.length<60000 ? 100.:1000.);
+    JumpSlider().LargeChange(std::max(1.,j.length/10.));
+    Automation::AutomationProperties::SetName(JumpSlider(),local ? L"章内收听位置":L"全书收听位置");
+    Automation::AutomationProperties::SetName(JumpTarget(),local ? L"章内时间":L"全书时间");
+    j.changing=false;
+    const auto time=j.at-j.start;
+    previewJump(time>=0 && time<j.length ? time:0);
+}
+
+void MainWindow::previewJump(int64_t time,bool typing) {
+    auto& j=locator_;
+    if (j.changing || !j.showing || j.key!=album_.key) return;
+    j.changing=true;
+    const bool valid=time>=0 && time<j.length;
+    ApplyJump().IsEnabled(valid);
+    if (valid) {
+        j.at=j.start+time;
+        if (!typing) JumpTarget().Text(jumpClock(time));
+        if (JumpSlider().Value()!=static_cast<double>(time)) JumpSlider().Value(static_cast<double>(time));
+        int32_t index=j.index;
+        if (j.mode==0) {
+            const auto chapter=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),j.at,
+                [](int64_t at,Chapter const& c){return at<c.offset;});
+            index=static_cast<int32_t>(chapter-album_.chapters.begin())-1;
+        }
+        JumpTitle().Text(index>=0 && static_cast<size_t>(index)<album_.chapters.size() ?
+            hstring(L"第 "+std::to_wstring(index+1)+L" 章  ·  ")+winrt::to_hstring(album_.chapters[index].name):AlbumTitle().Text());
+        ToolTipService::SetToolTip(JumpTitle(),box_value(JumpTitle().Text()));
+        JumpHint().Text(j.mode==1 ? L"全书位置  "+jumpClock(j.at)+L"  ·  距章末  "+jumpClock(j.length-time):
+            std::wstring(L"可输入秒数、分:秒或时:分:秒，精确到毫秒"));
+        JumpHint().ClearValue(TextBlock::ForegroundProperty());
+        JumpHint().Opacity(0.8);
+    } else {
+        JumpHint().Text(L"请输入 0 至 "+jumpClock(j.length)+L" 之间的时间，不含终点。");
+        JumpHint().Foreground(desk::color(JumpContent().ActualTheme()==ElementTheme::Dark ? 0xFFB4A6:0x982635));
+        JumpHint().Opacity(1);
+    }
+    ToolTipService::SetToolTip(JumpHint(),box_value(JumpHint().Text()));
+    int selected=-1;
+    int i=0;
+    for (auto const& key:{JumpStart(),JumpQuarter(),JumpHalf(),JumpThreeQuarters()}) {
+        const bool on=valid && selected<0 && j.length*i/4==time;
+        key.IsChecked(on);
+        if (on) selected=i;
+        ++i;
+    }
+    if (j.preset!=selected) movePreset(JumpPointRing(),4,j.preset,selected);
+    j.preset=selected;
+    j.changing=false;
+}
+
 void MainWindow::jumpToTime() {
-    auto value = aud_parse_timestamp(winrt::to_string(JumpTarget().Text()).c_str());
-    if (value < 0 || value >= album_.duration) {
-        JumpHint().Text(L"请输入 0 至 " + chapterTime(album_.duration) + L" 之间的时间，不含终点。");
+    if (busy_ || composing_ || !playable() || !locator_.showing || locator_.key!=album_.key ||
+        AlbumView().Visibility()!=Visibility::Visible || room_ || readingNotes_) return;
+    const auto value=aud_parse_timestamp(winrt::to_string(JumpTarget().Text()).c_str());
+    if (value<0 || value>=locator_.length) {
+        previewJump(value,true);
+        JumpTarget().SelectAll();
         return;
     }
+    const auto at=locator_.start+value;
+    const bool local=locator_.mode==1;
     JumpOptions().Hide();
-    if (!followChapter_) findChapters(true);
-    highlighted_ = -1;
-    jump(value);
+    if (!local) {
+        if (!followChapter_) findChapters(true);
+        highlighted_=-1;
+    } else followChapter_=ChapterQuery().Text().empty();
+    jump(at);
 }
 
 void MainWindow::setupChapters() {
@@ -82,13 +178,55 @@ void MainWindow::setupChapters() {
         if (index>=0) requestPanel("chapter.tools",album_.key,{},album_.chapters[index].offset);
     });
     JumpOptions().Opening([this](auto&&,auto&&){
-        JumpTarget().Text(chapterTime(follows_ ? audio_.position : 0));
-        JumpHint().Text(L"输入秒数、分:秒或时:分:秒，可精确到毫秒。全长 " + chapterTime(album_.duration));
+        const bool local=jumpChapter_>=0;
+        locator_={};
+        locator_.key=album_.key;
+        locator_.index=local ? jumpChapter_:chosenChapter();
+        jumpChapter_=-1;
+        locator_.at=follows_ ? std::clamp(audio_.position,int64_t{0},std::max(int64_t{0},album_.duration-1)):0;
+        if (locator_.index<0) {
+            auto found=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),locator_.at,
+                [](int64_t at,Chapter const& c){return at<c.offset;});
+            locator_.index=static_cast<int32_t>(found-album_.chapters.begin())-1;
+        }
+        for (auto const& key:{JumpBook(),JumpChapter(),JumpStart(),JumpQuarter(),JumpHalf(),JumpThreeQuarters()})
+            key.Style(desk::style(glassLayout() ? L"GlassPreset":L"ShelfChoice"));
+        locator_.showing=true;
+        setJumpMode(local);
+    });
+    JumpOptions().Opened([this](auto&&,auto&&){
+        JumpTarget().Focus(FocusState::Programmatic);
         JumpTarget().SelectAll();
     });
-    ApplyJump().Click([this](auto&&,auto&&){jumpToTime();});
+    JumpOptions().Closed([this](auto&&,auto&&){
+        locator_={};
+        JumpTarget().Text(L"");
+        JumpTitle().Text(L"");
+        JumpLength().Text(L"");
+        JumpHint().Text(L"");
+        ToolTipService::SetToolTip(JumpTitle(),nullptr);
+        ToolTipService::SetToolTip(JumpHint(),nullptr);
+        movePreset(JumpPointRing(),4,-1,-1);
+        movePreset(JumpModeRing(),2,-1,-1);
+    });
+    JumpBook().Click([this](auto&&,auto&&){ setJumpMode(false); });
+    JumpChapter().Click([this](auto&&,auto&&){ setJumpMode(true); });
+    int position=0;
+    for (auto const& key:{JumpStart(),JumpQuarter(),JumpHalf(),JumpThreeQuarters()}) {
+        key.Click([this,position](auto&&,auto&&){ previewJump(locator_.length*position/4); });
+        ++position;
+    }
+    JumpTarget().TextChanged([this](auto&&,auto&&) {
+        if (locator_.showing && !locator_.changing && !composing_)
+            previewJump(aud_parse_timestamp(winrt::to_string(JumpTarget().Text()).c_str()),true);
+    });
+    JumpSlider().ValueChanged([this](auto&&,auto&&) {
+        if (locator_.showing && !locator_.changing) previewJump(static_cast<int64_t>(JumpSlider().Value()));
+    });
+    ApplyJump().Click([this](auto&&,auto&&){ jumpToTime(); });
+    CancelJump().Click([this](auto&&,auto&&){ JumpOptions().Hide(); });
     JumpTarget().KeyDown([this](auto&&,auto&& args) {
-        if (args.Key() == Windows::System::VirtualKey::Enter) { args.Handled(true); jumpToTime(); }
+        if (!composing_ && args.Key()==Windows::System::VirtualKey::Enter) { args.Handled(true); jumpToTime(); }
     });
 }
 
@@ -185,7 +323,9 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         line.PointerExited([weak=get_weak(),visible](auto&&,auto&&){
             if (auto self=weak.get()) self->chapterHover(visible,false);
         });
-        TextBlock name,time;
+        TextBlock name,clockText;
+        Button time;
+        auto clockIcon=desk::icon(L"clock",13);
         name.FontSize(readingSize(15));
         name.Text(title);
         name.TextTrimming(TextTrimming::CharacterEllipsis);
@@ -193,19 +333,38 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         meter.Maximum(static_cast<double>((std::max)(int64_t{1},chapter.end-chapter.offset)));
         meter.Height(3);
         meter.Margin({0,4,0,0});
-        chapterLabels_.push_back({original,go,name,meter});
+        chapterLabels_.push_back({original,go,name,meter,time,clockIcon});
         markChapter(original,sounding_==original);
         StackPanel label;
         label.VerticalAlignment(VerticalAlignment::Center);
         label.Children().Append(name);
         label.Children().Append(meter);
-        time.Text(chapterTime(chapter.end-chapter.offset));
-        time.FontSize(readingSize(13));
-        time.Opacity(0.72);
+        const auto length=chapter.end-chapter.offset;
+        StackPanel clock;
+        clock.Orientation(Orientation::Horizontal);
+        clock.Spacing(4);
+        clockIcon.Visibility(Visibility::Collapsed);
+        clockText.Text(chapterTime(length));
+        clockText.FontSize(readingSize(12));
+        clock.Children().Append(clockIcon);
+        clock.Children().Append(clockText);
+        time.Content(clock);
+        time.Width(std::clamp(readingSize(length<3600000 ? 80.:97.),70.,132.));
+        time.Height(30);
+        time.CornerRadius({15,15,15,15});
+        time.Padding({5,0,5,0});
+        time.Style(desk::style(L"Quiet"));
         time.VerticalAlignment(VerticalAlignment::Center);
-        time.Margin({12,0,0,0});
-        ToolTipService::SetToolTip(time,box_value(hstring(L"起点 " + chapterTime(chapter.offset) +
-            L"  ·  时长 " + chapterTime(chapter.end-chapter.offset))));
+        time.IsEnabled(playable() && length>0);
+        desk::tip(time,hstring(L"章内定位  ·  起点 "+jumpClock(chapter.offset)+L"  ·  时长 "+jumpClock(length)));
+        time.DoubleTapped(consume);
+        time.Click([weak=get_weak(),visible,original,source=winrt::make_weak(time)](auto&&,auto&&) {
+            if (auto self=weak.get();self && visible<self->chapterLabels_.size() &&
+                self->chapterLabels_[visible].clock==source.get()) {
+                self->Chapters().SelectedIndex(static_cast<int32_t>(visible));
+                self->openJumpAt(self->chapterLabels_[visible].clock,original);
+            }
+        });
         Grid::SetColumn(label,1);
         Grid::SetColumn(time,2);
         Grid::SetColumn(extra,3);
@@ -263,6 +422,9 @@ void MainWindow::chapterHover(size_t index, bool inside) {
     if (index>=chapterLabels_.size()) return;
     auto& row=chapterLabels_[index];
     row.hover=inside;
+    const bool reveal=inside && playable() && row.clock.IsEnabled();
+    row.clock.Style(desk::style(reveal ? (usesGlass() ? L"GlassChoice":L"SoftAction"):L"Quiet"));
+    row.clockIcon.Visibility(reveal ? Visibility::Visible:Visibility::Collapsed);
     markChapter(row.index, row.index==sounding_);
 }
 

@@ -445,7 +445,7 @@ void MainWindow::setupGlass() {
     g.lightOffset=LightOffset();
     follow(Root());
     for (auto const& [flyout,panel]:std::vector<std::pair<Flyout,StackPanel>>{
-        {SleepOptions(),SleepContent()},{SkipOptions(),SkipContent()},{RateOptions(),RateContent()},
+        {SleepOptions(),SleepContent()},{SkipOptions(),SkipContent()},{RateOptions(),RateContent()},{JumpOptions(),JumpContent()},
         {SoundOptions(),SoundContent()},{VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()}}) {
         Grid host;
         Border glow;
@@ -497,6 +497,8 @@ void MainWindow::setupGlass() {
                     state.presetHost=weak_ref<FrameworkElement>{};
                     self->RateHighlight().Background(nullptr);
                     self->SoundRing().Background(nullptr);
+                    self->JumpModeRing().Background(nullptr);
+                    self->JumpPointRing().Background(nullptr);
                     state.sheetMotion.finish();
                     self->clearReflection();
                     state.lightHost=self->Root();
@@ -1505,7 +1507,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         g.dockMode=day;
         g.dockKey=dockKey;
         g.cover=cover;
-        if (g.albumPlane!=stageImage) g.albumBrush=nullptr;
+        const bool newStage=g.albumPlane!=stageImage || g.albumMode!=mode;
+        if (newStage) g.albumBrush=nullptr;
         g.albumPlane=stageImage;
         g.albumMode=mode;
         auto wallpaper=[&](uint32_t id) {
@@ -1702,6 +1705,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (layer.brush) paint(layer.target,layer.brush);
         }
         g.layers=std::move(layers);
+        if (album && newStage) drawTab(focus ? 4:3,true);
         realignReadout();
         refreshGlassRows();
     } catch (hresult_error const&) {
@@ -1831,7 +1835,7 @@ void MainWindow::paintPreset(Border const& ring) {
     auto& g=*glass_;
     auto host=g.presetHost.get();
     if (!host || !g.presetSurface || !visible(host) || !visible(ring) ||
-        (ring==RateHighlight() ? host!=RateContent() : host!=SoundContent())) return;
+        (ring==RateHighlight() ? host!=RateContent():ring==SoundRing() ? host!=SoundContent():host!=JumpContent())) return;
     try {
         const auto point=ring.TransformToVisual(host).TransformPoint({});
         Plane plane{g.presetSurface,0,0,static_cast<float>(host.ActualWidth()),static_cast<float>(host.ActualHeight())};
@@ -1896,7 +1900,7 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
         }
         if (!page.scene || !usesGlass() || ticket!=g.popup || !visible(target)) co_return;
         const bool library=target==LibraryPlate();
-        const bool grid=target==RateContent() || target==SoundContent();
+        const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent();
         auto spec=geometry(target,origin,page,library ? sheet:toolTray,library ? 22.f:16.f);
         co_await winrt::resume_background();
         Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
@@ -1911,7 +1915,10 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
             if (selectionSurface) {
                 g.presetSurface=std::move(selectionSurface);
                 g.presetHost=winrt::make_weak(target);
-                paintPreset(target==RateContent() ? RateHighlight():SoundRing());
+                if (target==JumpContent()) {
+                    paintPreset(JumpModeRing());
+                    paintPreset(JumpPointRing());
+                } else paintPreset(target==RateContent() ? RateHighlight():SoundRing());
             }
         }
     } catch (hresult_error const&) {

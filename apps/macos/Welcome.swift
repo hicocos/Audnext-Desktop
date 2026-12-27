@@ -27,9 +27,7 @@ extension NSTextField {
                 .font: font ?? NSFont.systemFont(ofSize: 14), .foregroundColor: Palette.hint])
         }
     }
-}
 
-extension NSSearchField {
     var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() == true }
 }
 

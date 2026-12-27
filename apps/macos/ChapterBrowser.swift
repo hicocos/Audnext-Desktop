@@ -49,7 +49,7 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         locate.target = self
         locate.action = #selector(locateCurrent)
         locate.toolTip = "定位到正在播放的章节"
-        jump.toolTip = "跳到指定时间"
+        jump.toolTip = "全书或章内定位 (⌘J)，也可以点目录里的时长"
         for button in [reverse,locate,jump] {
             button.inset = 8
             button.iconSize = 15
@@ -132,38 +132,17 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
 }
 
 @MainActor
-func requestTime(_ position: Int64, duration: Int64) -> Int64? {
-    let dialog = NSAlert()
-    dialog.messageText = "跳到指定时间"
-    dialog.informativeText = "输入秒数、分:秒或时:分:秒，可精确到毫秒。全长 \(preciseTime(duration))"
-    dialog.addButton(withTitle: "跳转")
-    dialog.addButton(withTitle: "取消")
-    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 290, height: 28))
-    field.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
-    field.stringValue = preciseTime(position)
-    field.setAccessibilityLabel("整书时间")
-    dialog.accessoryView = field
-    dialog.window.initialFirstResponder = field
-    while dialog.runModal() == .alertFirstButtonReturn {
-        let at = aud_parse_timestamp(field.stringValue)
-        if at >= 0, at < duration { return at }
-        dialog.informativeText = "请输入 0 至 \(preciseTime(duration)) 之间的时间，不含终点。"
-        field.selectText(nil)
-    }
-    return nil
-}
-
-@MainActor
 final class ChapterRowCell: NSTableCellView {
     static let key = NSUserInterfaceItemIdentifier("ChapterRow")
     private let number = DeskButton(title: "", target: nil, action: nil, kind: .round)
     private let name = NSTextField(labelWithString: "")
-    private let time = NSTextField(labelWithString: "")
+    private let time = DeskButton(title:"",target:nil,action:nil,kind:.caption)
     private let extra = DeskButton(title: "", target: nil, action: nil, kind: .round, glyph: "more-horizontal")
     private let meter = DownloadMeter()
     private var active = false
     private var inside = false
     var selectChapter: (Bool) -> Void = { _ in }
+    var locate: (NSButton) -> Void = { _ in }
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
@@ -178,8 +157,12 @@ final class ChapterRowCell: NSTableCellView {
         extra.target = self
         extra.action = #selector(options)
         name.lineBreakMode = .byTruncatingTail
-        time.textColor = Palette.secondary
-        time.alignment = .right
+        time.target = self
+        time.action = #selector(showLocator)
+        time.inset = 6
+        time.iconSize = 13
+        time.gap = 4
+        time.radius = 15
         for view: NSView in [number,name,time,extra,meter] { addSubview(view) }
     }
     required init?(coder: NSCoder) { return nil }
@@ -189,10 +172,11 @@ final class ChapterRowCell: NSTableCellView {
         let y = bounds.midY, w = bounds.width
         number.frame = NSRect(x: 4, y: y-18, width: 39, height: 36)
         extra.frame = NSRect(x: w-40, y: y-17, width: 34, height: 34)
-        time.frame = NSRect(x: w-135, y: y-9, width: 85, height: 20)
+        let width = max(79,min(131,30+ceil((time.title as NSString).size(withAttributes:[.font:time.font ?? NSFont.systemFont(ofSize:12)]).width)))
+        time.frame = NSRect(x:w-45-width,y:y-15,width:width,height:30)
         let height = ceil(name.font?.pointSize ?? 14)+6
-        name.frame = NSRect(x: 51, y: y-height/2-(active ? 3 : 0), width: max(10,w-193), height: height)
-        meter.frame = NSRect(x: 52, y: y+12, width: max(10,w-194), height: 2)
+        name.frame = NSRect(x:51,y:y-height/2-(active ? 3:0),width:max(10,time.frame.minX-59),height:height)
+        meter.frame = NSRect(x:52,y:name.frame.maxY+2,width:max(10,name.frame.width-1),height:2)
     }
 
     func show(_ chapter: Chapter, index: Int, playing: Bool, position: Int64, enabled: Bool, hasTools: Bool) {
@@ -210,8 +194,11 @@ final class ChapterRowCell: NSTableCellView {
         name.toolTip = chapter.name
         time.font = .monospacedDigitSystemFont(ofSize: ReadingStyle.text(12), weight: .regular)
         let length = max(0,chapter.end-chapter.offset)
-        time.stringValue = length < 3_600_000 ? String(timestamp(length).dropFirst(3)) : timestamp(length)
-        time.toolTip = "起点 " + timestamp(chapter.offset) + "  ·  时长 " + timestamp(length)
+        time.title = length < 3_600_000 ? String(timestamp(length).dropFirst(3)) : timestamp(length)
+        time.isEnabled = enabled && length > 0
+        let duration = "起点 " + preciseTime(chapter.offset) + "  ·  时长 " + preciseTime(length)
+        time.toolTip = time.isEnabled ? "章内定位  ·  "+duration:duration
+        time.setAccessibilityLabel("第 \(index+1) 章，"+(time.toolTip ?? ""))
         meter.isHidden = !playing
         if playing { update(position, in: chapter) }
         needsLayout = true
@@ -226,9 +213,14 @@ final class ChapterRowCell: NSTableCellView {
         number.glyph = hover ? "play-fill" : active ? "audio-lines" : nil
         number.iconOnly = active || hover
         number.iconInk = active || hover ? Palette.accent : nil
+        let hot = hover && time.isEnabled
+        time.kind = hot ? .soft:.caption
+        time.glyph = hot ? "clock":nil
+        time.opticalRole = hot ? .control:nil
     }
     override func mouseEntered(with event: NSEvent) { inside = true; reveal() }
     override func mouseExited(with event: NSEvent) { inside = false; reveal() }
+    @objc private func showLocator() { locate(time) }
     @objc private func start() { selectChapter(false) }
     @objc private func options() { selectChapter(true) }
 }

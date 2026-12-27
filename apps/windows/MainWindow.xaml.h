@@ -642,6 +642,7 @@ private:
         int index{-1};
         int64_t time{-1};
         uint64_t revision{},pressed{};
+        double advance{};
     };
     std::vector<RoomLine> roomLines_;
     void setupCaptions();
@@ -682,6 +683,16 @@ private:
     void showChapter(int32_t original, bool force);
     void markChapter(int32_t original, bool playing);
     void jumpToTime();
+    void setJumpMode(bool local);
+    void previewJump(int64_t time,bool typing=false);
+    void openJumpAt(Microsoft::UI::Xaml::Controls::Button const& anchor,int32_t chapter);
+    struct JumpPreview {
+        std::string key;
+        int32_t index{-1},preset{-1},mode{-1};
+        int64_t start{},length{},at{};
+        bool showing{},changing{};
+    } locator_;
+    int32_t jumpChapter_{-1};
     int32_t chosenChapter();
     void refreshChapterAction();
     std::vector<int32_t> chapterMatches_;
@@ -693,6 +704,8 @@ private:
         Microsoft::UI::Xaml::Controls::Button number;
         Microsoft::UI::Xaml::Controls::TextBlock title;
         Microsoft::UI::Xaml::Controls::ProgressBar progress;
+        Microsoft::UI::Xaml::Controls::Button clock;
+        Microsoft::UI::Xaml::Controls::BitmapIcon clockIcon;
         bool hover{};
     };
     std::vector<ChapterRow> chapterLabels_;

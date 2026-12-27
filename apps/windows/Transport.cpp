@@ -44,6 +44,7 @@ void MainWindow::setupShortcuts() {
             self->LibraryOverlay().Visibility()!=Visibility::Visible && self->LoginView().Visibility()!=Visibility::Visible) {
             if (self->room_) self->exitRoom(self->roomEditor_);
             else if (self->CaptionPanel().Visibility()==Visibility::Visible) self->closeCaptions();
+            else if (self->AlbumView().Visibility()==Visibility::Visible && self->readingNotes_) self->albumPage(false);
             else if (self->AlbumView().Visibility()==Visibility::Visible) self->leaveAlbum();
             else if (self->searchOrigin_) self->endSearch();
             else return;
@@ -87,6 +88,7 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
+    if (key==Key::Escape && JumpOptions().IsOpen()) { JumpOptions().Hide(); return true; }
     if (key==Key::Escape && turn_.held) { finishTurn(false,true); return true; }
     if (key==Key::Escape && fine_.held) { finishFine(false); return true; }
     const bool nudging=key==Key::Number1 || key==Key::Number2;
@@ -167,6 +169,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (!album || !JumpTime().IsEnabled()) return false;
         if (room_) exitRoom(false);
         if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
+        if (readingNotes_) albumPage(false);
+        JumpTime().UpdateLayout();
         JumpOptions().ShowAt(JumpTime());
         return true;
     case Key::V:

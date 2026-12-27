@@ -16,6 +16,11 @@ hstring cueTime(int64_t ms,bool hours) {
     wchar_t label[42]{};
     if (hours) swprintf_s(label,L"%02lld:%02lld:%02lld",seconds/3600,seconds/60%60,seconds%60);
     else swprintf_s(label,L"%02lld:%02lld",seconds/60,seconds%60);
+    if (ms>0 && ms%1000!=0) {
+        wchar_t fraction[8]{};
+        swprintf_s(fraction,L".%03lld",ms%1000);
+        return hstring(label)+fraction;
+    }
     return hstring(label);
 }
 }
@@ -314,6 +319,10 @@ void MainWindow::sizeRoom(bool animate) {
             row.index=i;
             row.time=at;
             row.text.Text(title);
+            // Measure once when the slot is rebound, including mixed scripts.
+            row.text.FontSize(20);
+            row.text.Measure({100000.f,1000.f});
+            row.advance=row.text.DesiredSize().Width/20.;
             desk::tip(row.button,roomCount_ ? L"从 "+cueTime(at,true)+L" 听 · "+title:title);
         }
         row.button.Width(width);
@@ -364,7 +373,10 @@ void MainWindow::stepRoom() {
     RoomMarker().CenterPoint({static_cast<float>(m.width/2),h/2,0});
     RoomMarker().Scale({1-stretch*0.003f,1+stretch/h,1});
     RoomMarker().Translation({0,static_cast<float>(y),0});
-    RoomFoot().Opacity(std::max(0.06,1-std::abs(y-roomMarkerGoal_)/std::max(1.,h*0.7)));
+    // Even with the glass stationary the text can be scrolling through
+    // the centre. Keep the destination clock out of its path.
+    const auto remaining=std::max(std::abs(m.focus-m.emphasis.value),std::abs(m.plan.first-m.origin.value));
+    RoomFoot().Opacity(std::max(0.,1-remaining*7));
     const auto pad=m.width<380 ? 15.:20.;
     for (auto const& row:roomLines_) {
         if (row.index<0) continue;
@@ -378,7 +390,11 @@ void MainWindow::stepRoom() {
         row.button.Height(height);
         row.button.Padding({pad,2,pad,2+foot});
         auto size=m.plan.body+(m.plan.headline-m.plan.body)*line.weight;
-        const bool longLine=row.index==m.focus && row.text.Text().size()*size>2*(m.width-2*pad);
+        const auto available=m.width-2*pad;
+        const auto preferred=row.advance*size;
+        if (row.index==m.focus && preferred>available && preferred<available*1.15)
+            size=std::floor((available-2.)/row.advance);
+        const bool longLine=row.index==m.focus && preferred>2*available;
         if (longLine && size>16.) size=std::max(16.,std::min(size,(height-foot-4)/3.85));
         row.text.MaxLines(longLine ? 3:2);
         row.text.FontSize(size);

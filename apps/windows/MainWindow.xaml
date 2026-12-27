@@ -963,18 +963,49 @@
                                     <TextBlock x:Name="LocateLabel" Text="定位"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="JumpTime" Grid.Column="4" Style="{StaticResource Quiet}" AutomationProperties.Name="跳转" ToolTipService.ToolTip="跳到指定时间">
+                            <Button x:Name="JumpTime" Grid.Column="4" Style="{StaticResource Quiet}" AutomationProperties.Name="跳转" ToolTipService.ToolTip="全书或章内定位 (Ctrl+J)，也可以点目录里的时长">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <BitmapIcon UriSource="ms-appx:///Controls/clock.png" Width="16" Height="16"/>
                                     <TextBlock x:Name="JumpLabel" Text="跳转"/>
                                 </StackPanel>
                                 <Button.Flyout>
-                                    <Flyout x:Name="JumpOptions">
-                                        <StackPanel Width="286" Spacing="12">
-                                            <TextBlock Text="跳到指定时间" FontWeight="SemiBold" FontSize="17"/>
-                                            <TextBox x:Name="JumpTarget" PlaceholderText="时:分:秒" FontFamily="Consolas" MaxLength="24" AutomationProperties.Name="整书时间"/>
-                                            <TextBlock x:Name="JumpHint" TextWrapping="Wrap" Opacity="0.8"/>
-                                            <Button x:Name="ApplyJump" Style="{StaticResource AccentButtonStyle}" Content="跳转"/>
+                                    <Flyout x:Name="JumpOptions" ShouldConstrainToRootBounds="False" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                        <StackPanel x:Name="JumpContent" Width="350" Padding="18,16" Spacing="11" Background="{ThemeResource DeskPaper}">
+                                            <Grid>
+                                                <TextBlock Text="跳到指定时间" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
+                                                <Grid x:Name="JumpModes" Width="124" HorizontalAlignment="Right" ColumnSpacing="8" Height="31">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <Border x:Name="JumpModeRing" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                                    <ToggleButton x:Name="JumpBook" Style="{StaticResource ShelfChoice}" Content="全书" HorizontalAlignment="Stretch" Padding="8,3"/>
+                                                    <ToggleButton Grid.Column="1" x:Name="JumpChapter" Style="{StaticResource ShelfChoice}" Content="章内" HorizontalAlignment="Stretch" Padding="8,3"/>
+                                                </Grid>
+                                            </Grid>
+                                            <TextBlock x:Name="JumpTitle" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="Medium"/>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <TextBox x:Name="JumpTarget" PlaceholderText="时:分:秒" FontFamily="Consolas" FontSize="17" MaxLength="24"
+                                                         CornerRadius="10" ToolTipService.ToolTip="输入秒数、分:秒或时:分:秒，可精确到毫秒"/>
+                                                <TextBlock Grid.Column="1" x:Name="JumpLength" VerticalAlignment="Center" Style="{StaticResource Note}" FontFamily="Consolas"/>
+                                            </Grid>
+                                            <Grid Height="26">
+                                                <Border x:Name="JumpSliderTrack" Height="24" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                                <Slider x:Name="JumpSlider" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False"/>
+                                            </Grid>
+                                            <Grid ColumnSpacing="8" Height="31">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border x:Name="JumpPointRing" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                                <ToggleButton x:Name="JumpStart" Style="{StaticResource ShelfChoice}" Content="起点" HorizontalAlignment="Stretch"/>
+                                                <ToggleButton Grid.Column="1" x:Name="JumpQuarter" Style="{StaticResource ShelfChoice}" Content="25%" HorizontalAlignment="Stretch"/>
+                                                <ToggleButton Grid.Column="2" x:Name="JumpHalf" Style="{StaticResource ShelfChoice}" Content="50%" HorizontalAlignment="Stretch"/>
+                                                <ToggleButton Grid.Column="3" x:Name="JumpThreeQuarters" Style="{StaticResource ShelfChoice}" Content="75%" HorizontalAlignment="Stretch"/>
+                                            </Grid>
+                                            <TextBlock x:Name="JumpHint" TextTrimming="CharacterEllipsis" FontSize="12"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                                <Button x:Name="CancelJump" Style="{StaticResource Quiet}" Content="取消"/>
+                                                <Button x:Name="ApplyJump" Style="{StaticResource CallToAction}" Content="确认定位"/>
+                                            </StackPanel>
                                         </StackPanel>
                                     </Flyout>
                                 </Button.Flyout>

@@ -1295,6 +1295,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if ((offlineSmoke_ || downloadSmoke_) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
+            if (name==L"chapterlocator") {
+                co_await winrt::resume_after(std::chrono::milliseconds(160));
+                co_await ui;
+                if (!locator_.showing || locator_.mode!=1 || locator_.start!=8000 || locator_.length!=8000) ExitProcess(138);
+                previewJump(locator_.length);
+                if (ApplyJump().IsEnabled()) ExitProcess(138);
+                previewJump(locator_.length/2);
+                setJumpMode(false);
+                if (!ApplyJump().IsEnabled() || locator_.at!=12000) ExitProcess(138);
+                setJumpMode(true);
+                if (JumpSlider().Value()!=4000 || locator_.at!=12000) ExitProcess(138);
+            }
             if (name==L"focusroll") {
                 co_await winrt::resume_after(std::chrono::milliseconds(420));
                 co_await ui;
@@ -1335,6 +1347,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
             else if (name == L"directory") co_await bitmap.RenderAsync(DirectoryPanel());
+            else if (name == L"chapterlocator") co_await bitmap.RenderAsync(JumpContent());
             else co_await bitmap.RenderAsync(Root());
             auto buffer = co_await bitmap.GetPixelsAsync();
             auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buffer);
@@ -1473,6 +1486,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"synopsis") {
         albumPage(false);
         if (readingNotes_ || chapterMatches_.size()!=2 || audio_.audible!=frames_) ExitProcess(118);
+        JumpTime().UpdateLayout();
+        openJumpAt(JumpTime(),1);
+        snapshot(L"chapterlocator");
+    }
+    else if (name == L"chapterlocator") {
+        JumpOptions().Hide();
+        if (audio_.audible!=frames_) ExitProcess(138);
         rememberDisplay(2, 0);
     }
     else if (name == L"timer") {
