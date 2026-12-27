@@ -105,7 +105,7 @@ void MainWindow::applyRate(AudRate current,bool transport,uint32_t value,int mod
 void MainWindow::confirmRate(AudRate value,bool transport,bool failed) {
     if (!value.token || RateOptions().IsOpen() || previewAlbum_ || previewBar_ ||
         scrub_.IsRunning() || seekPressed_ || LibraryOverlay().Visibility()==Visibility::Visible) return;
-    const auto button=transport ? NowSpeed():PlaybackSpeed();
+    const auto button=transport ? toolAnchor(NowSpeed()):PlaybackSpeed();
     if (!button.IsLoaded() || button.ActualWidth()<1 || (transport ?
         (!activePlayer() || TransportBar().Visibility()!=Visibility::Visible) :
         (compact_ || AlbumView().Visibility()!=Visibility::Visible))) return;
@@ -165,7 +165,7 @@ void MainWindow::openRates(bool transport) {
     rateScope_=playing ? (queue_.track ? L"本集约余 ":L"约剩 "):L"全书约 ";
     if (!rateTask_.IsRunning()) fillRates(rate);
     else showRateEstimate(static_cast<uint32_t>(RateSlider().Value()));
-    RateOptions().ShowAt(transport ? NowSpeed() : PlaybackSpeed());
+    RateOptions().ShowAt(transport ? toolAnchor(NowSpeed()) : PlaybackSpeed());
 }
 
 void MainWindow::chooseRate(size_t index) {

@@ -2595,13 +2595,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                       MiniPlayer.time(360000000, total: 720000000, label: "") == "100:00:00 · 50%" else { exit(150) }
                 await withCheckedContinuation { done in snapshot(mini, "miniline") { done.resume() } }
                 await small.previewChapters()
-                small.toggleLine()
-                guard !small.singleLine, player.active, player.album?.token == session,
-                      small.bounds.height == MiniPlayer.fullHeight, mini.level == .floating else { exit(151) }
+                await small.previewMiniTools()
                 await small.previewTimer()
                 await small.previewSkip()
                 let playing = player.album?.token
                 await small.previewSound()
+                guard small.singleLine, small.bounds.height == MiniPlayer.lineHeight else { exit(187) }
+                small.toggleLine()
+                guard !small.singleLine, player.active, player.album?.token == session,
+                      small.bounds.height == MiniPlayer.fullHeight, mini.level == .floating else { exit(151) }
                 guard mini.isVisible, !window.isVisible, window.attachedSheet == nil, player.active,
                       player.album?.token == playing, player.status.audible > lastFrames else { exit(126) }
             }

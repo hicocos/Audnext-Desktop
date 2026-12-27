@@ -494,6 +494,11 @@ final class TransportView: NSView, GlassSource {
     private lazy var mini = button("picture-in-picture", "迷你播放器", #selector(openMini))
     private lazy var directory = button("playlist", "正在收听的目录 (⌘L)", #selector(openChapters))
     private lazy var chapterPopup = NowChapters(player)
+    private lazy var quickTools: MiniTools = {
+        let tray = MiniTools(player)
+        tray.select = { [weak self] action in self?.shortcut(action) }
+        return tray
+    }()
     override var isFlipped: Bool { true }
 
     init(_ player: PlaybackController, compact: Bool) {
@@ -649,7 +654,7 @@ final class TransportView: NSView, GlassSource {
     private func layoutLine(width w: CGFloat) {
         let y: CGFloat = 43
         var edge = w-22
-        for key in [fold, pin, directory, instant] as [DeskButton] where !key.isHidden {
+        for key in [fold, pin, settings, directory, instant] as [DeskButton] where !key.isHidden {
             edge -= 32
             key.frame = NSRect(x: edge, y: y-16, width: 32, height: 32)
         }
@@ -733,6 +738,7 @@ final class TransportView: NSView, GlassSource {
     @objc private func toggleHeart() { player.likeCurrent() }
 
     func render() {
+        if singleLine { quickTools.refresh() }
         player.renderTools(effects, skip: skip)
         player.renderSkips(earlier,later)
         if ruleToken != 0 && (ruleToken != player.transportRate.token || !player.active) { dismissSkip() }
@@ -818,11 +824,12 @@ final class TransportView: NSView, GlassSource {
 
     @objc func editSound() {
         guard player.active else { return }
-        player.sound.open(from: effects)
+        player.sound.open(from: singleLine ? settings:effects)
     }
 
     func previewTimer() async { await timer.previewMini() }
-    func previewSound() async { await player.sound.preview(from: effects) }
+    func previewSound() async { await player.sound.preview(from:singleLine ? settings:effects) }
+    func previewMiniTools() async { await quickTools.preview(from:settings) }
 
     @objc private func editSkip() {
         dismissSkip()
@@ -841,7 +848,7 @@ final class TransportView: NSView, GlassSource {
             editor.sample = { [weak player] in player?.skipSample(for: album) }
             editor.saved = { [weak player] rule in player?.skipChanged(token,rule) }
             ruleEditor = editor
-            editor.presentFrom(skip)
+            editor.presentFrom(singleLine ? settings:skip)
         }
     }
     func previewSkip() async {
@@ -872,7 +879,13 @@ final class TransportView: NSView, GlassSource {
         transportLight.clear()
         singleLine.toggle()
         fold.reflect(singleLine)
-        for key in [full, settings, skip, effects, previous, next, speed, stop, timer, level] as [DeskButton] {
+        settings.glyph = singleLine ? "sliders":"settings"
+        settings.toolTip = singleLine ? "播放工具":"收听设置 (⌘K)"
+        settings.setAccessibilityLabel(settings.toolTip)
+        speed.foldedAnchor = singleLine ? settings:nil
+        level.foldedAnchor = singleLine ? settings:nil
+        timer.foldedAnchor = singleLine ? settings:nil
+        for key in [full, skip, effects, previous, next, speed, stop, timer, level] as [DeskButton] {
             key.isHidden = singleLine
         }
         name.font = .systemFont(ofSize: singleLine ? 15 : 18, weight: .semibold)
@@ -897,15 +910,17 @@ final class TransportView: NSView, GlassSource {
         }
     }
     func volumePopup() {
-        if singleLine { toggleLine() }
+        if singleLine { quickTools.dismiss() }
         level.open()
     }
     func stepRate(_ delta: Int) { if player.active { speed.nudge(delta) } }
 
     func shortcut(_ action: String) {
         guard player.active, !isHiddenOrHasHiddenAncestor else { return }
-        if singleLine { toggleLine() }
+        if singleLine { quickTools.dismiss() }
         switch action {
+        case "settings": player.tools("tools")
+        case "volume": level.open()
         case "speed": speed.open()
         case "skip": editSkip()
         case "sound": editSound()
@@ -937,6 +952,7 @@ final class TransportView: NSView, GlassSource {
     }
     func previewChapters() async { await chapterPopup.preview(from: directory, name: compact ? "minidirectory" : "directory") }
     func dismissTools() {
+        if compact { quickTools.dismiss() }
         chapterPopup.dismiss()
         speed.dismiss()
         timer.dismiss()
@@ -953,7 +969,10 @@ final class TransportView: NSView, GlassSource {
         super.viewDidUnhide()
         needsDisplay = true
     }
-    @objc private func openSettings() { player.tools("tools") }
+    @objc private func openSettings() {
+        if singleLine { quickTools.show(from:settings) }
+        else { player.tools("tools") }
+    }
     @objc private func openMini() { chapterPopup.dismiss(); player.showMini() }
     @objc private func expand() { player.showFull() }
     @objc func togglePin() {
@@ -968,7 +987,7 @@ final class TransportView: NSView, GlassSource {
     }
     func clear() {
         bars.present(player,state:0)
-        if compact { rim.reset() }
+        if compact { rim.reset(); quickTools.dismiss() }
         discardField()
         dismissSkip()
         chapterPopup.dismiss()

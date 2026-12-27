@@ -166,8 +166,7 @@ void MainWindow::setupMixer() {
     VolumeMute().Click([this](auto&&,auto&&) { toggleMute(); });
     ChangeOutput().Click([this](auto&&,auto&&) {
         VolumeOptions().Hide();
-        if (compact_) setCompact(false);
-        requestPanel("output");
+        openSettings("output");
     });
     RepeatOptions().Opening([this](auto&&,auto&&) {
         auto r = repeat_;

@@ -160,7 +160,7 @@ void MainWindow::presentRule(AudSkip rule, uint64_t transportToken) {
     OutroSeconds().Value(rule.outro);
     if (!SkipOptions().IsOpen()) {
         sampleSkip();
-        SkipOptions().ShowAt(transportToken ? NowSkip():SkipButton());
+        SkipOptions().ShowAt(transportToken ? toolAnchor(NowSkip()):SkipButton());
     }
 }
 
@@ -290,6 +290,7 @@ void MainWindow::setupListeningTools() {
     prepare(SkipOptions(),SkipContent());
     prepare(RepeatOptions(),RepeatContent());
     prepare(NowDirectory(),DirectoryPanel());
+    prepare(MiniTools(),MiniToolsContent());
     prepare(SoundOptions(),SoundContent());
     setupSound();
     setupTimerPanel();

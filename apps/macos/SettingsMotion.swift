@@ -82,3 +82,52 @@ enum SettingsMotion {
         }
     }
 }
+
+extension DeskButton {
+    func drawSettingsTile(_ menuLens: GlassLens, palette: UInt32, hint: String,
+                          activation: CGFloat, compact: Bool = false) {
+        let hot = (hovering || isHighlighted) && isEnabled
+        if Glass.clear {
+            if !menuLens.draw(self, as: .settingsCard, radius: 17, inset: 1.5) {
+                Glass.card(self, hot: hot)
+            } else if hot {
+                NSColor.white.withAlphaComponent(Glass.dark(self) ? 0.055 : 0.17).setFill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 17, yRadius: 17).fill()
+            }
+            drawGlint()
+        } else {
+            (hot ? Palette.hover : Palette.rail).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        }
+        let center = bounds.midY
+        let amount = Glass.moves ? activation : 0
+        let push: CGFloat = isHighlighted && Glass.moves ? 1 : 0
+        let shade = Glass.clear ? GlassScene.badge(palette) : nil
+        let side: CGFloat = (compact ? 36 : shade == nil ? 34 : 42) + 1.6*amount - 2*push
+        let mark = NSRect(x: (compact ? 28 : 35)-side/2, y: center-side/2-amount*1.7+push, width: side, height: side)
+        if let shade { Glass.paint(shade, in: mark) }
+        else {
+            Palette.soft.setFill()
+            NSBezierPath(roundedRect: mark, xRadius: 10, yRadius: 10).fill()
+        }
+        if let image = Artwork.icon(glyph ?? "settings", 19) {
+            Artwork.draw(image, rect: NSRect(x:mark.midX-9.5,y:mark.midY-10,width:19,height:19),
+                         color: shade == nil ? Palette.accent : .white)
+        }
+        if !compact, let arrow = Artwork.icon("chevron-right",15) {
+            Artwork.draw(arrow, rect: NSRect(x: bounds.width-33+3*amount, y: center-7, width: 15, height: 15),
+                         color: hot ? Palette.accent : Palette.secondary)
+        }
+        let start: CGFloat = compact ? 53:66
+        let width = bounds.width - start - (compact ? 8:39)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let label = NSRect(x:start, y: center+(hint.isEmpty ? -10 : -20), width:width, height: 21)
+        (title as NSString).draw(in: label, withAttributes: [
+            .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .paragraphStyle: paragraph,
+            .foregroundColor: hot ? Palette.accent : Palette.ink])
+        let detail = NSRect(x:start, y: center+2, width:width, height: 18)
+        (hint as NSString).draw(in: detail, withAttributes: [
+            .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph, .foregroundColor: Palette.secondary])
+    }
+}

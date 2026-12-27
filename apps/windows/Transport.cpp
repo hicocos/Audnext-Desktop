@@ -121,8 +121,10 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (key==Key::F) { DirectorySearch().Focus(FocusState::Keyboard); DirectorySearch().SelectAll(); return true; }
     }
     const bool album = !compact_ && AlbumView().Visibility()==Visibility::Visible;
-    if (compact_ && singleLine_ && (key==Key::Number0 || key==Key::S || key==Key::E ||
-                                  key==Key::T || key==Key::V)) toggleMiniLine();
+    if (MiniTools().IsOpen()) {
+        dismissMiniTools();
+        if (key==Key::Escape) return true;
+    }
     switch (key) {
     case Key::C:
         if (!compact_) return false;
@@ -167,7 +169,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         } else if (key==Key::E) openSound(!album);
         else if (!activePlayer()) return false;
         else if (SleepOptions().IsOpen()) SleepOptions().Hide();
-        else SleepOptions().ShowAt(album && follows_ ? SleepButton():NowTimer());
+        else SleepOptions().ShowAt(album && follows_ ? SleepButton():toolAnchor(NowTimer()));
         return true;
     case Key::Number1:
     case Key::Number2:
@@ -193,7 +195,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         return true;
     case Key::V:
         if (album) VolumeOptions().ShowAt(VolumeButton());
-        else if (activePlayer()) VolumeOptions().ShowAt(NowVolume());
+        else if (activePlayer()) VolumeOptions().ShowAt(toolAnchor(NowVolume()));
         else return false;
         return true;
     case Key::L:
@@ -535,6 +537,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
 
 void MainWindow::setupTransport() {
     setupDirectory();
+    setupMiniTools();
     setupRates();
     setupTimeline(NowSeek(),true);
     setupTimeline(SeekBar(),false);
@@ -567,7 +570,6 @@ void MainWindow::setupTransport() {
         AppWindow().Presenter().as<OverlappedPresenter>().IsAlwaysOnTop(pinned_);
     });
     FoldMini().Click([this](auto&&,auto&&) { toggleMiniLine(); });
-    MiniSettings().Click([this](auto&&,auto&&) { openSettings("tools"); });
     ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
     NowTitle().Tapped([this](auto&&,auto&&) { expandPlayer(); });
     NowFrame().Tapped([this](auto&&,auto&&) { expandPlayer(); });
@@ -652,6 +654,7 @@ void MainWindow::setCompact(bool value) {
     auto presenter = window.Presenter().as<OverlappedPresenter>();
     clearPreview();
     clearDirectory();
+    dismissMiniTools();
     VolumeOptions().Hide();
     SleepOptions().Hide();
     SkipOptions().Hide();
@@ -821,6 +824,7 @@ void MainWindow::renderTransport() {
     NowSkip().IsEnabled(show && transportRate_.token!=0);
     if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();
     updateDirectory(show);
+    if (MiniTools().IsOpen()) updateMiniTools();
     if (active && !timer_.IsRunning()) timer_.Start();
     else if (!active) timer_.Stop();
     if (!show) return;

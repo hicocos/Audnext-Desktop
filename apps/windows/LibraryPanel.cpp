@@ -313,7 +313,6 @@ void MainWindow::openPlayerTool(PanelData const& data) {
     }
     closeLibrary(true);
     if (data.value==4) { setCompact(true); return; }
-    if (compact_ && singleLine_) toggleMiniLine();
     Root().UpdateLayout();
     switch (data.value) {
     case 1: openRates(!album); break;
@@ -321,7 +320,7 @@ void MainWindow::openPlayerTool(PanelData const& data) {
         if (album) presentRule(rule_,0);
         else readPlayingSkip();
         break;
-    case 3: SleepOptions().ShowAt(album ? SleepButton():NowTimer()); break;
+    case 3: SleepOptions().ShowAt(album ? SleepButton():toolAnchor(NowTimer())); break;
     }
 }
 

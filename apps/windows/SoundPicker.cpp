@@ -179,7 +179,7 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
     showSoundChoice(selected,state.confirmedFast,!opening);
     if (opening) {
         refreshSoundMarks();
-        SoundOptions().ShowAt(state.dock ? NowEffects():ChooseSound());
+        SoundOptions().ShowAt(state.dock ? toolAnchor(NowEffects()):ChooseSound());
     }
 
     if (offlineSmoke_ && !opening) {

@@ -89,48 +89,7 @@ private final class CommandButton: DeskButton, SettingsSurface {
             return
         }
         guard destination else { super.draw(dirtyRect); return }
-        let hot = (hovering || isHighlighted) && isEnabled
-        if Glass.clear {
-            if !menuLens.draw(self, as: .settingsCard, radius: 17, inset: 1.5) {
-                Glass.card(self, hot: hot)
-            } else if hot {
-                NSColor.white.withAlphaComponent(Glass.dark(self) ? 0.055 : 0.17).setFill()
-                NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 17, yRadius: 17).fill()
-            }
-            drawGlint()
-        } else {
-            (hot ? Palette.hover : Palette.rail).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
-        }
-        let center = bounds.midY
-        let amount = Glass.moves ? activation.value : 0
-        let push: CGFloat = isHighlighted && Glass.moves ? 1 : 0
-        let shade = Glass.clear ? GlassScene.badge(command.badge ?? 0) : nil
-        let side: CGFloat = (shade == nil ? 34 : 42) + 1.6*amount - 2*push
-        let mark = NSRect(x: 35-side/2, y: center-side/2-amount*1.7+push, width: side, height: side)
-        if let shade { Glass.paint(shade, in: mark) }
-        else {
-            Palette.soft.setFill()
-            NSBezierPath(roundedRect: mark, xRadius: 10, yRadius: 10).fill()
-        }
-        if let image = Artwork.icon(glyph ?? "settings", 19) {
-            Artwork.draw(image, rect: NSRect(x:mark.midX-9.5,y:mark.midY-10,width:19,height:19),
-                         color: shade == nil ? Palette.accent : .white)
-        }
-        if let arrow = Artwork.icon("chevron-right",15) {
-            Artwork.draw(arrow, rect: NSRect(x: bounds.width-33+3*amount, y: center-7, width: 15, height: 15),
-                         color: hot ? Palette.accent : Palette.secondary)
-        }
-        let hint = command.hint ?? ""
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let label = NSRect(x: 66, y: center+(hint.isEmpty ? -10 : -20), width: bounds.width-105, height: 21)
-        (title as NSString).draw(in: label, withAttributes: [
-            .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .paragraphStyle: paragraph,
-            .foregroundColor: hot ? Palette.accent : Palette.ink])
-        let detail = NSRect(x: 66, y: center+2, width: bounds.width-105, height: 18)
-        (hint as NSString).draw(in: detail, withAttributes: [
-            .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph, .foregroundColor: Palette.secondary])
+        drawSettingsTile(menuLens, palette:command.badge ?? 0, hint:command.hint ?? "", activation:activation.value)
     }
 }
 

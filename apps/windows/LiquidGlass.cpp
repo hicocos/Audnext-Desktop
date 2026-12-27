@@ -489,7 +489,8 @@ void MainWindow::setupGlass() {
     follow(Root());
     for (auto const& [flyout,panel]:std::vector<std::pair<Flyout,StackPanel>>{
         {SleepOptions(),SleepContent()},{SkipOptions(),SkipContent()},{RateOptions(),RateContent()},{JumpOptions(),JumpContent()},
-        {SoundOptions(),SoundContent()},{VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()}}) {
+        {SoundOptions(),SoundContent()},{VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()},
+        {MiniTools(),MiniToolsContent()}}) {
         Grid host;
         Border glow;
         Media::TranslateTransform offset;
@@ -1374,7 +1375,7 @@ void MainWindow::updateMaterial() {
     if (g.started && !change) { queueGlass(); return; }
     g.started=true;
     g.clear=clear;
-    for (auto const& flyout:{SleepOptions(),SkipOptions(),RateOptions(),SoundOptions(),VolumeOptions(),RepeatOptions(),NowDirectory()})
+    for (auto const& flyout:{SleepOptions(),SkipOptions(),RateOptions(),SoundOptions(),VolumeOptions(),RepeatOptions(),NowDirectory(),MiniTools()})
         flyout.AreOpenCloseAnimationsEnabled(!enabled && !(flags&AUD_MATERIAL_STILL));
     updateGlassFrame();
     moveGlassSelection(false);
@@ -2414,7 +2415,18 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resiz
         const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent() ||
             target==SleepContent() || target==SkipContent();
         auto spec=geometry(target,origin,page,library ? sheet:toolTray,library ? 22.f:16.f);
+        std::vector<Layer> tiles;
+        if (target==MiniToolsContent()) {
+            for (auto const& tool:miniTools_) {
+                auto p=tool.key.TransformToVisual(target).TransformPoint({});
+                p.X+=origin.X;
+                p.Y+=origin.Y;
+                tiles.emplace_back(Layer{tool.key,geometry(tool.key,p,page,settingsCard,17,1.5f),page.scene});
+            }
+        }
         co_await winrt::resume_background();
+        for (auto& tile:tiles)
+            tile.pixels=Pixels(aud_glass_render(tile.scene.get(),tile.spec),aud_image_free);
         Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
         Scene selectionSurface;
         if (grid && result) {
@@ -2424,6 +2436,12 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resiz
         co_await ui;
         if (usesGlass() && ticket==generation && visible(target) && result) {
             if (auto brush=imageBrush(result.get(),spec.width,spec.height)) paint(target,brush);
+            for (auto& tile:tiles) {
+                if (auto brush=imageBrush(tile.pixels.get(),tile.spec.width,tile.spec.height)) {
+                    tile.target.as<Button>().BorderThickness({});
+                    paint(tile.target,brush);
+                }
+            }
             if (library && LibraryOverlay().Visibility()==Visibility::Visible) {
                 g.sheetSource={page.scene,-origin.X,-origin.Y,page.width,page.height};
                 placeCategoryLens(false);

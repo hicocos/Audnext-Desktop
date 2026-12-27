@@ -1767,7 +1767,25 @@
                             </Button>
                             <Button x:Name="MiniSettings" Visibility="Collapsed" Style="{StaticResource IconAction}" Width="32" Height="32"
                                     AutomationProperties.Name="收听设置" ToolTipService.ToolTip="收听设置 (Ctrl+K)">
-                                <BitmapIcon UriSource="ms-appx:///Controls/settings.png" Width="17" Height="17"/>
+                                <BitmapIcon x:Name="MiniSettingsGlyph" UriSource="ms-appx:///Controls/settings.png" Width="17" Height="17"/>
+                                <FlyoutBase.AttachedFlyout>
+                                    <Flyout x:Name="MiniTools" ShouldConstrainToRootBounds="False" Placement="TopEdgeAlignedRight"
+                                            FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                        <StackPanel x:Name="MiniToolsContent" Background="{ThemeResource DeskPaper}" Width="394"
+                                                    Padding="16" Spacing="12">
+                                            <Grid ColumnSpacing="14">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <TextBlock Text="播放工具" FontSize="17" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="MiniToolsTitle" Grid.Column="1" Style="{StaticResource Note}"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </Grid>
+                                            <Grid x:Name="MiniToolsGrid" RowSpacing="8" ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition Height="62"/><RowDefinition Height="62"/></Grid.RowDefinitions>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Flyout>
+                                </FlyoutBase.AttachedFlyout>
                             </Button>
                             <ToggleButton x:Name="PinMini" Visibility="Collapsed" Padding="8" Width="35" Height="35" CornerRadius="18" BorderThickness="0"
                                           AutomationProperties.Name="窗口置顶" ToolTipService.ToolTip="窗口置顶">

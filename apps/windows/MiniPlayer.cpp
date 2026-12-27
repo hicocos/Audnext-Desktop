@@ -28,6 +28,7 @@ void MainWindow::toggleMiniLine() {
     const auto top=std::clamp(y,area.Y,area.Y+area.Height-height);
     clearPreview();
     clearDirectory();
+    dismissMiniTools();
     clearReflection();
     VolumeOptions().Hide();
     SleepOptions().Hide();
@@ -62,7 +63,12 @@ void MainWindow::layoutMiniKeys() {
     DockRate().Visibility(full);
     NowLike().Visibility(!line && activePlayer() && heart_.token ? Visibility::Visible:Visibility::Collapsed);
     FoldMini().Visibility(compact_ ? Visibility::Visible:Visibility::Collapsed);
-    MiniSettings().Visibility(compact_ && !line ? Visibility::Visible:Visibility::Collapsed);
+    MiniSettings().Visibility(compact_ ? Visibility::Visible:Visibility::Collapsed);
+    if (compact_) {
+        const auto glyph=desk::symbol(line ? L"sliders":L"settings");
+        if (MiniSettingsGlyph().UriSource().AbsoluteUri()!=glyph.AbsoluteUri()) MiniSettingsGlyph().UriSource(glyph);
+        desk::tip(MiniSettings(),line ? L"播放工具":L"收听设置 (Ctrl+K)");
+    }
     if (compact_ && !line) NowDetails().Margin({0,0,240,0});
     desk::tip(FoldMini(),line ? L"展开小窗 (Ctrl+Alt+C)":L"收为单行 (Ctrl+Alt+C)");
     FoldGlyph().CenterPoint({9,9,0});

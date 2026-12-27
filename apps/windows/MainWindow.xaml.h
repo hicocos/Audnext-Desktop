@@ -525,6 +525,19 @@ private:
     int directoryChapter_{-1};
     bool directoryFollowing_{}, queueShortcut_{};
     void setupTransport();
+    struct MiniTool {
+        Microsoft::UI::Xaml::Controls::Button key{nullptr};
+        Microsoft::UI::Xaml::Controls::TextBlock detail{nullptr};
+    };
+    std::vector<MiniTool> miniTools_;
+    uint64_t miniToolsToken_{};
+    int miniToolIndex_{-1};
+    void setupMiniTools();
+    void showMiniTools();
+    void updateMiniTools();
+    void dismissMiniTools();
+    void chooseMiniTool(int index);
+    Microsoft::UI::Xaml::Controls::Button toolAnchor(Microsoft::UI::Xaml::Controls::Button const& button);
     void renderTransport();
     void layoutTransport();
     void setupTimeline(Microsoft::UI::Xaml::Controls::Slider const& slider, bool dock);

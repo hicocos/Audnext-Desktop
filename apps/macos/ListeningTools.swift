@@ -54,6 +54,7 @@ private func present(_ popup: NSPopover, from button: NSButton, views: [NSView],
 
 @MainActor
 final class SleepButton: DeskButton {
+    weak var foldedAnchor: NSButton?
     private let player: PlaybackController
     private let popup = NSPopover()
     private let compact: Bool
@@ -258,7 +259,7 @@ final class SleepButton: DeskButton {
         let fadeRow = row([label("结束时渐弱"),NSView(),fade])
         switchMode(chapters: s.mode == 2, animated: false)
         updateNote()
-        present(popup, from: self, views: [heading,plate,extensions,modes,box,separator(),fadeRow,note])
+        present(popup, from: foldedAnchor ?? self, views: [heading,plate,extensions,modes,box,separator(),fadeRow,note])
         popup.contentViewController?.view.window?.makeFirstResponder(tabs[s.mode == 2 ? 1 : 0])
     }
 
@@ -712,6 +713,7 @@ func preciseTime(_ at: Int64) -> String {
 
 @MainActor
 final class VolumeButton: DeskButton {
+    weak var foldedAnchor: NSButton?
     private let player: PlaybackController
     private let popup = NSPopover()
     private let slider = MixerSlider()
@@ -767,7 +769,7 @@ final class VolumeButton: DeskButton {
         let heading = NSStackView(views: [label("音量与设备", heading: true),NSView(),percent])
         heading.alignment = .centerY
         heading.widthAnchor.constraint(equalToConstant: 290).isActive = true
-        present(popup, from: self, views: [heading,slider,NSStackView(views: [mute,device]),current])
+        present(popup, from: foldedAnchor ?? self, views: [heading,slider,NSStackView(views: [mute,device]),current])
     }
     func dismiss() { popup.close() }
     func preview() async {
@@ -955,6 +957,7 @@ final class RepeatButton: DeskButton {
 
 @MainActor
 final class RateButton: DeskButton {
+    weak var foldedAnchor: NSButton?
     private let player: PlaybackController
     private let transport: Bool
     private let popup = NSPopover()
@@ -1111,7 +1114,7 @@ final class RateButton: DeskButton {
         presetGrid = grid
         grid.select(shortcuts.first(where: { $0.selected }),animate: false)
         views.append(contentsOf: [row,slider,toggle,grid,separator(),note])
-        present(popup, from: self, views: views)
+        present(popup, from: foldedAnchor ?? self, views: views)
     }
     func dismiss() { receipt.dismiss(); popup.close() }
     override func viewDidHide() {
@@ -1161,7 +1164,7 @@ final class RateButton: DeskButton {
         guard isEnabled, rate.token != 0, !transport || player.active else { return }
         let next = UInt32(min(300,max(50,slider.integerValue + delta)))
         if Int(next) == slider.integerValue {
-            if pending == nil, !popup.isShown { receipt.show(rate,on:self) }
+            if pending == nil, !popup.isShown { receipt.show(rate,on:foldedAnchor ?? self) }
             return
         }
         title = Self.name(next)
@@ -1195,7 +1198,7 @@ final class RateButton: DeskButton {
                 refresh()
                 changed()
                 if confirm, !popup.isShown, rate.token == token {
-                    receipt.show(rate,on:self)
+                    receipt.show(rate,on:foldedAnchor ?? self)
                     NSAccessibility.post(element:self,notification:.valueChanged)
                 }
             } catch {
@@ -1205,7 +1208,7 @@ final class RateButton: DeskButton {
                 refresh()
                 note.stringValue = (error as? ShelfError)?.message ?? "未能保存倍速，请重试"
                 if (error as? ShelfError)?.signedOut == true { player.likeError(error) }
-                else if confirm, !popup.isShown, rate.token == token { receipt.show(rate,on:self,failed:true) }
+                else if confirm, !popup.isShown, rate.token == token { receipt.show(rate,on:foldedAnchor ?? self,failed:true) }
             }
         }
     }

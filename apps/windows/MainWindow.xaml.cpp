@@ -1366,6 +1366,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             else if (name == L"minisound") co_await bitmap.RenderAsync(SoundContent());
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
+            else if (name == L"minitools") co_await bitmap.RenderAsync(MiniToolsContent());
             else if (name == L"directory" || name == L"minidirectory") co_await bitmap.RenderAsync(DirectoryPanel());
             else if (name == L"chapterlocator" || name == L"focuslocator") co_await bitmap.RenderAsync(JumpContent());
             else co_await bitmap.RenderAsync(Root());
@@ -1759,11 +1760,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         filterDirectory();
         if (directoryMatches_.size()!=1 || directoryMatches_.front()!=1) ExitProcess(152);
         NowDirectory().Hide();
-        if (!shortcut(Windows::System::VirtualKey::T)) ExitProcess(132);
-        snapshot(L"minitimer");
+        showMiniTools();
+        snapshot(L"minitools");
+    }
+    else if (name == L"minitools") {
+        if (!singleLine_ || !MiniTools().IsOpen() || miniTools_.size()!=6 || miniTools_[3].detail.Text().empty())
+            ExitProcess(186);
+        chooseMiniTool(3);
     }
     else if (name == L"minitimer") {
-        if (singleLine_ || !compact_ || !activePlayer() || !SleepOptions().IsOpen() || !FinishChapter().IsOn()) ExitProcess(132);
+        if (!singleLine_ || !compact_ || !activePlayer() || !SleepOptions().IsOpen() || !FinishChapter().IsOn()) ExitProcess(132);
         timerTab(true,true);
         snapshot(L"minicount");
     }
@@ -1777,7 +1783,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         openSound(true);
     }
     else if (name == L"minisound") {
-        if (!compact_ || !SoundOptions().IsOpen() || !activePlayer() || !SoundFast().IsOn()) ExitProcess(125);
+        if (!singleLine_ || !compact_ || !SoundOptions().IsOpen() || !activePlayer() || !SoundFast().IsOn()) ExitProcess(125);
         chooseSound(0);
     }
     else if (name == L"mini") expandPlayer();

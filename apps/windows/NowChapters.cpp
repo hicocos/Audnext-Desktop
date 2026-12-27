@@ -142,8 +142,7 @@ void MainWindow::openDirectory() {
     if (NowDirectory().IsOpen()) { NowDirectory().Hide(); return; }
     if (busy_ || !activePlayer() || TransportBar().Visibility()!=Visibility::Visible) return;
     if (queue_.total) {
-        if (compact_) setCompact(false);
-        requestPanel("order.current");
+        openSettings("order.current");
         return;
     }
     if (playing_.key.empty() || playing_.chapters.empty()) return;
