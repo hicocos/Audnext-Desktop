@@ -220,7 +220,7 @@ private:
     };
     struct PlayingSettings {
         std::string token;
-        Microsoft::UI::Xaml::Controls::Image artwork{nullptr};
+        Microsoft::UI::Xaml::Controls::Image artwork{nullptr},motion{nullptr};
         Microsoft::UI::Xaml::Controls::TextBlock title{nullptr},chapter{nullptr},clock{nullptr};
         Microsoft::UI::Xaml::Controls::Button play{nullptr};
         Microsoft::UI::Xaml::Controls::BitmapIcon icon{nullptr};

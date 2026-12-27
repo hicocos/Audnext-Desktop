@@ -837,6 +837,10 @@ void MainWindow::refreshPlayingSettings() {
             panel.state=-1;
             desk::tip(panel.play,L"播放内容已变化");
             panel.artwork.Source(nullptr);
+            panel.motion.Source(nullptr);
+            panel.motion.Visibility(Visibility::Collapsed);
+            panel.icon.Visibility(Visibility::Visible);
+            panel.icon.UriSource(desk::symbol(L"play-fill"));
             set(panel.title,L"播放内容已变化");
             set(panel.chapter,L"重新打开“我的收听”查看当前播放");
             set(panel.clock,L"");
@@ -849,6 +853,16 @@ void MainWindow::refreshPlayingSettings() {
         panel.play.IsEnabled(true);
         panel.icon.UriSource(desk::symbol(audio_.state==3 ? L"play-fill":L"pause-fill"));
         desk::tip(panel.play,audio_.state==3 ? L"继续播放":L"暂停");
+    }
+    // Share the active disc's foreground and its finite compositor
+    // animation. The settings window does not start its own timer.
+    const auto disc=TransportBar().Visibility()==Visibility::Visible ? NowPlayMotion():AlbumPlayMotion();
+    const bool mirror=glassLayout() && disc.Visibility()==Visibility::Visible && disc.Source();
+    const auto pixels=mirror ? disc.Source():nullptr;
+    if (panel.motion.Source()!=pixels) panel.motion.Source(pixels);
+    if (mirror!=(panel.motion.Visibility()==Visibility::Visible)) {
+        panel.motion.Visibility(mirror ? Visibility::Visible:Visibility::Collapsed);
+        panel.icon.Visibility(mirror ? Visibility::Collapsed:Visibility::Visible);
     }
     if (panel.artwork.Source()!=NowCover().Source()) panel.artwork.Source(NowCover().Source());
     set(panel.title,winrt::to_hstring(playing_.title));

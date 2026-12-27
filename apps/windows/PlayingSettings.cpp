@@ -60,8 +60,17 @@ void MainWindow::attachPlayingSettings(StackPanel const& body,std::string const&
     panel.play.Width(46);
     panel.play.Height(46);
     panel.play.VerticalAlignment(VerticalAlignment::Center);
+    Grid face;
+    face.Width(46);
+    face.Height(46);
+    face.IsHitTestVisible(false);
     panel.icon=desk::icon(L"play-fill",21);
-    panel.play.Content(panel.icon);
+    face.Children().Append(panel.icon);
+    panel.motion=Image();
+    panel.motion.Stretch(Media::Stretch::Fill);
+    panel.motion.Visibility(Visibility::Collapsed);
+    face.Children().Append(panel.motion);
+    panel.play.Content(face);
     panel.play.Click([weak=get_weak(),token](auto&& sender,auto&&) {
         if (auto self=weak.get(); self && !self->busy_ && self->activePlayer() &&
             self->nowSettings_.play==sender && token==std::to_string(self->transportRate_.token))

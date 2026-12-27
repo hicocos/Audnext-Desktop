@@ -377,7 +377,7 @@ final class GlassLens {
         // A control on an already frosted sheet tints the sheet itself.
         // Sampling the original page again would expose sharp cover fragments.
         if owner is GlassSheet && view !== owner &&
-            ![Glass.Role.primary, .preset, .settingsRail, .settingsCard, .category].contains(role) { return false }
+            ![Glass.Role.primary, .playKey, .preset, .settingsRail, .settingsCard, .category].contains(role) { return false }
         guard let plane, !plane.frame.isEmpty, frame.width > 2, frame.height > 2 else { return false }
         var local = owner.convert(frame, from: view)
         local.origin.x -= plane.frame.minX

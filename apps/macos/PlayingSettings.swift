@@ -11,7 +11,8 @@ final class PlayingSettings: NSView, SettingsSurface {
     private let chapter = NSTextField(labelWithString:"")
     private let clock = NSTextField(labelWithString:"")
     private let progress = DownloadMeter()
-    private let play = DeskButton(title:"",target:nil,action:nil,kind:.main,height:46)
+    private final class PlayKey: DeskButton, SettingsSurface {}
+    private let play = PlayKey(title:"",target:nil,action:nil,kind:.main,height:46)
     private weak var player: PlaybackController?
     private let token: UInt64
     var available: () -> Bool = { true }
@@ -80,7 +81,7 @@ final class PlayingSettings: NSView, SettingsSurface {
             }
             return
         }
-        play.isEnabled = true
+        if !play.isEnabled { play.isEnabled = true }
         if title.stringValue != album.title {
             title.stringValue = album.title
             title.toolTip = album.title
