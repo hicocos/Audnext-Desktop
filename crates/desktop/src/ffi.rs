@@ -1,6 +1,7 @@
 //! C ABI for include/audnext.h. All pointer lifetimes are specified there.
 mod captions;
 mod glass;
+mod jacket;
 use crate::{Shelf, reader::Reader};
 use audnext_site::{Result, Section};
 use std::ffi::{CStr, CString, c_char};
@@ -437,6 +438,7 @@ struct Album {
     target: i64,
     key: CString,
     cover: Option<Image>,
+    illustration: Option<Image>,
     tint: u32,
     backdrop: Option<Image>,
 }
@@ -479,6 +481,13 @@ extern "C" fn aud_reader_is_current(client: Option<&Client>) -> i32 {
 }
 
 fn export_album((a, cover): (crate::album::Detail, Option<Vec<u8>>)) -> *mut Album {
+    // A generated jacket is presentation only. Keep the underlying cover
+    // and its absence observable to older clients and to offline storage.
+    let illustration = if cover.is_none() {
+        jacket::print(&a.key).map(Image)
+    } else {
+        None
+    };
     let (tint, backdrop) = cover
         .as_deref()
         .and_then(crate::album::appearance)
@@ -500,6 +509,7 @@ fn export_album((a, cover): (crate::album::Detail, Option<Vec<u8>>)) -> *mut Alb
             .map(|(label, offset, end)| (text(&label), offset, end))
             .collect(),
         cover: cover.map(Image),
+        illustration,
     }))
 }
 #[unsafe(no_mangle)]
@@ -572,6 +582,11 @@ extern "C" fn aud_album_backdrop(a: Option<&Album>) -> *const Image {
 #[unsafe(no_mangle)]
 extern "C" fn aud_album_cover(a: Option<&Album>) -> *const Image {
     a.and_then(|a| a.cover.as_ref())
+        .map_or(null(), std::ptr::from_ref)
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_album_jacket(a: Option<&Album>) -> *const Image {
+    a.and_then(|a| a.cover.as_ref().or(a.illustration.as_ref()))
         .map_or(null(), std::ptr::from_ref)
 }
 #[unsafe(no_mangle)]

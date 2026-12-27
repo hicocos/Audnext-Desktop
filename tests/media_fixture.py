@@ -289,7 +289,8 @@ def check(method, reader, item, negative):
         assert matches(107, b"Quiet Shore", b"2,104-110")
         assert matches(107, b"Quiet Shore", b"shore") and not matches(110, b"Shore", b"10")
         assert method("album_text", text, ptr, num)(album, 2).decode() == "森林 & 海岸"
-        assert size(method("album_cover", ptr, ptr)(album)) > 0
+        source = method("album_cover", ptr, ptr)(album)
+        assert size(source) > 0 and method("album_jacket", ptr, ptr)(album) == source
     finally:
         method("album_free", None, ptr)(album)
     play = method("reader_play", num, ptr, ms, num)

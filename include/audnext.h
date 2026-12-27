@@ -166,7 +166,10 @@ int64_t aud_album_chapter_end(const AudAlbum *album, uint32_t index);
 // Stateless. Pass the original one-based chapter number, even when sorting in reverse.
 int32_t aud_chapter_matches(uint32_t number, const char *label, const char *query);
 uint32_t aud_album_tint(const AudAlbum *album); // packed 0xRRGGBB, read on the background queue
+// Source cover only. Both images are borrowed until aud_album_free.
 const AudImage *aud_album_cover(const AudAlbum *album);
+// Prefer the real cover. Fall back to an in-memory illustration for display.
+const AudImage *aud_album_jacket(const AudAlbum *album);
 // Small blurred cover, borrowed until aud_album_free. NULL if no readable cover.
 const AudImage *aud_album_backdrop(const AudAlbum *album);
 void aud_album_free(AudAlbum *album);

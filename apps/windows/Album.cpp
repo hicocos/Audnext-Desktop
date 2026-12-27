@@ -661,7 +661,7 @@ void MainWindow::copyAlbum(Result& result, AudReader* reader, AudAlbum* album) {
     for (uint32_t i = 0; i < aud_album_count(album); ++i) {
         result.album.chapters.push_back({aud_album_chapter(album, i), aud_album_offset(album, i), aud_album_chapter_end(album,i)});
     }
-    result.album.artwork = copyImage(aud_album_cover(album));
+    result.album.artwork = copyImage(aud_album_jacket(album));
     result.album.backdrop = copyImage(aud_album_backdrop(album));
     result.current = aud_reader_is_current(reader) != 0;
 }

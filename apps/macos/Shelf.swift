@@ -331,7 +331,7 @@ extension Shelf {
                      credits: String(cString: aud_album_text(a, 1)),
                      summary: String(cString: aud_album_text(a, 2)),
                      restriction: String(cString: aud_album_text(a, 3)),
-                     chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_cover(a)),
+                     chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_jacket(a)),
                      backdrop: copyImage(aud_album_backdrop(a)), tint: aud_album_tint(a), download: try download(), current: aud_reader_is_current(reader) == 1, rule: aud_reader_skip(reader))
     }
 
