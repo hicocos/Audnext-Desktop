@@ -213,6 +213,7 @@ typedef struct AudGlassLens {
                    // 23 square pointer patch (8..384 px) in aspect-filled cover coordinates
                    // 24 album backlight, 25 focus backlight. Origin relative to the visible
                    // cover rectangle. Use its visible size as scene extent and its corner radius.
+                   // 26 playback key in aspect-filled cover coordinates
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null

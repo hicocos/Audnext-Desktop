@@ -58,7 +58,7 @@ struct Finish {
 
 impl Finish {
     fn new(lens: Lens) -> Option<Self> {
-        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11 | 13);
+        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11 | 13 | 26);
         let paper = if dark {
             [48., 35., 22.]
         } else {
@@ -147,6 +147,9 @@ impl Finish {
                 1.,
                 0.10,
             ),
+            // Smoke over the printed cover. The centre is luminance
+            // limited for a white symbol even against a paper-white sky.
+            26 => ([59., 47., 11.], 0.53, 17., 0.42, 0.13),
             _ => return None,
         };
         Some(Self {
@@ -331,7 +334,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let book = lens.role == 19;
     let jacket = lens.role == 12 || book;
     let disc = lens.role == 15;
-    let console = matches!(lens.role, 2 | 8 | 13 | 14 | 16..=18 | 21 | 22);
+    let console = matches!(lens.role, 2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26);
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -344,6 +347,8 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         0.98
     } else if disc {
         0.91
+    } else if lens.role == 26 {
+        0.68
     } else if lens.role == 18 {
         if material.dark { 0.29 } else { 0.61 }
     } else if lens.role == 13 {
@@ -376,13 +381,14 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
         let saturated = mix([luma; 3], light, 1.19);
         let wash = mix(saturated, tint, amount);
-        if !matches!(lens.role, 21 | 22) {
+        if !matches!(lens.role, 21 | 22 | 26) {
             return wash;
         }
         // A pale sky and a dark jacket must both support the same label.
         let y = wash[0] * 0.072 + wash[1] * 0.715 + wash[2] * 0.213;
-        if material.dark && y > 58. {
-            wash.map(|c| c * 58. / y)
+        let limit = if lens.role == 26 { 77. } else { 58. };
+        if material.dark && y > limit {
+            wash.map(|c| c * limit / y)
         } else if !material.dark && y < 197. {
             mix(wash, [255.; 3], (197. - y) / (255. - y))
         } else {

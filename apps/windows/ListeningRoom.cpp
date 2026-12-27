@@ -172,6 +172,11 @@ void MainWindow::sizeRoom(bool animate) {
     RoomBook().Width((std::max)(cover*0.8, w*0.284));
     RoomFrame().Height(cover);
     RoomFrame().Width(std::round(cover*0.8));
+    const auto key=std::clamp(std::round(cover*0.2),32.,48.);
+    const auto inset=std::round(key*0.24);
+    RoomKey().Width(key);
+    RoomKey().Height(key);
+    RoomKey().Margin(Thickness{0,0,inset,inset});
     RoomTitle().FontSize(tight?20:24);
     const int n=(std::clamp)(roomCount_,1,lineCount);
     const auto stride=(std::clamp)(((std::min)(552.0,h)-82)/n,32.0,tight ? 77.0 : 96.0);

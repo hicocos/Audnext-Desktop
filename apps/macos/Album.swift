@@ -126,6 +126,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private let divider = PaintedView(Palette.rule)
     private let artwork = CoverArt()
     private lazy var backlight = CoverBacklight(artwork)
+    private lazy var artworkKey = CoverPlaybackKey(artwork)
     private let travel = CoverTransition(frame: .zero)
     private var previewPosition: Int64?
     private var narrowLayout: Bool?
@@ -277,6 +278,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         artwork.frame = NSRect(x: round((side-bookWidth)/2), y: y, width: bookWidth, height: bookHeight)
         backlight.frame = NSRect(x: 0, y: 0, width: side, height: min(height,artwork.frame.maxY+54))
         backlight.needsDisplay = true
+        artworkKey.align()
         let textY = artwork.frame.maxY + (tight ? 9 : 15)
         bookName.frame = NSRect(x: inset, y: textY, width: available, height: 33)
         bookCredits.frame = NSRect(x: inset, y: textY+34, width: available, height: 23)
@@ -363,6 +365,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
         artwork.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(showInfo)))
         artwork.toolTip = fullInfo.toolTip
+        for key in [artworkKey,room.playbackKey] {
+            key.target = self
+            key.action = #selector(toggle)
+        }
+        room.art.addGestureRecognizer(NSClickGestureRecognizer(target:self,action:#selector(toggle)))
         scroll.prepareVerticalList()
         chapters.style = .plain
         chapters.backgroundColor = .clear
@@ -499,7 +506,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             button.inset = 10
             button.iconSize = 15
         }
-        for v: NSView in [backlight, artwork, title, fullInfo, credits, summary, downloadInfo, progress, save, remove] {
+        for v: NSView in [backlight, artwork, artworkKey, title, fullInfo, credits, summary, downloadInfo, progress, save, remove] {
             backdrop.addSubview(v)
         }
         emptyDirectory.alignment = .center
@@ -666,6 +673,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         play.showPlayback(state)
         play.setAccessibilityLabel(play.title)
         play.toolTip = play.title + " (空格)"
+        for key in [artworkKey,room.playbackKey] {
+            key.update(play,state:state,at:position,length:album.duration)
+        }
+        room.art.toolTip = play.toolTip
         let oldHidden = [mini.isHidden,love.isHidden,queue.isHidden]
         mini.isHidden = !active
         controller.renderSkips(rewind,advance)

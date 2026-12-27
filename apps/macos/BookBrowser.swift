@@ -319,6 +319,7 @@ final class ShelfChoices: NSControl {
 /// Crop to the cover frame while keeping the printed art in proportion.
 final class CoverArt: NSView {
     weak var backlight: CoverBacklight?
+    weak var playbackKey: CoverPlaybackKey?
     var image: NSImage? { didSet { needsDisplay = true } }
     var placeholder: (title: String, ink: NSColor)?
     var corner: CGFloat = 10
@@ -332,6 +333,7 @@ final class CoverArt: NSView {
             edge?.clear()
             edge = jacket == nil ? nil : GlassLens()
             backlight?.reset()
+            playbackKey?.needsDisplay = true
             lighting?.stop()
             lighting = jacket == nil ? nil : GlassFeedback()
             updateTrackingAreas()

@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight };
+                       albumLight, roomLight, coverKey };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -385,7 +385,7 @@ void MainWindow::setupGlass() {
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
     for (FrameworkElement const& view: std::vector<FrameworkElement>{
         Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), SearchBox(), HomeShortcuts(), ContinuePanel(),
-        AlbumView(), AlbumToolPlate(), AlbumHeader(), CoverFrame(), RoomFrame(), DeckPlate(), TransportBar(), RoomField()}) {
+        AlbumView(), AlbumToolPlate(), AlbumHeader(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
         view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
@@ -738,7 +738,7 @@ void MainWindow::discardAlbumGlass() {
     if (g.colour) g.colour.Stop();
     g.colour=nullptr;
     AlbumColour().Background(nullptr);
-    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio()})
+    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio(),CoverKey(),RoomKey()})
         button.ClearValue(Control::BackgroundProperty());
     ChapterQuery().ClearValue(Control::BackgroundProperty());
     g.cover.reset();
@@ -764,7 +764,8 @@ void MainWindow::discardAlbumGlass() {
     }
     std::erase_if(g.layers,[this](auto const& layer) {
         return layer.spec.role==jacket || layer.spec.role==reading ||
-               layer.spec.role==albumLight || layer.spec.role==roomLight || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
+               layer.spec.role==albumLight || layer.spec.role==roomLight || layer.spec.role==coverKey ||
+               layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
                layer.target==ChapterQuery() || layer.target==ReadAlong() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
@@ -831,6 +832,10 @@ void MainWindow::tickPlaybackIcon(bool dock) {
         face.running=false;
         image.Visibility(Visibility::Collapsed);
         symbol.Visibility(Visibility::Visible);
+        if (!dock) {
+            for (auto const& key:{CoverKeyMotion(),RoomKeyMotion()}) key.Visibility(Visibility::Collapsed);
+            for (auto const& icon:{CoverKeyGlyph(),RoomKeyGlyph()}) icon.Visibility(Visibility::Visible);
+        }
     };
     if (!glassLayout() || face.state<0) { fallback(); return; }
     try {
@@ -845,6 +850,10 @@ void MainWindow::tickPlaybackIcon(bool dock) {
         if (!face.bitmap) {
             face.bitmap=Media::Imaging::WriteableBitmap(96,96);
             image.Source(face.bitmap);
+            if (!dock) {
+                CoverKeyMotion().Source(face.bitmap);
+                RoomKeyMotion().Source(face.bitmap);
+            }
         }
         auto buffer=face.bitmap.PixelBuffer();
         if (aud_image_size(pixels.get())!=buffer.Length()) { fallback(); return; }
@@ -852,6 +861,10 @@ void MainWindow::tickPlaybackIcon(bool dock) {
         face.bitmap.Invalidate();
         image.Visibility(Visibility::Visible);
         symbol.Visibility(Visibility::Collapsed);
+        if (!dock) {
+            for (auto const& key:{CoverKeyMotion(),RoomKeyMotion()}) key.Visibility(Visibility::Visible);
+            for (auto const& icon:{CoverKeyGlyph(),RoomKeyGlyph()}) icon.Visibility(Visibility::Collapsed);
+        }
         if (face.running && !g.playback.IsRunning()) g.playback.Start();
     } catch (hresult_error const&) { fallback(); }
 }
@@ -1514,7 +1527,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
             }
         };
-        auto addJacket=[&](Border const& edge,Scene const& image,float radius) {
+        auto addJacket=[&](Border const& edge,Scene const& image,float radius,Button const& key=nullptr) {
             if (!image || !visible(edge)) return;
             auto art=plane(edge,image);
             uint32_t w{},h{};
@@ -1527,6 +1540,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 art.width=zoom*w;
                 art.height=zoom*h;
                 add(edge,art,jacket,radius);
+                if (key) add(key,art,coverKey,24);
             }
         };
         if (login) {
@@ -1571,10 +1585,10 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 const auto stage=plane(AlbumView(),stageImage ? stageImage:scenes[tone]);
                 if (focus) {
                     add(RoomAura(),plane(RoomFrame(),cover),roomLight,16);
-                    addJacket(RoomGlass(),cover,15);
+                    addJacket(RoomGlass(),cover,15,RoomKey());
                 } else if (visible(AlbumBody()) && AlbumHeader().Opacity()>0) {
                     add(AlbumAura(),plane(CoverFrame(),cover),albumLight,11);
-                    addJacket(CoverGlass(),cover,11);
+                    addJacket(CoverGlass(),cover,11,CoverKey());
                 }
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
@@ -1657,7 +1671,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 std::none_of(layers.begin(),layers.end(),[&](auto const& layer) {
                     return layer.target==old.target;
                 })) paint(old.target,nullptr);
-            if (old.spec.role==selection && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){
+            if ((old.spec.role==selection || old.spec.role==coverKey) && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){
                     return layer.target==old.target;
                 })) old.target.as<Control>().ClearValue(Control::BackgroundProperty());
         }

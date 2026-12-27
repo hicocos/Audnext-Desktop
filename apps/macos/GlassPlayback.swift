@@ -199,3 +199,76 @@ final class PresetButton: DeskButton {
         super.keyDown(with:event)
     }
 }
+
+/// The icon and its hit target remain stationary while the glass samples
+/// the original cover, with the same centre crop as the printed image.
+@MainActor
+final class CoverPlaybackKey: DeskButton, GlassSource {
+    private weak var cover: CoverArt?
+    private var progress: CGFloat?
+    var glassPlane: GlassPlane? {
+        guard let cover, let jacket = cover.jacket, let image = cover.image,
+              image.size.width > 0, image.size.height > 0 else { return nil }
+        let crop = convert(cover.bounds, from: cover)
+        let ratio = max(crop.width / image.size.width, crop.height / image.size.height)
+        let w = image.size.width * ratio, h = image.size.height * ratio
+        return GlassPlane(scene: jacket, frame: NSRect(x: crop.midX-w/2, y: crop.midY-h/2, width: w, height: h))
+    }
+
+    init(_ art: CoverArt) {
+        super.init(title: "播放",target:nil,action:nil,kind:.main,glyph:"play-fill")
+        cover = art
+        art.playbackKey = self
+        opticalRole = .coverKey
+        iconOnly = true
+        iconSize = 18
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func align() {
+        guard let cover else { return }
+        let rect = cover.frame
+        let side = min(48,max(32,round(rect.width * 0.25)))
+        let edge = round(side * 0.24)
+        frame = NSRect(x:rect.maxX-edge-side, y:rect.maxY-edge-side, width:side, height:side)
+        needsDisplay = true
+    }
+
+    func update(_ play: DeskButton, state: Int32, at: Int64, length: Int64) {
+        isHidden = !play.isEnabled
+        isEnabled = play.isEnabled
+        if title != play.title || toolTip == nil {
+            title = play.title
+            setAccessibilityLabel(title + "当前专辑")
+            toolTip = play.toolTip
+        }
+        showPlayback(state)
+        let fraction = length > 0 && (1...4).contains(state)
+            ? min(1,max(0,CGFloat(at)/CGFloat(length))) : nil
+        if progress != fraction {
+            progress = fraction
+            needsDisplay = true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let progress, bounds.width >= 30 else { return }
+        let r = bounds.width * 0.40625
+        let center = NSPoint(x:bounds.midX,y:bounds.midY)
+        let arc = NSBezierPath()
+        let top: CGFloat = isFlipped ? -90:90
+        let direction: CGFloat = isFlipped ? 1:-1
+        arc.lineWidth = max(1.5,bounds.width/24)
+        arc.lineCapStyle = .round
+        arc.appendArc(withCenter:center,radius:r,startAngle:top,endAngle:top+direction*360,clockwise:!isFlipped)
+        NSColor.white.withAlphaComponent(0.20).setStroke()
+        arc.stroke()
+        if progress > 0 {
+            arc.removeAllPoints()
+            arc.appendArc(withCenter:center,radius:r,startAngle:top,endAngle:top+direction*360*progress,clockwise:!isFlipped)
+            Palette.mint.setStroke()
+            arc.stroke()
+        }
+    }
+}

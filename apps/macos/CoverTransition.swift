@@ -125,6 +125,7 @@ final class CoverTransition: NSView {
         // Wait for the flying print to meet the mount before revealing its edge.
         let landed = min(1,max(0,(t-0.54)/0.46))
         (destination as? CoverArt)?.backlight?.alphaValue = landed*landed*(3-2*landed)
+        (destination as? CoverArt)?.playbackKey?.alphaValue = landed
         alphaValue = appearing ? alpha : 1
     }
     func stop() {
@@ -132,6 +133,7 @@ final class CoverTransition: NSView {
         clock = nil
         destination?.alphaValue = 1
         (destination as? CoverArt)?.backlight?.alphaValue = 1
+        (destination as? CoverArt)?.playbackKey?.alphaValue = 1
         destination?.superview?.needsDisplay = true
         content?.alphaValue = 1
         destination = nil

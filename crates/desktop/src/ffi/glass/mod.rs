@@ -515,23 +515,25 @@ mod tests {
                     }
                 }
             }
-            let key = optics::render(
-                &scene,
-                Lens {
-                    width: 96,
-                    height: 96,
-                    radius: 24.,
-                    inset: 0.,
-                    scale: 2.,
-                    role: 15,
-                    ..lens
-                },
-            )
-            .unwrap();
-            assert_eq!(key.0[3], 0);
-            for row in key.0.chunks_exact(96 * 4).skip(29).take(38) {
-                for pixel in row.chunks_exact(4).skip(29).take(38) {
-                    assert!(1.05 / (luminance(pixel) + 0.05) >= 3.);
+            for role in [15, 26] {
+                let key = optics::render(
+                    &scene,
+                    Lens {
+                        width: 96,
+                        height: 96,
+                        radius: 24.,
+                        inset: 0.,
+                        scale: 2.,
+                        role,
+                        ..lens
+                    },
+                )
+                .unwrap();
+                assert_eq!(key.0[3], 0);
+                for row in key.0.chunks_exact(96 * 4).skip(29).take(38) {
+                    for pixel in row.chunks_exact(4).skip(29).take(38) {
+                        assert!(1.05 / (luminance(pixel) + 0.05) >= 3.);
+                    }
                 }
             }
         }

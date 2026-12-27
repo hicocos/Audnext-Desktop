@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
+#include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include "MainWindow.xaml.h"
 #include "Interface.h"
 #include <cmath>
@@ -844,7 +845,7 @@ void MainWindow::displayDownload(Result const& result) {
 }
 
 void MainWindow::setupPlayback() {
-    CoverFrame().Tapped([this](auto&&,auto&&){ requestPanel("album.description"); });
+    CoverTap().Tapped([this](auto&&,auto&&){ requestPanel("album.description"); });
     FullDescription().Click([this](auto&&,auto&&){ requestPanel("album.description"); });
     TimeMode().Click([this](auto&&,auto&&){ advanceClock(false); });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
@@ -897,14 +898,17 @@ void MainWindow::setupPlayback() {
     BookList().DoubleTapped([this](auto&&, auto&&) { openAlbum(); });
     DetailButton().Click([this](auto&&, auto&&) { openAlbum(); });
     BackToShelf().Click([this](auto&&, auto&&) { leaveAlbum(); });
-    ToggleAudio().Click([this](auto&&, auto&&) {
+    auto toggle=[this](auto&&, auto&&) {
+        if (!playable() || AlbumView().Visibility()!=Visibility::Visible) return;
         switch (follows_ ? audio_.state : 0) {
         case 1: case 2: audio(Action::Control, 1); break;
         case 3: audio(Action::Control, 2); break;
         case 4: audio(Action::Chapter, 0, 0); break;
         default: audio(Action::Play, 0, -1); break;
         }
-    });
+    };
+    for (auto const& key:{ToggleAudio(),CoverKey(),RoomKey()}) key.Click(toggle);
+    RoomTap().Tapped(toggle);
     ViewQueue().Click([this](auto&&, auto&&) { requestPanel("order.current"); });
     PreviousChapter().Click([this](auto&&, auto&&) { audio(Action::Control, 4); });
     NextChapter().Click([this](auto&&, auto&&) { audio(Action::Control, 5); });
@@ -984,6 +988,11 @@ void MainWindow::sizeAlbum(double width, double height) {
     const auto cover = (std::clamp)(height-(tight ? 330.0 : 402.0),84.0,(std::min)(310.0,side*0.85));
     CoverFrame().Width(std::round(cover*0.8));
     CoverFrame().MaxHeight(cover);
+    const auto key=std::clamp(std::round(cover*0.2),32.,48.);
+    const auto inset=std::round(key*0.24);
+    CoverKey().Width(key);
+    CoverKey().Height(key);
+    CoverKey().Margin(Thickness{0,0,inset,inset});
     Summary().Visibility(tight ? Visibility::Collapsed : Visibility::Visible);
     Credits().Visibility(dense ? Visibility::Collapsed : Visibility::Visible);
     DownloadInfo().MaxLines(2);
@@ -1114,6 +1123,20 @@ void MainWindow::renderStatus(AudStatus status) {
     AddInstant().IsEnabled(active);
     updateBookmarkButton(false,active);
     ToggleAudio().IsEnabled(allowed);
+    for (auto const& key:{CoverKey(),RoomKey()}) {
+        key.Visibility(allowed ? Visibility::Visible:Visibility::Collapsed);
+        key.IsEnabled(allowed);
+    }
+    const bool hasProgress=allowed && (active || status.state==4) && album_.duration>0;
+    const auto done=hasProgress ? std::clamp(static_cast<double>(status.position)/album_.duration,0.,1.):0.;
+    for (auto const& track:{CoverKeyTrack(),RoomKeyTrack()})
+        track.Visibility(hasProgress ? Visibility::Visible:Visibility::Collapsed);
+    // Lengths are measured in stroke widths. The centreline is 39 points
+    // in diameter in the view box, independent of the output DPI.
+    for (auto const& arc:{CoverKeyArc(),RoomKeyArc()}) {
+        arc.StrokeDashOffset((1.-done)*61.26);
+        arc.Visibility(done>0 ? Visibility::Visible:Visibility::Collapsed);
+    }
     playbackIcon(false,allowed ? status.state:-1);
     refreshChapterAction();
     SharedPoint().IsEnabled(allowed && album_.target>=0);
@@ -1136,7 +1159,10 @@ void MainWindow::renderStatus(AudStatus status) {
         (active ? L"暂停" : status.state == 4 ? L"重新播放" : start));
     if (ToggleAudio().Tag() == nullptr || winrt::unbox_value<hstring>(ToggleAudio().Tag()) != playAction) {
         ToggleAudio().Tag(box_value(playAction));
-        AlbumPlayGlyph().UriSource(desk::symbol(paused ? L"play-fill" : L"pause-fill"));
+        for (auto const& glyph:{AlbumPlayGlyph(),CoverKeyGlyph(),RoomKeyGlyph()})
+            glyph.UriSource(desk::symbol(paused ? L"play-fill" : L"pause-fill"));
+        for (auto const& key:{CoverKey(),RoomKey()}) desk::tip(key,playAction+L"当前专辑");
+        ToolTipService::SetToolTip(RoomTap(),box_value(playAction+L" (空格)"));
         desk::tip(ToggleAudio(),playAction + L" (空格)");
     }
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
