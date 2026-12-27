@@ -57,7 +57,7 @@ private final class TileSurface: NSView {
             shape.lineWidth = 1.5
             shape.stroke()
         }
-        if Glass.clear, let artwork, !artwork.frame.isEmpty {
+        if Glass.clear, let artwork, artwork.alphaValue > 0, !artwork.frame.isEmpty {
             let shadow = NSShadow()
             shadow.shadowOffset = NSSize(width: 0, height: -2)
             shadow.shadowBlurRadius = 6

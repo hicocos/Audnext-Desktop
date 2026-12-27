@@ -71,7 +71,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var pageIndex: UInt32 = 0
     private var hadNextPage = false
     private var indicated: String?
-    private var indicatedPause = false
+    private var indicatedState: Int32 = -1
     private var demo = false
     private var offline = false
     private var transfers: Task<Void, Never>?
@@ -411,10 +411,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let show = player.active && panel?.follows != true
         if show { dock.render() }
         let key = player.active ? player.album?.key : nil
-        let paused = player.status.state == 3
-        if key != indicated || paused != indicatedPause {
+        if key != indicated || player.status.state != indicatedState {
             indicated = key
-            indicatedPause = paused
+            indicatedState = player.status.state
             updateFeatureAction()
             if !browser.isHidden {
                 for row in books.indices {
@@ -1870,6 +1869,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         panel?.removeFromSuperview()
         panel = nil
         browser.isHidden = false
+        // Playback may have changed while all shelf cells were hidden.
+        indicatedState = -1
         updateTransport()
         if let source, let cover = shelfCover, let image = shelfPicture,
            CoverTransition.picture(cover) === image, let host = window.contentView {
@@ -2389,7 +2390,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func bind(_ actions: BookActions, to row: Int) {
         let book = books[row]
         actions.selected = selectedBook == row
-        actions.configure(book, active: player.isPlayingBook(book.id), paused: player.status.state == 3,
+        actions.configure(book, active: player.isPlayingBook(book.id), state: player.status.state,
                           enabled: peopleMode == 0 && !demo)
         actions.performAction = { [weak self, weak actions, id = book.id] command in
             guard let self, let actions, !self.transitioning, self.retry.isEnabled, !self.demo,

@@ -600,6 +600,7 @@ void MainWindow::playbackIcon(bool dock,int state) {
     face.began=std::chrono::steady_clock::now() - (animate ? 0ms:480ms);
     face.state=state;
     tickPlaybackIcon(dock);
+    if (dock) refreshShelfDisc();
 }
 
 void MainWindow::tickPlaybackIcon(bool dock) {
@@ -785,6 +786,7 @@ void MainWindow::updateMaterial() {
             face.began=std::chrono::steady_clock::now()-480ms;
             if (face.state>=0) tickPlaybackIcon(dock);
         }
+        refreshShelfDisc();
         if (grid_) {
             for (auto const& image:covers_) {
                 auto parent=Media::VisualTreeHelper::GetParent(image);

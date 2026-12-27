@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 #include "MainWindow.xaml.h"
 #include "Interface.h"
 #include <cmath>
@@ -127,7 +128,48 @@ void MainWindow::revealPlay(size_t index) {
     auto const& view = actions_[index];
     auto const& row = rows_[index];
     const bool show = row.quickPlay && (view.hover || isCurrent(row.id) || selectedBook() == static_cast<int>(index));
+    if ((view.play.Visibility()==Visibility::Visible)==show) return;
     view.play.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+    if (!show || !glassMoves() || !view.play.IsLoaded()) return;
+    using namespace Microsoft::UI::Xaml::Media::Animation;
+    // Leave the button at full hit size. Only its foreground expands.
+    auto face=view.play.Content().as<Grid>();
+    Microsoft::UI::Xaml::Media::CompositeTransform scale;
+    face.RenderTransformOrigin({0.5,0.5});
+    face.RenderTransform(scale);
+    Storyboard intro;
+    auto animate=[&](auto const& target, hstring const& property, double from, double to) {
+        DoubleAnimation change;
+        change.From(from);
+        change.To(to);
+        change.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(185)));
+        change.FillBehavior(FillBehavior::Stop);
+        CubicEase ease;
+        ease.EasingMode(EasingMode::EaseOut);
+        change.EasingFunction(ease);
+        Storyboard::SetTarget(change,target);
+        Storyboard::SetTargetProperty(change,property);
+        intro.Children().Append(change);
+    };
+    animate(view.play,L"Opacity",0.46,1.);
+    animate(scale,L"ScaleX",0.84,1.);
+    animate(scale,L"ScaleY",0.77,1.);
+    animate(scale,L"TranslateY",2.5,0.);
+    intro.Begin();
+}
+
+// The active shelf row and the transport share a single animated bitmap.
+// Inactive books need neither a timer nor a foreground raster.
+void MainWindow::refreshShelfDisc() {
+    const auto symbol=NowPlayMotion();
+    const bool ready=glassLayout() && symbol.Visibility()==Visibility::Visible && symbol.Source();
+    for (size_t i=0;i<actions_.size() && i<rows_.size();++i) {
+        auto const& item=actions_[i];
+        const bool live=ready && isCurrent(rows_[i].id);
+        item.disc.Source(live ? symbol.Source():nullptr);
+        item.disc.Visibility(live ? Visibility::Visible:Visibility::Collapsed);
+        item.glyph.Visibility(live ? Visibility::Collapsed:Visibility::Visible);
+    }
 }
 
 void MainWindow::updateBookActions(bool force) {
@@ -154,6 +196,7 @@ void MainWindow::updateBookActions(bool force) {
         view.time.Text(hstring(book.duration > 0 ? timestamp(book.duration) : L""));
         desk::tip(view.play, text + L" · " + winrt::to_hstring(book.title));
     }
+    refreshShelfDisc();
     selectionChanged();
 }
 
@@ -172,7 +215,14 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
     button.Visibility(Visibility::Collapsed);
     button.IsTabStop(false);
     view.glyph = desk::icon(L"play-fill", 16);
-    button.Content(view.glyph);
+    Grid disc;
+    disc.Width(button.Width());
+    disc.Height(button.Height());
+    view.disc.Stretch(Microsoft::UI::Xaml::Media::Stretch::Fill);
+    view.disc.Visibility(Visibility::Collapsed);
+    disc.Children().Append(view.glyph);
+    disc.Children().Append(view.disc);
+    button.Content(disc);
     art.Children().Append(button);
     auto hover = [weak=get_weak(),i,id=book.id](bool over) {
         if (auto self = weak.get(); self && i < self->rows_.size() && i < self->actions_.size() && self->rows_[i].id == id) {

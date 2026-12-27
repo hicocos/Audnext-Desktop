@@ -15,7 +15,7 @@ final class GlassPlayback {
 
     private func running(_ view: NSView) -> Bool {
         Glass.moves && view.window?.isVisible == true && view.window?.isMiniaturized == false &&
-            !view.isHiddenOrHasHiddenAncestor
+            !view.isHiddenOrHasHiddenAncestor && !view.visibleRect.isEmpty
     }
 
     func receive(_ next: Int32, in view: NSView) {
@@ -75,5 +75,34 @@ final class GlassPlayback {
         guard let image else { return false }
         Glass.paint(image, in: view.bounds)
         return true
+    }
+}
+
+/// Only the artwork grows into place. The native action has its final
+/// bounds from the first frame and disappears immediately on reuse.
+final class ShelfPlayButton: DeskButton {
+    private let arrival = GlassSpring()
+    func reveal(_ show: Bool) {
+        guard show == isHidden else { return }
+        isHidden = !show
+        arrival.set(show ? 1:0, in:self, animate:show && !isHiddenOrHasHiddenAncestor)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.moves, arrival.value != 1, let context = NSGraphicsContext.current?.cgContext else {
+            super.draw(dirtyRect)
+            return
+        }
+        let t = max(0,min(1.04,arrival.value))
+        context.saveGState()
+        context.setAlpha(min(1,0.46+0.72*t))
+        context.translateBy(x:bounds.midX,y:bounds.midY+(isFlipped ? 1:-1)*2.5*(1-t))
+        context.scaleBy(x:0.84+0.16*t,y:0.77+0.23*t)
+        context.translateBy(x:-bounds.midX,y:-bounds.midY)
+        context.beginTransparencyLayer(auxiliaryInfo:nil)
+        super.draw(dirtyRect)
+        context.endTransparencyLayer()
+        context.restoreGState()
     }
 }

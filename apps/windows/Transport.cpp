@@ -538,7 +538,6 @@ void MainWindow::clearTransport() {
 void MainWindow::renderTransport() {
     auto active = activePlayer();
     if (!active && SleepOptions().IsOpen()) SleepOptions().Hide();
-    updateBookActions();
     updateMediaKeys();
     if (!active && compact_) { setCompact(false); return; }
     auto show = active && (compact_ || !follows_ || AlbumView().Visibility() != Visibility::Visible);
@@ -546,6 +545,7 @@ void MainWindow::renderTransport() {
         clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     playbackIcon(true,show ? audio_.state:-1);
+    updateBookActions();
     NowSkip().IsEnabled(show && transportRate_.token!=0);
     if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();
     updateDirectory(show && !compact_);

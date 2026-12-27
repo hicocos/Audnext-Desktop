@@ -55,7 +55,7 @@ void MainWindow::setupFeature() {
         }
     });
     ContinueCoverFrame().Tapped([this](auto&&,auto&&) {
-        if (featured_ && !busy_ && ReloadButton().IsEnabled()) openBook(featured_->id,false);
+        if (featured_ && !busy_ && ReloadButton().IsEnabled()) openBook(featured_->id,false,true);
     });
     ContinuePanel().PointerWheelChanged([this](auto&&,auto&& args) {
         if (busy_ || !ReloadButton().IsEnabled() || listening_.size()<2) return;

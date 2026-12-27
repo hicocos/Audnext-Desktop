@@ -124,11 +124,12 @@ final class ListeningRow: NSTableRowView {
 @MainActor
 final class BookActions: NSObject {
     enum Command: Int { case play, detail, favorite }
-    let play = DeskButton(title: "", target: nil, action: nil, kind: .main, glyph: "play-fill", height: 36)
+    let play = ShelfPlayButton(title: "", target: nil, action: nil, kind: .main, glyph: "play-fill", height: 36)
     let more = DeskButton(title: "", target: nil, action: nil, kind: .round, glyph: "more-horizontal")
     private let options = NSMenu()
     private weak var host: NSView?
     private var current = false
+    private var itemID = ""
     private var playable = false
     private var inside = false
     var onHover: ((Bool) -> Void)?
@@ -157,12 +158,21 @@ final class BookActions: NSObject {
             play.bottomAnchor.constraint(equalTo: artwork.bottomAnchor, constant: -9)
         ])
     }
-    func configure(_ book: Book, active: Bool, paused: Bool, enabled: Bool = true) {
+    func configure(_ book: Book, active: Bool, state: Int32, enabled: Bool = true) {
+        if itemID != book.id {
+            itemID = book.id
+            inside = false
+            if let host, let window = host.window, window.isKeyWindow, !host.isHiddenOrHasHiddenAncestor {
+                inside = host.visibleRect.contains(host.convert(window.mouseLocationOutsideOfEventStream, from:nil))
+            }
+            play.reveal(false)
+            play.showPlayback(-1)
+        }
         current = active
         playable = enabled && book.quickPlay
-        let pause = active && !paused
+        let pause = active && state != 3
         let label = pause ? "暂停收听" : active || book.progress > 0 ? "继续收听" : "立即播放"
-        play.glyph = pause ? "pause-fill" : "play-fill"
+        play.showPlayback(active ? state:0)
         play.toolTip = label + " · " + book.title
         play.setAccessibilityLabel(play.toolTip)
         more.isHidden = !enabled
@@ -179,7 +189,7 @@ final class BookActions: NSObject {
         item.tag = command.rawValue
         options.addItem(item)
     }
-    private func reveal() { play.isHidden = !playable || !(inside || current || selected) }
+    private func reveal() { play.reveal(playable && (inside || current || selected)) }
     @objc func mouseEntered(with event: NSEvent) { inside = true; reveal(); onHover?(true) }
     @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
     @objc private func start() { if playable { performAction(.play) } }

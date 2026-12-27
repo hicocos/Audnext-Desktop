@@ -471,6 +471,7 @@ private:
     int selectedBook();
     struct RowActions {
         Microsoft::UI::Xaml::Controls::Button play;
+        Microsoft::UI::Xaml::Controls::Image disc;
         Microsoft::UI::Xaml::Controls::BitmapIcon glyph;
         Microsoft::UI::Xaml::Controls::TextBlock time;
         Microsoft::UI::Xaml::Controls::MenuFlyoutItem command;
@@ -482,6 +483,7 @@ private:
     bool isCurrent(std::string const& id) const;
     void updateBookActions(bool force = false);
     void revealPlay(size_t index);
+    void refreshShelfDisc();
     void installActions(uint32_t index, Microsoft::UI::Xaml::Controls::Grid const& line,
                         Microsoft::UI::Xaml::Controls::Grid const& art);
     bool grid_{};
