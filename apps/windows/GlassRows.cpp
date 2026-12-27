@@ -72,6 +72,33 @@ struct ItemLight {
     }
 };
 
+// A single, soft specular light travels with the active cell, never
+// requiring a new copy of its cover or text on each mouse move.
+Border rowLight(Canvas const& canvas, bool tile) {
+    auto falloff=[](double width,double height,uint8_t alpha) {
+        Media::RadialGradientBrush brush;
+        brush.MappingMode(Media::BrushMappingMode::Absolute);
+        brush.RadiusX(width);
+        brush.RadiusY(height);
+        Media::GradientStop center,edge;
+        center.Color({alpha,255,255,255});
+        edge.Color({0,255,255,255});
+        edge.Offset(1);
+        brush.GradientStops().Append(center);
+        brush.GradientStops().Append(edge);
+        return brush;
+    };
+    Border light;
+    light.Visibility(Visibility::Collapsed);
+    light.CornerRadius(tile ? CornerRadius{16,16,16,16}:CornerRadius{15,15,15,15});
+    light.BorderThickness({1.4,1.4,1.4,1.4});
+    light.Background(falloff(tile ? 115:200,tile ? 105:130,35));
+    light.BorderBrush(falloff(tile ? 81:108,tile ? 82:74,235));
+    Canvas::SetZIndex(light,2);
+    canvas.Children().Append(light);
+    return light;
+}
+
 struct RowSurface {
     ListViewBase list{nullptr};
     Canvas canvas{nullptr};
@@ -182,6 +209,8 @@ void MainWindow::setupGlassRows() {
                 update();
             })),true);
     };
+    rows.panes[0].gleam=rowLight(BookRowGlass(),false);
+    rows.panes[1].gleam=rowLight(GridRowGlass(),true);
     bind(0,BookList(),BookRowGlass());
     bind(1,BookGrid(),GridRowGlass());
     rows.panes[2].gleam=ChapterGlint();
@@ -312,9 +341,11 @@ void MainWindow::stepGlassRows() {
                     gleam.Width(light.bounds.Width-4);
                     gleam.Height(light.bounds.Height-4);
                     gleam.Opacity(std::clamp(light.alpha.value,0.,1.));
-                    for (auto const& brush:{ChapterShine(),ChapterEdge()}) {
-                        brush.Center({pane.shine.X-x,pane.shine.Y-y});
-                        brush.GradientOrigin(brush.Center());
+                    for (auto const& fill:{gleam.Background(),gleam.BorderBrush()}) {
+                        if (auto brush=fill.try_as<Media::RadialGradientBrush>()) {
+                            brush.Center({pane.shine.X-x,pane.shine.Y-y});
+                            brush.GradientOrigin(brush.Center());
+                        }
                     }
                 }
             }

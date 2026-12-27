@@ -645,6 +645,7 @@ impl Catalog {
             items.push(Book {
                 home_group: Default::default(),
                 portrait: None,
+                byline: None,
                 duration_ms: duration.try_into().ok(),
                 id: key.parse().map_err(|_| DISK)?,
                 title,

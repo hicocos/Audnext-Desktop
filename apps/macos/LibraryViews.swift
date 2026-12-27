@@ -142,6 +142,8 @@ final class BookActions: NSObject {
     enum Command: Int { case play, detail, favorite }
     let play = ShelfPlayButton(title: "", target: nil, action: nil, kind: .main, glyph: "play-fill", height: 36)
     let more = ShelfMenuButton(title: "", target: nil, action: nil, kind: .round, glyph: "more-horizontal")
+    let heart = ShelfMenuButton(title:"",target:nil,action:nil,kind:.round,glyph:"heart")
+    private var saved: Bool?
     private let options = NSMenu()
     private weak var host: NSView?
     private var current = false
@@ -182,7 +184,19 @@ final class BookActions: NSObject {
         play.iconSize = tile ? 16 : 15
         play.translatesAutoresizingMaskIntoConstraints = !tile
         view.addSubview(play)
+        heart.target = self
+        heart.action = #selector(saveBook)
+        heart.wantsLayer = true
+        heart.isHidden = true
+        heart.controlHeight = tile ? 28:34
+        heart.iconSize = tile ? 15:18
+        heart.translatesAutoresizingMaskIntoConstraints = !tile
+        view.addSubview(heart)
         guard tile else { return }
+        heart.cover = cover
+        cover.saveKey = heart
+        heart.kind = .inverse
+        heart.opticalRole = .readout
         more.cover = cover
         cover.secondary = more
         more.kind = .inverse
@@ -202,6 +216,9 @@ final class BookActions: NSObject {
         badge.setAccessibilityElement(false)
         view.addSubview(badge)
         NSLayoutConstraint.activate([
+            heart.topAnchor.constraint(equalTo:artwork.topAnchor,constant:7),
+            heart.trailingAnchor.constraint(equalTo:artwork.trailingAnchor,constant:-7),
+            heart.widthAnchor.constraint(equalToConstant:28),
             more.leadingAnchor.constraint(equalTo:artwork.leadingAnchor,constant:9),
             more.bottomAnchor.constraint(equalTo:artwork.bottomAnchor,constant:-11),
             more.widthAnchor.constraint(equalToConstant:31),
@@ -213,7 +230,7 @@ final class BookActions: NSObject {
             play.bottomAnchor.constraint(equalTo: artwork.bottomAnchor, constant: -9)
         ])
     }
-    func configure(_ book: Book, active: Bool, state: Int32, enabled: Bool = true) {
+    func configure(_ book: Book, active: Bool, state: Int32, enabled: Bool = true, catalog: Bool = false) {
         if !enabled || itemID != book.id {
             options.cancelTrackingWithoutAnimation()
             menuOpen = false
@@ -236,7 +253,8 @@ final class BookActions: NSObject {
         live = active ? (state == 3 ? "已暂停" : state == 1 ? "缓冲中" : "正在听") : ""
         detail?.textColor = active ? Palette.accent:Palette.secondary
         if !active {
-            detail?.displayMatches(book.subtitle,ranges:book.creditMatches)
+            let short = badge != nil ? book.byline:nil
+            detail?.displayMatches(short ?? book.subtitle,ranges:short == nil ? book.creditMatches:book.bylineMatches)
             detail?.toolTip = book.subtitle
             meter?.isHidden = book.progress <= 0 || book.progress >= 10000
             meter?.fraction = CGFloat(max(0, book.progress)) / 10000
@@ -249,6 +267,14 @@ final class BookActions: NSObject {
         play.toolTip = label + " · " + book.title
         play.setAccessibilityLabel(play.toolTip)
         self.enabled = enabled
+        saved = catalog && enabled ? book.favorite:nil
+        if let saved {
+            heart.glyph = saved ? "heart-fill":"heart"
+            heart.iconInk = saved ? Palette.color(badge != nil || Glass.dark(heart) ? 0xFF91AA:0xBF2856):nil
+            heart.toolTip = (saved ? "取消收藏 · ":"加入收藏 · ") + book.title
+            heart.setAccessibilityLabel(heart.toolTip)
+            heart.setAccessibilityValue(saved ? 1:0)
+        }
         directDetail = badge != nil && book.favorite == nil
         more.glyph = directDetail ? "book-open":"more-horizontal"
         more.toolTip = (directDetail ? "专辑详情":"更多操作") + " · " + book.title
@@ -285,7 +311,10 @@ final class BookActions: NSObject {
     }
     private func reveal() {
         play.reveal(playable && (inside || current || selected))
-        badge?.update(current ? live : (inside || selected || menuOpen) ? duration : "",active:current)
+        let showHeart = saved != nil && (badge == nil || saved == true || inside || current || selected || menuOpen)
+        heart.isHidden = !showHeart
+        let showTime = !showHeart || ReadingStyle.width >= 120
+        badge?.update(!showTime ? "" : current ? live : (inside || selected || menuOpen) ? duration : "",active:current)
         let show = enabled && (badge == nil || inside || selected || menuOpen)
         if more.isHidden == show {
             more.isHidden = !show
@@ -301,6 +330,17 @@ final class BookActions: NSObject {
     @objc func mouseEntered(with event: NSEvent) { inside = true; reveal(); onHover?(true) }
     @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
     @objc private func start() { if playable { performAction(.play) } }
+    @objc private func saveBook() {
+        if saved != nil && enabled { performAction(.favorite) }
+    }
+    func acknowledgeSave() {
+        guard Glass.moves, !heart.isHidden else { return }
+        let reset = CAKeyframeAnimation(keyPath:"transform.scale")
+        reset.duration = 0.24
+        reset.values = saved == true ? [0.76,1.22,1.0]:[1.08,0.76,1.0]
+        reset.timingFunction = CAMediaTimingFunction(name:.easeOut)
+        heart.layer?.add(reset,forKey:"audnext.catalog.favorite")
+    }
     @objc private func run(_ item: NSMenuItem) {
         guard enabled, item.representedObject as? String == itemID else { return }
         if let command = Command(rawValue:item.tag) { performAction(command) }
@@ -349,7 +389,8 @@ final class BookCell: NSTableCellView {
         art.frame = NSRect(x: 9,y: y-30,width: 48,height: 60).insetBy(dx:-ShelfCover.margin,dy:-ShelfCover.margin)
         actions.play.frame = NSRect(x: art.frame.midX-16,y: y-16,width: 32,height: 32)
         actions.more.frame = NSRect(x: right-34,y: y-17,width: 34,height: 34)
-        let end = actions.more.isHidden ? right : actions.more.frame.minX-12
+        actions.heart.frame = NSRect(x:right-76,y:y-17,width:34,height:34)
+        let end = !actions.heart.isHidden ? actions.heart.frame.minX-12 : actions.more.isHidden ? right : actions.more.frame.minX-12
         time.frame = NSRect(x: end-86,y: y-9,width: 86,height: 18)
         let start: CGFloat = art.isHidden ? 10 : 72
         let width = max(12,end-start-(time.isHidden ? 0 : 97))

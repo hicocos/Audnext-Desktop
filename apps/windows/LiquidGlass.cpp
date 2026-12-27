@@ -2130,6 +2130,7 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
         const auto w=static_cast<float>(cover.Width()), h=static_cast<float>(cover.Height());
         const auto side=static_cast<float>(actions_[row].play.Width());
         const bool tiled=grid_;
+        const bool favorite=tiled && actions_[row].saveLens!=nullptr;
         winrt::apartment_context ui;
         co_await winrt::resume_background();
         Scene artwork(aud_glass_scene(5,png->data(),static_cast<uint32_t>(png->size()),0,0),aud_glass_free);
@@ -2137,8 +2138,8 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
         // Both controls refract the same centered crop as the native Image.
         uint32_t width{},height{};
         aud_glass_pixels(artwork.get(),&width,&height);
-        AudGlassLens key{},tag{},option{};
-        Pixels disc,clock,more;
+        AudGlassLens key{},tag{},option{},heart{};
+        Pixels disc,clock,more,heartFace;
         if (width && height) {
             const auto zoom=std::max(w/width,h/height);
             const auto left=(zoom*width-w)*0.5f,top=(zoom*height-h)*0.5f;
@@ -2152,6 +2153,10 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
                 clock=Pixels(aud_glass_render(artwork.get(),tag),aud_image_free);
                 option={px(31),px(31),static_cast<float>(scale),left+9,top+h-42,zoom*width,zoom*height,15.5f,0,readout,1};
                 more=Pixels(aud_glass_render(artwork.get(),option),aud_image_free);
+                if (favorite) {
+                    heart={px(28),px(28),static_cast<float>(scale),left+w-35,top+7,zoom*width,zoom*height,14,0,readout,1};
+                    heartFace=Pixels(aud_glass_render(artwork.get(),heart),aud_image_free);
+                }
             }
         }
         co_await ui;
@@ -2166,6 +2171,9 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
         if (auto brush=imageBrush(disc.get(),key.width,key.height)) actions_[row].play.Background(brush);
         if (actions_[row].secondary && more) {
             if (auto brush=imageBrush(more.get(),option.width,option.height)) actions_[row].secondary.Background(brush);
+        }
+        if (actions_[row].saveLens && heartFace) {
+            if (auto tint=imageBrush(heartFace.get(),heart.width,heart.height)) actions_[row].saveLens.Background(tint);
         }
         if (actions_[row].badge && clock) {
             if (auto brush=imageBrush(clock.get(),tag.width,tag.height)) actions_[row].badge.Background(brush);

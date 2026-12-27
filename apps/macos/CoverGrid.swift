@@ -32,7 +32,7 @@ final class CoverGrid: NSCollectionView {
     @objc private func openBook(_ recognizer: NSClickGestureRecognizer) {
         guard let path = indexPathForItem(at: recognizer.location(in: self)) else { return }
         if let actions = tile(path.item)?.actions {
-            let buttons: [NSButton] = [actions.play, actions.more]
+            let buttons: [NSButton] = [actions.play, actions.more, actions.heart]
             for button in buttons where !button.isHidden {
                 if button.bounds.contains(recognizer.location(in: button)) { return }
             }
@@ -185,7 +185,7 @@ final class CoverTile: NSCollectionViewItem {
         show(cover)
     }
     func updateProgress(_ book: Book) {
-        subtitle.displayMatches(book.subtitle,ranges:book.creditMatches)
+        subtitle.displayMatches(book.byline ?? book.subtitle,ranges:book.byline == nil ? book.creditMatches:book.bylineMatches)
         meter.isHidden = book.progress <= 0 || book.progress >= 10000
         meter.fraction = CGFloat(max(0, book.progress)) / 10000
         surface.toolTip = book.title + "\n" + book.subtitle

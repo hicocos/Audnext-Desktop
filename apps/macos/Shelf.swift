@@ -4,13 +4,14 @@ struct Book: Sendable {
     let id: String
     let title: String
     let subtitle: String
-    let favorite: Bool?
+    var favorite: Bool?
     let progress: Int32
     let quickPlay: Bool
     let group: UInt32
     let duration: Int64
     let portrait: Bool
-    let titleMatches, creditMatches: [NSRange]
+    let titleMatches, creditMatches, bylineMatches: [NSRange]
+    let byline: String?
 }
 
 struct CatalogContributor: Sendable {
@@ -206,7 +207,8 @@ actor Shelf {
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row),
                         quickPlay: aud_page_quick_play(page, row) == 1, group: aud_page_home_group(page,row),
                         duration: aud_page_duration(page, row), portrait: aud_page_portrait(page,row) != 0,
-                        titleMatches: matches(0), creditMatches: matches(1))
+                        titleMatches: matches(0), creditMatches: matches(1), bylineMatches: matches(2),
+                        byline: aud_page_byline(page,row).map { String(cString:$0) })
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
         return BookPage(style: aud_reader_display(reader), miniOptions: aud_reader_mini_options(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),

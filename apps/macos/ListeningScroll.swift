@@ -8,10 +8,11 @@ final class ListeningScroll: NSScrollView {
     private let offsetX = GlassSpring()
     private let offsetY = GlassSpring()
     private let contact = GlassSpring()
-    // The chapter list has one shared pool of light, including on the
+    // Use one pool of light per list or grid, including on the
     // currently selected item. Keep all real table controls stationary.
-    var chapterLight: GlassFeedback?
+    var rowLight: GlassFeedback?
     private let hoverLift = GlassSpring()
+    private let hoverSlide = GlassSpring()
     private var last = NSRect.zero
     private var hot = NSRect.zero
     private var tracking: NSTrackingArea?
@@ -29,8 +30,11 @@ final class ListeningScroll: NSScrollView {
     }
 
     @objc private func scrolled(_ note: Notification) {
-        chapterLight?.stop()
+        point = nil
+        hot = .zero
+        rowLight?.stop()
         hoverLift.set(0,in:self,animate:false)
+        hoverSlide.set(0,in:self,animate:false)
         retarget = false
         needsDisplay = true
     }
@@ -42,8 +46,9 @@ final class ListeningScroll: NSScrollView {
         super.viewDidHide()
         selected.clear()
         hovered.clear()
-        chapterLight?.stop()
+        rowLight?.stop()
         hoverLift.set(0,in:self,animate:false)
+        hoverSlide.set(0,in:self,animate:false)
         last = .zero
         hot = .zero
         point = nil
@@ -67,11 +72,11 @@ final class ListeningScroll: NSScrollView {
         guard Glass.clear else { return }
         let here = convert(event.locationInWindow,from:nil)
         point = here
-        chapterLight?.track(self,event:event)
+        rowLight?.track(self,event:event)
         if hot.isEmpty || !hot.contains(here) { needsDisplay = true }
     }
     override func mouseExited(with event: NSEvent) {
-        chapterLight?.track(self,event:nil)
+        rowLight?.track(self,event:nil)
         point = nil
         needsDisplay = true
     }
@@ -134,27 +139,33 @@ final class ListeningScroll: NSScrollView {
         let light = !underMouse.isEmpty && underMouse != destination && window?.isKeyWindow == true
         if light && hot != underMouse {
             let dy = hot.minY - underMouse.minY
-            if chapterLight != nil && !moved && contact.value > 0.01 && hot.size == underMouse.size &&
-                abs(dy+hoverLift.value) < 2.3*hot.height {
+            let dx = hot.minX - underMouse.minX
+            if rowLight != nil && !moved && contact.value > 0.01 && hot.size == underMouse.size &&
+                abs(dy+hoverLift.value) < 2.3*hot.height && abs(dx+hoverSlide.value) < 2.3*hot.width {
                 hoverLift.rebase(by:dy)
+                hoverSlide.rebase(by:dx)
                 hoverLift.set(0,in:self,curve:AUD_SPRING_NAV)
-            } else { hoverLift.set(0,in:self,animate:false) }
+                hoverSlide.set(0,in:self,curve:AUD_SPRING_NAV)
+            } else {
+                hoverLift.set(0,in:self,animate:false)
+                hoverSlide.set(0,in:self,animate:false)
+            }
             hot = underMouse
         }
         contact.set(light ? 1:0,in:self,animate:!moved,curve:light ? AUD_SPRING_LIGHT:AUD_SPRING_LEAVE)
         if !hot.isEmpty && contact.value > 0.01 {
             ctx.saveGState()
             ctx.setAlpha(min(1,contact.value))
-            ctx.translateBy(x:0,y:hoverLift.value)
+            ctx.translateBy(x:hoverSlide.value,y:hoverLift.value)
             hovered.draw(self,rect:hot,as:.hoveredItem,radius:radius,inset:2)
             ctx.restoreGState()
         }
         defer {
-            if let chapterLight, !underMouse.isEmpty, window?.isKeyWindow == true {
+            if let rowLight, !underMouse.isEmpty, window?.isKeyWindow == true {
                 let row = underMouse == destination ?
-                    destination.offsetBy(dx:offsetX.value,dy:offsetY.value):hot.offsetBy(dx:0,dy:hoverLift.value)
+                    destination.offsetBy(dx:offsetX.value,dy:offsetY.value):hot.offsetBy(dx:hoverSlide.value,dy:hoverLift.value)
                 let path = NSBezierPath(roundedRect:row.insetBy(dx:2,dy:2),xRadius:radius,yRadius:radius)
-                chapterLight.shine(path,radius:radius,dark:Glass.dark(self))
+                rowLight.shine(path,radius:radius,dark:Glass.dark(self))
             }
         }
         guard !destination.isEmpty else { return }

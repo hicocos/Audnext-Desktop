@@ -182,18 +182,51 @@ bool MainWindow::isCurrent(std::string const& id) const {
     return activePlayer() && !id.empty() && playing_.key.starts_with(id + "/");
 }
 
+void MainWindow::reflectFavorite(size_t index,bool animate) {
+    if (index>=rows_.size() || index>=actions_.size()) return;
+    auto& action=actions_[index];
+    auto const& row=rows_[index];
+    if (row.favorite<0 || !action.saveBook || !action.saveGlyph) return;
+    const auto label=hstring(row.favorite ? L"取消收藏":L"加入收藏");
+    if (action.saveMenu) action.saveMenu.Text(label);
+    auto icon=action.saveGlyph;
+    icon.UriSource(desk::symbol(row.favorite ? L"heart-fill":L"heart"));
+    const bool dark=grid_ || Root().ActualTheme()==ElementTheme::Dark;
+    if (row.favorite) icon.Foreground(desk::color(dark ? 0xFF91AA:0xBF2856));
+    else if (grid_) icon.Foreground(desk::color(0xFFFFFF));
+    else icon.Foreground(desk::color(dark ? 0xBED0DC:0x3F5663));
+    desk::tip(action.saveBook,label+L" · "+winrt::to_hstring(row.title));
+    Automation::AutomationProperties::SetItemStatus(action.saveBook,row.favorite ? L"已收藏":L"未收藏");
+    if (!animate || !glassMoves()) return;
+    // The artwork and hit area stay still. Only the glyph springs back.
+    icon.CenterPoint({static_cast<float>(icon.Width()/2),static_cast<float>(icon.Height()/2),0});
+    icon.ScaleTransition(nullptr);
+    const float start=row.favorite ? 1.36f:0.68f;
+    icon.Scale({start,start,1});
+    Vector3Transition settle;
+    settle.Duration(std::chrono::milliseconds(210));
+    icon.ScaleTransition(settle);
+    icon.Scale({1,1,1});
+}
+
 void MainWindow::revealPlay(size_t index) {
     if (index >= actions_.size() || index >= rows_.size()) return;
     auto const& view = actions_[index];
     auto const& row = rows_[index];
     const bool requested = view.hover || isCurrent(row.id) || selectedBook() == static_cast<int>(index);
     const bool show = row.quickPlay && requested;
+    if (view.saveBook) {
+        const bool showSave=!grid_ || requested || row.favorite==1;
+        if (view.saveBook.Visibility()!=(showSave ? Visibility::Visible:Visibility::Collapsed))
+            view.saveBook.Visibility(showSave ? Visibility::Visible:Visibility::Collapsed);
+    }
     if (view.more) {
         const bool visible=view.hover || view.menuOpen || selectedBook()==static_cast<int>(index);
         view.more.Visibility(visible ? Visibility::Visible:Visibility::Collapsed);
     }
     if (view.badge) {
-        const bool visible=requested && !view.time.Text().empty() && index<placeholders_.size() &&
+        const bool visible=requested && (!view.saveBook || style_.cover>=120) &&
+            !view.time.Text().empty() && index<placeholders_.size() &&
             placeholders_[index].Visibility()==Visibility::Collapsed;
         if (glassMoves() && !view.badge.OpacityTransition()) {
             ScalarTransition fade;
@@ -327,11 +360,12 @@ void MainWindow::updateShelfPositions(bool restore) {
         if (view.book!=book.id || !view.detail || !view.meter) continue;
         const bool active=isCurrent(book.id);
         if (!active && !restore) continue;
-        const auto text=active ? line:winrt::to_hstring(book.subtitle);
+        const bool compactCredit=grid_ && !book.byline.empty();
+        const auto text=active ? line:winrt::to_hstring(compactCredit ? book.byline:book.subtitle);
         if (view.detail.Text()!=text) {
             view.detail.TextHighlighters().Clear();
             view.detail.Text(text);
-            if (!active) markMatch(view.detail,book.creditMatches);
+            if (!active) markMatch(view.detail,compactCredit ? book.bylineMatches:book.creditMatches);
         }
         if (restore) view.detail.FontWeight({static_cast<uint16_t>(active ? 600:400)});
         const auto meta=winrt::to_hstring(book.subtitle);
@@ -432,10 +466,42 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
         favoriteItem.Text(book.favorite ? L"取消收藏" : L"加入收藏");
         favoriteItem.Click([invoke](auto&&,auto&&) { invoke(2); });
         menu.Items().Append(favoriteItem);
+        view.saveMenu=favoriteItem;
+        if (currentSection()==AUD_CATALOG) {
+            Button save;
+            save.Style(desk::style(L"IconAction"));
+            save.DoubleTapped(consume);
+            save.Click([invoke](auto&&,auto&&) { invoke(2); });
+            save.IsTabStop(false);
+            view.saveGlyph=desk::icon(L"heart",grid_ ? 15:18);
+            view.saveBook=save;
+            if (grid_) {
+                save.Width(28);
+                save.Height(28);
+                save.CornerRadius({14,14,14,14});
+                save.Margin({0,7,7,0});
+                save.HorizontalAlignment(HorizontalAlignment::Right);
+                save.VerticalAlignment(VerticalAlignment::Top);
+                Border glass;
+                glass.Width(28);
+                glass.Height(28);
+                glass.CornerRadius({14,14,14,14});
+                glass.Background(desk::color(0x102E3B,222));
+                glass.Child(view.saveGlyph);
+                save.Content(glass);
+                view.saveLens=glass;
+                art.Children().Append(save);
+            } else {
+                save.Content(view.saveGlyph);
+                Grid::SetColumn(save,3);
+                line.Children().Append(save);
+            }
+            reflectFavorite(i,false);
+        }
     }
     line.ContextFlyout(menu);
     if (!grid_) {
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < (view.saveBook ? 3:2); ++k) {
             ColumnDefinition trailing;
             trailing.Width({1,GridUnitType::Auto});
             line.ColumnDefinitions().Append(trailing);
@@ -449,7 +515,7 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
         more.Flyout(menu);
         more.DoubleTapped(consume);
         desk::tip(more,L"更多操作 · " + winrt::to_hstring(book.title));
-        Grid::SetColumn(more,3);
+        Grid::SetColumn(more,view.saveBook ? 4:3);
         line.Children().Append(more);
     } else {
         const bool direct=book.favorite<0;
@@ -676,13 +742,14 @@ void MainWindow::addRows(int selection) {
         title.FontWeight({600});
         title.TextTrimming(TextTrimming::CharacterEllipsis);
         title.FontSize(readingSize(grid_ ? 15 : 16));
-        subtitle.Text(info);
+        const bool compactCredit=grid_ && !row.byline.empty();
+        subtitle.Text(compactCredit ? winrt::to_hstring(row.byline):info);
         subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
         subtitle.FontSize(readingSize(grid_ ? 12 : 13));
         subtitle.Style(desk::style(L"Note"));
         subtitle.Opacity(1);
         markMatch(title,row.titleMatches);
-        if (!people_) markMatch(subtitle,row.creditMatches);
+        if (!people_) markMatch(subtitle,compactCredit ? row.bylineMatches:row.creditMatches);
         text.Children().Append(title);
         text.Children().Append(subtitle);
         const bool showMeter = row.progress>0 && row.progress<10000;

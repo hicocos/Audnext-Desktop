@@ -45,7 +45,7 @@ enum Glass {
             view.needsLayout = true
             if view is GlassSwitch { view.superview?.invalidateIntrinsicContentSize() }
             if !moves {
-                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal","audnext.catalog.arrival"] {
+                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal","audnext.catalog.arrival","audnext.catalog.favorite"] {
                     view.layer?.removeAnimation(forKey:key)
                 }
             }

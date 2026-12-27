@@ -9,7 +9,8 @@ use std::ffi::{CStr, CString, c_char};
 use std::ptr::{null, null_mut};
 
 struct Row {
-    matches: [Vec<matches::TextMatch>; 2],
+    matches: [Vec<matches::TextMatch>; 3],
+    byline: Option<CString>,
     portrait: bool,
     group: u32,
     duration_ms: i64,
@@ -66,7 +67,8 @@ unsafe extern "C" fn aud_search(
         .into_iter()
         .map(|book| {
             Some(Row {
-                matches: [terms.find(&book.title), terms.find(&book.author)],
+                matches: [terms.find(&book.title), terms.find(&book.author), vec![]],
+                byline: None,
                 portrait: false,
                 group: 0,
                 duration_ms: 0,
@@ -385,6 +387,13 @@ unsafe extern "C" fn aud_reader_works(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_page_byline(p: Option<&Page>, index: u32) -> *const c_char {
+    p.and_then(|p| p.0.get(index as usize))
+        .and_then(|row| row.byline.as_ref())
+        .map_or(null(), |s| s.as_ptr())
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_page_portrait(p: Option<&Page>, index: u32) -> i32 {
     i32::from(
         p.and_then(|p| p.0.get(index as usize))
@@ -403,8 +412,17 @@ fn book_page(
         .items
         .into_iter()
         .map(|b| {
+            // If only the full credits explain a hit, keep them. A compact
+            // caption must never hide a match on e.g. a narrator.
+            let credits = terms.find(&b.subtitle);
+            let compact = b.byline.as_deref().filter(|_| section == Section::Catalog);
+            let short_marks = compact.map_or_else(Vec::new, |caption| terms.find(caption));
+            let byline = compact
+                .filter(|_| short_marks.len() == credits.len())
+                .and_then(|s| CString::new(s).ok());
             Ok(Row {
-                matches: [terms.find(&b.title), terms.find(&b.subtitle)],
+                matches: [terms.find(&b.title), credits, short_marks],
+                byline,
                 portrait: b.portrait.is_some(),
                 group: b.home_group as u32,
                 duration_ms: b

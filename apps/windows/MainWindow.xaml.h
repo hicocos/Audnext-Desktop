@@ -30,7 +30,7 @@ private:
         uint32_t mode{}, page{}, filters{};
     };
     struct Request {
-        std::string person;
+        std::string person, priorStatus;
         uint32_t personMode{};
         std::optional<SearchOrigin> returning;
         Action action{Action::Page};
@@ -67,7 +67,8 @@ private:
         uint32_t group{};
         int64_t duration{};
         bool portrait{};
-        std::vector<AudTextMatch> titleMatches, creditMatches;
+        std::vector<AudTextMatch> titleMatches, creditMatches, bylineMatches;
+        std::string byline;
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
@@ -716,7 +717,10 @@ private:
         Microsoft::UI::Xaml::Controls::Image disc;
         Microsoft::UI::Xaml::Controls::BitmapIcon glyph;
         Microsoft::UI::Xaml::Controls::TextBlock time;
-        Microsoft::UI::Xaml::Controls::MenuFlyoutItem command;
+        Microsoft::UI::Xaml::Controls::MenuFlyoutItem command, saveMenu{nullptr};
+        Microsoft::UI::Xaml::Controls::Button saveBook{nullptr};
+        Microsoft::UI::Xaml::Controls::Border saveLens{nullptr};
+        Microsoft::UI::Xaml::Controls::BitmapIcon saveGlyph{nullptr};
         Microsoft::UI::Xaml::Controls::Border mount{nullptr}, edge{nullptr}, badge{nullptr}, secondary{nullptr};
         Microsoft::UI::Xaml::Controls::Border picture{nullptr}, spot{nullptr};
         std::shared_ptr<AudGlassScene> artwork;
@@ -738,6 +742,7 @@ private:
     bool isCurrent(std::string const& id) const;
     void updateBookActions(bool force = false);
     void revealPlay(size_t index);
+    void reflectFavorite(size_t index,bool animate);
     void refreshShelfDisc();
     void installActions(uint32_t index, Microsoft::UI::Xaml::Controls::Grid const& line,
                         Microsoft::UI::Xaml::Controls::Grid const& art);

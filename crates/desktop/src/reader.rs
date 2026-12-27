@@ -672,6 +672,7 @@ impl Reader {
                     audnext_site::Book {
                         home_group: Default::default(),
                         portrait: None,
+                        byline: None,
                         duration_ms: a.duration_ms.and_then(|ms| ms.try_into().ok()),
                         id: a.item_id,
                         title: a.title,
@@ -765,7 +766,19 @@ impl Reader {
             .rt
             .block_on(async { session.lock().await.set_favorite(id, value).await });
         self.browse.clear_pages();
-        self.pages.visible.clear();
+        // Saving a book never changes catalog membership or sort order.
+        // Keep this exact page usable only after the server confirms the
+        // intended mutation. A second stale click still fails the old-value
+        // check above. Shelf membership changes must reload the list.
+        if result.is_ok() && matches!(self.pages.scope, Some((Section::Catalog, _))) {
+            for (item, saved) in &mut self.pages.visible {
+                if *item == id {
+                    *saved = value;
+                }
+            }
+        } else {
+            self.pages.visible.clear();
+        }
         self.discard_expired();
         result
     }

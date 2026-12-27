@@ -679,6 +679,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         returnSearch.setAccessibilityLabel("结束搜索")
         let scroll = shelfScroll
         scroll.prepareVerticalList()
+        scroll.rowLight = GlassFeedback()
+        coverScroll.rowLight = GlassFeedback()
         table.style = .plain
         table.backgroundColor = .clear
         scroll.wantsLayer = true
@@ -2169,26 +2171,44 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     @objc private func setFavorite() {
         let row = selectedBook
-        guard !transitioning, books.indices.contains(row), let value = books[row].favorite else { return }
+        guard !transitioning, retry.isEnabled, books.indices.contains(row), let value = books[row].favorite else { return }
         let book = books[row]
         transitioning = true
         sections.isEnabled = false
         search.isEnabled = false
         exitButton.isEnabled = false
-        lockPage()
+        let inline = currentSection == 2
+        let previous = status.stringValue
+        if inline {
+            history.dismiss()
+            favorite.isEnabled = false
+        } else { lockPage() }
         status.stringValue = "正在更新收藏…"
         request = Task {
             do {
                 try await shelf.favorite(book.id, enabled: !value)
                 try Task.checkCancellation()
-                load(currentSection == 0 ? 0 : pageIndex)
+                if inline, currentSection == 2, books.indices.contains(row), books[row].id == book.id {
+                    books[row].favorite = !value
+                    pageToken = 0
+                    if let visible = visibleActions(row) {
+                        bind(visible,to:row)
+                        visible.acknowledgeSave()
+                    }
+                    updateSelection()
+                    status.stringValue = previous
+                } else {
+                    load(currentSection == 0 ? 0 : pageIndex)
+                }
             } catch {
                 if !Task.isCancelled { handleError(error) }
             }
             transitioning = false
+            favorite.isEnabled = true
             sections.isEnabled = true
             search.isEnabled = true
             exitButton.isEnabled = true
+            if verifySite && inline { checkOnline() }
         }
     }
 
@@ -2654,7 +2674,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let book = books[row]
         actions.selected = selectedBook == row
         actions.configure(book, active: player.isPlayingBook(book.id), state: player.status.state,
-                          enabled: peopleMode == 0 && !demo)
+                          enabled: peopleMode == 0 && !demo, catalog: currentSection == 2)
         if player.isPlayingBook(book.id), let mark = player.shelfMark { actions.present(mark) }
         actions.performAction = { [weak self, weak actions, id = book.id] command in
             guard let self, let actions, !self.transitioning, self.retry.isEnabled, !self.demo,

@@ -143,7 +143,7 @@ impl Browse {
         if books
             .items
             .iter()
-            .map(|b| b.title.len() + b.subtitle.len())
+            .map(|b| b.title.len() + b.subtitle.len() + b.byline.as_ref().map_or(0, String::len))
             .sum::<usize>()
             > 512 * 1024
         {
@@ -346,6 +346,7 @@ impl Reader {
                         .map(|e| audnext_site::Book {
                             home_group: Default::default(),
                             portrait: e.portrait,
+                            byline: None,
                             duration_ms: None,
                             id: e.entity_id,
                             title: e.name,

@@ -18,7 +18,9 @@ uint32_t aud_page_len(const AudPage *page);
 uint32_t aud_page_id(const AudPage *page, uint32_t index);
 const char *aud_page_title(const AudPage *page, uint32_t index);
 const char *aud_page_author(const AudPage *page, uint32_t index);
-// UTF-16 offsets into the original title (field 0) or subtitle (field 1).
+// Optional compact credit for the cover wall. Null keeps aud_page_author.
+const char *aud_page_byline(const AudPage *page, uint32_t index);
+// UTF-16 offsets into title (field 0), subtitle (1) or compact credit (2).
 // Read marks from index 0 until length is 0. No markup is parsed or returned.
 typedef struct AudTextMatch { uint32_t start, length; } AudTextMatch;
 AudTextMatch aud_page_match(const AudPage *page, uint32_t row, uint32_t field, uint32_t index);
@@ -142,6 +144,8 @@ int32_t aud_page_has_next(const AudPage *page);
 // Online rows use a UUID and display metadata in aud_page_author. Demo rows use aud_page_id.
 const char *aud_page_item_id(const AudPage *page, uint32_t index);
 int32_t aud_page_favorite(const AudPage *page, uint32_t index); // -1 unknown, 0 no, 1 yes
+// A successful catalog write updates the current row's expected value.
+// The shelf itself still needs refreshing because membership can change.
 int32_t aud_reader_favorite(AudReader *reader, const char *item_id, int32_t value);
 // Album and chapter strings, offsets and the large cover belong to AudAlbum.
 // Copy before freeing. Only a separately requested thumbnail needs aud_image_free.

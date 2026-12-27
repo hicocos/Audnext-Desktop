@@ -34,6 +34,7 @@ pub enum HomeGroup {
 pub struct Book {
     pub home_group: HomeGroup,
     pub portrait: Option<Uuid>,
+    pub byline: Option<String>,
     pub duration_ms: Option<u64>,
     pub id: Uuid,
     pub title: String,
@@ -119,6 +120,15 @@ fn progress(ms: u64, duration: Option<u64>) -> String {
 impl From<Item> for Book {
     fn from(item: Item) -> Self {
         let card = item.card;
+        let byline = if item.availability != "available" || !card.has_audio || card.completed {
+            None
+        } else if !card.authors.is_empty() {
+            Some(card.authors.join("、"))
+        } else if !card.narrators.is_empty() {
+            Some(format!("演播 {}", card.narrators.join("、")))
+        } else {
+            None
+        };
         let mut parts = Vec::new();
         if let Some(volume) = card.series_volume.filter(|n| (1..=1_000_000).contains(n)) {
             parts.push(format!("第 {volume} 卷"));
@@ -146,6 +156,7 @@ impl From<Item> for Book {
         Self {
             home_group: HomeGroup::Other,
             portrait: None,
+            byline,
             duration_ms: item.duration_ms,
             id: item.item_id,
             title: item.title,
@@ -177,6 +188,7 @@ impl From<Recent> for Book {
         Self {
             home_group: HomeGroup::Other,
             portrait: None,
+            byline: None,
             duration_ms: item.preview.as_ref().and_then(|p| p.duration_ms),
             id: item.item_id,
             title: item.title,
@@ -583,6 +595,7 @@ impl Session {
                 items.push(Book {
                     home_group: group,
                     portrait: None,
+                    byline: None,
                     duration_ms: entry.duration_ms,
                     id: entry.item_id,
                     title: entry.title,

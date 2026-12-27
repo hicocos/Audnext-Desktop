@@ -21,6 +21,7 @@ final class ShelfCover: NSView {
     weak var badge: ShelfBadge?
     weak var play: ShelfPlayButton?
     weak var secondary: ShelfMenuButton?
+    weak var saveKey: ShelfMenuButton?
     private var thumbnail: ShelfThumbnail?
     private var symbol: NSImage?
     private var tracking: NSTrackingArea?
@@ -113,6 +114,7 @@ final class ShelfCover: NSView {
                 badge?.needsDisplay = true
                 play?.needsDisplay = true
                 secondary?.needsDisplay = true
+                saveKey?.needsDisplay = true
                 needsDisplay = true
             } else { clear() }
         }

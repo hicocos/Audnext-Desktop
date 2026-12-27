@@ -403,7 +403,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             key.action = #selector(toggle)
         }
         room.art.addGestureRecognizer(NSClickGestureRecognizer(target:self,action:#selector(toggle)))
-        scroll.chapterLight = GlassFeedback()
+        scroll.rowLight = GlassFeedback()
         scroll.prepareVerticalList()
         chapters.style = .plain
         chapters.backgroundColor = .clear

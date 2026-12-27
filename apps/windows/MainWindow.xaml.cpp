@@ -269,7 +269,8 @@ MainWindow::MainWindow() {
 void MainWindow::enqueue(Request job) {
     {
         std::lock_guard lock{mutex_};
-        if ((job.action == Action::Detail && job.command == 2) ||
+        if ((job.action == Action::Favorite && job.section==AUD_CATALOG) ||
+            (job.action == Action::Detail && job.command == 2) ||
             job.action == Action::Control || job.action == Action::Speed ||
             job.action == Action::Skip || job.action == Action::ReadSkip ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
@@ -632,21 +633,25 @@ void MainWindow::selectionChanged() {
 
 void MainWindow::favorite() {
     auto i = selectedBook();
-    if (busy_ || i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) return;
+    if (busy_ || !ReloadButton().IsEnabled() || i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) return;
     Request job;
     job.action = Action::Favorite;
     job.item = rows_[i].id;
     job.save = !rows_[i].favorite;
     job.section = static_cast<uint32_t>(currentSection());
-    job.options = job.section == AUD_CATALOG ? filters_ | 32u : 0;
     job.index = job.section == AUD_SHELF ? 0 : index_;
-    if (contributor_) { job.person=contributor_->id; job.personMode=contributor_->mode; }
     job.query = winrt::to_string(SearchBox().Text());
     busy_ = true;
     Sections().IsHitTestVisible(false);
     SignOut().IsEnabled(false);
-    SearchBox().IsEnabled(false);
-    clearPage();
+    if (job.section==AUD_CATALOG) {
+        job.priorStatus=winrt::to_string(Status().Text());
+        hideHistory();
+        FavoriteButton().IsEnabled(false);
+    } else {
+        SearchBox().IsEnabled(false);
+        clearPage();
+    }
     Status().Text(L"正在更新收藏…");
     enqueue(std::move(job));
 }
@@ -752,6 +757,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         fail();
         return result;
     }
+    if (job.action==Action::Favorite && job.section==AUD_CATALOG) return result;
     std::unique_ptr<AudPage, decltype(&aud_page_free)> page{
         job.demo ? aud_search(shelf, job.query.c_str(), job.index * pageSize, pageSize + 1)
                  : !job.person.empty() ? aud_reader_works(reader, job.personMode, job.person.c_str(), job.query.c_str(), job.index, job.options)
@@ -780,10 +786,11 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.rows.push_back({id ? id : "", aud_page_title(page.get(), i),
                                aud_page_author(page.get(), i), aud_page_favorite(page.get(), i), aud_page_progress(page.get(),i),
                                aud_page_quick_play(page.get(),i) != 0,aud_page_home_group(page.get(),i),
-                               aud_page_duration(page.get(),i),aud_page_portrait(page.get(),i)!=0,{},{}});
+                               aud_page_duration(page.get(),i),aud_page_portrait(page.get(),i)!=0,{},{},{},{}});
         auto& row=result.rows.back();
-        for (uint32_t field=0;field<2;++field) {
-            auto& target=field ? row.creditMatches:row.titleMatches;
+        if (const auto byline=aud_page_byline(page.get(),i)) row.byline=byline;
+        for (uint32_t field=0;field<3;++field) {
+            auto& target=field==0 ? row.titleMatches:field==1 ? row.creditMatches:row.bylineMatches;
             for (uint32_t ordinal=0;ordinal<16;++ordinal) {
                 auto mark=aud_page_match(page.get(),i,field,ordinal);
                 if (!mark.length) break;
@@ -1100,6 +1107,25 @@ void MainWindow::display(Request const& job, Result const& result) {
         Sections().IsHitTestVisible(true);
         SignOut().IsEnabled(true);
         SearchBox().IsEnabled(true);
+        FavoriteButton().IsEnabled(true);
+        if (job.section==AUD_CATALOG && !result.signedOut) {
+            pageToken_=0;
+            const auto it=std::find_if(rows_.begin(),rows_.end(),[&](auto const& row){ return row.id==job.item; });
+            if (!result.error.empty() || it==rows_.end()) {
+                clearPage();
+                ReloadButton().IsEnabled(true);
+                Status().Text(result.error.empty() ? hstring(L"书目已变化，请刷新"):winrt::to_hstring(result.error));
+                showShelfMessage(true);
+            } else {
+                it->favorite=job.save ? 1:0;
+                reflectFavorite(static_cast<size_t>(it-rows_.begin()),true);
+                selectionChanged();
+                Status().Text(winrt::to_hstring(job.priorStatus));
+                if (siteSmoke_) checkOnline();
+            }
+            if (searchPending_) editSearch();
+            return;
+        }
     }
     if ((smoke_ || siteSmoke_ || downloadSmoke_ || offlineSmoke_ || rememberTest_ || restoreTest_) && !result.error.empty()) ExitProcess(10 + checkStep_);
     if (job.action == Action::Logout) {
