@@ -11,7 +11,7 @@ final class CoverGrid: NSCollectionView {
         flow.itemSize = ReadingStyle.tile
         flow.minimumInteritemSpacing = 6
         flow.minimumLineSpacing = 9
-        flow.sectionInset = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        flow.sectionInset = NSEdgeInsets(top: 2, left: 10, bottom: 4, right: 10)
         collectionViewLayout = flow
         isSelectable = true
         allowsEmptySelection = true

@@ -1,5 +1,6 @@
 #pragma once
 #include "MainWindow.g.h"
+#include <functional>
 
 namespace winrt::Audnext::implementation {
 struct MainWindow : MainWindowT<MainWindow> {
@@ -189,6 +190,10 @@ private:
     void showLogin(hstring const& message);
     void openBrowser(bool demo, bool offline = false);
     void request(uint32_t index, bool editing = false, bool fresh = false, uint32_t order = 32, bool preserve = false);
+    void watchSearch(Microsoft::UI::Xaml::Controls::TextBox const& input, std::function<void()> const& commit);
+    Microsoft::UI::Xaml::Controls::TextBox composing_{nullptr};
+    hstring beforeComposition_;
+    void editSearch();
     void changeSearch(uint32_t mode, hstring const& term, bool submit);
     void searchControls();
     void rememberSearch();

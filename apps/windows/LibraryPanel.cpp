@@ -156,8 +156,9 @@ void MainWindow::appendCategory(PanelEntry const& row) {
 }
 
 void MainWindow::setupLibrary() {
-    ToolFilter().TextChanged([this](auto&&,auto&&){ filterTools(true); });
+    watchSearch(ToolFilter(),[this]{ filterTools(true); });
     ToolFilter().KeyDown([this](auto&&,auto&& args) {
+        if (composing_) return;
         using Key=Windows::System::VirtualKey;
         if (busy_ || (args.Key()!=Key::Enter && args.Key()!=Key::Down)) return;
         for (auto const& group : toolGroups_) {
@@ -189,6 +190,7 @@ void MainWindow::setupLibrary() {
         } else if (!busy_) closeLibrary();
     });
     LibraryOverlay().KeyDown([this](auto&&, auto&& args) {
+        if (composing_) return;
         if (args.Key() == Windows::System::VirtualKey::Escape && (!busy_ || batchActive_)) {
             args.Handled(true);
             if (ToolFilter().Visibility()==Visibility::Visible && !ToolFilter().Text().empty()) {

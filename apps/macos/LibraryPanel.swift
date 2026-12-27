@@ -321,7 +321,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         filterTools(top: true, selecting: true)
     }
 
-    func controlTextDidChange(_ notification: Notification) { filterTools(top: true) }
+    func controlTextDidChange(_ notification: Notification) {
+        if !filter.isComposing { filterTools(top: true) }
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
         guard !running, control === filter, !textView.hasMarkedText(),

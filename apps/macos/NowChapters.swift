@@ -115,7 +115,7 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
         filter()
     }
     func controlTextDidChange(_ notification: Notification) {
-        if (search.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
+        if search.isComposing { return }
         filter()
     }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

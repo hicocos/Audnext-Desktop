@@ -369,6 +369,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         if following { centerActive() }
     }
     func controlTextDidChange(_ notification: Notification) {
+        guard !search.isComposing else { return }
         following = search.stringValue.isEmpty
         rebuild()
     }

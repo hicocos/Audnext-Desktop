@@ -205,7 +205,7 @@ void MainWindow::setupCaptions() {
         RemoveCaptionsFlyout().Hide();
         if (captions_ && captions_->token==removeCaptionToken_) loadCaptions(5);
     });
-    CaptionSearch().TextChanging([this](auto&&,auto&&){
+    watchSearch(CaptionSearch(),[this]{
         if (arrangingCues_) return;
         followingCues_=CaptionSearch().Text().empty();
         filterCaptions();

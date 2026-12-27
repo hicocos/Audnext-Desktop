@@ -219,22 +219,7 @@ MainWindow::MainWindow() {
     destination(NavDownloads(),AUD_DOWNLOADS);
     AllNotes().Click([this](auto&&,auto&&){ requestPanel("notebook"); });
     ListeningLog().Click([this](auto&&,auto&&){ requestPanel(offline_ ? "local.days" : "recent",{},{},offline_ ? 30 : 0); });
-    // TextChanged can arrive after a media command has already set busy_.
-    // Capture the text synchronously and preserve it across the short command.
-    SearchBox().TextChanging([this](auto&&, auto&&) {
-        if (switching_ || BrowserView().Visibility() != Visibility::Visible) return;
-        if (busy_) { searchPending_ = true; return; }
-        focusResults_=false;
-        if (SearchBox().Text().empty() && searchOrigin_) { endSearch(); return; }
-        if (!SearchBox().Text().empty()) rememberSearch();
-        if (!demo_ && currentSection() != AUD_CATALOG && currentSection() != AUD_DOWNLOADS) {
-            if (SearchBox().Text().empty()) return;
-            switching_ = true;
-            selectSection(AUD_CATALOG);
-            switching_ = false;
-        }
-        request(0, true);
-    });
+    watchSearch(SearchBox(),[this]{ editSearch(); });
     BookList().SelectionChanged([this](auto&&, auto&&) { selectionChanged(); });
     FavoriteButton().Click([this](auto&&, auto&&) { favorite(); });
     Previous().Click([this](auto&&, auto&&) { if (index_ > 0) request(index_ - 1); });
@@ -351,6 +336,8 @@ void MainWindow::openOffline() {
 void MainWindow::showLogin(hstring const& message) {
     searchOrigin_.reset();
     returning_.reset();
+    composing_=nullptr;
+    beforeComposition_=L"";
     focusResults_=false;
     downloadsEdited_ = false;
     recordsEdited_ = false;
@@ -410,6 +397,8 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     focusResults_=false;
     switching_ = true;
     searchPending_ = false;
+    composing_=nullptr;
+    beforeComposition_=L"";
     demo_ = demo;
     offline_ = offline;
     DiscoverButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
@@ -877,8 +866,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.action != Action::Poll && job.action != Action::Page) busy_ = false;
     if (searchPending_ && (job.action == Action::Control || job.action == Action::SleepTimer ||
                            job.action == Action::Speed || job.action == Action::Like || job.action == Action::Sync)) {
-        searchPending_ = false;
-        if (BrowserView().Visibility() == Visibility::Visible && !result.signedOut) request(0, true);
+        if (result.signedOut) searchPending_=false;
+        else editSearch();
     }
     if (job.action == Action::Captions) { displayCaptions(job, result); return; }
     if (job.action == Action::Repeat) {

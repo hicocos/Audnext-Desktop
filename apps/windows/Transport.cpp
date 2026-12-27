@@ -85,7 +85,7 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
-    if (busy_) return false;
+    if (busy_ || composing_) return false;
     if (key==Key::K && ToolFilter().Visibility()==Visibility::Visible) {
         ToolFilter().Focus(FocusState::Keyboard); ToolFilter().SelectAll(); return true;
     }

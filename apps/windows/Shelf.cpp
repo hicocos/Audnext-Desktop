@@ -188,7 +188,7 @@ void MainWindow::setupShelf() {
         requestPanel("search.history",{},{},currentSection()==AUD_DOWNLOADS ? 1 : 0);
     });
     SearchBox().KeyDown([this](auto&&,auto&& args) {
-        if (busy_ || demo_) return;
+        if (busy_ || demo_ || composing_) return;
         if (args.Key()==Windows::System::VirtualKey::Down) {
             args.Handled(true);
             if (ReloadButton().IsEnabled()) focusFirstResult();
@@ -235,6 +235,41 @@ void MainWindow::setupShelf() {
     ByRelevance().Click([choose](auto&&,auto&&){choose(0);});
     ByTitle().Click([choose](auto&&,auto&&){choose(4);});
     ByRecent().Click([choose](auto&&,auto&&){choose(16);});
+}
+
+// A composition may include multiple changes and may also be cancelled.
+// In particular, never send provisional pinyin to the site's search history.
+void MainWindow::watchSearch(Microsoft::UI::Xaml::Controls::TextBox const& input, std::function<void()> const& commit) {
+    input.TextCompositionStarted([this](auto&& field,auto&&) {
+        composing_=field;
+        beforeComposition_=field.Text();
+    });
+    input.TextChanging([this,commit](auto&& field,auto&&) {
+        if (field!=composing_) commit();
+    });
+    input.TextCompositionEnded([this,commit](auto&& field,auto&&) {
+        if (field!=composing_) return;
+        const bool changed=field.Text()!=beforeComposition_;
+        composing_=nullptr;
+        beforeComposition_=L"";
+        if (changed || (field==SearchBox() && searchPending_)) commit();
+    });
+}
+
+void MainWindow::editSearch() {
+    if (switching_ || BrowserView().Visibility()!=Visibility::Visible || composing_) return;
+    if (busy_) { searchPending_=true; return; }
+    searchPending_=false;
+    focusResults_=false;
+    if (SearchBox().Text().empty() && searchOrigin_) { endSearch(); return; }
+    if (!SearchBox().Text().empty()) rememberSearch();
+    if (!demo_ && currentSection()!=AUD_CATALOG && currentSection()!=AUD_DOWNLOADS) {
+        if (SearchBox().Text().empty()) return;
+        switching_=true;
+        selectSection(AUD_CATALOG);
+        switching_=false;
+    }
+    request(0,true);
 }
 
 void MainWindow::changeSearch(uint32_t mode, hstring const& term, bool submit) {

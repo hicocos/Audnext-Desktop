@@ -16,6 +16,10 @@ final class CoastView: NSView {
     }
 }
 
+extension NSSearchField {
+    var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() == true }
+}
+
 final class EntryField: NSView {
     let field: NSTextField
     private var editing = false

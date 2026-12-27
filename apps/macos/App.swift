@@ -988,7 +988,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     private func updateHomeShelf() {
         feedHeading.isHidden = false
-        feedHeight.constant = 35
+        feedHeight.constant = window.contentLayoutRect.height < 565 ? 31 : 35
         books = seriesPage ? seriesBooks : arrivals
         feedTitle.stringValue = seriesPage ? "系列续听" : (books.first?.group == 2 ? "最近上架" : "我的书架")
         swapShelf.title = seriesPage ? "最近上架" : "系列续听"
@@ -1014,6 +1014,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let room = height - max(0, ReadingStyle.tile.height - 222)
         let small = room < 567 || window.contentLayoutRect.width < 800
         featuredHeight.constant = small ? 126 : room < 625 ? 154 : 192
+        if !feedHeading.isHidden { feedHeight.constant = small ? 31 : 35 }
         if !homeButtons.isHidden {
             let short = small || room < 625
             homeHeight.constant = short ? 51 : 62
@@ -1447,7 +1448,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchOrigin = SearchOrigin(section: currentSection, page: pageIndex, book: id, feature: featured?.id,
                                     series: seriesPage, mode: searchMode, progress: catalogOptions, local: localFilter)
     }
-    @objc private func endSearch() {
+    @objc private func endSearch() { finishSearch(keepEditing: false) }
+    private func finishSearch(keepEditing: Bool) {
         guard !transitioning, !browser.isHidden, panel == nil else { return }
         focusResults = false
         let origin = searchOrigin
@@ -1459,7 +1461,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             searchMode = origin.mode
             localFilter = origin.local
         }
-        window.makeFirstResponder(nil)
+        if !keepEditing { window.makeFirstResponder(nil) }
         load(origin?.page ?? 0, returning: origin)
     }
     private func performEmpty(_ intent: ShelfMessage.Intent) {
@@ -1607,9 +1609,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        guard !browser.isHidden, !transitioning else { return }
+        guard !browser.isHidden, !transitioning, !search.isComposing else { return }
         focusResults = false
-        if search.stringValue.isEmpty && searchOrigin != nil { endSearch(); return }
+        if search.stringValue.isEmpty && searchOrigin != nil { finishSearch(keepEditing: true); return }
         rememberSearchOrigin()
         if !demo && currentSection != 3 { currentSection = 2 }
         load(0, editing: true)

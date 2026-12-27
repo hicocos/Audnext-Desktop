@@ -8,7 +8,7 @@ using namespace Microsoft::UI::Xaml::Controls;
 using Key = Windows::System::VirtualKey;
 
 namespace {
-constexpr size_t pageSize=6;
+constexpr size_t directoryPageSize=6;
 hstring durationText(int64_t at) {
     const auto seconds=(std::max)(int64_t{0},at)/1000;
     wchar_t value[40]{};
@@ -25,14 +25,15 @@ void MainWindow::setupDirectory() {
         if (DirectorySearch().Text().empty()) filterDirectory();
         else DirectorySearch().Text(L"");
     });
-    DirectorySearch().TextChanged([this](auto&&,auto&&){ filterDirectory(); });
+    watchSearch(DirectorySearch(),[this]{ filterDirectory(); });
     DirectorySearch().KeyDown([this](auto&&,auto&& event) {
+        if (composing_) return;
         if (event.Key()==Key::Down) {
             event.Handled(true);
-            moveDirectoryFocus(static_cast<int>(directoryPage_*pageSize));
+            moveDirectoryFocus(static_cast<int>(directoryPage_*directoryPageSize));
         } else if (event.Key()==Key::Enter) {
             event.Handled(true);
-            auto pos=directoryPage_*pageSize;
+            auto pos=directoryPage_*directoryPageSize;
             if (pos<directoryMatches_.size()) chooseDirectoryChapter(directoryMatches_[pos]);
         }
     });
@@ -43,7 +44,7 @@ void MainWindow::setupDirectory() {
         renderDirectory();
     });
     DirectoryNext().Click([this](auto&&,auto&&){
-        if ((directoryPage_+1)*pageSize>=directoryMatches_.size()) return;
+        if ((directoryPage_+1)*directoryPageSize>=directoryMatches_.size()) return;
         directoryFollowing_=false;
         ++directoryPage_;
         renderDirectory();
@@ -60,7 +61,7 @@ void MainWindow::openDirectory() {
     DirectoryCover().Source(NowCover().Source());
     DirectoryTitle().Text(winrt::to_hstring(playing_.title));
     ToolTipService::SetToolTip(DirectoryTitle(),box_value(DirectoryTitle().Text()));
-    DirectoryResults().MinHeight(static_cast<double>((std::min)(playing_.chapters.size(),pageSize)*43-3));
+    DirectoryResults().MinHeight(static_cast<double>((std::min)(playing_.chapters.size(),directoryPageSize)*43-3));
     directoryFollowing_=true;
     updateDirectory(true);
     filterDirectory();
@@ -97,7 +98,7 @@ void MainWindow::updateDirectory(bool visible) {
     const int current=static_cast<int>(it-chapters.begin())-1;
     if (current==directoryChapter_) return;
     directoryChapter_=current;
-    if (directoryFollowing_) directoryPage_=static_cast<size_t>((std::max)(0,current))/pageSize;
+    if (directoryFollowing_) directoryPage_=static_cast<size_t>((std::max)(0,current))/directoryPageSize;
     if (NowDirectory().IsOpen()) renderDirectory();
 }
 
@@ -109,7 +110,7 @@ void MainWindow::filterDirectory() {
         if (query.empty() || aud_chapter_matches(static_cast<uint32_t>(i+1),playing_.chapters[i].name.c_str(),query.c_str()))
             directoryMatches_.push_back(i);
     directoryFollowing_=query.empty();
-    directoryPage_=directoryFollowing_ ? static_cast<size_t>((std::max)(0,directoryChapter_))/pageSize : 0;
+    directoryPage_=directoryFollowing_ ? static_cast<size_t>((std::max)(0,directoryChapter_))/directoryPageSize : 0;
     renderDirectory();
 }
 
@@ -118,12 +119,12 @@ void MainWindow::moveDirectoryFocus(int index) {
     const auto i=static_cast<size_t>(index);
     if (i>=directoryMatches_.size()) return;
     directoryFollowing_=false;
-    if (i/pageSize!=directoryPage_) {
-        directoryPage_=i/pageSize;
+    if (i/directoryPageSize!=directoryPage_) {
+        directoryPage_=i/directoryPageSize;
         renderDirectory();
     }
     auto children=DirectoryResults().Children();
-    auto row=static_cast<uint32_t>(i%pageSize);
+    auto row=static_cast<uint32_t>(i%directoryPageSize);
     if (row<children.Size()) children.GetAt(row).as<Button>().Focus(FocusState::Keyboard);
 }
 
@@ -132,7 +133,7 @@ void MainWindow::renderDirectory() {
     DirectoryStatus().Text(L"章节目录   ·   "+std::to_wstring((std::max)(1,directoryChapter_+1))+
         L" / "+std::to_wstring(playing_.chapters.size())+L" 章");
     auto count=directoryMatches_.size();
-    auto pages=(count+pageSize-1)/pageSize;
+    auto pages=(count+directoryPageSize-1)/directoryPageSize;
     DirectoryPrevious().IsEnabled(directoryPage_>0);
     DirectoryNext().IsEnabled(directoryPage_+1<pages);
     DirectoryPrevious().Visibility(pages>1 ? Visibility::Visible : Visibility::Collapsed);
@@ -143,8 +144,8 @@ void MainWindow::renderDirectory() {
     else DirectoryCount().Text(audio_.state==3 ? L"选章后保持暂停" : L"点选章节直接定位");
     auto items=DirectoryResults().Children();
     items.Clear();
-    const auto first=directoryPage_*pageSize;
-    for (auto pos=first;pos<(std::min)(first+pageSize,count);++pos) {
+    const auto first=directoryPage_*directoryPageSize;
+    for (auto pos=first;pos<(std::min)(first+directoryPageSize,count);++pos) {
         const auto index=directoryMatches_[pos];
         const auto& chapter=playing_.chapters[index];
         const bool selected=static_cast<int>(index)==directoryChapter_;

@@ -67,7 +67,9 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         for button in [reverse,locate,jump] { button.iconOnly = narrow }
     }
 
-    func controlTextDidChange(_ notification: Notification) { filter() }
+    func controlTextDidChange(_ notification: Notification) {
+        if !search.isComposing { filter() }
+    }
     @objc private func filter() {
         let query = String(search.stringValue.prefix(120)).trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {

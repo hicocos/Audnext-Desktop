@@ -42,10 +42,11 @@ void MainWindow::jumpToTime() {
 }
 
 void MainWindow::setupChapters() {
-    ChapterQuery().TextChanging([this](auto&&,auto&&) {
+    watchSearch(ChapterQuery(),[this] {
         if (!arrangingChapters_) findChapters();
     });
     ChapterQuery().KeyDown([this](auto&&,auto&& args) {
+        if (composing_) return;
         if (args.Key() == Windows::System::VirtualKey::Enter && Chapters().Items().Size()) {
             args.Handled(true);
             Chapters().SelectedIndex(0);
