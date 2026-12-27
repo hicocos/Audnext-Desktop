@@ -245,7 +245,11 @@ typedef struct AudGlassTrack {
 // Returns an owned BGRA image. Release with aud_image_free.
 AudImage *aud_glass_track(AudGlassTrack track, const float *marks, uint32_t count);
 
-// Shift-drag works in the local time of the current book or queued track.
+// As above for a single chapter or queue episode. The normalized [from,
+// until) interval is the part retained by aud_skip_window. Full = [0,1).
+AudImage *aud_glass_chapter(AudGlassTrack track, float from, float until);
+
+// Shift-drag works in the local time of the book, chapter or queued track.
 // Positions and durations are milliseconds. dx is a logical-pixel delta.
 int64_t aud_fine_position(int64_t duration, int64_t anchor, double dx);
 // Owned 512 x 48 premultiplied BGRA. Release with aud_image_free.

@@ -442,8 +442,19 @@ private:
     bool previewBar_{};
     bool previewAlbum_{};
     std::string scrubKey_;
-    int64_t scrubFrom_{};
-    int64_t scrubTo_{};
+    enum class SeekScope {Book, Chapter, Episode};
+    struct SeekSpan {
+        int64_t start{},end{};
+        SeekScope scope{};
+        bool operator==(SeekSpan const&) const = default;
+        const wchar_t* label() const {
+            return scope==SeekScope::Episode ? L"本集":scope==SeekScope::Chapter ? L"本章":L"";
+        }
+    } scrubSpan_;
+    SeekSpan seekSpan(bool dock) const;
+    void updateTimeline(bool dock,int64_t position);
+    void advanceClock(bool dock);
+    bool scrubCurrent(bool dock) const;
     std::string tintedKey_;
     int lastToggle_{-1};
     int64_t transportStart() const;

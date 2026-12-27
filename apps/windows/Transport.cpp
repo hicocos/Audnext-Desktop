@@ -203,15 +203,71 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     return true;
 }
 
+MainWindow::SeekSpan MainWindow::seekSpan(bool dock) const {
+    const auto& book=dock ? playing_:album_;
+    const bool playing=(dock || follows_) && activePlayer();
+    if (playing && queue_.track && repeat_.upper>repeat_.lower)
+        return {transportStart(),transportEnd(),SeekScope::Episode};
+    if (playing && timeMode_==1) {
+        const auto pos=audio_.position;
+        auto next=std::upper_bound(book.chapters.begin(),book.chapters.end(),pos,
+            [](int64_t at,Chapter const& chapter){ return at<chapter.offset; });
+        if (next!=book.chapters.begin()) {
+            const auto& c=*(next-1);
+            if (c.offset>=0 && pos<c.end && c.end<=book.duration)
+                return {c.offset,c.end,SeekScope::Chapter};
+        }
+    }
+    return {0,book.duration,SeekScope::Book};
+}
+
+bool MainWindow::scrubCurrent(bool dock) const {
+    if (scrubSpan_!=seekSpan(dock)) return false;
+    if (dock)
+        return activePlayer() && TransportBar().Visibility()==Visibility::Visible && playing_.key==scrubKey_;
+    return !compact_ && AlbumView().Visibility()==Visibility::Visible && album_.key==scrubKey_;
+}
+
+// Keep the native slider in book milliseconds. Only its visible interval
+// changes. Media keys, skip buttons and system transport remain book-based.
+void MainWindow::updateTimeline(bool dock,int64_t position) {
+    if ((dock ? previewBar_:previewAlbum_) && !scrubCurrent(dock)) clearPreview();
+    if (scrub_.IsRunning() || (fine_.held && fine_.dock==dock)) return;
+    const auto slider=dock ? NowSeek():SeekBar();
+    const auto span=seekSpan(dock);
+    const auto maximum=std::max(int64_t{1},span.end);
+    moving_=true;
+    if (slider.Minimum()!=span.start || slider.Maximum()!=maximum) {
+        slider.Minimum(0);
+        slider.Maximum(static_cast<double>(maximum));
+        slider.Minimum(static_cast<double>(span.start));
+    }
+    const auto target=std::clamp(position,span.start,maximum);
+    if (slider.Value()!=target) slider.Value(static_cast<double>(target));
+    moving_=false;
+    const hstring label(std::wstring(span.scope==SeekScope::Book ? L"全书":span.label())+L"播放位置");
+    if (Automation::AutomationProperties::GetName(slider)!=label)
+        Automation::AutomationProperties::SetName(slider,label);
+    drawTrack(dock ? 1:0);
+}
+
+void MainWindow::advanceClock(bool dock) {
+    const bool twoModes=seekSpan(dock).scope==SeekScope::Episode || (!dock && (!follows_ || !activePlayer()));
+    timeMode_=twoModes ? (timeMode_==2 ? 0u:2u) : (timeMode_+1)%3;
+    style_.clock=timeMode_;
+    rememberDisplay(0,timeMode_);
+    if (dock) renderTransport();
+    else renderStatus(follows_ ? audio_:AudStatus{});
+}
+
 void MainWindow::beginFine(bool dock,double x) {
-    const auto start=dock ? transportStart():int64_t{0};
-    const auto end=dock ? transportEnd():album_.duration;
+    const auto span=seekSpan(dock);
+    const auto start=span.start,end=span.end;
     auto slider=dock ? NowSeek():SeekBar();
     if (end<=start || !slider.IsEnabled() || busy_) return;
     scrub_.Stop();
     scrubKey_=dock ? playing_.key:album_.key;
-    scrubFrom_=start;
-    scrubTo_=end;
+    scrubSpan_=span;
     scrubbingBar_=dock;
     previewBar_=dock;
     previewAlbum_=!dock;
@@ -223,7 +279,9 @@ void MainWindow::beginFine(bool dock,double x) {
 void MainWindow::moveFine(double x) {
     if (!fine_.held) return;
     const auto dock=fine_.dock;
-    fine_.target=scrubFrom_ + aud_fine_position(scrubTo_-scrubFrom_,fine_.origin-scrubFrom_,x-fine_.x);
+    if (!scrubCurrent(dock)) { clearPreview(); return; }
+    const auto start=scrubSpan_.start;
+    fine_.target=start+aud_fine_position(scrubSpan_.end-start,fine_.origin-start,x-fine_.x);
     const auto slider=dock ? NowSeek():SeekBar();
     moving_=true;
     slider.Value(static_cast<double>(fine_.target));
@@ -235,10 +293,7 @@ void MainWindow::finishFine(bool commit) {
     if (!fine_.held) return;
     const auto dock=fine_.dock;
     const auto target=fine_.target;
-    const bool valid=dock
-        ? activePlayer() && TransportBar().Visibility()==Visibility::Visible && playing_.key==scrubKey_ &&
-            transportStart()==scrubFrom_ && transportEnd()==scrubTo_
-        : !compact_ && AlbumView().Visibility()==Visibility::Visible && album_.key==scrubKey_ && album_.duration==scrubTo_;
+    const bool valid=scrubCurrent(dock);
     const bool seek=valid && commit && !busy_ && target!=fine_.origin;
     clearPreview(true);
     if (!valid) return;
@@ -265,24 +320,19 @@ void MainWindow::clearPreview(bool animate) {
 void MainWindow::realignReadout() {
     if (showingRate_ || showingSkip_ || (!previewAlbum_ && !previewBar_ && !fine_.held &&
         (!scrub_ || !scrub_.IsRunning()))) return;
-    const bool valid=scrubDock_ ?
-        TransportBar().Visibility()==Visibility::Visible && playing_.key==scrubKey_ &&
-            transportStart()==scrubFrom_ && transportEnd()==scrubTo_ :
-        AlbumView().Visibility()==Visibility::Visible && !compact_ &&
-            album_.key==scrubKey_ && album_.duration==scrubTo_;
+    const bool valid=scrubCurrent(scrubDock_);
     if (valid) scrubPreview(scrubDock_,scrubAt_);
     else clearPreview();
 }
 
 void MainWindow::scrubPreview(bool dock, int64_t position) {
     const auto& book=dock ? playing_ : album_;
-    const auto start=dock ? transportStart() : int64_t{0};
-    const auto end=dock ? transportEnd() : book.duration;
+    const auto span=seekSpan(dock);
+    const auto start=span.start,end=span.end;
     const auto slider=dock ? NowSeek() : SeekBar();
     if (end<=start || slider.ActualWidth()<=20 || !slider.IsLoaded()) return;
     scrubKey_=book.key;
-    scrubFrom_=start;
-    scrubTo_=end;
+    scrubSpan_=span;
     auto time=(std::clamp)(position,start,end-1);
     scrubDock_=dock;
     scrubAt_=time;
@@ -292,15 +342,23 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     auto name=winrt::to_hstring(book.title);
     auto detail=clock;
     auto offset=start, limit=end;
-    if (next!=book.chapters.begin() && time<(next-1)->end) {
+    if (span.scope!=SeekScope::Episode && next!=book.chapters.begin() && time<(next-1)->end) {
         const auto& chapter=*(next-1);
         offset=(std::max)(chapter.offset,start);
         limit=(std::min)(chapter.end,end);
         name=hstring(std::to_wstring(next-book.chapters.begin())+L"   ")+winrt::to_hstring(chapter.name);
         detail+=L"   ·   本章 "+displayTime(time-offset);
     }
-    if (dock) NowTime().Text(L"定位到 "+clock);
-    else Elapsed().Text(L"定位到 "+clock);
+    const bool local=span.scope!=SeekScope::Book;
+    if (local) {
+        const auto cuts=aud_skip_window(end-start,toolIndicators_.intro,toolIndicators_.outro);
+        detail=std::wstring(span.label())+L" "+clock+L" / "+displayTime(end-start);
+        if (cuts.state==1 && (time-start<cuts.start || time-start>=cuts.end))
+            detail=(time-start<cuts.start ? L"片头 ":L"片尾 ")+clock+L" · 可手动收听";
+    }
+    const auto location=(local ? std::wstring(span.label())+L" · ":L"")+L"定位到 "+clock;
+    if (dock) NowTime().Text(location);
+    else Elapsed().Text(location);
     const auto fraction=static_cast<double>(time-start)/(end-start);
     trackPreview(dock,static_cast<float>(fraction));
     Windows::Foundation::Point origin{static_cast<float>(9.0+fraction*(slider.ActualWidth()-18.0)),0};
@@ -422,8 +480,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
                    AlbumView().Visibility()!=Visibility::Visible) return;
         scrubbingBar_ = dock;
         scrubKey_ = dock ? playing_.key : album_.key;
-        scrubFrom_ = dock ? transportStart() : 0;
-        scrubTo_ = dock ? transportEnd() : album_.duration;
+        scrubSpan_ = seekSpan(dock);
         scrubPreview(dock, static_cast<int64_t>(event.NewValue()));
         scrub_.Stop();
         scrub_.Interval(std::chrono::milliseconds(220));
@@ -448,11 +505,7 @@ void MainWindow::setupTransport() {
     NowPrevious().Click([this](auto&&,auto&&) { audio(Action::Control,4); });
     NowNext().Click([this](auto&&,auto&&) { audio(Action::Control,5); });
     NowClock().Click([this](auto&&,auto&&) {
-        timeMode_=(timeMode_+1)%3;
-        style_.clock=timeMode_;
-        rememberDisplay(0,timeMode_);
-        renderTransport();
-        if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
+        advanceClock(true);
     });
     NowRewind().Click([this](auto&&,auto&&) { skipSeconds(-1); });
     NowForward().Click([this](auto&&,auto&&) { skipSeconds(1); });
@@ -683,7 +736,7 @@ void MainWindow::renderTransport() {
     updateMediaKeys();
     if (!active && compact_) { setCompact(false); return; }
     auto show = active && (compact_ || !follows_ || AlbumView().Visibility() != Visibility::Visible);
-    if (previewBar_ && (!show || playing_.key!=scrubKey_ || transportStart()!=scrubFrom_ || transportEnd()!=scrubTo_))
+    if (previewBar_ && (!show || !scrubCurrent(true)))
         clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     playbackIcon(true,show ? audio_.state:-1);
@@ -737,13 +790,10 @@ void MainWindow::renderTransport() {
         if (timeMode_==2) {
             auto speed=transportRate_.percent ? transportRate_.percent : 100u;
             NowTime().Text(L"预计剩余 " + displayTime((end-pos)*100/speed));
-        } else if (timeMode_==1 && next!=playing_.chapters.begin()) {
-            const auto& chapter=*(next-1);
-            auto from=(std::max)(start,chapter.offset), until=(std::min)(end,chapter.end);
-            NowTime().Text(L"本章 " + displayTime(pos-from) + L" / " + displayTime(until-from));
         } else {
-            auto timeLabel=std::wstring(single ? L"本集 " : L"") + displayTime(pos-start) + L" / " + displayTime(end-start);
-            NowTime().Text(timeLabel);
+            auto span=seekSpan(true);
+            const auto prefix=span.scope==SeekScope::Book ? L"":std::wstring(span.label())+L" ";
+            NowTime().Text(prefix+displayTime(pos-span.start)+L" / "+displayTime(span.end-span.start));
         }
     }
     if (lastToggle_ != audio_.state) {
@@ -751,16 +801,7 @@ void MainWindow::renderTransport() {
         NowToggleGlyph().UriSource(desk::symbol(audio_.state == 3 ? L"play-fill" : L"pause-fill"));
         desk::tip(NowToggle(),audio_.state == 3 ? L"继续播放" : L"暂停");
     }
-    if (!scrub_.IsRunning() && !(fine_.held && fine_.dock)) {
-        moving_ = true;
-        if (NowSeek().Minimum()!=start || NowSeek().Maximum()!=end) {
-            NowSeek().Minimum(0);
-            NowSeek().Maximum(static_cast<double>((std::max)(end,int64_t{1})));
-            NowSeek().Minimum(static_cast<double>(start));
-        }
-        NowSeek().Value(static_cast<double>(pos));
-        moving_ = false;
-    }
+    updateTimeline(true,pos);
 }
 
 void MainWindow::remote(Windows::Media::SystemMediaTransportControlsButton button) {

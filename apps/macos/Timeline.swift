@@ -58,16 +58,17 @@ final class Timeline: NSSlider {
         preview(target)
         needsDisplay = true
     }
-    func showHint(_ album: Album, value: Int64, offset: Int64 = 0) {
+    func showHint(_ album: Album, value: Int64) {
         guard isEnabled, !isHiddenOrHasHiddenAncestor, let root = window?.contentView, maxValue > minValue else { return }
         let pad = CGFloat(knobThickness)/2
         let fraction = min(1, max(0, CGFloat((Double(value)-minValue)/(maxValue-minValue))))
         let track = convert(bounds, to: root)
         let anchor = track.minX + pad + (track.width-2*pad) * fraction
-        let end = min(album.duration, offset + Int64(maxValue))
-        let at = min(max(offset, offset + value), max(offset, end-1))
+        let at = span.absolute(value)
         skipped.dismiss()
-        bubble.set(album, at: at, offset: offset, end: end, delta: at - offset - actual, fine:fine?.origin)
+        let normalized = Float(at - span.start) / Float(span.duration)
+        let cut = keep.map { normalized < $0.lowerBound ? "片头" : normalized >= $0.upperBound ? "片尾" : "" } ?? ""
+        bubble.set(album, at:at, span:span, cut:cut, delta:at-span.start-actual, fine:fine?.origin)
         bubble.present(above: self, at: anchor, size: NSSize(width:296,height:fine == nil ? 80:98))
     }
     func acknowledgeSkip(_ direction: Int64, moved: Int64) {
@@ -150,6 +151,9 @@ final class Timeline: NSSlider {
     override func mouseUp(with event: NSEvent) {
         guard fine != nil else { super.mouseUp(with:event); return }
         moveFine(event.locationInWindow.x)
+        finishFine()
+    }
+    private func finishFine() {
         guard let fine else { return }
         let target = Int64(doubleValue)
         if target == fine.origin { cancelFine(); return }
@@ -197,35 +201,83 @@ final class Timeline: NSSlider {
         clearPreview(animated: true)
         onSeek(target)
     }
+    func previewChapter() async {
+        guard CommandLine.arguments.contains("--offline-smoke"), let window,
+              span.label == "本章", span.start == 8_000, span.end == 16_000,
+              Int64(doubleValue) == 4_000, keep != nil else { exit(135) }
+        showPreview(500)
+        await withCheckedContinuation { done in snapshot(window,"chapter") { done.resume() } }
+        clearPreview()
+        beginFine(60)
+        moveFine(114)
+        finishFine()
+    }
     @objc private func changed() {
         if dragging { preview(Int64(doubleValue)) }
         else { onSeek(Int64(doubleValue)) }
     }
-    func update(value: Int64, duration: Int64, key: String, chapters: [Chapter], offset: Int64 = 0) {
-        actual = value
-        if mediaKey != key || maxValue != Double(max(1, duration)) {
+    // Native sliders are local to the visible interval. Playback, captions
+    // and the OS media session always retain absolute book coordinates.
+    struct Span: Equatable {
+        let start, end: Int64
+        let label: String
+        var duration: Int64 { max(1, end-start) }
+        func absolute(_ local: Int64) -> Int64 { start + min(max(0,local), duration-1) }
+    }
+    private(set) var span = Span(start:0,end:1,label:"")
+    fileprivate var keep: Range<Float>?
+    private var bookID: UUID?
+
+    @discardableResult
+    func update(_ album: Album, at position: Int64, player: PlaybackController, active: Bool) -> Span {
+        var next = Span(start: 0, end: max(1,album.duration), label:"")
+        if active, player.queue.track != 0, player.segment.upper > player.segment.lower {
+            next = Span(start:player.transportStart, end:player.transportEnd, label:"本集")
+        } else if active, player.timeMode == 1,
+                  let index = album.chapterIndex(at:position) {
+            let part = album.chapters[index]
+            if position < part.end, part.offset >= 0, part.end <= album.duration {
+                next = Span(start:part.offset, end:part.end, label:"本章")
+            }
+        }
+        let local = min(next.duration,max(0,position-next.start))
+        let lens = cell as? TrackCell
+        let changed = bookID != album.token || span != next || mediaKey.isEmpty
+        actual = local
+        if changed {
             cancelFine()
-            mediaKey = key
-            // Only normalized positions leave this view. A single-track
-            // queue displays the chapters within its playback window.
-            marks.removeAll(keepingCapacity: true)
-            if duration > 0 {
-                for chapter in chapters where chapter.offset > offset {
-                    let local = chapter.offset - offset
-                    if local >= duration { break }
-                    marks.append(Float(local) / Float(duration))
+            if hover != nil || bubble.superview != nil { clearPreview() }
+            if bookID == album.token && !mediaKey.isEmpty && span.label != next.label && !dragging {
+                lens?.zoom(in:self)
+            }
+            bookID = album.token
+            mediaKey = "\(album.key):\(album.token):\(next.start):\(next.end):\(next.label)"
+            span = next
+            marks.removeAll(keepingCapacity:true)
+            if next.label.isEmpty && album.chapters.count <= 513 {
+                for chapter in album.chapters where chapter.offset > 0 && chapter.offset < next.end {
+                    marks.append(Float(chapter.offset) / Float(next.duration))
                     if marks.count > 512 { marks.removeAll(); break }
                 }
             }
-            (cell as? TrackCell)?.invalidate()
+            setAccessibilityLabel((next.label.isEmpty ? "全书" : next.label) + "播放位置")
+            lens?.invalidate()
             needsDisplay = true
             skipped.dismiss()
-            if hover != nil || bubble.superview != nil { clearPreview() }
         }
-        guard !dragging else { return }
-        let limit = Double(max(1, duration))
-        if maxValue != limit { maxValue = limit }
-        if doubleValue != Double(value) { doubleValue = Double(value) }
+        let cuts = aud_skip_window(next.duration,player.listening.intro,player.listening.outro)
+        let retained: Range<Float>? = !next.label.isEmpty && cuts.state == 1
+            ? (Float(cuts.start) / Float(next.duration))..<(Float(cuts.end) / Float(next.duration)) : nil
+        if keep != retained {
+            keep = retained
+            lens?.invalidate()
+            needsDisplay = true
+        }
+        if !dragging {
+            if maxValue != Double(next.duration) { maxValue = Double(next.duration) }
+            if doubleValue != Double(local) { doubleValue = Double(local) }
+        }
+        return next
     }
 }
 
@@ -271,6 +323,16 @@ private final class TrackCell: NSSliderCell {
     private let opening = GlassSpring()
     private let emphasis = GlassSpring()
     private let follow = GlassSpring()
+    private let zooming = GlassSpring()
+    private var beforeZoom: CGFloat = 0
+    private var shown: CGFloat = 0
+
+    func zoom(in slider: NSSlider) {
+        guard Glass.moves, Glass.clear, !pressed, !slider.isHiddenOrHasHiddenAncestor, slider.window != nil else { return }
+        beforeZoom = shown
+        zooming.set(1,in:slider,animate:false)
+        zooming.set(0,in:slider,curve:AUD_SPRING_NAV)
+    }
     private var pressed = false
     private var showingGlass = false
     private var previous: CGImage?
@@ -310,11 +372,16 @@ private final class TrackCell: NSSliderCell {
         spec.height = UInt32((frame.height * scale).rounded())
         spec.scale = Float(scale)
         spec.padding = Float(knobThickness)/2
-        spec.value = Float(fraction)
+        if pressed || time?.hover != nil || !Glass.moves {
+            zooming.set(0,in:slider,animate:false)
+        }
+        let amount = min(1,max(0,zooming.value))
+        shown = fraction + (beforeZoom-fraction)*amount
+        spec.value = Float(shown)
         spec.preview = -1
         if let at = time?.hover, !pressed { spec.preview = Float((at-minValue)/max(1,maxValue-minValue)) }
         spec.hover = Float(emphasis.value)
-        spec.press = Float(opening.value)
+        spec.press = Float(max(opening.value,1.6*amount*(1-amount)))
         spec.velocity = Float(min(1,max(-1,(fraction-follow.value)*frame.width/62)))
         spec.dark = Glass.dark(slider) ? 1 : 0
         spec.steps = mixer?.graduations ?? 0
@@ -322,7 +389,7 @@ private final class TrackCell: NSSliderCell {
             (spec.value*Float(spec.width)*8).rounded(), spec.preview, spec.hover,
             spec.press, spec.velocity, Float(spec.dark), Float(spec.steps)]
         if previous == nil || stamp != key {
-            previous = GlassScene.track(spec, marks: time?.marks ?? [])
+            previous = GlassScene.track(spec, marks:time?.marks ?? [], keep:time?.keep)
             stamp = key
         }
         guard let previous else { return false }

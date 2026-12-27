@@ -1523,6 +1523,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         playerStep_=-3;
         previewDrag(false);
     }
+    else if (name==L"chapter") {
+        if (audio_.state!=3 || audio_.position!=12000 || audio_.audible!=frames_) ExitProcess(135);
+        clearPreview();
+        beginFine(false,60);
+        moveFine(114);
+        if (!fine_.held || fine_.target!=12054) ExitProcess(135);
+        playerStep_=-7;
+        finishFine(true);
+    }
     else if (name == L"rewind") {
         clearReflection();
         if (audio_.state!=3 || audio_.audible!=frames_ || audio_.position!=0) ExitProcess(129);

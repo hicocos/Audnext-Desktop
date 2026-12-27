@@ -16,7 +16,10 @@ struct Track {
     Border image{nullptr};
     FrameworkElement rail{nullptr};
     Media::Imaging::WriteableBitmap bitmap{nullptr};
-    motion::Spring hover, press, lag;
+    motion::Spring hover, press, lag, zoom;
+    double shown{},beforeZoom{};
+    float keptFrom{},keptUntil{1};
+    bool local{};
     motion::Clock::time_point last{};
     bool pointed{}, held{}, ticking{};
     float preview{-1};
@@ -33,6 +36,7 @@ struct Track {
         bitmap=nullptr;
         rail=nullptr;
         ticking=false;
+        zoom={};
         last={};
     }
 };
@@ -387,14 +391,11 @@ void MainWindow::drawTrack(size_t index) {
         item.ticking=item.hover.step(pointed ? 1:0,dt,animate,AUD_SPRING_LIGHT);
         item.ticking|=item.press.step(item.held ? 1:0,dt,animate,item.held ? AUD_SPRING_PRESS:AUD_SPRING_CONTROL);
         item.ticking|=item.lag.step(fraction,dt,animate && item.held);
-        if (item.ticking && !tracks_->timer.IsRunning()) tracks_->timer.Start();
-
         AudGlassTrack spec{};
         spec.width=static_cast<uint32_t>(std::round(width*scale));
         spec.height=static_cast<uint32_t>(std::round(item.image.Height()*scale));
         spec.scale=static_cast<float>(scale);
         spec.padding=9;
-        spec.value=static_cast<float>(fraction);
         spec.preview=item.held ? -1:item.preview;
         spec.hover=static_cast<float>(item.hover.value);
         spec.press=static_cast<float>(item.press.value);
@@ -404,9 +405,26 @@ void MainWindow::drawTrack(size_t index) {
         bool changed=false;
         if (index<2) {
             auto const& book=index ? playing_:album_;
-            const auto start=index ? transportStart():int64_t{};
-            const auto end=index ? transportEnd():book.duration;
-            if (item.book!=book.key || item.first!=start || item.limit!=end) {
+            const auto span=seekSpan(index!=0);
+            const auto start=span.start,end=span.end;
+            const bool local=span.scope!=SeekScope::Book;
+            if (local!=item.local) {
+                if (item.book==book.key && animate && !item.held) {
+                    item.beforeZoom=item.shown;
+                    item.zoom={1.,0.};
+                }
+                item.local=local;
+                changed=true;
+            }
+            const auto cuts=aud_skip_window(end-start,toolIndicators_.intro,toolIndicators_.outro);
+            const bool trim=local && cuts.state==1;
+            const auto from=trim ? static_cast<float>(cuts.start)/(end-start):0.f;
+            const auto until=trim ? static_cast<float>(cuts.end)/(end-start):1.f;
+            changed|=item.keptFrom!=from || item.keptUntil!=until;
+            item.keptFrom=from;
+            item.keptUntil=until;
+            if (item.book!=book.key || item.first!=start || item.limit!=end || (local && !item.marks.empty())) {
+                if (item.book!=book.key) item.zoom={};
                 changed=true;
                 item.book=book.key;
                 item.first=start;
@@ -414,17 +432,24 @@ void MainWindow::drawTrack(size_t index) {
                 item.marks.clear();
                 auto it=std::upper_bound(book.chapters.begin(),book.chapters.end(),start,
                     [](int64_t at,Chapter const& chapter) { return at<chapter.offset; });
-                for (;it!=book.chapters.end() && it->offset<end;++it) {
+                for (;!local && it!=book.chapters.end() && it->offset<end;++it) {
                     item.marks.push_back(static_cast<float>(it->offset-start)/static_cast<float>(end-start));
                     if (item.marks.size()>512) { item.marks.clear(); break; }
                 }
             }
         }
+        item.ticking|=item.zoom.step(0.,dt,animate && !item.held && item.preview<0,AUD_SPRING_NAV);
+        const auto amount=std::clamp(item.zoom.value,0.,1.);
+        item.shown=fraction+(item.beforeZoom-fraction)*amount;
+        spec.value=static_cast<float>(item.shown);
+        spec.press=std::max(spec.press,static_cast<float>(1.6*amount*(1.-amount)));
+        if (item.ticking && !tracks_->timer.IsRunning()) tracks_->timer.Start();
         auto stamp=spec;
         stamp.value=std::round(spec.value*spec.width*8);
         if (item.bitmap && !changed && !std::memcmp(&stamp,&item.painted,sizeof(stamp))) return;
 
         std::unique_ptr<AudImage,decltype(&aud_image_free)> pixels(
+            item.local ? aud_glass_chapter(spec,item.keptFrom,item.keptUntil) :
             aud_glass_track(spec,item.marks.data(),static_cast<uint32_t>(item.marks.size())),aud_image_free);
         if (!pixels) { item.restore(); return; }
         if (!item.bitmap || spec.width!=item.painted.width || spec.height!=item.painted.height) {

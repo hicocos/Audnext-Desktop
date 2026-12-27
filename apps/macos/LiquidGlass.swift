@@ -223,9 +223,14 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image,512,48)
     }
 
-    static func track(_ spec: AudGlassTrack, marks: [Float]) -> CGImage? {
-        let raw = marks.withUnsafeBufferPointer { buffer in
-            aud_glass_track(spec, buffer.baseAddress, UInt32(buffer.count))
+    static func track(_ spec: AudGlassTrack, marks: [Float], keep: Range<Float>? = nil) -> CGImage? {
+        let raw: OpaquePointer?
+        if let keep {
+            raw = aud_glass_chapter(spec, keep.lowerBound, keep.upperBound)
+        } else {
+            raw = marks.withUnsafeBufferPointer { buffer in
+                aud_glass_track(spec, buffer.baseAddress, UInt32(buffer.count))
+            }
         }
         guard let image = raw else { return nil }
         defer { aud_image_free(image) }

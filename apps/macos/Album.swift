@@ -433,7 +433,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             if let value { slider.showHint(self.album, value: value) }
             renderTime(chapter: selected)
         }
-        slider.onSeek = { [weak self] value in self?.go(value) }
+        slider.onSeek = { [weak self] value in
+            guard let self else { return }
+            go(slider.span.absolute(value))
+        }
         elapsed.leading = true
         elapsed.toolTip = "切换全书进度、本章进度和剩余时间。按当前倍速估算，未扣除跳过或静音。"
         elapsed.setAccessibilityLabel("切换播放时间显示")
@@ -653,7 +656,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let allowed = canPlay
         remove.isEnabled = !changingDownload && !active
         if download.state == 4 { save.isEnabled = !changingDownload && !active }
-        slider.update(value: position, duration: album.duration, key: album.key, chapters: album.chapters)
+        slider.update(album,at:position,player:controller,active:active)
         slider.isEnabled = allowed
         rewind.isEnabled = active
         advance.isEnabled = active
@@ -856,15 +859,17 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     @objc private func showInfo() { controller.tools("album.description") }
 
     @objc private func cycleTime() {
-        controller.timeMode = (controller.timeMode + 1) % 3
+        controller.advanceClock(twoModes:slider.span.label == "本集" || !(1...3).contains(state))
         controller.rememberDisplay(0, controller.timeMode)
         update(state, current)
     }
 
     private func renderTime(chapter row: Int) {
+        let span = slider.span
         if let previewPosition {
-            let index = album.chapterIndex(at: previewPosition)
-            elapsed.title = (index.map { "第 \($0+1) 章  ·  " } ?? "") + "定位到 " + timestamp(previewPosition)
+            let index = album.chapterIndex(at:span.absolute(previewPosition))
+            let label = span.label.isEmpty ? (index.map { "第 \($0+1) 章  ·  " } ?? "") : span.label + "  ·  "
+            elapsed.title = label + "定位到 " + timestamp(previewPosition)
             return
         }
         let chapter = album.chapters.indices.contains(row) ? album.chapters[row] : nil
@@ -874,18 +879,17 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             func remaining(_ stop: Int64) -> String {
                 timestamp((max(0,stop-current) * 100 + rate - 1) / max(1,rate))
             }
-            elapsed.title = "预计剩余  ·  本章 \(remaining(end))  /  全书 \(remaining(album.duration))"
+            elapsed.title = span.label == "本集" ? "本集预计剩余 " + remaining(span.end) :
+                "预计剩余  ·  本章 \(remaining(end))  /  全书 \(remaining(album.duration))"
         } else {
-            let local = controller.timeMode == 1 && chapter != nil
-            let start = local ? (chapter?.offset ?? 0) : 0
-            let length = max(0,local ? end-start : album.duration)
-            let at = min(max(0,current-start),length)
+            let length = span.duration
+            let at = min(max(0,current-span.start),length)
             let fraction = length > 0 ? 100 * Double(at) / Double(length) : 0
             let percent = fraction > 0 && fraction < 0.01 ? "<0.01%" : String(format: "%.2f%%", fraction)
-            elapsed.title = (local ? "本章  " : "") + "\(timestamp(at)) / \(timestamp(length))  ·  \(percent)"
+            elapsed.title = (span.label.isEmpty ? "" : span.label + "  ") + "\(timestamp(at)) / \(timestamp(length))  ·  \(percent)"
         }
         elapsed.setAccessibilityValue(elapsed.title)
-        elapsed.toolTip = elapsed.title + "\n切换整书、本章或按当前倍速估算的剩余时间"
+        elapsed.toolTip = elapsed.title + "\n点按切换时间显示。本章模式只在章内拖动，条纹表示自动跳过的部分。"
     }
 
     func reflectSkip(_ rule: AudSkip) { skip.reflect(rule) }
@@ -1060,6 +1064,16 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     }
                     guard controller.status.position == 12_000, controller.status.state == 3,
                           controller.status.audible == testFrames else { exit(128) }
+                    controller.timeMode = 1
+                    update(3,12_000)
+                    await slider.previewChapter()
+                    for _ in 0..<100 where controller.status.position != 12_054 {
+                        try? await Task.sleep(nanoseconds:20_000_000)
+                    }
+                    guard controller.status.position == 12_054, controller.status.state == 3,
+                          controller.status.audible == testFrames else { exit(135) }
+                    controller.timeMode = 0
+                    update(3,12_054)
                     earlier()
                     for _ in 0..<100 where controller.status.position != 0 {
                         try? await Task.sleep(nanoseconds: 20_000_000)

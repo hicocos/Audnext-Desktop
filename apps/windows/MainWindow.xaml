@@ -1132,7 +1132,7 @@
                     </Grid>
                         <Button x:Name="TimeMode" VerticalAlignment="Center" Padding="0,2" BorderThickness="0" MinHeight="0"
                                 Style="{StaticResource Quiet}" AutomationProperties.Name="切换播放时间显示"
-                                ToolTipService.ToolTip="切换全书进度、本章进度和剩余时间。按当前倍速估算，未扣除跳过或静音。">
+                                ToolTipService.ToolTip="切换全书、本章和预计剩余时间。本章模式只在章内拖动，条纹表示自动跳过的部分。">
                             <TextBlock x:Name="Elapsed" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         </Button>
                 </StackPanel>
@@ -1353,7 +1353,7 @@
                             <TextBlock Grid.Column="1" x:Name="NowChapter" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
                         </Grid>
                         <Button x:Name="NowClock" Style="{StaticResource Quiet}" Padding="0" MinHeight="0" BorderThickness="0"
-                                HorizontalContentAlignment="Left" ToolTipService.ToolTip="切换全书、本章和预计剩余时间">
+                                HorizontalContentAlignment="Left" ToolTipService.ToolTip="切换全书、本章和预计剩余时间。本章模式只在章内拖动，条纹表示自动跳过的部分。">
                             <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
                         </Button>
                     </StackPanel>

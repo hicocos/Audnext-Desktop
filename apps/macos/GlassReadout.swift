@@ -113,16 +113,21 @@ final class SeekHint: GlassReadout {
     private var fraction: CGFloat = 0
     private var ruler: CGImage?
 
-    func set(_ album: Album, at time: Int64, offset: Int64, end: Int64, delta: Int64, fine: Int64?) {
+    func set(_ album: Album, at time: Int64, span: Timeline.Span, cut: String, delta: Int64, fine: Int64?) {
+        let offset = span.start, end = span.end
         name = album.title
         detail = timestamp(max(0,time-offset))
         fraction = CGFloat(time-offset) / CGFloat(max(1,end-offset))
-        if let i = album.chapterIndex(at: time), time < album.chapters[i].end {
+        if span.label != "本集", let i = album.chapterIndex(at: time), time < album.chapters[i].end {
             let chapter = album.chapters[i]
             let start = max(offset, chapter.offset)
             name = "\(i+1)   \(chapter.name)"
             detail += "   ·   本章 " + timestamp(max(0,time-start))
             fraction = CGFloat(time-start) / CGFloat(max(1,min(end,chapter.end)-start))
+        }
+        if !span.label.isEmpty {
+            let clock = timestamp(time-offset)
+            detail = cut.isEmpty ? "\(span.label) \(clock) / \(timestamp(end-offset))" : "\(cut) \(clock) · 可手动收听"
         }
         ruler = nil
         if let fine {

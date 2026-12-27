@@ -80,6 +80,9 @@ final class PlaybackController {
         timerOptions = options
     }
     var timeMode = 0
+    func advanceClock(twoModes: Bool) {
+        timeMode = twoModes ? (timeMode == 2 ? 0 : 2) : (timeMode + 1) % 3
+    }
     private(set) var substituted = false
     private(set) var delivery = AudDelivery()
     var sourceName: String {
@@ -496,12 +499,12 @@ final class TransportView: NSView, GlassSource {
         clock.leading = true
         clock.target = self
         clock.action = #selector(switchTime)
-        clock.toolTip = "切换全书、本章和预计剩余时间"
+        clock.toolTip = "点按切换全书、本章和预计剩余时间。本章模式只在章内拖动，条纹表示自动跳过的部分。"
         position.preview = { [weak self] target in
             guard let self else { return }
             preview = target
             if let target, let book = self.player.album {
-                position.showHint(book,value: target,offset: self.player.transportStart)
+                position.showHint(book,value:target)
             }
             displayTime()
         }
@@ -629,7 +632,8 @@ final class TransportView: NSView, GlassSource {
         return b
     }
     private func displayTime() {
-        let text = preview.map { "定位到 " + timestamp($0) } ?? timeText
+        let label = position.span.label
+        let text = preview.map { (label.isEmpty ? "" : label + " · ") + "定位到 " + timestamp($0) } ?? timeText
         if clock.title != text {
             clock.title = text
             clock.setAccessibilityValue(text)
@@ -650,9 +654,8 @@ final class TransportView: NSView, GlassSource {
         let s = player.status
         bars.present(player,state:s.state)
         let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "")
-        let start = player.transportStart
-        let end = player.transportEnd
         let pos = player.transportPosition
+        let span = position.update(album,at:pos,player:player,active:player.active)
         let row = album.chapterIndex(at: pos)
         let current = row.map { album.chapters[$0] }
         if !compact {
@@ -700,16 +703,12 @@ final class TransportView: NSView, GlassSource {
         if chapter.stringValue != caption { chapter.stringValue = caption }
         let tip = caption + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
         if chapter.toolTip != tip { chapter.toolTip = tip }
+        let prefix = span.label.isEmpty ? "" : span.label + " "
         if player.timeMode == 2 {
-            timeText = "预计剩余 " + timestamp((end-pos) * 100 / Int64(max(50, player.speed)))
-        } else if player.timeMode == 1, let current {
-            let from = max(start,current.offset), until = min(end,current.end)
-            timeText = "本章 \(timestamp(pos-from)) / \(timestamp(until-from))"
+            timeText = prefix + "预计剩余 " + timestamp((span.end-pos)*100 / Int64(max(50,player.speed)))
         } else {
-            timeText = (episode ? "本集 " : "") + "\(timestamp(pos-start)) / \(timestamp(end-start))"
+            timeText = prefix + "\(timestamp(pos-span.start)) / \(timestamp(span.duration))"
         }
-        position.update(value: pos-start, duration: end-start, key: "\(album.key):\(start):\(end)",
-                        chapters: album.chapters, offset: start)
         displayTime()
         let action = s.state == 3 ? "继续播放" : "暂停"
         play.showPlayback(s.state)
@@ -788,13 +787,13 @@ final class TransportView: NSView, GlassSource {
     @objc private func previousChapter() { player.command(4) }
     @objc private func nextChapter() { player.command(5) }
     @objc private func switchTime() {
-        player.timeMode = (player.timeMode + 1) % 3
+        player.advanceClock(twoModes:position.span.label == "本集")
         player.rememberDisplay(0,player.timeMode)
         render()
     }
     private func seek(_ offset: Int64) {
         guard player.active else { return }
-        let at = player.transportStart + offset
+        let at = position.span.absolute(offset)
         player.seek(min(at,player.transportEnd - 1))
     }
     @objc func openChapters() {

@@ -843,12 +843,7 @@ void MainWindow::displayDownload(Result const& result) {
 void MainWindow::setupPlayback() {
     CoverFrame().Tapped([this](auto&&,auto&&){ requestPanel("album.description"); });
     FullDescription().Click([this](auto&&,auto&&){ requestPanel("album.description"); });
-    TimeMode().Click([this](auto&&,auto&&){
-        timeMode_ = (timeMode_+1)%3;
-        style_.clock = timeMode_;
-        rememberDisplay(0,timeMode_);
-        renderStatus(follows_ ? audio_ : AudStatus{});
-    });
+    TimeMode().Click([this](auto&&,auto&&){ advanceClock(false); });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
     DownloadButton().Click([this](auto&&, auto&&) {
         download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? (download_.local ? 5 : 4) : 1);
@@ -887,15 +882,13 @@ void MainWindow::setupPlayback() {
             }
             self->seekPressed_ = false;
             self->clearPreview(true);
-            if (self->scrubbingBar_) {
-                if (self->playing_.key == self->scrubKey_ && self->transportStart() == self->scrubFrom_ &&
-                    self->transportEnd() == self->scrubTo_)
-                    self->seekNow(static_cast<int64_t>(self->NowSeek().Value()));
-            } else {
-                if (self->album_.key == self->scrubKey_ && self->album_.duration==self->scrubTo_ &&
-                    self->AlbumView().Visibility()==Visibility::Visible)
-                    self->jump(static_cast<int64_t>(self->SeekBar().Value()));
-            }
+            const bool dock=self->scrubbingBar_;
+            if (!self->scrubCurrent(dock) || self->scrubSpan_.end<=self->scrubSpan_.start) return;
+            const auto slider=dock ? self->NowSeek():self->SeekBar();
+            const auto target=std::clamp(static_cast<int64_t>(slider.Value()),
+                                         self->scrubSpan_.start,self->scrubSpan_.end-1);
+            if (dock) self->seekNow(target);
+            else self->jump(target);
         }
     });
     BookList().DoubleTapped([this](auto&&, auto&&) { openAlbum(); });
@@ -1046,9 +1039,6 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);
     highlighted_ = sounding_ = -1;
     findChapters(true);
-    moving_ = true;
-    SeekBar().Maximum(static_cast<double>(album_.duration > 0 ? album_.duration : 1));
-    moving_ = false;
     displayDownload(result);
     renderStatus(follows_ ? audio_ : AudStatus{});
     renderTransport();
@@ -1148,11 +1138,7 @@ void MainWindow::renderStatus(AudStatus status) {
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
     SleepButton().IsEnabled(active);
     RepeatButton().IsEnabled(active);
-    if (!scrub_.IsRunning() && !(fine_.held && !fine_.dock)) {
-        moving_ = true;
-        SeekBar().Value(static_cast<double>(status.position));
-        moving_ = false;
-    }
+    updateTimeline(false,status.position);
     std::wstring label;
     switch (status.state) {
     case 1: label = L"正在缓冲…"; break;
@@ -1171,9 +1157,10 @@ void MainWindow::renderStatus(AudStatus status) {
     int32_t row = static_cast<int32_t>(found - album_.chapters.begin()) - 1;
     auto chapter = row>=0 ? album_.chapters[row].offset : 0;
     auto end = row>=0 ? album_.chapters[row].end : album_.duration;
-    auto local = timeMode_ == 1 && row>=0;
-    auto length = local ? end-chapter : album_.duration;
-    int64_t elapsed=(std::clamp)(status.position-(local ? chapter : 0),int64_t{0},(std::max)(int64_t{0},length));
+    const auto span=seekSpan(false);
+    const bool local=span.scope!=SeekScope::Book;
+    const auto length=std::max(int64_t{0},span.end-span.start);
+    const auto elapsed=std::clamp(status.position-span.start,int64_t{0},length);
     auto percent=length>0 ? 100.0*elapsed/length : 0.0;
     wchar_t ratio[24]{};
     swprintf_s(ratio,L"%.2f%%",percent);
@@ -1184,9 +1171,10 @@ void MainWindow::renderStatus(AudStatus status) {
         auto remaining=[&](int64_t limit){
             return timestamp(((std::max)(int64_t{0},limit-status.position)*100+rate-1)/rate);
         };
-        Elapsed().Text(L"预计剩余  ·  本章 "+remaining(end)+L"  /  全书 "+remaining(album_.duration));
+        if (span.scope==SeekScope::Episode) Elapsed().Text(L"本集预计剩余 "+remaining(span.end));
+        else Elapsed().Text(L"预计剩余  ·  本章 "+remaining(end)+L"  /  全书 "+remaining(album_.duration));
     } else {
-        Elapsed().Text(std::wstring(local ? L"本章  " : L"") + timestamp(elapsed) + L" / " + timestamp(length) + L"  ·  " +
+        Elapsed().Text((local ? std::wstring(span.label())+L"  ":L"") + timestamp(elapsed) + L" / " + timestamp(length) + L"  ·  " +
             (percent > 0 && percent < 0.01 ? L"<0.01%" : ratio));
     }
     PreviousChapter().IsEnabled(active);
@@ -1277,6 +1265,18 @@ void MainWindow::checkPlayer(AudStatus value) {
         snapshot(L"skip");
     } else if (playerStep_==-3 && value.state==3 && value.position==12000) {
         if (value.audible!=frames_) ExitProcess(128);
+        playerStep_=-1;
+        timeMode_=1;
+        renderStatus(value);
+        if (SeekBar().Minimum()!=8000 || SeekBar().Maximum()!=16000 || SeekBar().Value()!=12000 ||
+            !toolIndicators_.intro || !toolIndicators_.outro) ExitProcess(135);
+        previewAlbum_=true;
+        scrubPreview(false,8500);
+        snapshot(L"chapter");
+    } else if (playerStep_==-7 && value.state==3 && value.position==12054) {
+        if (value.audible!=frames_) ExitProcess(135);
+        timeMode_=0;
+        renderStatus(value);
         playerStep_=-4;
         skipSeconds(-1);
     } else if (playerStep_==-4 && value.state==3 && value.position==0) {

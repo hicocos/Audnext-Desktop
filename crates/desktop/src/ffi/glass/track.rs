@@ -55,6 +55,13 @@ impl Colours {
 
 impl Track {
     fn draw(self, marks: &[f32]) -> Option<Image> {
+        self.draw_range(marks, 0., 1.)
+    }
+
+    fn draw_range(self, marks: &[f32], from: f32, until: f32) -> Option<Image> {
+        if !(0.0..until).contains(&from) || until > 1. {
+            return None;
+        }
         let n = length(self.width, self.height)?;
         let scale = self.scale;
         if self.height > 96
@@ -79,6 +86,8 @@ impl Track {
         }
         let pad = self.padding.clamp(5., w * 0.4);
         let travel = w - 2. * pad;
+        let left = pad + from * travel;
+        let right = pad + until * travel;
         let value = pad + self.value.clamp(0., 1.) * travel;
         let preview = pad + self.preview.clamp(0., 1.) * travel;
         let contact = self.press.clamp(0., 1.12);
@@ -129,6 +138,18 @@ impl Track {
                     );
                     opacity = if played { 1. } else { 0.55 };
                 }
+                // A warm etched band marks audio skipped on normal playback.
+                // Keep the time axis unchanged for manual seeks into the cut.
+                if x < left || x > right {
+                    let tint = if dark {
+                        [117., 179., 240.]
+                    } else {
+                        [19., 99., 172.]
+                    };
+                    let hatch = ((x - y * 0.66) * 1.12).cos();
+                    ink = blend(ink, tint, if played { 0.74 } else { 0.95 });
+                    opacity = (if played { 0.82 } else { 0.57 }) + (0.14 + 0.13 * hover) * hatch;
+                }
                 over(p, ink, opacity * edge);
                 if contact > 0. {
                     let index = (x - pad) * intervals / travel;
@@ -151,6 +172,25 @@ impl Track {
                             },
                             coverage * contact * 0.53 * edge,
                         );
+                    }
+                }
+            }
+        }
+        // The rims live beneath the lens and use different lengths from
+        // the circular chapter markers. Keep them inside very short rails.
+        for x in [left, right] {
+            if x > pad + 1. && x < w - pad - 1. {
+                let radius = (half + 2.1 + hover).min(h * 0.5 - 0.5);
+                let start = ((x - 2.) * scale) as usize;
+                let stop = (((x + 2.) * scale).ceil() as usize).min(self.width as usize);
+                for (row, line) in pixels.chunks_exact_mut(stride).enumerate() {
+                    let y = ((row as f32 + 0.5) / scale - h * 0.5).abs();
+                    for col in start..stop {
+                        let dx = (col as f32 + 0.5) / scale - x;
+                        let d = dx.hypot((y - radius + 1.).max(0.));
+                        let p = &mut line[col * 4..][..4];
+                        over(p, palette.paper, (0.5 + (1.65 - d) * scale).clamp(0., 1.));
+                        over(p, palette.ink, (0.5 + (0.87 - d) * scale).clamp(0., 1.));
                     }
                 }
             }
@@ -301,6 +341,12 @@ unsafe extern "C" fn aud_glass_track(spec: Track, marks: *const f32, count: u32)
         .map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_chapter(spec: Track, from: f32, until: f32) -> *mut Image {
+    spec.draw_range(&[], from, until)
+        .map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
+}
+
 // One ruler division is twenty logical points. Use a finer unit for
 // short clips, where ordinary dragging is already quite precise.
 fn fine_step(duration: i64) -> i64 {
@@ -411,6 +457,36 @@ mod tests {
             a.0.chunks_exact(4)
                 .all(|p| p[..3].iter().all(|v| *v <= p[3]))
         );
+    }
+
+    #[test]
+    fn chapter_cuts_stay_beneath_the_grip_without_rescaling_time() {
+        let track = Track {
+            width: 600,
+            height: 48,
+            scale: 2.,
+            padding: 9.,
+            value: 0.5,
+            preview: -1.,
+            ..Default::default()
+        };
+        let full = track.draw(&[]).unwrap();
+        let cuts = track.draw_range(&[], 0.125, 0.875).unwrap();
+        let section = |x: usize| (24 * 600 + x) * 4..(24 * 600 + x + 20) * 4;
+        for x in [42, 540] {
+            assert_ne!(full.0[section(x)], cuts.0[section(x)]);
+        }
+        assert_eq!(full.0[section(290)], cuts.0[section(290)]);
+        assert_eq!(full.0, track.draw_range(&[], 0., 1.).unwrap().0);
+        for (from, until) in [
+            (0.5, 0.5),
+            (f32::NAN, 1.),
+            (0., f32::NAN),
+            (-0.1, 1.),
+            (0., 1.1),
+        ] {
+            assert!(track.draw_range(&[], from, until).is_none());
+        }
     }
 
     #[test]
