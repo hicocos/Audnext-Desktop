@@ -220,7 +220,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     if lens.role == 28 {
         return crossing(&scene.base, lens);
     }
-    if matches!(lens.role, 24 | 25) {
+    if matches!(lens.role, 24 | 25 | 29) {
         return super::mount::render(scene, lens);
     }
     if lens.role == 23 {

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 @MainActor
 final class SectionPicker: NSControl {
@@ -410,22 +411,32 @@ final class CoverBacklight: NSView {
     private weak var art: CoverArt?
     private let role: Glass.Role
     private let lens = GlassLens()
+    private let reflection: OutputReflection
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     init(_ cover: CoverArt, room: Bool = false) {
         role = room ? .roomLight : .albumLight
+        reflection = OutputReflection(art:cover,room:room)
         art = cover
         super.init(frame: .zero)
         cover.backlight = self
+        addSubview(reflection)
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { return nil }
 
     func reset() {
         lens.clear()
+        reflection.reset()
         needsDisplay = true
     }
+    override func layout() {
+        super.layout()
+        reflection.frame = bounds
+        reflection.needsDisplay = true
+    }
+    func respond(_ history:UInt64) { reflection.respond(history) }
     override func viewDidHide() {
         super.viewDidHide()
         reset()
@@ -437,6 +448,58 @@ final class CoverBacklight: NSView {
         }
         let plane = GlassPlane(scene: jacket, frame: convert(art.bounds, from: art))
         lens.draw(self, as: role, radius: art.corner, source: plane)
+    }
+}
+
+/// The optical mask is cached at layout time. Only layer opacity responds
+/// to the eight level samples already delivered with the playback status.
+private final class OutputReflection: NSView {
+    private weak var art: CoverArt?
+    private let room: Bool
+    private let lens = GlassLens()
+    override var isFlipped: Bool { true }
+    init(art:CoverArt,room:Bool) {
+        self.art = art
+        self.room = room
+        super.init(frame:.zero)
+        wantsLayer = true
+        alphaValue = 0
+        setAccessibilityElement(false)
+    }
+    required init?(coder:NSCoder) { return nil }
+    func reset() {
+        lens.clear()
+        layer?.removeAnimation(forKey:"audnext.unfold")
+        alphaValue = 0
+        needsDisplay = true
+    }
+    func respond(_ history: UInt64) {
+        guard let layer else { return }
+        let live = history != 0 && Glass.clear && Glass.moves && art?.jacket != nil &&
+            !isHiddenOrHasHiddenAncestor && window?.occlusionState.contains(.visible) == true
+        let value = live ? CGFloat(aud_glass_light_level(history)):0
+        guard live ? abs(value-alphaValue)>0.008:alphaValue>0 else { return }
+        let from = CGFloat(layer.presentation()?.opacity ?? layer.opacity)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        alphaValue = value
+        if live {
+            let ease = CABasicAnimation(keyPath:"opacity")
+            ease.fromValue = from
+            ease.toValue = value
+            ease.duration = value>from ? 0.21:0.42
+            ease.timingFunction = CAMediaTimingFunction(name:.easeOut)
+            layer.add(ease,forKey:"audnext.unfold")
+        } else { layer.removeAnimation(forKey:"audnext.unfold") }
+        CATransaction.commit()
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        guard Glass.clear, Glass.moves, let art, let jacket = art.jacket else {
+            lens.clear()
+            return
+        }
+        let plane = GlassPlane(scene:jacket,frame:convert(art.bounds,from:art))
+        lens.draw(self,as:.soundLight,radius:art.corner,inset:room ? 1:0,source:plane)
     }
 }
 

@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey, previewLine, crossing };
+                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -408,7 +408,7 @@ void MainWindow::setupGlass() {
     AlbumHeader().RegisterPropertyChangedCallback(UIElement::OpacityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get()) {
             self->AlbumGlass().Opacity(self->AlbumHeader().Opacity());
-            self->AlbumAura().Opacity(self->AlbumHeader().Opacity());
+            self->AlbumMount().Opacity(self->AlbumHeader().Opacity());
             if (self->AlbumHeader().Opacity()>0) self->queueGlass();
         }
     });
@@ -758,6 +758,11 @@ void MainWindow::discardAlbumGlass() {
     CoverGlass().Background(nullptr);
     AlbumTabs().Background(nullptr);
     NotesGlass().Background(nullptr);
+    for (auto const& response:{AlbumReflection(),RoomReflection()}) {
+        response.OpacityTransition(nullptr);
+        response.Opacity(0);
+        response.Background(nullptr);
+    }
     AlbumAura().Background(nullptr);
     RoomAura().Background(nullptr);
     RoomTabs().Background(nullptr);
@@ -779,7 +784,7 @@ void MainWindow::discardAlbumGlass() {
     std::erase_if(g.layers,[this](auto const& layer) {
         return layer.spec.role==jacket || layer.spec.role==reading || layer.spec.role==previewLine ||
                layer.target==RoomTabs() || layer.target==RoomArrows() || layer.target==RoomLocate() ||
-               layer.spec.role==albumLight || layer.spec.role==roomLight || layer.spec.role==coverKey ||
+               layer.spec.role==albumLight || layer.spec.role==roomLight || layer.spec.role==soundLight || layer.spec.role==coverKey ||
                layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
                layer.target==ChapterQuery() || layer.target==ReadAlong() || layer.target==AlbumTabs() ||
@@ -928,9 +933,27 @@ void MainWindow::showLevels(bool dock,int state) {
     const bool enough=!line || line.ActualWidth()==0 || line.ActualWidth()>=(dock ? 119.:150.);
     const bool shown=usesGlass() && glassMoves() && state>=1 && state<=3 && enough;
     host.Visibility(shown ? Visibility::Visible:Visibility::Collapsed);
-    if (!shown || (glass_->host && IsIconic(glass_->host))) return;
     const bool live=state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
     const auto value=live ? levels_:0;
+    const bool minimized=glass_ && glass_->host && IsIconic(glass_->host);
+    if (!dock) {
+        const bool lit=value && follows_ && usesGlass() && glassMoves() && !minimized &&
+            !compact_ && AlbumView().Visibility()==Visibility::Visible;
+        const auto energy=lit ? aud_glass_light_level(value):0.;
+        for (auto const& lamp:{AlbumReflection(),RoomReflection()}) {
+            const bool match=lamp==RoomReflection() ? room_:!room_ && AlbumHeader().Opacity()>0;
+            if (!match || !lit) {
+                lamp.OpacityTransition(nullptr);
+                lamp.Opacity(0);
+            } else if (std::abs(lamp.Opacity()-energy)>0.008) {
+                ScalarTransition fade;
+                fade.Duration(energy>lamp.Opacity() ? 210ms:420ms);
+                lamp.OpacityTransition(fade);
+                lamp.Opacity(energy);
+            }
+        }
+    }
+    if (!shown || minimized) return;
     const auto dark=host.ActualTheme()==ElementTheme::Dark;
     const auto children=host.Children();
     if (!children.Size() || unbox_value_or<bool>(host.Tag(),!dark)!=dark) {
@@ -1654,9 +1677,11 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 const auto stage=plane(AlbumView(),stageImage ? stageImage:scenes[tone]);
                 if (focus) {
                     add(RoomAura(),plane(RoomFrame(),cover),roomLight,16);
+                    if (glassMoves()) add(RoomReflection(),plane(RoomFrame(),cover),soundLight,16,1);
                     addJacket(RoomGlass(),cover,15,RoomKey());
                 } else if (visible(AlbumBody()) && AlbumHeader().Opacity()>0) {
                     add(AlbumAura(),plane(CoverFrame(),cover),albumLight,11);
+                    if (glassMoves()) add(AlbumReflection(),plane(CoverFrame(),cover),soundLight,11);
                     addJacket(CoverGlass(),cover,11,CoverKey());
                 }
                 if (visible(AlbumBody())) {
@@ -1745,7 +1770,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             g.sources[i].reset();
         }
         for (auto const& old:g.layers) {
-            if ((old.spec.role==jacket || old.spec.role==albumLight || old.spec.role==roomLight) &&
+            if ((old.spec.role==jacket || old.spec.role==albumLight || old.spec.role==roomLight || old.spec.role==soundLight) &&
                 std::none_of(layers.begin(),layers.end(),[&](auto const& layer) {
                     return layer.target==old.target;
                 })) paint(old.target,nullptr);

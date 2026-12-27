@@ -215,11 +215,14 @@ typedef struct AudGlassLens {
                    // cover rectangle. Use its visible size as scene extent and its corner radius.
                    // 26 playback key in aspect-filled cover coordinates, 27 preview line
                    // 28 moving cover, inset = flight phase (0..1), 8..512 px per side
+                   // 29 light only, same coordinates as 24/25, inset = 1 for focus
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
 // return the caller keeps the standard native appearance.
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
+// Normalized edge illumination from aud_reader_status_levels, no clock or state.
+double aud_glass_light_level(uint64_t history);
 AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
 // Exact spring response. Preserve velocity on retarget. dt is in seconds.

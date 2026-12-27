@@ -845,6 +845,16 @@ void MainWindow::displayDownload(Result const& result) {
     }
 }
 
+void MainWindow::toggleAlbumAudio() {
+    if (busy_ || !playable() || AlbumView().Visibility()!=Visibility::Visible) return;
+    switch (follows_ ? audio_.state : 0) {
+    case 1: case 2: audio(Action::Control, 1); break;
+    case 3: audio(Action::Control, 2); break;
+    case 4: audio(Action::Chapter, 0, 0); break;
+    default: audio(Action::Play, 0, -1); break;
+    }
+}
+
 void MainWindow::setupPlayback() {
     // A Canvas contributes no minimum size. Compute the crop from the
     // actual space after headers, licences, download progress and text scale.
@@ -923,15 +933,7 @@ void MainWindow::setupPlayback() {
     BookList().DoubleTapped([this](auto&&, auto&&) { openAlbum(); });
     DetailButton().Click([this](auto&&, auto&&) { openAlbum(); });
     BackToShelf().Click([this](auto&&, auto&&) { leaveAlbum(); });
-    auto toggle=[this](auto&&, auto&&) {
-        if (!playable() || AlbumView().Visibility()!=Visibility::Visible) return;
-        switch (follows_ ? audio_.state : 0) {
-        case 1: case 2: audio(Action::Control, 1); break;
-        case 3: audio(Action::Control, 2); break;
-        case 4: audio(Action::Chapter, 0, 0); break;
-        default: audio(Action::Play, 0, -1); break;
-        }
-    };
+    auto toggle=[this](auto&&,auto&&) { toggleAlbumAudio(); };
     for (auto const& key:{ToggleAudio(),CoverKey(),RoomKey()}) key.Click(toggle);
     RoomTap().Tapped(toggle);
     ViewQueue().Click([this](auto&&, auto&&) { requestPanel("order.current"); });
@@ -1227,6 +1229,7 @@ void MainWindow::renderStatus(AudStatus status) {
     refreshChapterAction();
     SharedPoint().IsEnabled(allowed && album_.target>=0);
     JumpTime().IsEnabled(allowed && album_.duration > 0);
+    RoomJump().IsEnabled(JumpTime().IsEnabled());
     if (!allowed && JumpOptions().IsOpen()) JumpOptions().Hide();
     LocateChapter().IsEnabled(active);
     ReadAlong().IsEnabled(active);

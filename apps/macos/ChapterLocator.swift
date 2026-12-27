@@ -153,6 +153,14 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         closeSheet()
         result?(selected,local)
     }
+    func checkRoomPreview() async {
+        guard local, offset == 8_000, selected == 10_700, slider.doubleValue == 2_700 else { exit(138) }
+        await withCheckedContinuation { done in
+            snapshot(sheet.contentViewController?.view.window,"focuslocator") { done.resume() }
+        }
+        dismiss()
+    }
+
     func checkPreview() async {
         guard local, offset == 8_000, length == 8_000 else { exit(138) }
         show(length)

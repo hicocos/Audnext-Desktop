@@ -1349,7 +1349,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
             else if (name == L"directory") co_await bitmap.RenderAsync(DirectoryPanel());
-            else if (name == L"chapterlocator") co_await bitmap.RenderAsync(JumpContent());
+            else if (name == L"chapterlocator" || name == L"focuslocator") co_await bitmap.RenderAsync(JumpContent());
             else co_await bitmap.RenderAsync(Root());
             auto buffer = co_await bitmap.GetPixelsAsync();
             auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buffer);
@@ -1543,6 +1543,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"focusbrowse") {
         if (roomManual_!=5 || audio_.audible!=frames_) ExitProcess(117);
+        if (size && size<MAX_PATH && !shortcut(Windows::System::VirtualKey::J)) ExitProcess(138);
+        snapshot(L"focuslocator");
+    }
+    else if (name == L"focuslocator") {
+        if (size && size<MAX_PATH) {
+            if (!room_ || roomManual_!=5 || locator_.mode!=1 || locator_.at!=10700 ||
+                JumpSlider().Value()!=2700 || audio_.audible!=frames_) ExitProcess(138);
+            JumpOptions().Hide();
+        }
         followRoom();
         if (roomManual_!=-1) ExitProcess(117);
         roomText_=false;

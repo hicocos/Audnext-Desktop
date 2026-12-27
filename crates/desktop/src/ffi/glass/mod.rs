@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn cover_light_stays_behind_the_visible_crop_and_fades_before_the_title() {
         let scene = strip(240, 120);
-        for role in [24, 25] {
+        for role in [24, 25, 29] {
             let spec = Lens {
                 width: 164,
                 height: 200,
@@ -341,7 +341,7 @@ mod tests {
             let layer = optics::render(&scene, spec).unwrap();
             let alpha = |x, y| layer.0[(y * 164usize + x) * 4 + 3];
             assert_eq!(alpha(82, 92), 0);
-            assert!(alpha(33, 92) > 100);
+            assert!(alpha(33, 92) > if role == 29 { 50 } else { 100 });
             assert!(alpha(82, 157) > alpha(82, 168));
             assert_eq!(alpha(82, 180), 0);
             assert_eq!(alpha(0, 0), 0);

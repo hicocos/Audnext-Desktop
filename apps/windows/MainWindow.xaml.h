@@ -346,6 +346,7 @@ private:
     void checkOnline();
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
+    void toggleAlbumAudio();
     void setupListeningTools();
     void setupMixer();
     void showMixer(AudVolume v, AudRepeat r);
@@ -691,7 +692,7 @@ private:
         std::string key;
         int32_t index{-1},preset{-1},mode{-1};
         int64_t start{},length{},at{};
-        bool showing{},changing{};
+        bool showing{},changing{},room{};
     } locator_;
     int32_t jumpChapter_{-1};
     int32_t chosenChapter();

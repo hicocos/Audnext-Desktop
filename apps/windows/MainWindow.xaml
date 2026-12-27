@@ -833,7 +833,10 @@
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Border x:Name="AlbumGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
-                <Border x:Name="AlbumAura" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                <Grid x:Name="AlbumMount" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                    <Border x:Name="AlbumAura" AutomationProperties.AccessibilityView="Raw"/>
+                    <Border x:Name="AlbumReflection" Opacity="0" AutomationProperties.AccessibilityView="Raw"/>
+                </Grid>
                 <Grid x:Name="AlbumHeader" Width="320" Padding="18,22,18,16" CornerRadius="19" RowSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -1138,7 +1141,10 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="42*"/><ColumnDefinition Width="58*"/>
                 </Grid.ColumnDefinitions>
-                <Border x:Name="RoomAura" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                <Grid x:Name="RoomMount" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                    <Border x:Name="RoomAura" AutomationProperties.AccessibilityView="Raw"/>
+                    <Border x:Name="RoomReflection" Opacity="0" AutomationProperties.AccessibilityView="Raw"/>
+                </Grid>
                 <StackPanel x:Name="RoomBook" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
                     <Border x:Name="RoomFrame" Width="260" Height="325" CornerRadius="16" HorizontalAlignment="Left"
                             BorderBrush="#35FFFFFF" BorderThickness="1" Background="#26FFFFFF" Margin="0,0,0,9">
@@ -1229,6 +1235,10 @@
                             <StackPanel Margin="2,1" Orientation="Horizontal" Spacing="1">
                                 <Button x:Name="RoomPrevious" Style="{StaticResource IconAction}" Width="34" Height="32">
                                     <BitmapIcon UriSource="ms-appx:///Controls/chevron-left.png" Width="16" Height="16"/>
+                                </Button>
+                                <Button x:Name="RoomJump" Style="{StaticResource IconAction}" Width="34" Height="32"
+                                        AutomationProperties.Name="按时间跳转" ToolTipService.ToolTip="按时间跳转 (Ctrl+J)">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/clock.png" Width="16" Height="16"/>
                                 </Button>
                                 <Button x:Name="RoomNext" Style="{StaticResource IconAction}" Width="34" Height="32">
                                     <BitmapIcon UriSource="ms-appx:///Controls/chevron-right.png" Width="16" Height="16"/>

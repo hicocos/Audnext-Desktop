@@ -27,7 +27,8 @@ pub(super) fn render(art: &Scene, lens: Lens) -> Option<Image> {
         return None;
     }
     let mut pixels = vec![0; length(lens.width, lens.height)?];
-    let focus = lens.role == 25;
+    let reflected = lens.role == 29;
+    let focus = lens.role == 25 || (reflected && lens.inset == 1.);
     let dark = focus || lens.dark != 0;
     let scale = lens.scale;
     let hw = w * 0.5;
@@ -78,6 +79,25 @@ pub(super) fn render(art: &Scene, lens: Lens) -> Option<Image> {
             let v = 0.5 + (y - outer * ny * 0.9) * sy * 0.90;
             let light = art.frost.sample(u, v);
             let luma = light[0] * 0.072 + light[1] * 0.715 + light[2] * 0.213;
+            if reflected {
+                // This second, cached layer contains *only* the grazing light.
+                // Output energy must never modulate the print or its shadow.
+                let grazing = bell((along + side * 0.52 + 0.08) * 0.83);
+                let near_edge = bell((outer - depth * 0.68) / (depth * 0.89));
+                let pigment = light.map(|c| {
+                    let source = 0.63 * c + 0.66 * (c - luma);
+                    (source + if dark { 129. } else { 93. }).clamp(40., 255.)
+                });
+                let pool = (0.16 + 0.84 * grazing) * if dark { 0.39 } else { 0.23 };
+                over(px, pigment, diffuse * pool);
+                let specular = bell((along * 0.78 - side * 0.58 + 0.11) * 1.8);
+                over(
+                    px,
+                    [255., 255., 245.],
+                    near_edge * (0.22 + 0.47 * specular) * edge,
+                );
+                continue;
+            }
             let lamp = light.map(|c| (c + (c - luma) * 0.46 + 31.).clamp(0., 255.));
             let beam = (0.88 - 0.19 * along - 0.16 * side).min(1.);
             over(px, lamp, diffuse * beam * if dark { 0.33 } else { 0.34 });
@@ -120,4 +140,36 @@ pub(super) fn render(art: &Scene, lens: Lens) -> Option<Image> {
         }
     }
     Some(Image(pixels))
+}
+
+/// Eight 25 ms post-gain windows, newest byte first. Blend a short peak
+/// into the weighted mean so a single click cannot flash the entire edge.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_light_level(history: u64) -> f64 {
+    let levels = history.to_le_bytes();
+    let mean = levels
+        .iter()
+        .enumerate()
+        .map(|(index, &v)| (8 - index) as f64 * f64::from(v))
+        .sum::<f64>()
+        / (36. * 255.);
+    let peak = f64::from(*levels.iter().max().unwrap_or(&0)) / 255.;
+    let normalized = ((0.82 * mean + 0.18 * peak - 0.04) / 0.84).clamp(0., 1.);
+    normalized * (1.24 - 0.24 * normalized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn illumination_is_bounded_and_has_no_silent_animation() {
+        assert_eq!(aud_glass_light_level(0), 0.);
+        assert_eq!(aud_glass_light_level(u64::MAX), 1.);
+        assert!(aud_glass_light_level(255) > aud_glass_light_level(255 << 56));
+        assert!(aud_glass_light_level(255) < 0.5);
+        let uniform = |v| aud_glass_light_level(u64::from_le_bytes([v; 8]));
+        assert!(uniform(127) > uniform(62));
+        assert!(uniform(1) < 0.01);
+    }
 }

@@ -120,7 +120,7 @@ void MainWindow::previewJump(int64_t time,bool typing) {
 
 void MainWindow::jumpToTime() {
     if (busy_ || composing_ || !playable() || !locator_.showing || locator_.key!=album_.key ||
-        AlbumView().Visibility()!=Visibility::Visible || room_ || readingNotes_) return;
+        AlbumView().Visibility()!=Visibility::Visible || room_!=locator_.room || (!room_ && readingNotes_)) return;
     const auto value=aud_parse_timestamp(winrt::to_string(JumpTarget().Text()).c_str());
     if (value<0 || value>=locator_.length) {
         previewJump(value,true);
@@ -130,7 +130,8 @@ void MainWindow::jumpToTime() {
     const auto at=locator_.start+value;
     const bool local=locator_.mode==1;
     JumpOptions().Hide();
-    if (!local) {
+    if (room_) followRoom();
+    else if (!local) {
         if (!followChapter_) findChapters(true);
         highlighted_=-1;
     } else followChapter_=ChapterQuery().Text().empty();
@@ -178,17 +179,25 @@ void MainWindow::setupChapters() {
         if (index>=0) requestPanel("chapter.tools",album_.key,{},album_.chapters[index].offset);
     });
     JumpOptions().Opening([this](auto&&,auto&&){
-        const bool local=jumpChapter_>=0;
+        const bool local=room_ ? roomManual_>=0:jumpChapter_>=0;
         locator_={};
+        locator_.room=room_;
         locator_.key=album_.key;
-        locator_.index=local ? jumpChapter_:chosenChapter();
+        locator_.index=room_ ? -1:local ? jumpChapter_:chosenChapter();
         jumpChapter_=-1;
         locator_.at=follows_ ? std::clamp(audio_.position,int64_t{0},std::max(int64_t{0},album_.duration-1)):0;
+        if (room_ && local && roomManual_<roomCount_) {
+            if (roomReading_ && captions_ && static_cast<size_t>(roomManual_)<captions_->lines.size())
+                locator_.at=captions_->lines[roomManual_].start;
+            else if (!roomReading_ && static_cast<size_t>(roomManual_)<album_.chapters.size())
+                locator_.at=album_.chapters[roomManual_].offset;
+        }
         if (locator_.index<0) {
             auto found=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),locator_.at,
                 [](int64_t at,Chapter const& c){return at<c.offset;});
             locator_.index=static_cast<int32_t>(found-album_.chapters.begin())-1;
         }
+        JumpContent().RequestedTheme(room_ ? ElementTheme::Dark : AlbumView().RequestedTheme());
         for (auto const& key:{JumpBook(),JumpChapter(),JumpStart(),JumpQuarter(),JumpHalf(),JumpThreeQuarters()})
             key.Style(desk::style(glassLayout() ? L"GlassPreset":L"ShelfChoice"));
         locator_.showing=true;

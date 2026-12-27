@@ -425,8 +425,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                 command(-2,at: at)
             }
         }
-        directory.jump.target = self
-        directory.jump.action = #selector(jumpTime)
+        for button in [directory.jump,room.jump] {
+            button.target = self
+            button.action = #selector(jumpTime)
+        }
         directory.locate.isEnabled = false
         directory.changed = { [weak self] selection in
             guard let self else { return }
@@ -684,6 +686,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private func update(_ newState: Int32, _ position: Int64) {
         state = newState
         bars.present(controller,state:state)
+        let output = controller.volume
+        let live = follows && state == 2 && output.muted == 0 && output.percent > 0 && output.disconnected == 0
+        let levels = live ? controller.levels:0
+        artwork.backlight?.respond(focusing ? 0:levels)
+        room.art.backlight?.respond(focusing ? levels:0)
         current = position
         let active = (1...3).contains(state)
         let allowed = canPlay
@@ -697,6 +704,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         play.isEnabled = allowed
         refreshSelection()
         directory.jump.isEnabled = allowed && album.duration > 0
+        room.jump.isEnabled = directory.jump.isEnabled
+        if !allowed { locator?.dismiss() }
         readButton.isEnabled = active
         focusButton.isEnabled = allowed || focusing
         if !active && captions.presented {
@@ -830,6 +839,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     private func leaveFocus(editor: Bool) {
+        locator?.dismiss()
         let origin = travel.origin(room.art,in:self)
         (window as? ReaderWindow)?.immersive = false
         room.end()
@@ -1042,7 +1052,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     @objc private func openSharedTime() { if album.sharedTarget >= 0 { go(album.sharedTarget) } }
     @objc private func jumpTime() {
         guard !closing, canPlay, album.duration > 0 else { return }
-        if focusing { leaveFocus(editor:false) }
+        if focusing {
+            let at = room.destination
+            showLocator(from:room.jump,index:album.chapterIndex(at:at),local:room.browsedLine != nil)
+            return
+        }
         if !captions.isHidden { clearCaptions() }
         showDirectory()
         layoutSubtreeIfNeeded()
@@ -1054,12 +1068,14 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private func showLocator(from anchor:NSButton,index:Int?,local:Bool) {
         guard canPlay, album.duration > 0, !closing, !anchor.isHiddenOrHasHiddenAncestor else { return }
         locator?.dismiss()
-        let sheet = ChapterLocator(album,index:index,at:current,local:local)
+        let inRoom = focusing
+        let sheet = ChapterLocator(album,index:index,at:inRoom ? room.destination:current,local:local)
         locator = sheet
         sheet.open(from:anchor) { [weak self,weak sheet] at, inChapter in
             guard let self, let sheet, locator === sheet, canPlay, !closing, window != nil,
-                  !focusing, captions.isHidden, at >= 0, at < album.duration else { return }
-            if inChapter { directory.choose() }
+                  inRoom == focusing, captions.isHidden, at >= 0, at < album.duration else { return }
+            if inRoom { room.follow() }
+            else if inChapter { directory.choose() }
             else {
                 directory.locateCurrent()
                 selected = -1
@@ -1161,6 +1177,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     room.browse(2)
                     await withCheckedContinuation { done in snapshot(window,"focusbrowse") { done.resume() } }
                     guard room.browsedLine == 5, controller.status.audible == testFrames else { exit(117) }
+                    jumpTime()
+                    guard let roomLocator = self.locator else { exit(138) }
+                    await roomLocator.checkRoomPreview()
+                    guard focusing, room.browsedLine == 5, controller.status.audible == testFrames else { exit(138) }
                     room.follow()
                     guard room.browsedLine == nil else { exit(117) }
                     room.switchSource()

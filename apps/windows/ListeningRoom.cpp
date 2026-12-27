@@ -55,6 +55,7 @@ void MainWindow::setupRoom() {
     RoomEdit().Click([this](auto&&,auto&&){ if (!busy_ && activePlayer() && follows_) exitRoom(true); });
     RoomHeading().Click([this](auto&&,auto&&){ followRoom(); });
     RoomLocate().Click([this](auto&&,auto&&){ followRoom(); });
+    RoomJump().Click([this](auto&&,auto&&){ if (room_) shortcut(Windows::System::VirtualKey::J); });
     RoomPrevious().Click([this](auto&&,auto&&){ browseRoom(-1); });
     RoomNext().Click([this](auto&&,auto&&){ browseRoom(1); });
     RoomBody().SizeChanged([this](auto&&,auto&&){ sizeRoom(); });
@@ -80,6 +81,15 @@ void MainWindow::setupRoom() {
         if (!node || node==Root()) return;
         using Key=Windows::System::VirtualKey;
         switch (args.Key()) {
+        case Key::Space:
+            // A programmatic focus on the exit button must not turn
+            // the first space press into an accidental exit.
+            if ((source!=FocusButton() && source!=RoomHeading() && source!=AlbumView() && source!=RoomBody()) ||
+                (source==FocusButton() && FocusButton().FocusState()==FocusState::Keyboard) ||
+                (source==RoomHeading() && RoomHeading().FocusState()==FocusState::Keyboard)) return;
+            if (!args.KeyStatus().WasKeyDown) toggleAlbumAudio();
+            args.Handled(true);
+            return;
         case Key::Up: browseRoom(-1); break;
         case Key::Down: browseRoom(1); break;
         case Key::PageUp: browseRoom(-4); break;
@@ -153,6 +163,7 @@ void MainWindow::toggleRoom() {
 }
 
 void MainWindow::hideRoom() {
+    if (JumpOptions().IsOpen()) JumpOptions().Hide();
     room_=roomRequested_=roomEditor_=false;
     resetRoomMotion();
     roomManual_=roomCurrent_=-1;
@@ -293,7 +304,7 @@ void MainWindow::sizeRoom(bool animate) {
     RoomFoot().Visibility(plan.foot>0 ? Visibility::Visible:Visibility::Collapsed);
     RoomHint().Visibility(preview ? Visibility::Visible:Visibility::Collapsed);
     RoomMeter().Visibility(preview ? Visibility::Collapsed:Visibility::Visible);
-    RoomEditLabel().Visibility(width<310 && roomManual_>=0 ? Visibility::Collapsed:Visibility::Visible);
+    RoomEditLabel().Visibility(width<343 && roomManual_>=0 ? Visibility::Collapsed:Visibility::Visible);
     if (redraw) {
         if (!usesGlass() || newPlate)
             RoomMarker().Background(desk::color(preview ? 0x233852:0x143D45));
@@ -447,6 +458,7 @@ void MainWindow::renderRoom(bool force) {
     auto& m=*roomMotion_;
     const bool same=m.focus>=0 && count==roomCount_ && text==roomReading_ &&
         (!text || (captions_->token==m.token && captions_->shift==m.shift));
+    if (!same) for (auto& row:roomLines_) ++row.revision;
     if (!same || roomManual_>=count) {
         roomManual_=-1;
         wheel_=0;
@@ -484,7 +496,8 @@ void MainWindow::renderRoom(bool force) {
     RoomEditLabel().Text(hasText || (captions_ && captions_->preview) ? L"管理字幕":L"导入字幕");
     desk::tip(RoomEdit(),RoomEditLabel().Text());
     RoomLocate().Visibility(roomManual_>=0 ? Visibility::Visible:Visibility::Collapsed);
-    RoomArrows().Visibility(count>1 ? Visibility::Visible:Visibility::Collapsed);
+    RoomPrevious().Visibility(count>1 ? Visibility::Visible:Visibility::Collapsed);
+    RoomNext().Visibility(count>1 ? Visibility::Visible:Visibility::Collapsed);
     RoomPrevious().IsEnabled(focus>0);
     RoomNext().IsEnabled(focus+1<count);
     desk::tip(RoomPrevious(),text ? L"浏览上一句 (↑)":L"浏览上一章 (↑)");

@@ -14,6 +14,7 @@ final class ListeningRoom: NSView {
     private let change = ShelfChoices(["字幕","章节"],size:14)
     private let previous = DeskButton(title:"向前浏览",target:nil,action:nil,kind:.inverse,glyph:"chevron-left")
     private let next = DeskButton(title:"向后浏览",target:nil,action:nil,kind:.inverse,glyph:"chevron-right")
+    let jump = DeskButton(title:"跳到指定时间",target:nil,action:nil,kind:.inverse,glyph:"clock")
     private let arrows = GlassLens()
     private let edit = DeskButton(title: "管理字幕", target: nil, action: nil, kind: .inverse, glyph: "book-open")
     private let locate = DeskButton(title: "回到当前", target: nil, action: nil, kind: .glass)
@@ -44,6 +45,7 @@ final class ListeningRoom: NSView {
     var manage: () -> Void = {}
     var showsText: Bool { useText }
     var browsedLine: Int? { browsing }
+    var destination: Int64 { browsing.map { startTime($0) } ?? position }
     override var isFlipped: Bool { true }
 
     init(_ album: Album, artwork: NSImage?) {
@@ -72,12 +74,14 @@ final class ListeningRoom: NSView {
         change.setAccessibilityLabel("专注收听内容")
         previous.action = #selector(browsePrevious)
         next.action = #selector(browseNext)
-        for button in [previous,next] {
+        for button in [previous,next,jump] {
             button.target = self
             button.iconOnly = true
             button.iconSize = 16
             button.inset = 0
         }
+        jump.toolTip = "按时间跳转 (⌘J)"
+        jump.setAccessibilityLabel("按时间跳转")
         locate.opticalRole = .selection
         locate.iconInk = Palette.mint
         edit.target = self
@@ -86,7 +90,7 @@ final class ListeningRoom: NSView {
         locate.action = #selector(follow)
         for item in [edit,locate] { item.inset = 12; item.radius = 17 }
         locate.toolTip = "回到当前播放位置 (⌘L)"
-        for v: NSView in [backlight,art,playbackKey,title,credits,change,heading,reading,previous,next,locate,edit] {
+        for v: NSView in [backlight,art,playbackKey,title,credits,change,heading,reading,previous,jump,next,locate,edit] {
             addSubview(v)
         }
         reading.activate = { [weak self] index in self?.choose(index) }
@@ -94,9 +98,8 @@ final class ListeningRoom: NSView {
     required init?(coder: NSCoder) { return nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        if !previous.isHidden {
-            arrows.draw(self,rect:previous.frame.union(next.frame).insetBy(dx:-2,dy:-1),as:.control,radius:18)
-        }
+        let control = previous.isHidden ? jump.frame:previous.frame.union(next.frame)
+        arrows.draw(self,rect:control.insetBy(dx:-2,dy:-1),as:.control,radius:18)
         guard !Glass.clear || art.jacket == nil, art.alphaValue > 0 else { return }
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 24
@@ -141,11 +144,12 @@ final class ListeningRoom: NSView {
             return .init(index:i,title:text,start:startTime(i),end:endTime(i))
         }
         previous.frame = NSRect(x:start+2,y:bottom+1,width:34,height:32)
-        next.frame = previous.frame.offsetBy(dx:35,dy:0)
-        edit.iconOnly = available < 310 && !locate.isHidden
+        jump.frame = previous.frame.offsetBy(dx:previous.isHidden ? 0:35,dy:0)
+        next.frame = jump.frame.offsetBy(dx:35,dy:0)
+        edit.iconOnly = available < 343 && !locate.isHidden
         let editWidth = min(124,edit.intrinsicContentSize.width)
         edit.frame = NSRect(x:start+available-editWidth,y:bottom,width:editWidth,height:34)
-        let edge = next.frame.maxX+11
+        let edge = (next.isHidden ? jump:next).frame.maxX+11
         locate.frame = NSRect(x:edge,y:bottom,width:min(locate.intrinsicContentSize.width,max(0,edit.frame.minX-edge-4)),height:34)
         needsDisplay = true
     }

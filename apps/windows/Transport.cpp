@@ -167,7 +167,10 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         return true;
     case Key::J:
         if (!album || !JumpTime().IsEnabled()) return false;
-        if (room_) exitRoom(false);
+        if (room_) {
+            if (!JumpOptions().IsOpen()) JumpOptions().ShowAt(RoomJump());
+            return true;
+        }
         if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
         if (readingNotes_) albumPage(false);
         JumpTime().UpdateLayout();

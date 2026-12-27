@@ -217,6 +217,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         window.delegate = self
         window.space = { [weak self] in
             guard let self, self.loginView.isHidden, !self.transitioning || self.panel != nil else { return false }
+            if window.immersive, let panel { panel.shortcut("play"); return true }
             if player.active { player.toggle(); return true }
             if let panel { panel.shortcut("play"); return true }
             return false

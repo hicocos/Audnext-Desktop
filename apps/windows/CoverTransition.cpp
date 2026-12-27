@@ -221,7 +221,7 @@ void MainWindow::stepCoverMove() {
         target.Opacity(std::min(1.,handoff*2.5));
         (m.entering ? RoomBody():AlbumBody()).Opacity(0.54+0.46*alpha);
         const auto landed=std::clamp((t-0.66)/0.34,0.,1.);
-        (m.entering ? RoomAura():AlbumAura()).Opacity(landed*landed*(3-2*landed));
+        (m.entering ? RoomMount():AlbumMount()).Opacity(landed*landed*(3-2*landed));
     }
 }
 
@@ -239,8 +239,8 @@ void MainWindow::stopCoverMove() {
     showCoverBand(-1);
     if (auto target=m.destination.get()) target.Opacity(1);
     m.destination=weak_ref<FrameworkElement>{};
-    AlbumAura().Opacity(AlbumHeader().Opacity());
-    RoomAura().Opacity(1);
+    AlbumMount().Opacity(AlbumHeader().Opacity());
+    RoomMount().Opacity(1);
     AlbumBody().Opacity(1);
     RoomBody().Opacity(1);
 }
