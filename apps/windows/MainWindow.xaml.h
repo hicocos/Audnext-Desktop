@@ -62,8 +62,27 @@ private:
         int64_t arg{};
         std::string icon,tone,hint;
     };
-    struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; std::vector<PanelCommand> actions; };
-    struct PanelData { std::vector<uint8_t> picture; std::string title, note, next, previous; int flags{}; int64_t value{}, offset{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
+    struct PanelEntry {
+        std::string key, title, info, detail;
+        int64_t at{};
+        int flags{};
+        std::vector<PanelCommand> actions;
+        int state{-1},fraction{-1};
+    };
+    struct TransferSummary {
+        int ready{},pending{},paused{},failed{};
+        std::string size;
+    };
+    struct PanelData {
+        std::vector<uint8_t> picture;
+        std::string title, note, next, previous;
+        int flags{};
+        int64_t value{}, offset{};
+        std::vector<PanelEntry> rows;
+        std::vector<PanelCommand> actions;
+        std::string navigate;
+        std::optional<TransferSummary> transfers;
+    };
     struct Cue { std::string text; int64_t start{},end{}; uint32_t index{}; };
     struct Transcript {
         std::string token,name;
@@ -132,6 +151,19 @@ private:
         std::string id;
         std::vector<std::pair<std::string, Microsoft::UI::Xaml::Controls::Button>> commands;
     };
+    struct TransferMeter {
+        Microsoft::UI::Xaml::Controls::TextBlock info;
+        Microsoft::UI::Xaml::Controls::ProgressBar meter;
+    };
+    std::vector<TransferMeter> transferMeters_;
+    std::vector<Microsoft::UI::Xaml::Controls::TextBlock> transferTotals_;
+    std::optional<PanelData> transferView_;
+    uint64_t transferGeneration_{};
+    bool prompting_{};
+    void clearTransferView();
+    void refreshTransfers(PanelData const& data);
+    void showTransferTotals(TransferSummary const& totals);
+    void addTransferRow(PanelEntry const& row, Microsoft::UI::Xaml::Controls::StackPanel const& target);
     std::vector<ToolGroup> toolGroups_;
     std::string selectedGroup_;
     void filterTools(bool scroll, bool selecting = false);

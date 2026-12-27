@@ -17,7 +17,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer", "series", "focus", "toolsearch", "empty", "quick"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer", "series", "focus", "toolsearch", "empty", "quick", "saved"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -273,11 +273,18 @@ def check_api(lib, folder, server, item, media):
         cost(2)
         wait(lambda: info(client).state == 1)
         assert info(client).bytes == 512 * 1024
+        before = server.requests
+        queued = panel("transfers.monitor")
+        assert queued["transfers"]["pending"] == 1 and queued["rows"][0]["meter"]["state"] == 1
+        assert 0 < queued["rows"][0]["meter"]["fraction"] < 10000 and server.requests == before
         assert panel("transfers.pause_all")["rows"]
         cost(1)
         time.sleep(.12)
         assert info(client).state == 3
         assert any("已暂停" in v["info"] for v in panel("transfers", arg=1)["rows"])
+        paused = panel("transfers.monitor", arg=1)
+        assert paused["transfers"]["paused"] == 1 and paused["transfers"]["pending"] == 0
+        assert paused["rows"][0]["meter"]["fraction"] == queued["rows"][0]["meter"]["fraction"]
         assert panel("transfers.resume_all")["rows"]
         # Closing the window during a resumed transfer must also preserve the partial.
         restart()
@@ -298,6 +305,7 @@ def check_api(lib, folder, server, item, media):
         assert not list(folder.rglob("*.part"))
         assert "可离线收听 1 / 1" in panel("storage")["rows"][0]["info"]
         first = panel("transfers", arg=3)["rows"][0]
+        assert first["meter"] == {"state": 4, "fraction": 10000}
         renewal = next(a for a in first["actions"] if a["action"] == "transfers.renew")
         blocks = len(server.parts)
         assert panel("transfers.renew", renewal["key"])["rows"] and len(server.parts) == blocks

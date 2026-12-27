@@ -192,6 +192,12 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
         p.next = winrt::to_string(root.GetNamedString(L"next"));
         p.value = static_cast<int64_t>(root.GetNamedNumber(L"value"));
         p.flags = static_cast<int>(root.GetNamedNumber(L"flags"));
+        if (root.HasKey(L"transfers")) {
+            auto totals = root.GetNamedObject(L"transfers");
+            auto count = [&](wchar_t const* key){ return static_cast<int>(totals.GetNamedNumber(key)); };
+            p.transfers = TransferSummary{count(L"ready"), count(L"pending"), count(L"paused"), count(L"failed"),
+                                          winrt::to_string(totals.GetNamedString(L"size"))};
+        }
         if (p.flags==21 || p.flags==22) {
             std::unique_ptr<AudImage,decltype(&aud_image_free)> image{aud_reader_avatar(reader),aud_image_free};
             if (image) {
@@ -206,6 +212,11 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 winrt::to_string(r.GetNamedString(L"title")), winrt::to_string(r.GetNamedString(L"info")),
                 winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
                 static_cast<int>(r.GetNamedNumber(L"flags")), buttons(r)});
+            if (r.HasKey(L"meter")) {
+                auto meter = r.GetNamedObject(L"meter");
+                p.rows.back().state=static_cast<int>(meter.GetNamedNumber(L"state"));
+                p.rows.back().fraction=static_cast<int>(meter.GetNamedNumber(L"fraction"));
+            }
         }
     } catch (hresult_error const&) { result.error = "无法读取内容"; }
     return result;
@@ -218,6 +229,12 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     if (offlineSmoke_ && job.operation=="marks.add") {
         if (!result.error.empty()) ExitProcess(98);
         requestPanel("notebook");
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="transfers") {
+        if (!p.transfers || p.transfers->ready!=1 || p.rows.empty() || p.rows.front().fraction!=10000) ExitProcess(119);
+        renderLibrary(p);
+        snapshot(L"saved");
         return;
     }
     if (offlineSmoke_ && job.operation=="notebook") {

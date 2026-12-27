@@ -43,7 +43,17 @@ struct PanelCommand: Decodable, Sendable {
     let arg: Int64
 }
 
+struct TransferSummary: Decodable, Sendable {
+    let ready, pending, paused, failed: Int
+    let size: String
+}
+
+struct RowMeter: Decodable, Sendable {
+    let state, fraction: Int
+}
+
 struct PanelEntry: Decodable, Sendable {
+    let meter: RowMeter?
     let actions: [PanelCommand]
     let key, title, info, detail: String
     let at: Int64
@@ -52,8 +62,9 @@ struct PanelEntry: Decodable, Sendable {
 struct PanelData: Decodable, Sendable {
     var picture: Data? = nil
     let actions: [PanelCommand]
-    let previous: String?
-    let offset: Int64?
+    var previous: String?
+    var offset: Int64?
+    let transfers: TransferSummary?
     let navigate: String
     let title, note, next: String
     let value: Int64

@@ -204,6 +204,7 @@ void MainWindow::setupLibrary() {
     });
 }
 void MainWindow::closeLibrary() {
+    clearTransferView();
     batchActive_=stopBatch_=false;
     LibraryClose().Content(box_value(hstring(L"完成")));
     if (accessTicket_) {
@@ -244,7 +245,123 @@ void MainWindow::updateBadge(PanelData const& data) {
     NoticeDot().Visibility(announcementFirst_ ? Visibility::Visible : Visibility::Collapsed);
     InboxBadge().Tag(box_value(true));
 }
+void MainWindow::clearTransferView() {
+    ++transferGeneration_;
+    transferView_.reset();
+    transferMeters_.clear();
+    transferTotals_.clear();
+}
+
+void MainWindow::showTransferTotals(TransferSummary const& totals) {
+    if (transferTotals_.empty()) {
+        Border top;
+        top.Style(desk::style(L"PanelCard"));
+        Grid counters;
+        const wchar_t* labels[]{L"可离线收听",L"下载中",L"已暂停",L"失败",L"已保存"};
+        for (int i=0;i<5;++i) {
+            counters.ColumnDefinitions().Append(ColumnDefinition());
+            StackPanel group;
+            group.Spacing(4);
+            group.VerticalAlignment(VerticalAlignment::Center);
+            TextBlock value,label;
+            value.FontWeight({600});
+            value.FontSize(i==4?18:21);
+            if (i==0) value.Foreground(desk::color(0x159982));
+            value.TextAlignment(TextAlignment::Center);
+            label.Style(desk::style(L"Note"));
+            label.Text(labels[i]);
+            label.TextAlignment(TextAlignment::Center);
+            group.Children().Append(value);
+            group.Children().Append(label);
+            Grid::SetColumn(group,i);
+            counters.Children().Append(group);
+            transferTotals_.push_back(value);
+        }
+        top.Child(counters);
+        LibraryRows().Children().Append(top);
+    }
+    transferTotals_[0].Text(winrt::to_hstring(totals.ready));
+    transferTotals_[1].Text(winrt::to_hstring(totals.pending));
+    transferTotals_[2].Text(winrt::to_hstring(totals.paused));
+    transferTotals_[3].Text(winrt::to_hstring(totals.failed));
+    transferTotals_[4].Text(winrt::to_hstring(totals.size));
+}
+
+void MainWindow::addTransferRow(PanelEntry const& row, StackPanel const& target) {
+    const bool empty=row.state<0;
+    auto glyph=desk::icon(row.state==3 ? L"pause-fill" : row.state==4 ? L"hard-drive" :
+        row.state>=5 ? L"bell" : L"download",empty ? 31 : 18);
+    glyph.Foreground(desk::color(row.state>=5?0xD75B66:0x129986));
+    Grid heading;
+    TextBlock title;
+    title.Text(winrt::to_hstring(row.title));
+    title.FontWeight({600});
+    title.FontSize(readingSize(empty ? 17 : 15));
+    title.TextWrapping(TextWrapping::Wrap);
+    if (empty) {
+        target.Margin({0,14,0,14});
+        title.TextAlignment(TextAlignment::Center);
+        glyph.HorizontalAlignment(HorizontalAlignment::Center);
+        glyph.Margin({0,0,0,5});
+        target.Children().Append(glyph);
+    } else {
+        ColumnDefinition first;
+        first.Width({20,GridUnitType::Pixel});
+        heading.ColumnDefinitions().Append(first);
+        heading.ColumnDefinitions().Append(ColumnDefinition{});
+        heading.ColumnSpacing(9);
+        Grid::SetColumn(title,1);
+        heading.Children().Append(glyph);
+    }
+    heading.Children().Append(title);
+    target.Children().Append(heading);
+    TextBlock info;
+    info.Style(desk::style(L"Note"));
+    info.Text(winrt::to_hstring(row.info));
+    info.TextWrapping(TextWrapping::Wrap);
+    info.IsTextSelectionEnabled(true);
+    if (empty) info.TextAlignment(TextAlignment::Center);
+    target.Children().Append(info);
+    ProgressBar bar;
+    bar.Maximum(10000);
+    bar.Height(4);
+    bar.Visibility(row.state>0 && row.state<=3 && row.fraction>=0?Visibility::Visible:Visibility::Collapsed);
+    bar.Value((std::max)(row.fraction,0));
+    Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(bar,L"下载进度 · " + title.Text());
+    target.Children().Append(bar);
+    transferMeters_.push_back({info,bar});
+}
+
+void MainWindow::refreshTransfers(PanelData const& data) {
+    if (!transferView_ || !data.transfers) return;
+    const auto& previous=*transferView_;
+    const bool stable=previous.value==data.value && transferMeters_.size()==data.rows.size() &&
+        std::equal(previous.rows.begin(),previous.rows.end(),data.rows.begin(),data.rows.end(),[](auto const& a,auto const& b){
+            return a.key==b.key && a.state==b.state && a.flags==b.flags && a.title==b.title;
+        }) && std::equal(previous.actions.begin(),previous.actions.end(),data.actions.begin(),data.actions.end(),
+            [](auto const& a,auto const& b){ return a.label==b.label; });
+    if (!stable) {
+        auto refreshed=data;
+        refreshed.previous=previous.previous;
+        refreshed.offset=static_cast<int64_t>(LibraryScroll().VerticalOffset());
+        renderLibrary(refreshed);
+        return;
+    }
+    showTransferTotals(*data.transfers);
+    LibraryNote().Text(winrt::to_hstring(data.note));
+    for (size_t i=0; i<data.rows.size(); ++i) {
+        auto const& view=transferMeters_[i];
+        auto const& row=data.rows[i];
+        auto message=winrt::to_hstring(row.info);
+        if (view.info.Text()!=message) view.info.Text(message);
+        view.meter.Value((std::max)(row.fraction,0));
+        view.meter.Visibility(row.state>0 && row.state<=3 && row.fraction>=0?Visibility::Visible:Visibility::Collapsed);
+    }
+    if (!data.transfers->pending) clearTransferView();
+}
+
 void MainWindow::renderLibrary(PanelData const& data) {
+    clearTransferView();
     Workspace().IsHitTestVisible(false);
     TransportBar().IsHitTestVisible(false);
     LibraryOverlay().Visibility(Visibility::Visible);
@@ -270,10 +387,14 @@ void MainWindow::renderLibrary(PanelData const& data) {
         Button first{nullptr};
         StackPanel line{nullptr};
         double used = 0;
+        bool tabs = false;
         for (auto const& cmd : commands) {
+            const bool tab=cmd.tone=="tab" || cmd.tone=="activeTab";
+            if (tabs && !tab) line=nullptr;
+            tabs=tab;
             Button b;
             if (!first) first=b;
-            auto style = cmd.tone=="remove" ? L"PanelRemove" : cmd.tone=="selected" ? L"PanelSelected" :
+            auto style = cmd.tone=="remove" ? L"PanelRemove" : (cmd.tone=="selected" || cmd.tone=="activeTab") ? L"PanelSelected" :
                 cmd.tone=="primary" ? L"CallToAction" : card ? L"PanelChoice" : L"SoftAction";
             b.Style(desk::style(style));
             b.Padding({11,5,11,5});
@@ -309,6 +430,10 @@ void MainWindow::renderLibrary(PanelData const& data) {
         }
         return first;
     };
+    if (data.transfers) {
+        showTransferTotals(*data.transfers);
+        if (data.transfers->pending>0) transferView_=data;
+    }
     if (!data.picture.empty()) {
         const auto side=data.flags==22 ? 186.0 : 78.0;
         StackPanel profile,commands;
@@ -401,8 +526,11 @@ void MainWindow::renderLibrary(PanelData const& data) {
             field.Opacity(opacity);
             content.Children().Append(field);
         };
-        text(row.title,16,1);
-        text(row.info,13,0.77);
+        if (data.transfers) addTransferRow(row,content);
+        else {
+            text(row.title,16,1);
+            text(row.info,13,0.77);
+        }
         text(row.detail,14,1);
         appendActions(content,row.actions,535.0,true);
         card.Child(content);
@@ -516,7 +644,9 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                 dialog.Content(box_value(winrt::to_hstring(command.confirm)));
                 dialog.DefaultButton(ContentDialogButton::Close);
             }
+            prompting_=true;
             auto accepted = co_await dialog.ShowAsync()==ContentDialogResult::Primary;
+            prompting_=false;
             if (preparing) {
                 if (accepted) {
                     using namespace Windows::Data::Json;
@@ -554,6 +684,6 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
         }
         if (LibraryOverlay().Visibility() == Visibility::Visible)
             requestPanel(command.action, std::move(command.key), std::move(command.value), command.arg);
-    } catch (hresult_error const&) { LibraryNote().Text(L"操作失败，请重试"); }
+    } catch (hresult_error const&) { prompting_=false; LibraryNote().Text(L"操作失败，请重试"); }
 }
 }

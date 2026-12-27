@@ -440,7 +440,11 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
         }
         std::lock_guard lock{mutex_};
         if (pending_ || !transportPending_.empty() || polling_) return;
-        if (!offline_ && job.section != AUD_DOWNLOADS && badgeDelay_-- <= 0) {
+        if (transferView_ && !prompting_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
+            job.operation="transfers.monitor";
+            job.at=transferView_->value;
+            job.proof=transferGeneration_;
+        } else if (!offline_ && job.section != AUD_DOWNLOADS && badgeDelay_-- <= 0) {
             job.operation = "badge";
             job.at = InboxBadge().Tag() ? 1 : 0;
             badgeDelay_ = 119;
@@ -497,7 +501,15 @@ void MainWindow::displayDownload(Result const& result) {
     if (AlbumView().Visibility() != Visibility::Visible) {
         if (!demo_ && currentSection() == AUD_DOWNLOADS && !result.downloadText.empty() &&
             ReloadButton().IsEnabled()) {
-            Status().Text(hstring(L"第 " + std::to_wstring(index_ + 1) + L" 页  ·  ") + winrt::to_hstring(result.downloadText));
+            const bool pages=index_>0 || Next().IsEnabled();
+            std::wstring prefix=pages ? L"第 " + std::to_wstring(index_+1) + L" 页  ·  " : std::wstring{};
+            if (!SearchBox().Text().empty() || localFilter_)
+                prefix+=std::wstring(pages?L"本页匹配 ":L"匹配 ")+std::to_wstring(rows_.size())+L" 本  ·  本机";
+            auto text=hstring(prefix)+winrt::to_hstring(result.downloadText);
+            if (Status().Text()!=text) {
+                Status().Text(text);
+                ToolTipService::SetToolTip(Status(),box_value(text));
+            }
         }
         return;
     }

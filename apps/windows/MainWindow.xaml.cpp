@@ -487,6 +487,7 @@ void MainWindow::clearPage() {
     FavoriteButton().Visibility(Visibility::Collapsed);
     ReloadButton().IsEnabled(false);
     Status().Text(L"");
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(Status(),nullptr);
 }
 
 void MainWindow::selectSection(int section) {
@@ -690,7 +691,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
             local.action = Action::Page;
             return execute(reader, shelf, local);
         }
-        if (job.action == Action::Progress && job.operation == "badge") return executePanel(reader, job);
+        if (job.action == Action::Progress && (job.operation=="badge" || job.operation=="transfers.monitor"))
+            return executePanel(reader, job);
         if (job.action == Action::Speed && !aud_reader_apply_rate(reader,job.save,job.proof,
                 static_cast<uint32_t>(job.command),static_cast<int32_t>(job.at))) fail();
         if (job.action == Action::Sync && !aud_reader_sync(reader, job.command, job.proof)) fail();
@@ -814,6 +816,14 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.action == Action::Progress) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (job.operation == "badge" && result.error.empty()) updateBadge(result.panel);
+        if (job.operation=="transfers.monitor" && transferView_ && job.proof==transferGeneration_ &&
+            !prompting_ && !busy_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
+            if (result.error.empty()) refreshTransfers(result.panel);
+            else {
+                clearTransferView();
+                LibraryNote().Text(L"自动更新已暂停。点刷新可重试。");
+            }
+        }
         if (rule_.state == 1 && result.rule.state >= 0 && result.rule.state != 1 &&
             AlbumView().Visibility() == Visibility::Visible && !SkipOptions().IsOpen())
             showRule(result.rule);
@@ -1289,7 +1299,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
     }
-    else if (name == L"notebook") {
+    else if (name == L"notebook") requestPanel("transfers");
+    else if (name == L"saved") {
         closeLibrary();
         RateOptions().ShowAt(PlaybackSpeed());
         snapshot(L"rate");

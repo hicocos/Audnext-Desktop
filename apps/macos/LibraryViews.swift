@@ -90,14 +90,12 @@ final class BookActions: NSObject {
         play.isHidden = true
         play.controlHeight = tile ? 36 : 32
         play.iconSize = tile ? 16 : 15
-        play.translatesAutoresizingMaskIntoConstraints = false
+        play.translatesAutoresizingMaskIntoConstraints = !tile
         view.addSubview(play)
-        NSLayoutConstraint.activate(tile ? [
+        guard tile else { return }
+        NSLayoutConstraint.activate([
             play.trailingAnchor.constraint(equalTo: artwork.trailingAnchor, constant: -9),
             play.bottomAnchor.constraint(equalTo: artwork.bottomAnchor, constant: -9)
-        ] : [
-            play.centerXAnchor.constraint(equalTo: artwork.centerXAnchor),
-            play.centerYAnchor.constraint(equalTo: artwork.centerYAnchor)
         ])
     }
     func configure(_ book: Book, active: Bool, paused: Bool, enabled: Bool = true) {
@@ -159,26 +157,27 @@ final class BookCell: NSTableCellView {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        completion.heightAnchor.constraint(equalToConstant: 3).isActive = true
-        completion.widthAnchor.constraint(equalToConstant: 142).isActive = true
-        let stack = NSStackView(views: [name, detail, completion])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 5
-        stack.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        stack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let line = NSStackView(views: [art, stack, time, actions.more])
-        line.spacing = 15
-        line.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(line)
+        for v: NSView in [art,name,detail,completion,time,actions.more] { addSubview(v) }
         actions.attach(to: self, artwork: art, tile: false)
-        NSLayoutConstraint.activate([
-            art.widthAnchor.constraint(equalToConstant: 48),
-            art.heightAnchor.constraint(equalToConstant: 60),
-            line.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
-            line.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            line.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
+        time.alignment = .right
+    }
+    override var isFlipped: Bool { true }
+    override func layout() {
+        super.layout()
+        let y = round(bounds.midY), right = bounds.width-12
+        art.frame = NSRect(x: 9,y: y-30,width: 48,height: 60)
+        actions.play.frame = NSRect(x: art.frame.midX-16,y: y-16,width: 32,height: 32)
+        actions.more.frame = NSRect(x: right-34,y: y-17,width: 34,height: 34)
+        let end = actions.more.isHidden ? right : actions.more.frame.minX-12
+        time.frame = NSRect(x: end-86,y: y-9,width: 86,height: 18)
+        let start: CGFloat = art.isHidden ? 10 : 72
+        let width = max(12,end-start-(time.isHidden ? 0 : 97))
+        let top = ceil(ReadingStyle.text(15))+5
+        let bottom = ceil(ReadingStyle.text(13))+5
+        let h = top+bottom+(completion.isHidden ? 5 : 13)
+        name.frame = NSRect(x: start,y: y-round(h/2),width: width,height: top)
+        detail.frame = NSRect(x: start,y: name.frame.maxY+4,width: width,height: bottom)
+        completion.frame = NSRect(x: start+2,y: detail.frame.maxY+4,width: min(width,148),height: 3)
     }
 
     func updateProgress(_ book: Book) {
@@ -188,6 +187,7 @@ final class BookCell: NSTableCellView {
         time.stringValue = book.duration > 0 ? timestamp(book.duration) : ""
         detail.stringValue = book.subtitle
         detail.toolTip = book.subtitle
+        needsLayout = true
     }
 
     required init?(coder: NSCoder) { return nil }

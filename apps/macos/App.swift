@@ -1934,7 +1934,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showTotals(_ value: DownloadSnapshot) {
-        status.stringValue = "第 \(pageIndex + 1) 页  ·  \(value.text)"
+        let filtered = !search.stringValue.isEmpty || localFilter != 0
+        let page = pageIndex > 0 || hadNextPage ? "第 \(pageIndex + 1) 页" : ""
+        let count = filtered ? (page.isEmpty ? "匹配 \(books.count) 本" : "本页匹配 \(books.count) 本") : ""
+        status.stringValue = [page,count,filtered ? "本机" + value.text : value.text]
+            .filter { !$0.isEmpty }.joined(separator: "  ·  ")
         status.toolTip = status.stringValue
     }
 

@@ -1,6 +1,6 @@
 use super::{
     library::id,
-    panels::{Command as Cmd, Entry, Panel},
+    panels::{Command as Cmd, Entry, Panel, RowMeter, TransferSummary},
     *,
 };
 use downloads::{DENIED, EXPIRED, FAILED, PAUSED, QUEUED, READY, RUNNING, tasks::PAGE};
@@ -19,7 +19,7 @@ impl Reader {
         let manager = self.downloads.as_ref().ok_or(SIGN_IN)?;
         let mut message = String::new();
         match op {
-            "transfers" => {}
+            "transfers" | "transfers.monitor" => {}
             "transfers.network" if matches!(key, "any" | "unmetered") => {
                 let restricted = key == "unmetered";
                 self.prefer("downloads.unmetered", if restricted { "1" } else { "0" })?;
@@ -76,11 +76,12 @@ impl Reader {
         let list = manager.tasks(filter as i64, arg as usize / 4)?;
         let page = list.page;
         let current = (page * 4 + filter) as i64;
+        let (overview, _) = manager.overview()?;
         if message.is_empty() {
             message = if filter == 2 {
                 "列出授权失效和 3 天内到期的专辑。许可期限由站点决定。".into()
             } else {
-                let mut s = manager.overview()?.1;
+                let mut s = format!("本机共 {} 本", overview.count);
                 if let Some(free) = manager.space() {
                     s.push_str(&format!("  ·  可用空间 {free}"));
                 }
@@ -104,20 +105,28 @@ impl Reader {
             Cmd::new("仅非计费下载", "transfers.network").key("unmetered")
         };
         let mut p = Panel {
-            title: format!("下载管理  ·  {}", FILTERS[filter]),
+            title: "下载管理".into(),
+            transfers: Some(TransferSummary {
+                ready: overview.done,
+                pending: list.pending,
+                paused: list.paused,
+                failed: list.failed,
+                size: downloads::size(overview.bytes),
+            }),
+            value: current,
             note: message,
-            actions: vec![
-                view("刷新", filter, page),
-                switch.arg(current),
-                Cmd::new("存储管理", "storage"),
-            ],
             ..Default::default()
         };
         for (i, label) in FILTERS.iter().enumerate() {
-            if filter != i {
-                p.actions.push(view(label, i, 0));
-            }
+            let mut choice = view(label, i, 0);
+            choice.tone = if filter == i { "activeTab" } else { "tab" };
+            p.actions.push(choice);
         }
+        p.actions.extend([
+            view("刷新", filter, page),
+            switch.arg(current),
+            Cmd::new("存储管理", "storage"),
+        ]);
         if manager.enabled {
             p.actions.push(Cmd::new("批量更新许可", "batch.renew"));
         }
@@ -187,6 +196,17 @@ impl Reader {
             let s = t.status;
             let mut row = Entry {
                 title: format!("{}. {}", page * PAGE + n + 1, t.title),
+                key: key.clone(),
+                meter: Some(RowMeter {
+                    state: s.state,
+                    fraction: if s.state == READY {
+                        10_000
+                    } else if s.total > 0 {
+                        (i128::from(s.bytes) * 10_000 / i128::from(s.total)).clamp(0, 10_000) as i32
+                    } else {
+                        -1
+                    },
+                }),
                 info: t.info,
                 ..Default::default()
             };

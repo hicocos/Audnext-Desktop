@@ -4,8 +4,26 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+#[derive(Serialize)]
+pub(super) struct TransferSummary {
+    pub ready: u32,
+    pub pending: u32,
+    pub paused: u32,
+    pub failed: u32,
+    pub size: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct RowMeter {
+    pub state: i32,
+    /// 0–10000 for a known fraction. A negative number means unknown size.
+    pub fraction: i32,
+}
+
 #[derive(Default, Serialize)]
 pub(super) struct Panel {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfers: Option<TransferSummary>,
     pub title: String,
     pub note: String,
     pub next: String,
@@ -18,6 +36,8 @@ pub(super) struct Panel {
 
 #[derive(Default, Serialize)]
 pub(super) struct Entry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meter: Option<RowMeter>,
     pub actions: Vec<Command>,
     pub key: String,
     pub title: String,
@@ -46,7 +66,9 @@ impl Command {
     pub fn new(label: &str, action: &str) -> Self {
         let tone = match action {
             _ if label.starts_with('✓') => "selected",
-            "records.remove"
+            "notebook.delete"
+            | "records.confirm"
+            | "records.remove"
             | "marks.delete"
             | "list.delete"
             | "inbox.delete"
@@ -62,9 +84,8 @@ impl Command {
             | "home.remove"
             | "home.clear"
             | "account.email.clear" => "remove",
-            "exact" | "order.start" | "bedtime.play" | "chapter.play" | "transfers.resume" => {
-                "primary"
-            }
+            "notebook.play" | "exact" | "order.start" | "bedtime.play" | "chapter.play"
+            | "transfers.resume" => "primary",
             _ => "",
         };
         let icon = match action {
@@ -72,12 +93,15 @@ impl Command {
             _ if label == "下一页" || label == "右移" => "chevron-right",
             _ if label == "上一页" || label == "左移" => "chevron-left",
             _ if label == "搜索" => "search",
-            "exact" | "order.start" | "bedtime.play" | "chapter.play" => "play-fill",
+            "notebook.play" | "exact" | "order.start" | "bedtime.play" | "chapter.play" => {
+                "play-fill"
+            }
             "transfers.resume" | "list.download" => "download",
             "transfers.pause" => "pause-fill",
             "transfers.renew" | "sync.run" => "rotate-cw",
-            "discover.open" => "book-open",
-            "marks.edit" | "list.rename" => "square-pen",
+            "discover.open" | "notebook.open" => "book-open",
+            "notebook.export" => "download",
+            "notebook.edit" | "marks.edit" | "list.rename" => "square-pen",
             "marks.add" => "bookmark",
             "marks.search" | "list.find" | "discover.search" => "search",
             "cue.repeat" | "chapter.loop" => "repeat",
@@ -231,7 +255,10 @@ impl Reader {
         if key.len() > 8192 || value.len() > 32768 {
             return Err("输入过长");
         }
-        if !matches!(action, "badge" | "network" | "home.preview" | "home.links") {
+        if !matches!(
+            action,
+            "badge" | "network" | "home.preview" | "home.links" | "transfers.monitor"
+        ) {
             if !action.starts_with("batch.") {
                 self.batch = None;
             }
