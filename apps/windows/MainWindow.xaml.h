@@ -73,6 +73,7 @@ private:
         bool portrait{};
         std::vector<AudTextMatch> titleMatches, creditMatches, bylineMatches;
         std::string byline;
+        bool completed{};
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {

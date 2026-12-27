@@ -646,6 +646,7 @@ impl Catalog {
                 home_group: Default::default(),
                 portrait: None,
                 byline: None,
+                completed: false,
                 duration_ms: duration.try_into().ok(),
                 id: key.parse().map_err(|_| DISK)?,
                 title,

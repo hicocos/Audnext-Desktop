@@ -9,7 +9,7 @@ struct Book: Sendable {
     let quickPlay: Bool
     let group: UInt32
     let duration: Int64
-    let portrait: Bool
+    let portrait, completed: Bool
     let titleMatches, creditMatches, bylineMatches: [NSRange]
     let byline: String?
 }
@@ -222,6 +222,7 @@ actor Shelf {
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row),
                         quickPlay: aud_page_quick_play(page, row) == 1, group: aud_page_home_group(page,row),
                         duration: aud_page_duration(page, row), portrait: aud_page_portrait(page,row) != 0,
+                        completed: aud_page_completed(page,row) == 1,
                         titleMatches: matches(0), creditMatches: matches(1), bylineMatches: matches(2),
                         byline: aud_page_byline(page,row).map { String(cString:$0) })
         }

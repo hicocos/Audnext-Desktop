@@ -791,6 +791,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
                                aud_page_duration(page.get(),i),aud_page_portrait(page.get(),i)!=0,{},{},{},{}});
         auto& row=result.rows.back();
         if (const auto byline=aud_page_byline(page.get(),i)) row.byline=byline;
+        row.completed=aud_page_completed(page.get(),i)!=0;
         for (uint32_t field=0;field<3;++field) {
             auto& target=field==0 ? row.titleMatches:field==1 ? row.creditMatches:row.bylineMatches;
             for (uint32_t ordinal=0;ordinal<16;++ordinal) {

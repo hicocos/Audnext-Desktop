@@ -208,6 +208,7 @@ extension PlaybackController {
 /// Samples the cover directly, behind the white type. Appearance is
 /// independent of the hover hit zone so leaving mid-animation is reversible.
 final class ShelfBadge: NSView {
+    var permitsPlaceholder = false
     weak var cover: ShelfCover?
     private var label = ""
     private var active = false
@@ -236,7 +237,7 @@ final class ShelfBadge: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         let t = min(1,max(0,amount.value))
-        guard t > 0.01, cover?.image != nil, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        guard t > 0.01, permitsPlaceholder || cover?.image != nil, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setAlpha(t)
@@ -245,7 +246,7 @@ final class ShelfBadge: NSView {
         ctx.translateBy(x:-bounds.midX,y:-bounds.midY)
         ctx.beginTransparencyLayer(auxiliaryInfo:nil)
         defer { ctx.endTransparencyLayer() }
-        if !Glass.clear || !lens.draw(self,as:.readout,radius:12,source:cover?.plane(in:self)) {
+        if !Glass.clear || cover?.image == nil || !lens.draw(self,as:.readout,radius:12,source:cover?.plane(in:self)) {
             Palette.color(0x102E3B).setFill()
             NSBezierPath(roundedRect:bounds,xRadius:12,yRadius:12).fill()
         }

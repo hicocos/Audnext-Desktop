@@ -12,6 +12,7 @@ struct Row {
     matches: [Vec<matches::TextMatch>; 3],
     byline: Option<CString>,
     portrait: bool,
+    completed: bool,
     group: u32,
     duration_ms: i64,
     id: u32,
@@ -70,6 +71,7 @@ unsafe extern "C" fn aud_search(
                 matches: [terms.find(&book.title), terms.find(&book.author), vec![]],
                 byline: None,
                 portrait: false,
+                completed: false,
                 group: 0,
                 duration_ms: 0,
                 id: book.id,
@@ -424,6 +426,7 @@ fn book_page(
                 matches: [terms.find(&b.title), credits, short_marks],
                 byline,
                 portrait: b.portrait.is_some(),
+                completed: b.completed,
                 group: b.home_group as u32,
                 duration_ms: b
                     .duration_ms
@@ -1140,6 +1143,14 @@ extern "C" fn aud_page_quick_play(p: Option<&Page>, i: u32) -> i32 {
     i32::from(
         p.and_then(|p| p.0.get(i as usize))
             .is_some_and(|row| row.quick_play),
+    )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_completed(p: Option<&Page>, i: u32) -> i32 {
+    i32::from(
+        p.and_then(|p| p.0.get(i as usize))
+            .is_some_and(|row| row.completed),
     )
 }
 

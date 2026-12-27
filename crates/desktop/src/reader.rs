@@ -673,6 +673,7 @@ impl Reader {
                         home_group: Default::default(),
                         portrait: None,
                         byline: None,
+                        completed: false,
                         duration_ms: a.duration_ms.and_then(|ms| ms.try_into().ok()),
                         id: a.item_id,
                         title: a.title,

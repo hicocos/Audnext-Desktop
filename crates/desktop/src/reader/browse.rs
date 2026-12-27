@@ -364,6 +364,7 @@ impl Reader {
                             home_group: Default::default(),
                             portrait: e.portrait,
                             byline: None,
+                            completed: false,
                             duration_ms: None,
                             id: e.entity_id,
                             title: e.name,

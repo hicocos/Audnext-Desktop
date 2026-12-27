@@ -2148,6 +2148,7 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
         const auto side=static_cast<float>(actions_[row].play.Width());
         const bool tiled=grid_;
         const bool favorite=tiled && actions_[row].saveLens!=nullptr;
+        const float tagWidth=tiled && actions_[row].badge ? static_cast<float>(actions_[row].badge.Width()):76.f;
         winrt::apartment_context ui;
         co_await winrt::resume_background();
         Scene artwork(aud_glass_scene(5,png->data(),static_cast<uint32_t>(png->size()),0,0),aud_glass_free);
@@ -2166,7 +2167,7 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
                 zoom*width,zoom*height,side*0.5f,0,playKey,1};
             disc=Pixels(aud_glass_render(artwork.get(),key),aud_image_free);
             if (tiled) {
-                tag={px(76),px(24),static_cast<float>(scale),left+8,top+8,zoom*width,zoom*height,12,0,readout,1};
+                tag={px(tagWidth),px(24),static_cast<float>(scale),left+8,top+8,zoom*width,zoom*height,12,0,readout,1};
                 clock=Pixels(aud_glass_render(artwork.get(),tag),aud_image_free);
                 option={px(31),px(31),static_cast<float>(scale),left+9,top+h-42,zoom*width,zoom*height,15.5f,0,readout,1};
                 more=Pixels(aud_glass_render(artwork.get(),option),aud_image_free);

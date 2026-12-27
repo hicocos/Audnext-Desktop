@@ -192,7 +192,7 @@ final class CoverTile: NSCollectionViewItem {
     }
     func updateProgress(_ book: Book) {
         subtitle.displayMatches(book.byline ?? book.subtitle,ranges:book.byline == nil ? book.creditMatches:book.bylineMatches)
-        meter.isHidden = book.progress <= 0 || book.progress >= 10000
+        meter.isHidden = book.completed || book.progress <= 0 || book.progress >= 10000
         meter.fraction = CGFloat(max(0, book.progress)) / 10000
         surface.toolTip = book.title + "\n" + book.subtitle
         surface.setAccessibilityLabel(book.title + " " + book.subtitle)

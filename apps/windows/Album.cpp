@@ -234,9 +234,10 @@ void MainWindow::revealPlay(size_t index) {
         view.more.Visibility(visible ? Visibility::Visible:Visibility::Collapsed);
     }
     if (view.badge) {
-        const bool visible=requested && (!view.saveBook || style_.cover>=120) &&
+        const bool complete=row.completed && currentSection()==AUD_CATALOG && !isCurrent(row.id);
+        const bool visible=complete || (requested && (!view.saveBook || style_.cover>=120) &&
             !view.time.Text().empty() && index<placeholders_.size() &&
-            placeholders_[index].Visibility()==Visibility::Collapsed;
+            placeholders_[index].Visibility()==Visibility::Collapsed);
         if (glassMoves() && !view.badge.OpacityTransition()) {
             ScalarTransition fade;
             fade.Duration(std::chrono::milliseconds(155));
@@ -319,7 +320,11 @@ void MainWindow::updateBookActions(bool force) {
         view.glyph.UriSource(desk::symbol(running ? L"pause-fill" : L"play-fill"));
         view.command.Text(text);
         view.command.Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
-        if (view.badge && current) {
+        const bool finished=book.completed && currentSection()==AUD_CATALOG && !current;
+        if (view.badge) view.badge.Width(finished ? 52:76);
+        if (view.badge && finished) {
+            view.time.Text(L"已听完");
+        } else if (view.badge && current) {
             view.time.Text(audio_.state==3 ? L"已暂停":audio_.state==1 ? L"缓冲中":L"正在听");
         } else if (view.badge && book.duration>=3600000000LL) {
             view.time.Text(std::to_wstring(book.duration/3600000)+L" 小时");
@@ -382,7 +387,7 @@ void MainWindow::updateShelfPositions(bool restore) {
         if (unbox_value_or<hstring>(ToolTipService::GetToolTip(view.detail),hstring{})!=hint)
             ToolTipService::SetToolTip(view.detail,box_value(hint));
         const double position=active && ratio>=0 ? 10000.*ratio:book.progress;
-        const bool show=active ? position>=0:position>0 && position<10000;
+        const bool show=active ? position>=0:!book.completed && position>0 && position<10000;
         view.meter.Visibility(show ? Visibility::Visible:Visibility::Collapsed);
         if (show && view.meter.Value()!=position) view.meter.Value(position);
     }
@@ -414,7 +419,7 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
     art.Children().Append(button);
     if (grid_) {
         Border badge;
-        badge.Width(76);
+        badge.Width(rows_[i].completed && currentSection()==AUD_CATALOG ? 52:76);
         badge.Height(24);
         badge.Margin({8,8,0,0});
         badge.CornerRadius({12,12,12,12});
@@ -779,7 +784,7 @@ void MainWindow::addRows(int selection) {
         if (!people_) markMatch(subtitle,compactCredit ? row.bylineMatches:row.creditMatches);
         text.Children().Append(title);
         text.Children().Append(subtitle);
-        const bool showMeter = row.progress>0 && row.progress<10000;
+        const bool showMeter = !row.completed && row.progress>0 && row.progress<10000;
         if (local || showMeter || i<actions_.size()) {
             ProgressBar progress;
             progress.Visibility(showMeter ? Visibility::Visible : Visibility::Collapsed);

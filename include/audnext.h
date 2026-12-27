@@ -139,6 +139,9 @@ int64_t aud_page_duration(const AudPage *page, uint32_t index); // whole book ms
 uint32_t aud_page_home_group(const AudPage *page, uint32_t index);
 // Indicates a shortcut to open and play. The album still checks authorization.
 int32_t aud_page_quick_play(const AudPage *page, uint32_t index);
+// Only the explicit completed flag on an authenticated book card. It can
+// differ from reaching the end of a local file or being near the end.
+int32_t aud_page_completed(const AudPage *page, uint32_t index);
 int32_t aud_page_progress(const AudPage *page, uint32_t index); // 0..10000 or -1
 int32_t aud_page_has_next(const AudPage *page);
 // Online rows use a UUID and display metadata in aud_page_author. Demo rows use aud_page_id.

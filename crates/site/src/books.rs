@@ -35,6 +35,8 @@ pub struct Book {
     pub home_group: HomeGroup,
     pub portrait: Option<Uuid>,
     pub byline: Option<String>,
+    /// Explicit site marker. Never infer it from a rounded playback fraction.
+    pub completed: bool,
     pub duration_ms: Option<u64>,
     pub id: Uuid,
     pub title: String,
@@ -120,7 +122,7 @@ fn progress(ms: u64, duration: Option<u64>) -> String {
 impl From<Item> for Book {
     fn from(item: Item) -> Self {
         let card = item.card;
-        let byline = if item.availability != "available" || !card.has_audio || card.completed {
+        let byline = if item.availability != "available" || !card.has_audio {
             None
         } else if !card.authors.is_empty() {
             Some(card.authors.join("、"))
@@ -157,6 +159,7 @@ impl From<Item> for Book {
             home_group: HomeGroup::Other,
             portrait: None,
             byline,
+            completed: card.completed,
             duration_ms: item.duration_ms,
             id: item.item_id,
             title: item.title,
@@ -189,6 +192,7 @@ impl From<Recent> for Book {
             home_group: HomeGroup::Other,
             portrait: None,
             byline: None,
+            completed: false,
             duration_ms: item.preview.as_ref().and_then(|p| p.duration_ms),
             id: item.item_id,
             title: item.title,
@@ -596,6 +600,7 @@ impl Session {
                     home_group: group,
                     portrait: None,
                     byline: None,
+                    completed: false,
                     duration_ms: entry.duration_ms,
                     id: entry.item_id,
                     title: entry.title,

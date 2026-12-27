@@ -150,6 +150,8 @@ final class BookActions: NSObject {
     private weak var detail: NSTextField?
     private weak var meter: DownloadMeter?
     private var badge: ShelfBadge?
+    private var badgeWidth: NSLayoutConstraint?
+    private var completed = false
     private var live = ""
     private var duration = ""
     private var itemID = ""
@@ -215,6 +217,8 @@ final class BookActions: NSObject {
         badge.translatesAutoresizingMaskIntoConstraints = false
         badge.setAccessibilityElement(false)
         view.addSubview(badge)
+        let width = badge.widthAnchor.constraint(equalToConstant:76)
+        badgeWidth = width
         NSLayoutConstraint.activate([
             heart.topAnchor.constraint(equalTo:artwork.topAnchor,constant:7),
             heart.trailingAnchor.constraint(equalTo:artwork.trailingAnchor,constant:-7),
@@ -224,7 +228,7 @@ final class BookActions: NSObject {
             more.widthAnchor.constraint(equalToConstant:31),
             badge.leadingAnchor.constraint(equalTo:artwork.leadingAnchor,constant:8),
             badge.topAnchor.constraint(equalTo:artwork.topAnchor,constant:8),
-            badge.widthAnchor.constraint(equalToConstant:76),
+            width,
             badge.heightAnchor.constraint(equalToConstant:24),
             play.trailingAnchor.constraint(equalTo: artwork.trailingAnchor, constant: -9),
             play.bottomAnchor.constraint(equalTo: artwork.bottomAnchor, constant: -9)
@@ -248,6 +252,9 @@ final class BookActions: NSObject {
             onHover?(inside)
         }
         current = active
+        completed = catalog && book.completed && !active
+        badge?.permitsPlaceholder = completed
+        badgeWidth?.constant = completed ? 52:76
         duration = book.duration >= 3_600_000_000 ? "\(book.duration/3_600_000) 小时" :
             book.duration > 0 ? timestamp(book.duration) : ""
         live = active ? (state == 3 ? "已暂停" : state == 1 ? "缓冲中" : "正在听") : ""
@@ -256,7 +263,7 @@ final class BookActions: NSObject {
             let short = badge != nil ? book.byline:nil
             detail?.displayMatches(short ?? book.subtitle,ranges:short == nil ? book.creditMatches:book.bylineMatches)
             detail?.toolTip = book.subtitle
-            meter?.isHidden = book.progress <= 0 || book.progress >= 10000
+            meter?.isHidden = book.completed || book.progress <= 0 || book.progress >= 10000
             meter?.fraction = CGFloat(max(0, book.progress)) / 10000
             host?.needsLayout = true
         }
@@ -314,7 +321,8 @@ final class BookActions: NSObject {
         let showHeart = saved != nil && (badge == nil || saved == true || inside || current || selected || menuOpen)
         heart.isHidden = !showHeart
         let showTime = !showHeart || ReadingStyle.width >= 120
-        badge?.update(!showTime ? "" : current ? live : (inside || selected || menuOpen) ? duration : "",active:current)
+        let text = completed ? "已听完" : !showTime ? "" : current ? live : (inside || selected || menuOpen) ? duration : ""
+        badge?.update(text,active:current)
         let show = enabled && (badge == nil || inside || selected || menuOpen)
         if more.isHidden == show {
             more.isHidden = !show
@@ -403,7 +411,7 @@ final class BookCell: NSTableCellView {
     }
 
     func updateProgress(_ book: Book) {
-        completion.isHidden = book.progress <= 0 || book.progress >= 10000
+        completion.isHidden = book.completed || book.progress <= 0 || book.progress >= 10000
         completion.fraction = CGFloat(max(0, book.progress)) / 10000
         time.isHidden = book.duration <= 0
         time.stringValue = book.duration > 0 ? timestamp(book.duration) : ""
