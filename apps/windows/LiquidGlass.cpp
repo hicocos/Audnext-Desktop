@@ -310,6 +310,7 @@ void MainWindow::setupGlass() {
         }
     });
     setupTracks();
+    setupCounters();
     setupTabs();
     bindSwitch(RateSeparate(),RateSeparateFace());
     bindSwitch(SoundFast(),SoundFastFace());
@@ -324,7 +325,7 @@ void MainWindow::setupGlass() {
     g.readout.linger.Interval(780ms);
     g.readout.linger.IsRepeating(false);
     g.readout.linger.Tick([weak](auto&&,auto&&) {
-        if (auto self=weak.get();self && self->showingSkip_) self->hideReadout(true);
+        if (auto self=weak.get();self && (self->showingSkip_ || self->showingRate_)) self->hideReadout(true);
     });
     if (auto native=get_strong().try_as<::IWindowNative>()) native->get_WindowHandle(&g.host);
     g.playback=ui.CreateTimer();
@@ -690,6 +691,8 @@ void MainWindow::updateMaterial() {
         positionCover(RoomFrame(),false);
         refreshTracks(true);
         refreshSwitches();
+        updateCounter(true,static_cast<uint32_t>(RateSlider().Value()),false);
+        updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()),false);
         if (room_) sizeRoom();
     }
     if (!motion || !clear) clearReflection();
@@ -835,15 +838,15 @@ void MainWindow::movePreset(Border const& ring, int columns, int previous, int s
 
 // The anchor and live text update on every event. Only the appearance of
 // the card is spring-driven. Neither the spring nor the lens owns input.
-void MainWindow::placeReadout(bool dock,double anchor,double top,int direction) {
+void MainWindow::placeReadout(bool dock,double anchor,double top,int direction,bool rate) {
     if (!glass_ || glass_->closed) return;
     auto& g=*glass_;
     auto& face=g.readout;
     const bool jump=direction!=0;
-    const auto w=jump ? 134.:296., h=jump ? 48.:80.;
+    const auto w=rate ? 158.:jump ? 134.:296., h=rate ? 50.:jump ? 48.:80.;
     const auto x=std::round(std::clamp(anchor-w/2,7.,std::max(7.,Root().ActualWidth()-w-7)));
     const auto y=std::round(std::clamp(top-h,2.,std::max(2.,Root().ActualHeight()-h-2)));
-    if (ReadoutOverlay().Visibility()!=Visibility::Visible || showingSkip_!=jump) {
+    if (ReadoutOverlay().Visibility()!=Visibility::Visible || showingSkip_!=jump || showingRate_!=rate) {
         face.amount={};
         face.last={};
     } else if (jump && glassMoves()) {
@@ -855,14 +858,19 @@ void MainWindow::placeReadout(bool dock,double anchor,double top,int direction) 
     face.leaving=false;
     face.anchor=static_cast<float>(std::clamp(anchor-x,18.,w-18));
     showingSkip_=jump;
+    showingRate_=rate;
     SeekHint().Width(w);
     SeekHint().Height(h);
     SkipFeedback().Visibility(jump ? Visibility::Visible:Visibility::Collapsed);
-    SeekLabel().Visibility(jump ? Visibility::Collapsed:Visibility::Visible);
+    RateFeedback().Visibility(rate ? Visibility::Visible:Visibility::Collapsed);
+    SeekLabel().Visibility(jump || rate ? Visibility::Collapsed:Visibility::Visible);
     SeekPlacement().X(x);
     SeekPlacement().Y(y);
     face.linger.Stop();
-    if (jump) face.linger.Start();
+    if (jump || rate) {
+        face.linger.Interval(rate ? 950ms:780ms);
+        face.linger.Start();
+    }
 
     // Sample the same immutable wallpaper as the deck. A Retina-style
     // scale is unnecessary for the soft patch. Text stays at native DPI.
@@ -915,7 +923,7 @@ void MainWindow::tickReadout() {
         SeekDelta().Text(L"");
         SeekHint().Background(nullptr);
         face.patch={};
-        showingSkip_=false;
+        showingSkip_=showingRate_=false;
         return;
     }
     const auto p=static_cast<float>(std::clamp(face.amount.value,0.,1.04));

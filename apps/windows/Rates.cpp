@@ -20,7 +20,7 @@ bool sameRate(AudRate a, AudRate b) {
 }
 
 void MainWindow::ratePreview(uint32_t value) {
-    RateText().Text(rateName(value));
+    updateCounter(true,value,RateOptions().IsOpen() && !settingRate_);
     RateDown().IsEnabled(value>50);
     RateUp().IsEnabled(value<300);
     int selected=-1;
@@ -46,20 +46,29 @@ void MainWindow::fillRates(AudRate rate) {
     settingRate_=false;
 }
 
+void MainWindow::renderRate(AudRate rate,bool transport) {
+    auto button=transport ? NowSpeed():PlaybackSpeed();
+    button.Content(box_value(rateName(rate.percent ? rate.percent:100)));
+    ToolTipService::SetToolTip(button,box_value(hstring(rate.independent ? L"本书独立倍速 · 滚轮微调":L"默认倍速 · 滚轮微调")));
+    button.IsEnabled(rate.token!=0);
+}
+
 void MainWindow::showRates(AudRate selected, AudRate playing) {
+    const bool pending=rateTask_.IsRunning();
     if (!sameRate(selected,selectionRate_)) {
         selectionRate_=selected;
-        PlaybackSpeed().Content(box_value(rateName(selected.percent ? selected.percent : 100)));
-        ToolTipService::SetToolTip(PlaybackSpeed(),box_value(hstring(selected.independent ? L"本书独立倍速 · 滚轮微调" : L"默认倍速 · 滚轮微调")));
-        PlaybackSpeed().IsEnabled(selected.token!=0);
+        if (!(pending && !rateTransport_ && editingRate_.token==selected.token)) renderRate(selected,false);
     }
     if (!sameRate(playing,transportRate_)) {
         transportRate_=playing;
-        NowSpeed().Content(box_value(rateName(playing.percent ? playing.percent : 100)));
-        ToolTipService::SetToolTip(NowSpeed(),box_value(hstring(playing.independent ? L"本书独立倍速 · 滚轮微调" : L"默认倍速 · 滚轮微调")));
+        if (!(pending && rateTransport_ && editingRate_.token==playing.token)) renderRate(playing,true);
+    }
+    const auto target=rateTransport_ ? playing : selected;
+    if (target.token!=editingRate_.token) {
+        rateTask_.Stop();
+        if (showingRate_) hideReadout();
     }
     if (RateOptions().IsOpen()) {
-        const auto target=rateTransport_ ? playing : selected;
         if (!target.token || target.token!=editingRate_.token) {
             rateTask_.Stop();
             RateOptions().Hide();
@@ -75,22 +84,54 @@ void MainWindow::applyRate(AudRate current,bool transport,uint32_t value,int mod
     job.command=static_cast<int32_t>(value);
     job.save=transport;
     job.at=mode;
+    rateWriting_=true;
     busy_=true;
     enqueue(std::move(job));
 }
 
-void MainWindow::stepRate(int step) {
-    if (busy_ || demo_) return;
-    const bool transport=compact_ || AlbumView().Visibility()!=Visibility::Visible;
-    auto rate=transport ? transportRate_ : selectionRate_;
-    if (!rate.token) return;
-    auto next=std::clamp(static_cast<int>(rate.percent)+step,50,300);
-    applyRate(rate,transport,static_cast<uint32_t>(next),rate.independent);
+void MainWindow::confirmRate(AudRate value,bool transport,bool failed) {
+    if (!value.token || RateOptions().IsOpen() || previewAlbum_ || previewBar_ ||
+        scrub_.IsRunning() || seekPressed_ || LibraryOverlay().Visibility()==Visibility::Visible) return;
+    const auto button=transport ? NowSpeed():PlaybackSpeed();
+    if (!button.IsLoaded() || button.ActualWidth()<1 || (transport ?
+        (!activePlayer() || TransportBar().Visibility()!=Visibility::Visible) :
+        (compact_ || AlbumView().Visibility()!=Visibility::Visible))) return;
+    const auto point=button.TransformToVisual(Root()).TransformPoint({static_cast<float>(button.ActualWidth()/2),0});
+    wchar_t text[16]{};
+    swprintf_s(text,L"%u.%02u×",value.percent/100,value.percent%100);
+    RateAmount().Text(text);
+    RateScope().Text(failed ? L"未保存":value.independent ? L"本书倍速":L"默认倍速");
+    RateScope().Foreground(desk::color(failed ? 0xFFB3AD:0x97EBD7));
+    placeReadout(transport,point.X,point.Y,0,true);
+}
+
+// Wheel and keyboard advances accumulate against the same pending value.
+// RateSlider owns quantization and coalesces the final command, even while
+// an earlier write is finishing on the serial playback queue.
+void MainWindow::stepRate(int step,bool transport) {
+    if ((busy_ && !rateWriting_) || demo_) return;
+    const auto target=transport ? transportRate_:selectionRate_;
+    if (!target.token || (transport && !activePlayer())) return;
+    if (rateTask_.IsRunning() && editingRate_.token!=target.token) {
+        if (busy_) return;
+        rateTask_.Stop();
+        applyRate(editingRate_,rateTransport_,static_cast<uint32_t>(RateSlider().Value()),editingRate_.independent);
+    }
+    if ((!rateTask_.IsRunning() && !rateWriting_) || editingRate_.token!=target.token) fillRates(target);
+    rateTransport_=transport;
+    const auto next=std::clamp(static_cast<int>(RateSlider().Value())+step,50,300);
+    if (next==static_cast<int>(RateSlider().Value())) {
+        if (!rateWriting_ && !rateTask_.IsRunning()) confirmRate(target,transport);
+        return;
+    }
+    RateSlider().Value(next);
+    (transport ? NowSpeed():PlaybackSpeed()).Content(box_value(rateName(static_cast<uint32_t>(next))));
 }
 
 // A different album can be open over the playing book. The sender,
 // never the visibility of the detail page, determines which rate to edit.
 void MainWindow::openRates(bool transport) {
+    if (showingRate_) hideReadout();
     auto rate=transport ? transportRate_ : selectionRate_;
     if (!rate.token || (transport && !activePlayer())) return;
     if (rateTask_.IsRunning() && editingRate_.token!=rate.token) {
@@ -125,18 +166,12 @@ void MainWindow::setupRates() {
             const auto point=args.GetCurrentPoint(Root()).Properties();
             if (point.IsHorizontalMouseWheel()) return;
             args.Handled(true);
+            const auto token=dock ? transportRate_.token:selectionRate_.token;
+            if (wheelToken_!=token) { wheelToken_=token; rateWheel_=0; }
             rateWheel_+=point.MouseWheelDelta();
             const auto steps=rateWheel_/WHEEL_DELTA;
             rateWheel_%=WHEEL_DELTA;
-            if (!steps) return;
-            const auto target=dock ? transportRate_ : selectionRate_;
-            if (!target.token) return;
-            if (!rateTask_.IsRunning() || rateTransport_!=dock || editingRate_.token!=target.token) {
-                rateTransport_=dock;
-                fillRates(target);
-            }
-            auto value=(std::clamp)(static_cast<int>(RateSlider().Value())+steps*5,50,300);
-            RateSlider().Value(value);
+            if (steps) stepRate(steps*5,dock);
         });
     }
     for (size_t i=0;i<std::size(presets);++i) {
@@ -165,6 +200,9 @@ void MainWindow::setupRates() {
         ratePreview(static_cast<uint32_t>(RateSlider().Value()));
         rateTask_.Stop();
         rateTask_.Start();
+    });
+    RateOptions().Opened([this](auto&&,auto&&) {
+        updateCounter(true,static_cast<uint32_t>(RateSlider().Value()),false);
     });
     RateOptions().Closed([this](auto&&,auto&&) {
         RateContext().Text(L"");

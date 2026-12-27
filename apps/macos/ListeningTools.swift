@@ -592,6 +592,7 @@ final class VolumeButton: DeskButton {
     private let popup = NSPopover()
     private let slider = MixerSlider()
     private let current = label("")
+    private let percent = GlassCounter(.percent)
     private var adjustment: Task<Void,Never>?
     private var previewEnd: Task<Void,Never>?
     private var previewValue: UInt32?
@@ -610,7 +611,7 @@ final class VolumeButton: DeskButton {
         slider.widthAnchor.constraint(equalToConstant: 285).isActive = true
         slider.minValue = 0
         slider.maxValue = 100
-        slider.isContinuous = false
+        slider.isContinuous = true
         slider.target = self
         slider.action = #selector(change)
         slider.setAccessibilityLabel("应用音量")
@@ -623,22 +624,26 @@ final class VolumeButton: DeskButton {
         let muted = value.muted == 1 || value.percent == 0
         let symbol = value.disconnected == 1 ? "exclamationmark.triangle" : muted ? "speaker.slash.fill" :
             (value.percent > 60 ? "speaker.wave.3.fill" : "speaker.wave.1.fill")
-        glyph = muted || value.disconnected == 1 || previewValue != nil ? nil : "volume"
-        image = glyph == nil && previewValue == nil ? NSImage(systemSymbolName: symbol, accessibilityDescription: "音量和输出设备") : nil
+        glyph = muted || value.disconnected == 1 || previewEnd != nil ? nil : "volume"
+        image = glyph == nil && previewEnd == nil ? NSImage(systemSymbolName: symbol, accessibilityDescription: "音量和输出设备") : nil
         iconInk = value.disconnected == 1 ? .systemOrange : nil
         toolTip = value.disconnected == 1 ? "音频设备已断开" : "应用音量 · \(value.percent)%\(muted ? " · 已静音" : "") · 滚轮调节，右键静音"
         setAccessibilityLabel(toolTip ?? "音量和输出设备")
+        let volume = previewValue ?? value.percent
+        let silent = previewValue == nil ? muted:volume == 0
+        percent.display(volume, animate: popup.isShown)
         current.stringValue = value.disconnected == 1 ? "输出设备已断开，已暂停" :
-            "音量 \(value.percent)%" + (muted ? "  ·  已静音" : "")
-        if let previewValue { current.stringValue = "音量 \(previewValue)%" }
+            (silent ? "已静音":"仅调节 Audnext，不改变系统音量。")
         mute.title = (muted && previewValue == nil) || previewValue == 0 ? "取消静音" : "静音"
     }
     @objc func open() {
         if popup.isShown { dismiss(); return }
         refresh()
         slider.integerValue = Int(previewValue ?? player.volume.percent)
-        present(popup, from: self, views: [label("音量与设备", heading: true), current,
-            slider, NSStackView(views: [mute, device]), label("只调节 Audnext，不改变系统音量。")])
+        let heading = NSStackView(views: [label("音量与设备", heading: true),NSView(),percent])
+        heading.alignment = .centerY
+        heading.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        present(popup, from: self, views: [heading,slider,NSStackView(views: [mute,device]),current])
     }
     func dismiss() { popup.close() }
     func preview() async {
@@ -672,7 +677,6 @@ final class VolumeButton: DeskButton {
         title = "\(value)%"
         font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         imagePosition = .noImage
-        refresh()
         previewEnd?.cancel()
         previewEnd = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 950_000_000)
@@ -680,10 +684,12 @@ final class VolumeButton: DeskButton {
             clearPreview()
             refresh()
         }
+        refresh()
         if Int(value) != base { apply(value, false, delayed: true) }
     }
     private func clearPreview() {
         previewEnd?.cancel()
+        previewEnd = nil
         previewSession = nil
         previewValue = nil
         wheelDelta = 0
@@ -692,7 +698,11 @@ final class VolumeButton: DeskButton {
     }
     @objc private func change() {
         clearPreview()
-        apply(UInt32(slider.integerValue), false)
+        let value = UInt32(slider.integerValue)
+        previewSession = player.session
+        previewValue = value
+        refresh()
+        apply(value, false, delayed: slider.trackingPointer)
     }
     @objc private func toggleMute() {
         let v = player.volume
@@ -709,6 +719,8 @@ final class VolumeButton: DeskButton {
             guard !Task.isCancelled, let self, player.session == request else { return }
             do {
                 try await player.setVolume(percent, muted: muted)
+                guard !Task.isCancelled, request == player.session else { return }
+                if previewEnd == nil { clearPreview() }
                 slider.integerValue = Int(player.volume.percent)
                 refresh()
             } catch is CancellationError { return }
@@ -822,8 +834,9 @@ final class RateButton: DeskButton {
     private let player: PlaybackController
     private let transport: Bool
     private let popup = NSPopover()
+    private let receipt = RateReadout(frame: .zero)
     private let slider = MixerSlider()
-    private let current = label("")
+    private let current = GlassCounter(.rate)
     private let note = label("")
     private var shortcuts: [DeskButton] = []
     private var wheelTicks: CGFloat = 0
@@ -856,9 +869,6 @@ final class RateButton: DeskButton {
         slider.action = #selector(slide)
         slider.setAccessibilityLabel("倍速百分比")
         slider.widthAnchor.constraint(equalToConstant: 290).isActive = true
-        current.alignment = .center
-        current.textColor = Palette.accent
-        current.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
         current.widthAnchor.constraint(equalToConstant: 165).isActive = true
         note.widthAnchor.constraint(equalToConstant: 290).isActive = true
         for (button,n) in [(slower,-5), (faster,5)] {
@@ -885,7 +895,7 @@ final class RateButton: DeskButton {
     required init?(coder: NSCoder) { return nil }
 
     private func showDraft(_ value: UInt32) {
-        current.stringValue = Self.name(value)
+        current.display(value, animate: popup.isShown)
         slider.integerValue = Int(value)
         slower.isEnabled = value > 50
         faster.isEnabled = value < 300
@@ -900,6 +910,8 @@ final class RateButton: DeskButton {
         let value = rate
         isEnabled = value.token != 0
         if editing.token != value.token {
+            receipt.dismiss()
+            wheelTicks = 0
             pending?.cancel()
             pending = nil
             if popup.isShown { dismiss() }
@@ -920,6 +932,7 @@ final class RateButton: DeskButton {
     }
 
     @objc func open() {
+        receipt.dismiss()
         if popup.isShown { dismiss(); return }
         refresh()
         guard editing.token != 0 else { return }
@@ -952,7 +965,29 @@ final class RateButton: DeskButton {
         views.append(contentsOf: [row,slider,toggle,grid,separator(),note])
         present(popup, from: self, views: views)
     }
-    func dismiss() { popup.close() }
+    func dismiss() { receipt.dismiss(); popup.close() }
+    override func viewDidHide() {
+        super.viewDidHide()
+        receipt.dismiss()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { receipt.dismiss() }
+    }
+    func previewNudge() async {
+        let start = rate.percent
+        guard let window, start == 150 else { exit(133) }
+        nudge(5)
+        nudge(5)
+        nudge(-5)
+        await pending?.value
+        guard rate.percent == 155, receipt.superview != nil else { exit(133) }
+        await withCheckedContinuation { done in snapshot(window,"speedstep") { done.resume() } }
+        nudge(-5)
+        await pending?.value
+        guard rate.percent == start else { exit(133) }
+        receipt.dismiss()
+    }
     func preview() async {
         open()
         // Exercise two consecutive choices without changing audio settings.
@@ -971,10 +1006,18 @@ final class RateButton: DeskButton {
         let steps = Int(wheelTicks)
         guard steps != 0 else { return }
         wheelTicks -= CGFloat(steps)
+        nudge(steps*5)
+    }
+    func nudge(_ delta: Int) {
         refresh()
-        let next = UInt32(min(300,max(50,slider.integerValue + steps*5)))
+        guard isEnabled, rate.token != 0, !transport || player.active else { return }
+        let next = UInt32(min(300,max(50,slider.integerValue + delta)))
+        if Int(next) == slider.integerValue {
+            if pending == nil, !popup.isShown { receipt.show(rate,on:self) }
+            return
+        }
         title = Self.name(next)
-        apply(next,delay: true)
+        apply(next, delay: true, confirm: true)
     }
     @objc private func scope() {
         apply(UInt32(slider.integerValue), mode: separate.state == .on ? 1 : 2)
@@ -988,7 +1031,7 @@ final class RateButton: DeskButton {
     }
     @objc private func selectPreset(_ sender: NSButton) { apply(UInt32(sender.tag)) }
 
-    private func apply(_ value: UInt32, mode: Int32? = nil, delay: Bool = false) {
+    private func apply(_ value: UInt32, mode: Int32? = nil, delay: Bool = false, confirm: Bool = false) {
         let token = editing.token
         let action = mode ?? (separate.state == .on ? 1 : (editing.independent == 1 ? 2 : 0))
         showDraft(value)
@@ -1003,6 +1046,10 @@ final class RateButton: DeskButton {
                 editing.percent = 0
                 refresh()
                 changed()
+                if confirm, !popup.isShown, rate.token == token {
+                    receipt.show(rate,on:self)
+                    NSAccessibility.post(element:self,notification:.valueChanged)
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 pending = nil
@@ -1010,6 +1057,7 @@ final class RateButton: DeskButton {
                 refresh()
                 note.stringValue = (error as? ShelfError)?.message ?? "未能保存倍速，请重试"
                 if (error as? ShelfError)?.signedOut == true { player.likeError(error) }
+                else if confirm, !popup.isShown, rate.token == token { receipt.show(rate,on:self,failed:true) }
             }
         }
     }

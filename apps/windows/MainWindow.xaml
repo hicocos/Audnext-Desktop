@@ -1120,8 +1120,12 @@
                                     <Grid>
                                         <Button x:Name="RateDown" Style="{StaticResource SoftAction}" Content="−" FontSize="20" HorizontalAlignment="Left"
                                                 AutomationProperties.Name="减速 0.05 倍"/>
-                                        <TextBlock x:Name="RateText" Foreground="{ThemeResource DeskAccent}" Text="1×" FontSize="28" FontWeight="SemiBold"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Height="40">
+                                            <TextBlock x:Name="RateText" Foreground="{ThemeResource DeskAccent}" Text="1.00×" FontSize="26" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                                            <Canvas x:Name="RateDigits" Height="40" Visibility="Collapsed" HorizontalAlignment="Center"
+                                                    AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False"/>
+                                        </Grid>
                                         <Button x:Name="RateUp" Style="{StaticResource SoftAction}" Content="+" FontSize="20" HorizontalAlignment="Right"
                                                 AutomationProperties.Name="加速 0.05 倍"/>
                                     </Grid>
@@ -1163,10 +1167,17 @@
                         <Button.Flyout>
                             <Flyout x:Name="VolumeOptions" ShouldConstrainToRootBounds="False" FlyoutPresenterStyle="{StaticResource AudioPopover}">
                                 <StackPanel x:Name="VolumeContent" Background="{ThemeResource DeskPaper}" Width="308" Padding="18,16" Spacing="10">
-                                    <TextBlock Text="音量与设备" FontSize="18" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="VolumeValue" TextWrapping="Wrap" Foreground="{ThemeResource DeskMuted}" AutomationProperties.LiveSetting="Polite"/>
                                     <Grid>
-                                        <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
+                                        <TextBlock Text="音量与设备" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Grid Height="34" HorizontalAlignment="Right">
+                                            <TextBlock x:Name="VolumeText" Foreground="{ThemeResource DeskAccent}" FontSize="21" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Right" AutomationProperties.LiveSetting="Polite"/>
+                                            <Canvas x:Name="VolumeDigits" Height="34" Visibility="Collapsed" HorizontalAlignment="Right"
+                                                    AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False"/>
+                                        </Grid>
+                                    </Grid>
+                                    <Grid>
+                                        <Slider x:Name="VolumeLevel" IsThumbToolTipEnabled="False" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
                                                 AutomationProperties.Name="应用音量"/>
                                         <Border x:Name="VolumeLevelTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
                                                 AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
@@ -1175,7 +1186,8 @@
                                         <Button x:Name="VolumeMute" Style="{StaticResource SoftAction}" Content="静音"/>
                                         <Button x:Name="ChangeOutput" Style="{StaticResource SoftAction}" Content="音频输出…"/>
                                     </StackPanel>
-                                    <TextBlock Text="只调节 Audnext，不改变系统音量。" TextWrapping="Wrap" Opacity="0.75"/>
+                                    <TextBlock x:Name="VolumeValue" TextWrapping="Wrap" Foreground="{ThemeResource DeskMuted}"
+                                               Text="仅调节 Audnext，不改变系统音量。" AutomationProperties.LiveSetting="Polite"/>
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>
@@ -1451,6 +1463,11 @@
                             <Border x:Name="SeekProgress" HorizontalAlignment="Left" Background="#97EBD7" CornerRadius="1.5"/>
                         </Border>
                     </Grid>
+                    <StackPanel x:Name="RateFeedback" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="RateScope" FontSize="13" FontWeight="SemiBold" Foreground="#97EBD7" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="RateAmount" FontSize="17" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+                    </StackPanel>
                     <StackPanel x:Name="SkipFeedback" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center"
                                 VerticalAlignment="Center" Visibility="Collapsed">
                         <Grid Width="25" Height="18" VerticalAlignment="Center">

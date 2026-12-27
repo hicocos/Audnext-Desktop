@@ -304,16 +304,6 @@ final class PlaybackController {
         if active { mediaKeys.update(self); display(status) }
     }
 
-    func stepRate(_ delta: Int, transport: Bool) {
-        let current = transport ? transportRate : selectionRate
-        guard current.token != 0, !transport || active else { return }
-        let target = UInt32(min(300, max(50, Int(current.percent) + delta)))
-        Task {
-            do { try await applyRate(target, mode: current.independent, transport: transport, token: current.token) }
-            catch { likeError(error) }
-        }
-    }
-
     func schedule(_ mode: Int32, value: UInt32 = 0, finish: Bool = false, fade: UInt32 = 0) async throws {
         let request = session
         let result = try await shelf.setSleep(mode, value: value, finish: finish, fade: fade)
@@ -669,6 +659,7 @@ final class TransportView: NSView, GlassSource {
     }
 
     func volumePopup() { level.open() }
+    func stepRate(_ delta: Int) { if player.active { speed.nudge(delta) } }
 
     func shortcut(_ action: String) {
         guard player.active, !isHiddenOrHasHiddenAncestor else { return }

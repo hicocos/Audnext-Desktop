@@ -34,7 +34,11 @@ void MainWindow::showMixer(AudVolume v, AudRepeat r) {
     auto hint = box_value(hstring(info + L"  ·  滚轮调节，右键静音"));
     ToolTipService::SetToolTip(VolumeButton(),hint);
     ToolTipService::SetToolTip(NowVolume(),hint);
-    if (!volumeTask_.IsRunning()) VolumeValue().Text(info);
+    if (!volumeTask_.IsRunning()) {
+        updateCounter(false,v.percent,VolumeOptions().IsOpen());
+        VolumeValue().Text(v.disconnected ? L"输出设备已断开，播放已暂停" :
+                           mute ? L"已静音":L"仅调节 Audnext，不改变系统音量。");
+    }
     VolumeMute().Content(box_value(hstring(mute ? L"取消静音" : L"静音")));
     ToolTipService::SetToolTip(RepeatButton(),box_value(r.current ? repeatLabel() : hstring(L"片段复听")));
     CancelRepeat().IsEnabled(r.current > 0);
@@ -149,9 +153,13 @@ void MainWindow::setupMixer() {
         if (!volumeTask_.IsRunning() && !volumePreview_.IsRunning()) VolumeLevel().Value(volume_.percent);
         adjustingVolume_ = false;
     });
+    VolumeOptions().Opened([this](auto&&,auto&&) {
+        updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()),false);
+    });
     VolumeLevel().ValueChanged([this](auto&&,auto&&) {
         if (adjustingVolume_) return;
-        VolumeValue().Text(L"音量 " + std::to_wstring(static_cast<int>(VolumeLevel().Value())) + L"%");
+        updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()));
+        VolumeValue().Text(VolumeLevel().Value()==0 ? L"已静音":L"仅调节 Audnext，不改变系统音量。");
         volumeTask_.Stop();
         volumeTask_.Start();
     });

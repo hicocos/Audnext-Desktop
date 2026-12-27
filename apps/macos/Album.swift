@@ -861,6 +861,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
 
     func reflectSkip(_ rule: AudSkip) { skip.reflect(rule) }
 
+    func stepRate(_ delta: Int) { if !closing { speed.nudge(delta) } }
+
     func refreshRate() {
         guard !closing else { return }
         speed.refresh()
@@ -1024,6 +1026,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                           controller.status.audible == testFrames else { exit(129) }
                     await withCheckedContinuation { done in snapshot(window,"rewind") { done.resume() } }
                     slider.clearPreview()
+                    await speed.previewNudge()
+                    guard controller.status.state == 3, controller.status.audible == testFrames else { exit(133) }
                     await speed.preview()
                     await level.preview()
                     await segment.preview()

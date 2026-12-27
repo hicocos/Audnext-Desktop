@@ -87,7 +87,8 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
-    if (busy_ || composing_) return false;
+    const bool nudging=key==Key::Number1 || key==Key::Number2;
+    if ((busy_ && !(nudging && rateWriting_)) || composing_) return false;
     if (key==Key::K && ToolFilter().Visibility()==Visibility::Visible) {
         ToolFilter().Focus(FocusState::Keyboard); ToolFilter().SelectAll(); return true;
     }
@@ -153,7 +154,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::Number1:
     case Key::Number2:
         if (demo_ || (!album && !activePlayer())) return false;
-        stepRate(key==Key::Number1 ? -5 : 5);
+        stepRate(key==Key::Number1 ? -5 : 5,!album);
         return true;
     case Key::B:
         if (compact_ || demo_) return false;
@@ -204,7 +205,7 @@ void MainWindow::clearPreview(bool animate) {
     previewAlbum_=previewBar_=false;
     trackPreview(false,-1);
     trackPreview(true,-1);
-    if (!showingSkip_ || !animate) hideReadout(animate);
+    if ((!showingSkip_ && !showingRate_) || !animate) hideReadout(animate);
 }
 
 void MainWindow::scrubPreview(bool dock, int64_t position) {

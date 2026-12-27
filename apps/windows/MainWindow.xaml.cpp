@@ -353,6 +353,7 @@ void MainWindow::showLogin(hstring const& message) {
     volumeTask_.Stop();
     previewVolume(-1);
     rateTask_.Stop();
+    rateWriting_=false;
     RateOptions().Hide();
     showRates({},{});
     VolumeOptions().Hide();
@@ -944,14 +945,36 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     if (job.action == Action::Sync || job.action == Action::Speed) {
-        PlaybackSpeed().IsEnabled(true);
-        if (job.action==Action::Speed && !result.error.empty() && RateOptions().IsOpen())
-            RateHint().Text(winrt::to_hstring(result.error));
+        PlaybackSpeed().IsEnabled(selectionRate_.token!=0);
+        if (job.action==Action::Speed) {
+            rateWriting_=false;
+            const auto current=job.save ? transportRate_:selectionRate_;
+            if (!rateTask_.IsRunning() && job.proof==current.token && !result.signedOut) {
+                renderRate(current,job.save);
+                if (RateOptions().IsOpen() && current.token==editingRate_.token) {
+                    if (!result.error.empty()) {
+                        fillRates(current);
+                        RateHint().Text(winrt::to_hstring(result.error));
+                    }
+                } else confirmRate(current,job.save,!result.error.empty());
+            }
+        }
         if (job.action==Action::Speed && AlbumView().Visibility()==Visibility::Visible)
             renderStatus(follows_ ? audio_ : AudStatus{});
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (!result.error.empty()) SyncText().Text(winrt::to_hstring(result.error));
         if ((siteSmoke_ || offlineSmoke_) && job.action == Action::Speed) {
+            if (offlineSmoke_ && (playerStep_==-5 || playerStep_==-6)) {
+                if (!result.error.empty() || audio_.state!=3 || audio_.audible!=frames_ ||
+                    selectionRate_.percent!=(playerStep_==-5 ? 155u:150u) || !showingRate_) ExitProcess(133);
+                if (playerStep_==-5) snapshot(L"speedstep");
+                else {
+                    hideReadout();
+                    playerStep_=2;
+                    audio(Action::Chapter,0,album_.chapters[1].offset);
+                }
+                return;
+            }
             if (!result.error.empty() || result.progress.speed != 150) ExitProcess(53);
             if (offlineSmoke_ && follows_ && audio_.state==3) audio(Action::Control,2);
             else audio(Action::Play, 0, -1);
@@ -1463,8 +1486,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"rewind") {
         if (audio_.state!=3 || audio_.audible!=frames_ || audio_.position!=0) ExitProcess(129);
         clearPreview();
-        playerStep_ = 2;
-        audio(Action::Chapter, 0, album_.chapters[1].offset);
+        playerStep_=-5;
+        using Key=Windows::System::VirtualKey;
+        if (!shortcut(Key::Number2) || !shortcut(Key::Number2) || !shortcut(Key::Number1)) ExitProcess(133);
+    }
+    else if (name == L"speedstep") {
+        playerStep_=-6;
+        if (!shortcut(Windows::System::VirtualKey::Number1)) ExitProcess(133);
     }
     else if (name == L"player" && offlineSmoke_) {
         auto point=AppWindow().Position();

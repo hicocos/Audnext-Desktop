@@ -9,6 +9,7 @@ class GlassReadout: NSView {
     private weak var source: NSView?
     private var anchor: CGFloat = 0
     private var leaving = false
+    private var expiry: Timer?
     fileprivate var travel: CGFloat = 0
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -26,6 +27,7 @@ class GlassReadout: NSView {
         anchor = max(18, min(width-18, x-left))
         leaving = false
         if superview !== root {
+            for case let other as GlassReadout in root.subviews where other !== self { other.dismiss() }
             reveal.settled = nil
             reveal.set(0, in: self, animate: false)
             root.addSubview(self, positioned: .above, relativeTo: nil)
@@ -39,7 +41,18 @@ class GlassReadout: NSView {
         needsDisplay = true
     }
 
+    func linger(_ seconds: TimeInterval) {
+        expiry?.invalidate()
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss(animated: true) }
+        }
+        expiry = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     func dismiss(animated: Bool = false) {
+        expiry?.invalidate()
+        expiry = nil
         guard superview != nil else { return }
         leaving = true
         if animated, Glass.moves, reveal.value > 0 {
@@ -50,6 +63,8 @@ class GlassReadout: NSView {
     }
     override func viewWillMove(toSuperview newSuperview: NSView?) {
         if newSuperview == nil {
+            expiry?.invalidate()
+            expiry = nil
             reveal.settled = nil
             reveal.set(0, in: self, animate: false)
             lens.clear()
@@ -146,11 +161,9 @@ final class SeekHint: GlassReadout {
 
 final class SkipReadout: GlassReadout {
     private var label = ""
-    private var expiry: Timer?
 
     func acknowledge(_ direction: Int64, moved: Int64, on slider: NSSlider) {
         guard let root = slider.window?.contentView else { return }
-        expiry?.invalidate()
         let seconds = (moved+500)/1000
         let sign = direction < 0 ? "−" : "+"
         if moved == 0 { label = direction < 0 ? "已到开头" : "已到末尾" }
@@ -158,18 +171,7 @@ final class SkipReadout: GlassReadout {
         travel = CGFloat(direction)
         let center = slider.convert(slider.bounds, to: root).midX + travel*54
         present(above: slider, at: center, size: NSSize(width: 134, height: 48))
-        let timer = Timer(timeInterval: 0.78, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dismiss(animated: true) }
-        }
-        expiry = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
-    override func viewWillMove(toSuperview newSuperview: NSView?) {
-        if newSuperview == nil {
-            expiry?.invalidate()
-            expiry = nil
-        }
-        super.viewWillMove(toSuperview: newSuperview)
+        linger(0.78)
     }
     override func drawContent() {
         let attributes: [NSAttributedString.Key: Any] = [
@@ -186,5 +188,35 @@ final class SkipReadout: GlassReadout {
             }
         }
         (label as NSString).draw(at: NSPoint(x: left+31,y: bounds.midY-size.height/2), withAttributes: attributes)
+    }
+}
+
+/// A receipt for wheel and keyboard changes. Only shows the value returned
+/// by the player, including when the change could not be saved.
+final class RateReadout: GlassReadout {
+    private var scope = ""
+    private var amount = ""
+    private var error = false
+
+    func show(_ rate: AudRate, on button: NSButton, failed: Bool = false) {
+        guard rate.token != 0, let root = button.window?.contentView, button.window?.isVisible == true else { return }
+        error = failed
+        scope = failed ? "未保存" : (rate.independent != 0 ? "本书倍速":"默认倍速")
+        amount = String(format: "%.2f×",Double(rate.percent)/100)
+        let x = button.convert(button.bounds,to: root).midX
+        present(above:button,at:x,size:NSSize(width:158,height:50))
+        linger(failed ? 1.8:0.95)
+    }
+    override func drawContent() {
+        let accent = error ? Palette.color(0xFFB3AD):Palette.mint
+        let style: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:13,weight:.medium),
+                                                  .foregroundColor:accent]
+        let number: [NSAttributedString.Key:Any] = [.font:NSFont.monospacedDigitSystemFont(ofSize:17,weight:.semibold),
+                                                   .foregroundColor:NSColor.white]
+        let left = (scope as NSString).size(withAttributes:style)
+        let right = (amount as NSString).size(withAttributes:number)
+        let x = round((bounds.width-left.width-right.width-12)/2)
+        (scope as NSString).draw(at:NSPoint(x:x,y:bounds.midY-left.height/2),withAttributes:style)
+        (amount as NSString).draw(at:NSPoint(x:x+left.width+12,y:bounds.midY-right.height/2),withAttributes:number)
     }
 }

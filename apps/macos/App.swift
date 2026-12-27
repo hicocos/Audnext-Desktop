@@ -1511,7 +1511,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 10 where player.active:
             if mini.isKeyWindow { showMain() } else { openMini() }
         case 11,12:
-            player.stepRate(item.tag == 11 ? -5 : 5, transport: mini.isKeyWindow || panel == nil)
+            let delta = item.tag == 11 ? -5:5
+            if mini.isKeyWindow { small.stepRate(delta) }
+            else if let panel { panel.stepRate(delta) }
+            else { dock.stepRate(delta) }
         default: break
         }
     }

@@ -147,6 +147,7 @@ final class Timeline: NSSlider {
 /// Use the same track geometry and keyboard behavior in audio tool popovers.
 final class MixerSlider: NSSlider {
     var graduations: UInt32 = 20
+    private(set) var trackingPointer = false
     private var tracking: NSTrackingArea?
     fileprivate var pointed = false
 
@@ -173,6 +174,8 @@ final class MixerSlider: NSSlider {
     override var intrinsicContentSize: NSSize { NSSize(width: 100, height: 23) }
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        trackingPointer = true
+        defer { trackingPointer = false }
         (cell as? TrackCell)?.held(true, in: self)
         super.mouseDown(with: event)
         (cell as? TrackCell)?.held(false, in: self)

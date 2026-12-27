@@ -7,6 +7,7 @@ struct GlassState;
 struct GlassTracks;
 struct GlassTabs;
 struct GlassSwitch;
+struct GlassCounters;
 struct RoomMotion;
 struct CoverTransition;
 struct MainWindow : MainWindowT<MainWindow> {
@@ -381,11 +382,11 @@ private:
     void setupTimeline(Microsoft::UI::Xaml::Controls::Slider const& slider, bool dock);
     void scrubPreview(bool dock, int64_t position);
     void clearPreview(bool animate=false);
-    void placeReadout(bool dock,double anchor,double top,int direction=0);
+    void placeReadout(bool dock,double anchor,double top,int direction=0,bool rate=false);
     void hideReadout(bool animate=false);
     void tickReadout();
     void acknowledgeSkip(int direction,int64_t before,int64_t after);
-    bool showingSkip_{};
+    bool showingSkip_{},showingRate_{};
     bool seekPressed_{};
     bool previewBar_{};
     bool previewAlbum_{};
@@ -430,6 +431,9 @@ private:
     bool playable() const;
     AudDownload download_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer progressTimer_{nullptr};
+    std::shared_ptr<GlassCounters> counters_;
+    void setupCounters();
+    void updateCounter(bool rate,uint32_t value,bool animate=true);
     void setupRates();
     void openRates(bool transport);
     void ratePreview(uint32_t value);
@@ -437,8 +441,12 @@ private:
     int rateChoice_{-1}, soundChoice_{-1};
     void showRates(AudRate selected, AudRate playing);
     void applyRate(AudRate current, bool transport, uint32_t value, int mode);
-    void stepRate(int step);
+    void stepRate(int step,bool transport);
+    void renderRate(AudRate rate,bool transport);
+    void confirmRate(AudRate value,bool transport,bool failed=false);
+    bool rateWriting_{};
     int rateWheel_{};
+    uint64_t wheelToken_{};
     void fillRates(AudRate rate);
     bool rateTransport_{}, settingRate_{};
     AudRate selectionRate_{}, transportRate_{}, editingRate_{};
