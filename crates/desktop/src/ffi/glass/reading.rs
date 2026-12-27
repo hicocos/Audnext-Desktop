@@ -183,15 +183,37 @@ struct Rim {
     x: f64,
     width: f64,
     opacity: f64,
+    above: f64,
+    below: f64,
 }
 
 /// Use line velocity even if the marker stays centred. A fast page
 /// gesture produces one pass across the glass, not one flash per row.
 #[unsafe(no_mangle)]
-extern "C" fn aud_glass_rim_pose(width: f64, velocity: f64, remaining: f64) -> Rim {
-    if !(96.0..=8192.).contains(&width) || !velocity.is_finite() || !remaining.is_finite() {
+extern "C" fn aud_glass_rim_pose(
+    width: f64,
+    velocity: f64,
+    remaining: f64,
+    focus: f64,
+    stride: f64,
+) -> Rim {
+    if !(96.0..=8192.).contains(&width)
+        || !velocity.is_finite()
+        || !remaining.is_finite()
+        || !focus.is_finite()
+        || !(0.0..=160.).contains(&stride)
+    {
         return Rim::default();
     }
+    // When two lines cross the marker, the text straddles both edges.
+    // Open the trailing and leading shoulders separately. At page speed
+    // keep one broader silhouette rather than pulsing at each boundary.
+    let fraction = focus - focus.floor();
+    let k = (fraction.min(1. - fraction) / 0.31).min(1.);
+    let crossing = k * k * (3. - 2. * k);
+    let fast = ((velocity.abs() - 8.) / 10.).clamp(0., 1.);
+    let shoulder =
+        |side: f64| stride * ((0.80 * side).min(0.52) * crossing * (1. - fast) + 0.34 * fast);
     let amount = (velocity.abs() / 7.5).min(1.);
     let length = (width * 0.46).clamp(48., 192.);
     let free = width - length - 44.;
@@ -201,6 +223,8 @@ extern "C" fn aud_glass_rim_pose(width: f64, velocity: f64, remaining: f64) -> R
         x: 22. + free * t,
         width: length,
         opacity: 0.91 * amount * (2. - amount),
+        above: shoulder(fraction),
+        below: shoulder(1. - fraction),
     }
 }
 
@@ -215,9 +239,13 @@ mod tests {
         assert!(column(1)[3] > 200);
         assert_eq!(column(35)[3], 0);
         for width in [96., 205., 420., 736., 1440.] {
-            assert_eq!(aud_glass_rim_pose(width, 0., 0.).opacity, 0.);
-            let a = aud_glass_rim_pose(width, 4., 0.8);
-            let b = aud_glass_rim_pose(width, -4., 0.8);
+            let settled = aud_glass_rim_pose(width, 0., 0., 2., 76.);
+            assert_eq!(settled.opacity + settled.above + settled.below, 0.);
+            let half = aud_glass_rim_pose(width, 0., 0.5, 2.5, 76.);
+            assert!(half.above > 25. && half.below == half.above);
+            let a = aud_glass_rim_pose(width, 4., 0.8, 2.35, 76.);
+            let b = aud_glass_rim_pose(width, -4., 0.8, 2.65, 76.);
+            assert!((a.above - b.below).abs() < 1e-6);
             assert!(a.x >= 22. && b.x + b.width <= width - 22.);
             assert!((a.x + b.x + a.width - width).abs() < 1e-5);
         }

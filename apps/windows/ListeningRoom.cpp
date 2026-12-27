@@ -454,13 +454,15 @@ void MainWindow::stepRoom() {
     const auto speed=(m.emphasis.speed-m.origin.speed)*m.plan.stride;
     const auto stretch=static_cast<float>(std::min(4.,std::abs(speed)*0.003));
     const auto h=static_cast<float>(std::max(1.,RoomMarker().Height()));
-    RoomMarker().CenterPoint({static_cast<float>(m.width/2),h/2,0});
-    RoomMarker().Scale({1-stretch*0.003f,1+stretch/h,1});
-    RoomMarker().Translation({0,static_cast<float>(y),0});
     // Even with the glass stationary the text can be scrolling through
     // the centre. Keep the destination clock out of its path.
     const auto remaining=std::max(std::abs(m.focus-m.emphasis.value),std::abs(m.plan.first-m.origin.value));
-    lightRoomRim(aud_glass_rim_pose(m.width,m.emphasis.speed,remaining),h);
+    const auto rim=aud_glass_rim_pose(m.width,m.emphasis.speed,remaining,m.emphasis.value,m.plan.stride);
+    const auto open=static_cast<float>(rim.above+rim.below);
+    RoomMarker().CenterPoint({static_cast<float>(m.width/2),h/2,0});
+    RoomMarker().Scale({1-stretch*0.003f,1+(stretch+open)/h,1});
+    RoomMarker().Translation({0,static_cast<float>(y+(rim.below-rim.above)*0.5),0});
+    lightRoomRim(rim,h);
     RoomFoot().Translation({0,static_cast<float>(y+h-29),0});
     RoomFoot().Opacity(m.pull.active ? 0.:std::max(0.,1-remaining*7));
     RoomFoot().IsHitTestVisible(!m.preview && remaining<0.1);

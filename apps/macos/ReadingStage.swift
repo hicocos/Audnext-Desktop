@@ -171,7 +171,7 @@ final class ReadingStage: NSView {
     func checkPull() async {
         guard CommandLine.arguments.contains("--offline-smoke"), let window, browsing == 3 else { exit(143) }
         beginPull()
-        movePull(-1.72*plan.stride)
+        movePull(-1.52*plan.stride)
         guard browsing == 5, pull?.index == 5 else { exit(143) }
         await withCheckedContinuation { done in snapshot(window,"focuspull") { done.resume() } }
         guard finishPull(false), browsing == 3 else { exit(143) }
@@ -185,12 +185,12 @@ final class ReadingStage: NSView {
                browsing: Int?, progress: CGFloat, source: (Int) -> Line) {
         guard next >= 0, next < max(1,count) else { reset(); return }
         if self.count != count { reset() }
-        if layout.visible != plan.visible || layout.stride != plan.stride { releasePull() }
         self.browsing = browsing
         let preview = browsing != nil || active < 0
         let layout = aud_glass_lines(area.width,area.height,ReadingStyle.current.percent,
                                      Int32(clamping:count),Int32(clamping:next))
         guard layout.visible > 0 else { reset(); return }
+        if layout.visible != plan.visible || layout.stride != plan.stride { releasePull() }
         let first = Int(layout.first), n = Int(layout.visible)
         let h = layout.stride*CGFloat(n)+layout.extra
         let glide = pull == nil && Glass.moves && !isHiddenOrHasHiddenAncestor && window?.isVisible == true &&
@@ -283,7 +283,7 @@ final class ReadingStage: NSView {
         let distance = max(abs(emphasis.value-Double(focus)),abs(origin.value-Double(plan.first)))
         marker.move(to:(emphasis.value-origin.value)*plan.stride,
                     speed:(emphasis.velocity-origin.velocity)*plan.stride,
-                    velocity:emphasis.velocity, remaining:pull == nil ? distance:1)
+                    focus:emphasis, stride:plan.stride, remaining:pull == nil ? distance:1)
         if !rail.isHidden {
             rail.frame = marker.trackRect
             rail.alphaValue = marker.trackAlpha
@@ -435,8 +435,8 @@ private final class ReadingMarker: NSView {
         needsDisplay = true
     }
 
-    func move(to y: CGFloat, speed: CGFloat, velocity:CGFloat, remaining: CGFloat) {
-        light = aud_glass_rim_pose(target.width,velocity,remaining)
+    func move(to y: CGFloat, speed: CGFloat, focus:AudGlassSpring, stride:CGFloat, remaining: CGFloat) {
+        light = aud_glass_rim_pose(target.width,focus.velocity,remaining,focus.value,stride)
         labelAlpha = max(0,1-remaining*7)
         position = y+2
         stretch = min(4,abs(speed)*0.003)
@@ -449,9 +449,10 @@ private final class ReadingMarker: NSView {
         defer { g.restoreGState() }
         let offset = position-target.minY
         g.translateBy(x:0,y:offset)
-        if stretch > 0 {
-            g.translateBy(x:target.midX,y:target.midY)
-            g.scaleBy(x:1-stretch*0.003,y:1+stretch/target.height)
+        let open = light.above + light.below
+        if stretch > 0 || open > 0 {
+            g.translateBy(x:target.midX,y:target.midY+(light.below-light.above)*0.5)
+            g.scaleBy(x:1-stretch*0.003,y:1+(stretch+open)/target.height)
             g.translateBy(x:-target.midX,y:-target.midY)
         }
         if !lens.draw(self,rect:target,as:preview ? .previewLine:.reading,radius:21) {

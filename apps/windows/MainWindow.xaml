@@ -1073,7 +1073,7 @@
                                 <TextBlock x:Name="NotesCredits" Style="{StaticResource Note}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                                 <TextBlock x:Name="NotesDetails" TextWrapping="Wrap" Foreground="{ThemeResource DeskAccent}" FontSize="13"
                                            FontWeight="Medium" IsTextSelectionEnabled="True"/>
-                                <TextBlock x:Name="NotesBody" Margin="0,12,0,8" FontSize="16" LineHeight="28" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                <RichTextBlock x:Name="NotesBody" Margin="0,12,0,8" FontSize="16" LineHeight="28" IsTextSelectionEnabled="True"/>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

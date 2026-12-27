@@ -261,8 +261,9 @@ AudGlassPull aud_glass_pull(AudGlassLines layout, int32_t count, int32_t anchor,
 // Owned 384 x 36 premultiplied BGRA strip. The presentation follows
 // line speed (lines per second), and requires no separate animation clock.
 AudImage *aud_glass_reading_rim(void);
-typedef struct AudGlassRim { double x, width, opacity; } AudGlassRim;
-AudGlassRim aud_glass_rim_pose(double width, double velocity, double remaining);
+// Above and below extend the background only, in viewport points.
+typedef struct AudGlassRim { double x, width, opacity, above, below; } AudGlassRim;
+AudGlassRim aud_glass_rim_pose(double width, double velocity, double remaining, double focus, double stride);
 
 // 156 x 96 premultiplied BGRA pixels. Phase goes from off (0) to on (1).
 // Only replaces the visible switch, not native input or accessibility.

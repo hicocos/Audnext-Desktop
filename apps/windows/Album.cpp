@@ -1,6 +1,7 @@
 #include "pch.h"
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
+#include <winrt/Microsoft.UI.Xaml.Documents.h>
 #include "MainWindow.xaml.h"
 #include "Interface.h"
 #include <cmath>
@@ -14,6 +15,25 @@ std::wstring timestamp(int64_t ms) {
     auto seconds = ms > 0 ? ms / 1000 : 0;
     auto part = [](int64_t v) { return (v < 10 ? L"0" : L"") + std::to_wstring(v); };
     return part(seconds / 3600) + L":" + part(seconds / 60 % 60) + L":" + part(seconds % 60);
+}
+
+// Retain one native, selectable document. Very long line-oriented
+// descriptions keep the remaining text in one run to bound UI objects.
+void renderNotes(RichTextBlock const& body,std::string const& description) {
+    auto blocks=body.Blocks();
+    blocks.Clear();
+    size_t from=0;
+    for (;;) {
+        const auto end=blocks.Size()<255 ? description.find('\n',from):std::string::npos;
+        Documents::Paragraph paragraph;
+        Documents::Run text;
+        text.Text(description.empty() ? hstring(L"暂无简介"):winrt::to_hstring(description.substr(from,end-from)));
+        paragraph.Inlines().Append(text);
+        if (end!=std::string::npos) paragraph.Margin({0,0,0,9});
+        blocks.Append(paragraph);
+        if (end==std::string::npos) break;
+        from=end+1;
+    }
 }
 
 std::vector<uint8_t> copyImage(const AudImage* source) {
@@ -969,7 +989,8 @@ void MainWindow::resetAlbum() {
     Credits().Text(L"");
     Summary().Text(L"");
     readingNotes_=false;
-    for (auto const& field:{NotesTitle(),NotesCredits(),NotesDetails(),NotesBody(),ChapterHeading()}) field.Text(L"");
+    for (auto const& field:{NotesTitle(),NotesCredits(),NotesDetails(),ChapterHeading()}) field.Text(L"");
+    NotesBody().Blocks().Clear();
     ToolTipService::SetToolTip(ChapterHeading(),nullptr);
     for (auto const& text : {Credits(),AlbumTitle(),PlayerStatus(),DownloadInfo()})
         ToolTipService::SetToolTip(text,nullptr);
@@ -1131,7 +1152,7 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     }
     NotesDetails().Text(details);
     NotesDetails().Visibility(details.empty() ? Visibility::Collapsed:Visibility::Visible);
-    NotesBody().Text(album_.summary.empty() ? hstring(L"暂无简介"):winrt::to_hstring(album_.summary));
+    renderNotes(NotesBody(),album_.summary);
     NotesScroll().ChangeView(nullptr,box_value(0.).as<Windows::Foundation::IReference<double>>(),nullptr,true);
     albumPage(false,false);
     CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);

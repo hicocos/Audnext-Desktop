@@ -299,7 +299,7 @@ void MainWindow::checkRoomPull(bool begin) {
     if (roomManual_!=3) ExitProcess(143);
     m.pull.anchor=m.pull.before=roomManual_;
     m.pull.active=true;
-    moveRoomPull((begin ? -1.72:-2.16)*m.plan.stride);
+    moveRoomPull((begin ? -1.52:-2.16)*m.plan.stride);
     if (roomManual_!=5 || audio_.audible!=frames_) ExitProcess(143);
     if (!begin && (!finishRoomPull(true) || roomManual_!=5)) ExitProcess(143);
 }
