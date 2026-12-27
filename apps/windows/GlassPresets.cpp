@@ -121,6 +121,7 @@ void MainWindow::movePreset(Border const& ring,int columns,int previous,int sele
     ring.Background(desk::color(0x3AD8AD,16));
     Grid::SetColumn(ring,selected%columns);
     Grid::SetRow(ring,selected/columns);
+    if (ring==RateHighlight() || ring==SoundRing()) paintPreset(ring);
     if (previous<0 || previous==selected || !glassMoves()) { marker.reset(); return; }
     if (marker.target.get()!=ring || marker.columns!=columns) marker.reset();
     marker.target=winrt::make_weak(ring);

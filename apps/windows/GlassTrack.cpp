@@ -216,12 +216,12 @@ void MainWindow::beginTrim(double x) {
     const auto extra=std::max(0.,10-(b-a)*0.5);
     const auto centre=first ? a-extra:b+extra;
     const auto at=first ? trim.span.start:trim.span.end;
-    const bool near=std::abs(x-centre)<=13;
-    trim.grab=near ? x-(20.+width*at/sampleDuration_):0.;
+    const bool onHandle=std::abs(x-centre)<=13;
+    trim.grab=onHandle ? x-(20.+width*at/sampleDuration_):0.;
     trim.held=first ? 1:-1;
     trim.prior=(first ? IntroSeconds():OutroSeconds()).Value();
     drawTrim();
-    if (!near) moveTrim(x);
+    if (!onHandle) moveTrim(x);
 }
 
 void MainWindow::moveTrim(double x) {

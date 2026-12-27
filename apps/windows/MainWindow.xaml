@@ -796,7 +796,7 @@
                                         </StackPanel>
                                         <Grid x:Name="SoundChoices" ColumnSpacing="8" RowSpacing="8">
                                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                            <Border x:Name="SoundRing" Visibility="Collapsed" Canvas.ZIndex="1"
+                                            <Border x:Name="SoundRing" Visibility="Collapsed"
                                                     IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                                         </Grid>
                                         <Border Height="1" Background="{ThemeResource DeskRule}"/>
@@ -1170,7 +1170,12 @@
                         <FlyoutBase.AttachedFlyout>
                             <Flyout x:Name="RateOptions" ShouldConstrainToRootBounds="False" FlyoutPresenterStyle="{StaticResource AudioPopover}">
                                 <StackPanel x:Name="RateContent" Background="{ThemeResource DeskPaper}" Width="330" Padding="18,16" Spacing="12">
-                                    <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <Grid>
+                                        <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                        <TextBlock x:Name="RateEstimate" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DeskAccent}"
+                                                   ToolTipService.ToolTip="按打开时的位置和所选倍速估算，未扣除片头片尾和静音。"/>
+                                    </Grid>
                                     <TextBlock x:Name="RateContext" Foreground="{ThemeResource DeskAccent}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                                     <Grid>
                                         <Button x:Name="RateDown" Style="{StaticResource SoftAction}" Content="−" FontSize="20" HorizontalAlignment="Left"
@@ -1205,7 +1210,7 @@
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
-                                        <Border x:Name="RateHighlight" Visibility="Collapsed" Canvas.ZIndex="1"
+                                        <Border x:Name="RateHighlight" Visibility="Collapsed"
                                                 IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                                     </Grid>
                                     <Border Height="1" Background="{ThemeResource DeskRule}"/>

@@ -7,7 +7,7 @@ import QuartzCore
 enum Glass {
     enum Role: UInt32 {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
-        case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl
+        case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -301,7 +301,7 @@ final class GlassLens {
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail
             case .album, .player, .rail: color = Palette.paper
-            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl: return false
+            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset: return false
             }
             let edge = inset + 0.5
             guard frame.width > 2*edge, frame.height > 2*edge else { return false }
@@ -325,7 +325,7 @@ final class GlassLens {
         }
         // A control on an already frosted sheet tints the sheet itself.
         // Sampling the original page again would expose sharp cover fragments.
-        if owner is GlassSheet && view !== owner && role != .primary { return false }
+        if owner is GlassSheet && view !== owner && role != .primary && role != .preset { return false }
         guard let plane, !plane.frame.isEmpty, frame.width > 2, frame.height > 2 else { return false }
         var local = owner.convert(frame, from: view)
         local.origin.x -= plane.frame.minX
@@ -518,6 +518,7 @@ final class GlassSheet: NSView, GlassSource {
     private weak var parentView: NSView?
     private weak var opener: DeskButton?
     private var login = false
+    private var floating = false
     private var capture: Task<Void, Never>?
     private var tracking: NSTrackingArea?
     private let feedback = GlassFeedback()
@@ -568,6 +569,13 @@ final class GlassSheet: NSView, GlassSource {
             guard !Task.isCancelled, Glass.clear else { return }
             self?.backdrop = scene
             self?.needsDisplay = true
+            if let self, floating {
+                func redrawPresets(_ node: NSView) {
+                    if node is GlassChoiceGrid { node.needsDisplay = true }
+                    else { node.subviews.forEach(redrawPresets) }
+                }
+                redrawPresets(self)
+            }
         }
     }
     func reset() {
@@ -607,6 +615,7 @@ final class GlassSheet: NSView, GlassSource {
         } else { surface = body }
         if Glass.clear {
             let sheet = GlassSheet(frame: NSRect(origin:.zero,size:surface.frame.size))
+            sheet.floating = true
             sheet.addSubview(surface)
             surface.frame = sheet.bounds
             surface.autoresizingMask = [.width,.height]
@@ -669,7 +678,7 @@ final class GlassSheet: NSView, GlassSource {
         Palette.paper.setFill()
         bounds.fill()
         if !Glass.clear { resetIfNeeded(); return }
-        if lens.draw(self, as: .sheet, radius: 21) {
+        if lens.draw(self, as: floating ? .tray:.sheet, radius: 21) {
             feedback.shine(NSBezierPath(roundedRect: bounds, xRadius: 21, yRadius: 21), radius: 21, dark: Glass.dark(self))
         }
     }
@@ -731,6 +740,11 @@ final class GlassSpring {
 /// A single highlight moves behind a group of real buttons. Measure in the
 /// actual stack so AppKit can flip rows, scroll and resize without drift.
 final class GlassChoiceGrid: NSStackView {
+    private let plate = GlassLens()
+    override func viewDidHide() {
+        super.viewDidHide()
+        plate.clear()
+    }
     private weak var origin: DeskButton?
     private weak var target: DeskButton?
     private var interrupted: NSRect?
@@ -790,6 +804,7 @@ final class GlassChoiceGrid: NSStackView {
             rect = rect.insetBy(dx: -min(5,abs(dx*fraction.velocity)*0.004),
                                 dy: -min(3,abs(dy*fraction.velocity)*0.004))
         } else { presented = rect }
+        if Glass.clear, plate.draw(self,rect:rect,as:.preset,radius:radius) { return }
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.6, dy: 0.6), xRadius: radius, yRadius: radius)
         Palette.soft.setFill()
         path.fill()

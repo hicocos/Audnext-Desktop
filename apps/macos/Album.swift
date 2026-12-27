@@ -464,6 +464,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
         syncButton.useCompactIcon(true)
         speed.bookTitle = album.title
+        speed.bookDuration = album.duration
         speed.changed = { [weak self] in guard let self else { return }; renderTime(chapter: selected) }
         speed.isEnabled = false
         syncButton.isHidden = offline

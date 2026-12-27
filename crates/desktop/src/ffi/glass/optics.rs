@@ -133,6 +133,20 @@ impl Finish {
             // A light, translucent face for dark lettering over the
             // illustration. Keep its contrast independent of window theme.
             20 => ([254., 255., 242.], 0.87, 18., 0.24, 0.065),
+            // A tool tray over an already composited page. The reading
+            // plane is fully blurred, with a small return at the rim.
+            21 => (paper, if dark { 0.69 } else { 0.58 }, 32., 1., 0.032),
+            22 => (
+                if dark {
+                    [81., 105., 9.]
+                } else {
+                    [218., 255., 153.]
+                },
+                if dark { 0.79 } else { 0.73 },
+                14.,
+                1.,
+                0.10,
+            ),
             _ => return None,
         };
         Some(Self {
@@ -201,6 +215,11 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     if lens.role == 19 {
         return sleeve(scene, lens);
     }
+    if lens.role == 22 {
+        // A moving selection inside a frosted panel must not reveal
+        // sharp fragments of an underlying cover, label, or chapter.
+        return raster(&scene.frost, &scene.frost, &scene.frost, lens);
+    }
     raster(&scene.base, &scene.soft, &scene.frost, lens)
 }
 
@@ -256,7 +275,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let book = lens.role == 19;
     let jacket = lens.role == 12 || book;
     let disc = lens.role == 15;
-    let console = matches!(lens.role, 2 | 14 | 16..=18);
+    let console = matches!(lens.role, 2 | 14 | 16..=18 | 21 | 22);
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -300,7 +319,19 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let tint_sample = |light: Bgr, amount: f32| {
         let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
         let saturated = mix([luma; 3], light, 1.19);
-        mix(saturated, tint, amount)
+        let wash = mix(saturated, tint, amount);
+        if !matches!(lens.role, 21 | 22) {
+            return wash;
+        }
+        // A pale sky and a dark jacket must both support the same label.
+        let y = wash[0] * 0.072 + wash[1] * 0.715 + wash[2] * 0.213;
+        if material.dark && y > 58. {
+            wash.map(|c| c * 58. / y)
+        } else if !material.dark && y < 197. {
+            mix(wash, [255.; 3], (197. - y) / (255. - y))
+        } else {
+            wash
+        }
     };
     let stride = lens.width as usize * 4;
     for (j, line) in pixels.chunks_exact_mut(stride).enumerate() {
@@ -388,7 +419,11 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 let mut edge = base.sample(u, v);
                 edge[2] = base.sample(u + rx * 0.043, v + ry * 0.043)[2];
                 edge[0] = base.sample(u - rx * 0.043, v - ry * 0.043)[0];
-                let clear = if lens.role == 3 { 0.29 } else { 0.77 };
+                let clear = if matches!(lens.role, 3 | 21) {
+                    0.29
+                } else {
+                    0.77
+                };
                 light = mix(light, edge, clear * smooth((slope - 0.2) * 1.55));
             }
             let mut surface = if disc {
@@ -428,7 +463,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 surface = mix(surface, [22., 11., 3.], 0.22 * binding * seam);
                 surface = mix(surface, [255.; 3], 0.21 * binding * pearl);
             }
-            if lens.role == 17 {
+            if matches!(lens.role, 17 | 22) {
                 let rule = 1. - smooth((d * lens.scale - 0.18) / 1.05);
                 surface = mix(
                     surface,

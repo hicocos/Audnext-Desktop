@@ -393,6 +393,36 @@ mod tests {
                     assert!((text + 0.05) / (luminance(pixel) + 0.05) >= 4.5);
                 }
             }
+            for (role, dark, letters) in [
+                (20, 0, [72, 60, 16]),
+                (21, 0, [95, 80, 49]),
+                (21, 1, [217, 209, 192]),
+                (22, 0, [83, 91, 6]),
+                (22, 1, [199, 225, 105]),
+            ] {
+                let material = optics::render(
+                    &scene,
+                    Lens {
+                        role,
+                        dark,
+                        inset: 0.,
+                        ..lens
+                    },
+                )
+                .unwrap();
+                let foreground = luminance(&letters);
+                for row in material.0.chunks_exact(296 * 4).skip(19).take(42) {
+                    for pixel in row.chunks_exact(4).skip(20).take(256) {
+                        let paper = luminance(pixel);
+                        let contrast =
+                            (paper.max(foreground) + 0.05) / (paper.min(foreground) + 0.05);
+                        assert!(
+                            contrast >= 4.5,
+                            "role {role}, dark {dark}, contrast {contrast}"
+                        );
+                    }
+                }
+            }
             let key = optics::render(
                 &scene,
                 Lens {

@@ -2,6 +2,7 @@
 #include "MainWindow.xaml.h"
 #include "Interface.h"
 #include <winrt/Microsoft.UI.Input.h>
+#include <cmath>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -19,7 +20,17 @@ bool sameRate(AudRate a, AudRate b) {
 }
 }
 
+void MainWindow::showRateEstimate(uint32_t value) {
+    if (value<50 || rateBasis_<=0) { RateEstimate().Text(L""); return; }
+    const auto seconds=static_cast<int64_t>(std::ceil(static_cast<double>(rateBasis_)/(10.*value)));
+    const auto part=[](int64_t n) {return (n<10 ? L"0":L"")+std::to_wstring(n);};
+    const auto clock=(seconds>=3600 ? part(seconds/3600)+L":":std::wstring{})+
+        part(seconds/60%60)+L":"+part(seconds%60);
+    RateEstimate().Text(rateScope_+hstring(clock));
+}
+
 void MainWindow::ratePreview(uint32_t value) {
+    showRateEstimate(value);
     updateCounter(true,value,RateOptions().IsOpen() && !settingRate_);
     RateDown().IsEnabled(value>50);
     RateUp().IsEnabled(value<300);
@@ -148,7 +159,12 @@ void MainWindow::openRates(bool transport) {
         winrt::to_hstring(transport ? playing_.title:album_.title):hstring{};
     RateContext().Text(context);
     ToolTipService::SetToolTip(RateContext(),different ? box_value(context):nullptr);
+    const bool playing=activePlayer() && (transport || rate.token==transportRate_.token);
+    const auto at=std::clamp(audio_.position,transportStart(),std::max(transportStart(),transportEnd()-1));
+    rateBasis_=playing ? transportEnd()-at:album_.duration;
+    rateScope_=playing ? (queue_.track ? L"本集约余 ":L"约剩 "):L"全书约 ";
     if (!rateTask_.IsRunning()) fillRates(rate);
+    else showRateEstimate(static_cast<uint32_t>(RateSlider().Value()));
     RateOptions().ShowAt(transport ? NowSpeed() : PlaybackSpeed());
 }
 
@@ -211,6 +227,8 @@ void MainWindow::setupRates() {
         updateCounter(true,static_cast<uint32_t>(RateSlider().Value()),false);
     });
     RateOptions().Closed([this](auto&&,auto&&) {
+        rateBasis_=0;
+        RateEstimate().Text(L"");
         RateContext().Text(L"");
         ToolTipService::SetToolTip(RateContext(),nullptr);
     });

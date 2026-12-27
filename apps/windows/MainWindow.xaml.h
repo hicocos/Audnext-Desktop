@@ -495,11 +495,15 @@ private:
                         bool rate, size_t index);
     bool stepPreset(bool rate, size_t index, Windows::System::VirtualKey key);
     void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected);
+    void paintPreset(Microsoft::UI::Xaml::Controls::Border const& ring);
     int rateChoice_{-1}, soundChoice_{-1};
     void showRates(AudRate selected, AudRate playing);
     void applyRate(AudRate current, bool transport, uint32_t value, int mode);
     void stepRate(int step,bool transport);
     void renderRate(AudRate rate,bool transport);
+    void showRateEstimate(uint32_t value);
+    int64_t rateBasis_{};
+    hstring rateScope_;
     void confirmRate(AudRate value,bool transport,bool failed=false);
     bool rateWriting_{};
     int rateWheel_{};

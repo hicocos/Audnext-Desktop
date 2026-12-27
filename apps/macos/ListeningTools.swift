@@ -841,6 +841,10 @@ final class RateButton: DeskButton {
     private let separate = GlassSwitch(frame: .zero)
     private weak var presetGrid: GlassChoiceGrid?
     var bookTitle = ""
+    var bookDuration: Int64 = 0
+    private let estimate = NSTextField(labelWithString:"")
+    private var basis: Int64 = 0
+    private var scopeName = ""
     private var editing = AudRate()
     private var pending: Task<Void,Never>?
     var changed: () -> Void = {}
@@ -890,7 +894,15 @@ final class RateButton: DeskButton {
     }
     required init?(coder: NSCoder) { return nil }
 
+    private func showEstimate(_ value: UInt32) {
+        guard value >= 50, basis > 0, basis < Int64.max/3 else { estimate.stringValue = ""; return }
+        let duration = Int64((Double(basis) * 100 / Double(value) / 1000).rounded(.up)) * 1000
+        let caption = scopeName + SkipSample.clock(duration)
+        estimate.stringValue = caption
+        estimate.setAccessibilityLabel(caption)
+    }
     private func showDraft(_ value: UInt32) {
+        showEstimate(value)
         current.display(value, animate: popup.isShown)
         slider.integerValue = Int(value)
         slower.isEnabled = value > 50
@@ -933,7 +945,19 @@ final class RateButton: DeskButton {
         refresh()
         guard editing.token != 0 else { return }
         let row = NSStackView(views:[slower,current,faster])
-        var views: [NSView] = [label("播放倍速",heading:true)]
+        // Freeze the reference position while comparing speeds. Editing a
+        // different book must not use the transport's duration or position.
+        let playing = player.active && (transport || editing.token == player.transportRate.token)
+        basis = playing ? max(0,player.transportEnd-player.transportPosition):bookDuration
+        scopeName = playing ? (player.queue.track != 0 ? "本集约余 " : "约剩 ") : "全书约 "
+        estimate.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold)
+        estimate.textColor = Palette.accent
+        estimate.toolTip = "按打开时的位置和所选倍速估算，未扣除片头片尾和静音。"
+        showEstimate(UInt32(slider.integerValue))
+        let titleRow = NSStackView(views:[label("播放倍速",heading:true),NSView(),estimate])
+        titleRow.alignment = .centerY
+        titleRow.widthAnchor.constraint(equalToConstant:290).isActive = true
+        var views: [NSView] = [titleRow]
         if player.active, player.selectionRate.token != 0, player.selectionRate.token != player.transportRate.token {
             let title = transport ? "正在播放 · " + (player.album?.title ?? "") : "当前专辑 · " + bookTitle
             let context = NSTextField(labelWithString: title)

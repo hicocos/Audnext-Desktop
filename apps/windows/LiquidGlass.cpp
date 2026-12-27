@@ -24,7 +24,7 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -254,6 +254,8 @@ struct GlassState {
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     Scene cover,albumPlane;
+    Scene presetSurface;
+    weak_ref<FrameworkElement> presetHost;
     Scene dockCover,dockPlane;
     std::string dockKey;
     uint32_t dockMode{};
@@ -429,6 +431,10 @@ void MainWindow::setupGlass() {
                 auto& state=*self->glass_;
                 if (state.lightHost==surface.get()) {
                     ++state.popup;
+                    state.presetSurface.reset();
+                    state.presetHost=weak_ref<FrameworkElement>{};
+                    self->RateHighlight().Background(nullptr);
+                    self->SoundRing().Background(nullptr);
                     state.sheetMotion.finish();
                     self->clearReflection();
                     state.lightHost=self->Root();
@@ -1025,6 +1031,7 @@ void MainWindow::updateMaterial() {
     if (!clear) {
         g.redraw.Stop();
         g.sources={};
+        g.presetSurface.reset();
         g.featureCover.reset();
         g.banner.reset();
         g.bannerBrush=nullptr;
@@ -1680,6 +1687,30 @@ winrt::fire_and_forget MainWindow::paintRow(Border target,bool album,bool hover,
     }
 }
 
+// The selected capsule sits under the real toggle button. Reuse the
+// rendered tool surface so it cannot bring any underlying text into focus.
+void MainWindow::paintPreset(Border const& ring) {
+    if (!usesGlass() || ring.Visibility()!=Visibility::Visible) return;
+    const auto dark=ring.ActualTheme()==ElementTheme::Dark;
+    ring.Background(desk::color(dark ? 0x165046:0xB6F4DC));
+    auto& g=*glass_;
+    auto host=g.presetHost.get();
+    if (!host || !g.presetSurface || !visible(host) || !visible(ring) ||
+        (ring==RateHighlight() ? host!=RateContent() : host!=SoundContent())) return;
+    try {
+        const auto point=ring.TransformToVisual(host).TransformPoint({});
+        Plane plane{g.presetSurface,0,0,static_cast<float>(host.ActualWidth()),static_cast<float>(host.ActualHeight())};
+        const auto spec=geometry(ring,point,plane,chosenPreset,16);
+        Pixels face(aud_glass_render(g.presetSurface.get(),spec),aud_image_free);
+        if (auto brush=imageBrush(face.get(),spec.width,spec.height)) {
+            ring.BorderThickness(Thickness{});
+            ring.Background(brush);
+        }
+    } catch (hresult_error const&) {
+        // A detached popover keeps its readable solid selection.
+    }
+}
+
 // Sample an already composited, bounded app viewport once per opening.
 // The entire overlay is a sibling of PageScene. The sign-in path uses
 // only the illustration, never a bitmap of editable or protected fields.
@@ -1687,6 +1718,8 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
     auto lifetime=get_strong();
     auto& g=*glass_;
     const auto ticket=++g.popup;
+    g.presetSurface.reset();
+    g.presetHost=weak_ref<FrameworkElement>{};
     try {
         const auto fallback=[&] {
             paint(target,g.paper(target.ActualTheme()==ElementTheme::Dark));
@@ -1727,12 +1760,24 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
             co_await ui;
         }
         if (!page.scene || !usesGlass() || ticket!=g.popup || !visible(target)) co_return;
-        auto spec=geometry(target,origin,page,sheet,target==LibraryPlate()?22.f:16.f);
+        const bool library=target==LibraryPlate();
+        const bool grid=target==RateContent() || target==SoundContent();
+        auto spec=geometry(target,origin,page,library ? sheet:toolTray,library ? 22.f:16.f);
         co_await winrt::resume_background();
         Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
+        Scene selectionSurface;
+        if (grid && result) {
+            selectionSurface=Scene(aud_glass_scene(4,aud_image_bytes(result.get()),aud_image_size(result.get()),
+                spec.width,spec.height),aud_glass_free);
+        }
         co_await ui;
         if (usesGlass() && ticket==g.popup && visible(target) && result) {
             if (auto brush=imageBrush(result.get(),spec.width,spec.height)) paint(target,brush);
+            if (selectionSurface) {
+                g.presetSurface=std::move(selectionSurface);
+                g.presetHost=winrt::make_weak(target);
+                paintPreset(target==RateContent() ? RateHighlight():SoundRing());
+            }
         }
     } catch (hresult_error const&) {
         // Closing a popup or losing rendering support leaves a solid surface.
