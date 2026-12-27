@@ -132,8 +132,8 @@ MainWindow::MainWindow() {
                 result.delivery = aud_reader_delivery(reader.get());
                 result.canStream = aud_reader_can_stream(reader.get()) != 0;
                 result.publicMetadata = aud_reader_media_public(reader.get()) != 0;
-                if (job.action == Action::Detail || job.action == Action::Reopen || job.action == Action::Skip ||
-                    job.action == Action::Progress)
+                if (job.action == Action::Detail || job.action == Action::Reopen ||
+                    (job.action == Action::Skip && !job.proof) || job.action == Action::Progress)
                     result.rule = aud_reader_skip(reader.get());
                 result.download = aud_reader_download_state(reader.get());
                 if (result.download.state >= 0) result.downloadText = aud_reader_download_text(reader.get());
@@ -258,6 +258,7 @@ void MainWindow::enqueue(Request job) {
         std::lock_guard lock{mutex_};
         if ((job.action == Action::Detail && job.command == 2) ||
             job.action == Action::Control || job.action == Action::Speed ||
+            job.action == Action::Skip || job.action == Action::ReadSkip ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
             job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions || job.action == Action::Display) {
             job.serial = serial_;
@@ -336,6 +337,7 @@ void MainWindow::openOffline() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
+    resumeMiniAfterSound_=false;
     searchOrigin_.reset();
     returning_.reset();
     composing_=nullptr;
@@ -687,6 +689,13 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (job.action == Action::Offline ? !aud_reader_offline(reader) : !aud_reader_download(reader, job.command)) fail();
         return result;
     }
+    if (job.action==Action::ReadSkip || (job.action==Action::Skip && job.proof)) {
+        if (job.action==Action::Skip &&
+            !aud_reader_set_playing_skip(reader,job.proof,job.at,job.index,job.command)) fail();
+        result.rule=aud_reader_playing_skip(reader,job.proof);
+        if (result.rule.state<0 && result.error.empty()) fail();
+        return result;
+    }
     if (job.action == Action::SleepTimer || job.action == Action::Skip) {
         if (job.action == Action::SleepTimer && !aud_reader_set_sleep(reader, job.command, job.index, job.save,
                                                                       static_cast<uint32_t>(job.at))) fail();
@@ -935,6 +944,19 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         return;
     }
+    if (job.action==Action::ReadSkip) {
+        if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
+        if (result.rule.state<0 || job.proof!=transportRate_.token) {
+            Status().Text(winrt::to_hstring(result.error));
+        } else if (TransportBar().Visibility()==Visibility::Visible) {
+            presentRule(result.rule,job.proof);
+            if (offlineSmoke_ && compact_) {
+                if (!skipToken_ || result.rule.intro!=1 || result.rule.outro!=1 || sampleDuration_<=0) ExitProcess(124);
+                snapshot(L"miniskip");
+            }
+        }
+        return;
+    }
     if (job.action == Action::SleepTimer || job.action == Action::Skip) {
         ApplySkip().IsEnabled(true);
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
@@ -942,9 +964,14 @@ void MainWindow::display(Request const& job, Result const& result) {
             if (job.command != 5) SleepOptions().Hide();
             if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
         } else {
-            showRule(result.rule);
-            if (result.error.empty()) SkipOptions().Hide();
-            else SkipHint().Text(winrt::to_hstring(result.error));
+            if (!job.proof || (job.proof==selectionRate_.token && result.rule.state>=0)) showRule(result.rule);
+            if (SkipOptions().IsOpen() && job.proof==skipToken_) {
+                if (result.error.empty() || result.rule.state<0) SkipOptions().Hide();
+                else {
+                    presentRule(result.rule,job.proof);
+                    SkipHint().Text(winrt::to_hstring(result.error));
+                }
+            }
         }
         if ((siteSmoke_ || offlineSmoke_) && playerStep_ == -1) {
             if (!result.error.empty()) ExitProcess(81);
@@ -1230,7 +1257,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             }
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
             if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
-            else if (name == L"skip") co_await bitmap.RenderAsync(SkipContent());
+            else if (name == L"skip" || name == L"miniskip") co_await bitmap.RenderAsync(SkipContent());
             else if (name == L"rate") co_await bitmap.RenderAsync(RateContent());
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
@@ -1410,7 +1437,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (offlineSmoke_) SearchBox().Text(L"林舟");
         remote(Windows::Media::SystemMediaTransportControlsButton::Pause);
     }
-    else if (name == L"mini") expandPlayer();
+    else if (name == L"mini" && offlineSmoke_) readPlayingSkip();
+    else if (name == L"mini" || name == L"miniskip") {
+        SkipOptions().Hide();
+        expandPlayer();
+    }
 }
 
 void MainWindow::checkOnline() {

@@ -9,6 +9,8 @@ final class PlaybackController {
     var failure: (Error) -> Void = { _ in }
     var showMini: () -> Void = {}
     var rateChanged: () -> Void = {}
+    var skipChanged: (UInt64, AudSkip) -> Void = { _,_ in }
+    var offline = false
     var showFull: () -> Void = {}
     var tools: (String) -> Void = { _ in }
     var detailTools: (String, String, Int64) -> Void = { _,_,_ in }
@@ -365,6 +367,11 @@ final class TransportView: NSView, GlassSource {
     private var lastKey: String?
     private var timeText = ""
     private lazy var speed = RateButton(player, transport: true)
+    private lazy var skip = DeskButton(title: "片头片尾", target: self, action: #selector(editSkip), kind: .soft, height: 30)
+    private lazy var effects = DeskButton(title: "音效", target: self, action: #selector(editSound), kind: .soft, height: 30)
+    private var ruleTask: Task<Void,Never>?
+    private var ruleEditor: SkipButton?
+    private var ruleToken: UInt64 = 0
     private lazy var play = button("pause-fill", "暂停", #selector(toggle))
     private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
     private lazy var pin = button("pin-fill", "取消置顶", #selector(togglePin))
@@ -423,8 +430,15 @@ final class TransportView: NSView, GlassSource {
         pin.isHidden = !compact
         mini.isHidden = compact
         directory.isHidden = compact
+        skip.toolTip = "设置正在收听的专辑的片头片尾"
+        effects.toolTip = "音效与快节奏"
+        for item in [skip, effects] {
+            item.radius = 15
+            item.inset = 7
+            item.setAccessibilityLabel(item.toolTip)
+        }
         for v: NSView in [cover, name, chapter, clock, position, previous, earlier, play, later, next,
-                          stop, instant, speed, timer, level, love, mini, pin, full, directory] {
+                          stop, instant, speed, timer, level, love, mini, pin, full, directory, skip, effects] {
             addSubview(v)
         }
     }
@@ -438,20 +452,28 @@ final class TransportView: NSView, GlassSource {
         let gap: CGFloat = compact ? 42 : w < 860 ? 39 : 48
         let y: CGFloat = compact ? bounds.height - 37 : 58
         let side: CGFloat = compact || w >= 860 ? 35 : 31
-        let right: [DeskButton] = compact ? [full, pin, love, instant] : [directory, mini, stop, instant, love, level, timer, speed]
+        let split = !compact && w < 985
+        let right: [DeskButton] = compact ? [full, pin, love, instant] : [directory, mini, instant, love]
         var edge = w-pad
         func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
         }
         for item in right where !item.isHidden {
-            if item === speed {
-                edge -= 62
-                speed.frame = NSRect(x: edge, y: y-15, width: 58, height: 30)
-            } else {
+            edge -= side
+            place(item, edge+side/2, compact ? 30 : split ? y-16 : y, side)
+        }
+        let trailing = compact || split ? w-pad : edge-8
+        let line = compact ? 70 : split ? y+17 : y
+        effects.frame = NSRect(x: trailing-48, y: line-15, width: 48, height: 30)
+        skip.frame = NSRect(x: trailing-130, y: line-15, width: 74, height: 30)
+        if !compact {
+            edge = min(edge, skip.frame.minX)-5
+            for item in [timer,level,stop] as [DeskButton] {
                 edge -= side
-                place(item, edge+side/2, compact ? 31 : y, side)
-                if item === mini && w > 885 { edge -= 8 }
+                place(item,edge+side/2,y,side)
             }
+            edge -= 62
+            speed.frame = NSRect(x: edge, y: y-15, width: 58, height: 30)
         }
         let center = compact ? round(w/2) : min(round(w/2), edge - 2*gap - 27)
         for (index, control) in [previous, earlier, play, later, next].enumerated() {
@@ -471,7 +493,7 @@ final class TransportView: NSView, GlassSource {
             position.frame = NSRect(x: x, y: Glass.enabled ? 7 : 0, width: w-2*x, height: 19)
         }
         let start = cover.frame.maxX + (compact ? 15 : 13)
-        let end = compact ? w-pad : center-2*gap-27
+        let end = compact ? skip.frame.minX-10 : center-2*gap-27
         let lines = max(80, end-start)
         name.frame = NSRect(x: start, y: cover.frame.minY, width: compact ? max(64, edge-start-8) : lines, height: 23)
         chapter.frame = NSRect(x: start-2, y: cover.frame.midY-7, width: lines+2, height: 18)
@@ -521,6 +543,8 @@ final class TransportView: NSView, GlassSource {
 
     func render() {
         player.renderSkips(earlier,later)
+        if ruleToken != 0 && (ruleToken != player.transportRate.token || !player.active) { dismissSkip() }
+        skip.isEnabled = player.active && player.transportRate.token != 0
         let hidden = love.isHidden
         player.renderHeart(love)
         if hidden != love.isHidden { needsLayout = true }
@@ -585,6 +609,52 @@ final class TransportView: NSView, GlassSource {
         speed.refresh()
     }
 
+    @objc private func editSound() {
+        guard player.active else { return }
+        player.tools("sound")
+    }
+
+    @objc private func editSkip() {
+        dismissSkip()
+        guard player.active, let album = player.album, player.transportRate.token != 0 else { return }
+        let token = player.transportRate.token
+        ruleToken = token
+        ruleTask = Task { [weak self, player] in
+            let info = await player.shelf.currentRule(.playing(token))
+            guard let self, !Task.isCancelled, player.active, token == player.transportRate.token,
+                  player.album?.key == album.key, window?.isVisible == true, !isHiddenOrHasHiddenAncestor else { return }
+            guard let info else {
+                player.likeError(ShelfError(message: "播放内容已变化，请重新打开片头片尾设置"))
+                return
+            }
+            let editor = SkipButton(player.shelf, album: album, offline: player.offline, playing: (token,info))
+            editor.sample = { [weak player] in
+                guard let player, player.album?.key == album.key else { return nil }
+                let at = player.transportPosition
+                guard let index = album.chapterIndex(at: at), at < album.chapters[index].end else { return nil }
+                let chapter = album.chapters[index]
+                return (at-chapter.offset, chapter.end-chapter.offset)
+            }
+            editor.saved = { [weak player] rule in player?.skipChanged(token,rule) }
+            ruleEditor = editor
+            editor.presentFrom(skip)
+        }
+    }
+    func previewSkip() async {
+        editSkip()
+        await ruleTask?.value
+        guard let ruleEditor else { exit(124) }
+        await ruleEditor.previewPlayingRule()
+    }
+
+    func dismissSkip() {
+        ruleTask?.cancel()
+        ruleTask = nil
+        ruleEditor?.reset()
+        ruleEditor = nil
+        ruleToken = 0
+    }
+
     func volumePopup() { level.open() }
     @objc func toggle() { player.toggle() }
     @objc private func rewind() { player.skipSeconds(-1) }
@@ -611,6 +681,7 @@ final class TransportView: NSView, GlassSource {
     func previewChapters() async { await chapterPopup.preview(from: directory) }
     override func viewDidHide() {
         super.viewDidHide()
+        dismissSkip()
         if !compact { chapterPopup.dismiss() }
     }
     @objc private func openMini() { chapterPopup.dismiss(); player.showMini() }
@@ -626,6 +697,7 @@ final class TransportView: NSView, GlassSource {
         pin.setAccessibilityLabel(label)
     }
     func clear() {
+        dismissSkip()
         chapterPopup.dismiss()
         speed.dismiss()
         timer.dismiss()

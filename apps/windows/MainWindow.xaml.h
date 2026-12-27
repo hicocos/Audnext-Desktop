@@ -9,7 +9,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat, Captions, Display };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, ReadSkip, Panel, Like, Volume, Repeat, Captions, Display };
     struct SearchOrigin {
         int section{};
         uint32_t page{},mode{},filter{},local{};
@@ -283,6 +283,12 @@ private:
     bool adjustingVolume_{};
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
+    void readPlayingSkip();
+    void renderSkipLabel();
+    void presentRule(AudSkip value, uint64_t transportToken);
+    uint64_t skipToken_{};
+    AudSkip draftRule_{};
+    bool resumeMiniAfterSound_{};
     int64_t sampleDuration_{}, sampleIntro_{}, sampleOutro_{};
     void sampleSkip();
     void guideSkip();

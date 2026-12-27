@@ -724,6 +724,7 @@ void MainWindow::sizeAlbum(double width, double height) {
     for (auto const& label : {ReverseLabel(), LocateLabel(), JumpLabel(), ChapterActionsLabel()})
         label.Visibility(showLabels);
     SkipLabel().MaxWidth(narrow ? 87 : 184);
+    renderSkipLabel();
     SkipLabel().Visibility(width<670 ? Visibility::Collapsed : Visibility::Visible);
     SleepLabel().Visibility(width < 760 ? Visibility::Collapsed : Visibility::Visible);
     AlbumBody().ColumnSpacing(narrow ? 18 : 26);
@@ -992,7 +993,7 @@ void MainWindow::checkPlayer(AudStatus value) {
         if (!SleepButton().IsEnabled() || SkipButton().Visibility() != Visibility::Visible) ExitProcess(80);
         playerStep_ = -1;
         frames_ = value.audible;
-        SkipOptions().ShowAt(SkipButton());
+        presentRule(rule_,0);
         IntroSeconds().Value(1);
         OutroSeconds().Value(1);
         snapshot(L"skip");

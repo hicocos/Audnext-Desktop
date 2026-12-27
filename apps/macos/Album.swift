@@ -155,6 +155,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         if narrowLayout != narrow {
             narrowLayout = narrow
             directory.smallWidth(narrow)
+            skip.compactLabel = narrow
             for item in [timer, actionsButton] {
                 item.iconOnly = narrow
             }
@@ -789,6 +790,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         elapsed.setAccessibilityValue(elapsed.title)
         elapsed.toolTip = elapsed.title + "\n切换整书、本章或按当前倍速估算的剩余时间"
     }
+
+    func reflectSkip(_ rule: AudSkip) { skip.reflect(rule) }
 
     func refreshRate() {
         guard !closing else { return }

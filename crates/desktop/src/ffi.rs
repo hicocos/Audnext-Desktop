@@ -813,6 +813,45 @@ extern "C" fn aud_reader_set_skip(
     )
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_playing_skip(
+    client: Option<&mut Client>,
+    token: u64,
+) -> crate::skip::Info {
+    client
+        .and_then(|c| c.call(|r| r.playing_skip(token)))
+        .unwrap_or(crate::skip::Info {
+            state: -1,
+            ..Default::default()
+        })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_set_playing_skip(
+    client: Option<&mut Client>,
+    token: u64,
+    revision: i64,
+    intro: u32,
+    outro: u32,
+) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| {
+                c.call(|r| {
+                    r.set_playing_skip(
+                        token,
+                        audnext_site::skip::Rule {
+                            revision,
+                            intro_seconds: intro,
+                            outro_seconds: outro,
+                        },
+                    )
+                })
+            })
+            .is_some(),
+    )
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_sleep(client: Option<&Client>) -> crate::audio::assist::Sleep {
     client.map(|c| c.reader.sleep()).unwrap_or_default()
 }

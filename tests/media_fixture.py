@@ -335,6 +335,16 @@ def check(method, reader, item, negative):
         assert not play(reader, -1, 1)
         active_rate = rate(reader, 1)
         other_rate = rate(reader, 0)
+        from assist_fixture import Rule
+        playing_skip = method("reader_playing_skip", Rule, ptr, c.c_uint64)
+        save_skip = method("reader_set_playing_skip", num, ptr, c.c_uint64, ms, num, num)
+        playing = playing_skip(reader, active_rate.token)
+        assert playing.state == 0 and playing_skip(reader, other_rate.token).state == -1
+        assert not save_skip(reader, other_rate.token, playing.revision, 20, 0)
+        assert save_skip(reader, active_rate.token, playing.revision, 0, 0)
+        assert playing_skip(reader, active_rate.token).revision == playing.revision + 1
+        assert not save_skip(reader, active_rate.token, playing.revision, 10, 10)
+        assert not current(reader) and rate(reader, 0).token == other_rate.token
         assert active_rate.token != other_rate.token and not apply_rate(reader, 0, active_rate.token, 145, 1)
         assert apply_rate(reader, 0, other_rate.token, 135, 1)
         assert rate(reader, 0).independent and progress(reader, 0).speed == 135
@@ -380,6 +390,10 @@ def check(method, reader, item, negative):
     assert control(reader, 3, 15700)
     wait_for(lambda s: s.state == 4)
     assert control(reader, 0, 0)
+    if negative:
+        assert playing_skip(reader, active_rate.token).state == -1
+        assert not save_skip(reader, active_rate.token, playing.revision + 1, 15, 0)
+        print("Playing-book skip rules preserved the open album and rejected stale revisions, other books and stopped playback")
     assert status(reader).state == 0
     if negative:
         assert sync_action(reader, 0, 0)

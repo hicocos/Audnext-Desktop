@@ -578,7 +578,7 @@ void MainWindow::updateMaterial() {
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),ChooseSound(),DownloadButton(),
          ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),RoomSource(),
          RoomLocate(),PlaybackSpeed(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
-         RepeatRecent(),HereA(),HereB(),NowSpeed(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
+         RepeatRecent(),HereA(),HereB(),NowSpeed(),NowEffects(),NowSkip(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
         button.Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
     }
     auto preset=desk::style(clear ? L"GlassPreset":L"ShelfChoice");

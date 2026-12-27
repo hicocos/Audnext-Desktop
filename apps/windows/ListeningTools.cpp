@@ -86,32 +86,62 @@ void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
 }
 
 void MainWindow::showRule(AudSkip rule) {
-    rule_ = rule;
-    SkipButton().Visibility(rule.state < 0 ? Visibility::Collapsed : Visibility::Visible);
-    std::wstring title = L"片头片尾";
-    if (rule.intro || rule.outro)
-        title = L"片头 " + std::to_wstring(rule.intro) + L"s · 片尾 " + std::to_wstring(rule.outro) + L"s";
-    std::wstring text = offline_ ? L"离线修改会在登录原账号后同步。" : L"仅作用于此专辑，随账号同步。";
-    if (rule.state == 1) { title += L" · 待同步"; text = L"已保存到本机，联网后自动同步。"; }
-    if (rule.state == 2) {
-        title = L"片头片尾 · 待确认";
-        text = L"其他设备已修改，已载入站点设置。请核对后重新保存。";
-    }
-    if (rule.state == 3) { title += L" · 本机"; text = L"站点暂不支持同步，此设置仅在本机生效。"; }
-    SkipLabel().Text(title);
+    rule_=rule;
+    SkipButton().Visibility(rule.state<0 ? Visibility::Collapsed : Visibility::Visible);
+    renderSkipLabel();
+}
+
+void MainWindow::renderSkipLabel() {
+    const auto& rule=rule_;
+    const bool active=rule.intro || rule.outro;
+    std::wstring title=L"片头片尾";
+    if (active) title=L"片头 " + std::to_wstring(rule.intro) + L"s · 片尾 " + std::to_wstring(rule.outro) + L"s";
+    if (rule.state==2) title=L"片头片尾 · 待确认";
+    const bool compact=SkipLabel().MaxWidth()<100;
+    SkipLabel().Text(compact ? hstring(L"片头片尾"):hstring(title));
+    if (compact && (active || rule.state==2)) SkipButton().Background(desk::color(0x20BA9A,43));
+    else SkipButton().ClearValue(Microsoft::UI::Xaml::Controls::Control::BackgroundProperty());
+    if (rule.state==1) title+=L" · 待同步";
+    if (rule.state==3) title+=L" · 本机";
     desk::tip(SkipButton(),hstring(title));
+}
+
+void MainWindow::readPlayingSkip() {
+    if (busy_ || !activePlayer() || !transportRate_.token) return;
+    Request job;
+    job.action=Action::ReadSkip;
+    job.proof=transportRate_.token;
+    busy_=true;
+    enqueue(std::move(job));
+}
+
+void MainWindow::presentRule(AudSkip rule, uint64_t transportToken) {
+    if (rule.state<0 || (transportToken && (transportToken!=transportRate_.token || !activePlayer()))) return;
+    draftRule_=rule;
+    skipToken_=transportToken;
+    SkipContext().Visibility(transportToken ? Visibility::Visible:Visibility::Collapsed);
+    SkipContext().Text(transportToken ? hstring(L"正在播放 · ")+winrt::to_hstring(playing_.title):hstring{});
+    std::wstring text=offline_ ? L"离线修改会在登录原账号后同步。":L"仅作用于此专辑，随账号同步。";
+    if (rule.state==1) text=L"已保存到本机，联网后自动同步。";
+    if (rule.state==2) text=L"其他设备已修改，已载入站点设置。请核对后重新保存。";
+    if (rule.state==3) text=L"站点暂不支持同步，此设置仅在本机生效。";
     SkipHint().Text(text);
     IntroSeconds().Value(rule.intro);
     OutroSeconds().Value(rule.outro);
+    if (!SkipOptions().IsOpen()) {
+        sampleSkip();
+        SkipOptions().ShowAt(transportToken ? NowSkip():SkipButton());
+    }
 }
 
 void MainWindow::sampleSkip() {
     sampleDuration_=sampleIntro_=sampleOutro_=0;
-    if (follows_ && activePlayer() && playing_.key==album_.key) {
+    if (activePlayer() && (skipToken_ || (follows_ && playing_.key==album_.key))) {
+        const auto& chapters=skipToken_ ? playing_.chapters:album_.chapters;
         auto at=(std::min)(audio_.position,transportEnd()-1);
-        auto next=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),at,
+        auto next=std::upper_bound(chapters.begin(),chapters.end(),at,
             [](int64_t pos,Chapter const& chapter){ return pos<chapter.offset; });
-        if (next!=album_.chapters.begin() && at<(next-1)->end) {
+        if (next!=chapters.begin() && at<(next-1)->end) {
             auto const& chapter=*(next-1);
             sampleDuration_=chapter.end-chapter.offset;
             sampleIntro_=(at-chapter.offset)/1000;
@@ -140,7 +170,8 @@ void MainWindow::guideSkip() {
 }
 
 void MainWindow::saveSkip() {
-    if (busy_ || rule_.state < 0) return;
+    if (busy_ || draftRule_.state<0) return;
+    if (skipToken_ && (skipToken_!=transportRate_.token || !activePlayer())) { SkipOptions().Hide(); return; }
     double a = IntroSeconds().Value(), b = OutroSeconds().Value();
     if (!whole(a, 0, 180) || !whole(b, 0, 180)) {
         SkipHint().Text(L"请输入 0 至 180 的整数秒");
@@ -148,7 +179,8 @@ void MainWindow::saveSkip() {
     }
     Request job;
     job.action = Action::Skip;
-    job.at = rule_.revision;
+    job.at = draftRule_.revision;
+    job.proof=skipToken_;
     job.index = static_cast<uint32_t>(a);
     job.command = static_cast<int32_t>(b);
     ApplySkip().IsEnabled(false);
@@ -174,7 +206,8 @@ void MainWindow::setupListeningTools() {
             content.Resources().Insert(brush.Key(),brush.Value());
         popup.Opening([weak=get_weak(),panel=content](auto&&,auto&&) {
             if (auto self=weak.get()) {
-                const bool dock=panel==self->RateContent() && self->rateTransport_;
+                const bool dock=(panel==self->RateContent() && self->rateTransport_) ||
+                                (panel==self->SkipContent() && self->skipToken_);
                 const auto inAlbum=!dock && !self->compact_ && self->AlbumView().Visibility()==Visibility::Visible;
                 panel.RequestedTheme(inAlbum ? self->AlbumView().ActualTheme() : self->Root().ActualTheme());
             }
@@ -187,6 +220,12 @@ void MainWindow::setupListeningTools() {
     prepare(RepeatOptions(),RepeatContent());
     prepare(NowDirectory(),DirectoryPanel());
     ChooseSound().Click([this](auto&&,auto&&){requestPanel("sound");});
+    NowEffects().Click([this](auto&&,auto&&) {
+        if (busy_ || !activePlayer()) return;
+        resumeMiniAfterSound_=compact_;
+        if (compact_) setCompact(false);
+        requestPanel("sound");
+    });
     auto like = [this](auto&&,auto&&) {
         if (busy_ || !heart_.token) return;
         Request job;
@@ -198,7 +237,12 @@ void MainWindow::setupListeningTools() {
     };
     LikeTrack().Click(like);
     NowLike().Click(like);
-    SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); sampleSkip(); });
+    SkipButton().Click([this](auto&&,auto&&) { if (!busy_) presentRule(rule_,0); });
+    NowSkip().Click([this](auto&&,auto&&) { readPlayingSkip(); });
+    SkipOptions().Closed([this](auto&&,auto&&) {
+        skipToken_=0;
+        SkipContext().Text(L"");
+    });
     UseIntro().Click([this](auto&&,auto&&) { IntroSeconds().Value(static_cast<double>(sampleIntro_)); });
     UseOutro().Click([this](auto&&,auto&&) { OutroSeconds().Value(static_cast<double>(sampleOutro_)); });
     auto bindSkip=[this](auto const& input,auto const& slider,auto const& minus,auto const& plus,bool intro) {

@@ -1092,9 +1092,29 @@ impl Reader {
         let id = self.edition.as_ref().ok_or(skip::DISABLED)?.item;
         self.skip_store()?.get(id)
     }
+    // The dock and mini window must never change which album is open.
+    // A rate token already identifies this account and book. The skip rule
+    // has the same scope, independent of media version and playback speed.
+    fn playing_skip_item(&mut self, token: u64) -> Result<Uuid> {
+        if !matches!(self.status()?.state, 1..=3) || token == 0 || token != self.rate(true).token {
+            return Err("播放内容已变化，请重新打开片头片尾设置");
+        }
+        Ok(self.playing.as_ref().ok_or(skip::DISABLED)?.album.item_id)
+    }
+    pub fn playing_skip(&mut self, token: u64) -> Result<skip::Info> {
+        let id = self.playing_skip_item(token)?;
+        self.skip_store()?.get(id)
+    }
+    pub fn set_playing_skip(&mut self, token: u64, rule: audnext_site::skip::Rule) -> Result<()> {
+        let id = self.playing_skip_item(token)?;
+        self.save_skip(id, rule)
+    }
     pub fn set_skip(&mut self, rule: audnext_site::skip::Rule) -> Result<()> {
         self.discard_expired();
         let id = self.edition.as_ref().ok_or(skip::DISABLED)?.item;
+        self.save_skip(id, rule)
+    }
+    fn save_skip(&mut self, id: Uuid, rule: audnext_site::skip::Rule) -> Result<()> {
         self.skip_store()?.queue(id, rule)?;
         if self.playing.as_ref().is_some_and(|p| p.album.item_id == id)
             && let Some(player) = &self.player
@@ -1102,7 +1122,7 @@ impl Reader {
             player.set_rule(rule);
         }
         self.refresh_skip(id)?;
-        if self.skip_info()?.state == 2 {
+        if self.skip_store()?.get(id)?.state == 2 {
             return Err(skip::CONFLICT);
         }
         Ok(())

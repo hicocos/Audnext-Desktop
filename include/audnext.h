@@ -310,6 +310,11 @@ typedef struct AudSkip {
 } AudSkip;
 AudSkip aud_reader_skip(AudReader *reader);
 int32_t aud_reader_set_skip(AudReader *reader, int64_t revision, uint32_t intro, uint32_t outro);
+// The floating player operates on the playing book without reopening it.
+// Pass aud_reader_rate(reader, 1).token from when the editor opened.
+// A stopped player, changed book or new account rejects the previous token.
+AudSkip aud_reader_playing_skip(AudReader *reader, uint64_t token);
+int32_t aud_reader_set_playing_skip(AudReader *reader, uint64_t token, int64_t revision, uint32_t intro, uint32_t outro);
 typedef struct AudProgress {
     int32_t state; // -1 error, 0 confirmed, 1 pending, 2 retry, 3 choose position, 4 history only
     uint32_t speed; // 50..300 percent in steps of 5

@@ -228,6 +228,11 @@ struct DownloadSnapshot: Sendable {
     var busy: Bool { state == 1 || state == 2 }
 }
 
+enum SkipTarget: Equatable, Sendable {
+    case selected(UUID)
+    case playing(UInt64)
+}
+
 struct Album: Sendable {
     let token: UUID
     let key: String
@@ -409,16 +414,31 @@ extension Shelf {
         return (sleepInfo(), timerOptions())
     }
 
-    func currentRule(_ token: UUID) -> AudSkip? {
-        guard selection == token else { return nil }
-        return aud_reader_skip(reader)
+    func currentRule(_ target: SkipTarget) -> AudSkip? {
+        switch target {
+        case let .selected(token):
+            guard selection == token else { return nil }
+            return aud_reader_skip(reader)
+        case let .playing(token):
+            let rule = aud_reader_playing_skip(reader, token)
+            return rule.state < 0 ? nil : rule
+        }
     }
 
-    func setRule(_ token: UUID, revision: Int64, intro: UInt32, outro: UInt32) throws -> AudSkip {
-        guard selection == token else { throw ShelfError(message: "请重新打开专辑后再设置") }
-        let saved = aud_reader_set_skip(reader, revision, intro, outro)
+    func setRule(_ target: SkipTarget, revision: Int64, intro: UInt32, outro: UInt32) throws -> AudSkip {
+        try Task.checkCancellation()
+        let saved: Int32
+        switch target {
+        case let .selected(token):
+            guard selection == token else { throw ShelfError(message: "请重新打开专辑后再设置") }
+            saved = aud_reader_set_skip(reader, revision, intro, outro)
+        case let .playing(token):
+            saved = aud_reader_set_playing_skip(reader, token, revision, intro, outro)
+        }
         let error = saved == 0 ? failure() : nil
-        var rule = aud_reader_skip(reader)
+        guard var rule = currentRule(target) else {
+            throw error ?? ShelfError(message: "播放内容已变化，请重新打开片头片尾设置")
+        }
         if let error {
             guard rule.state >= 0, !error.signedOut,
                   rule.revision != revision || rule.state == 2 else { throw error }

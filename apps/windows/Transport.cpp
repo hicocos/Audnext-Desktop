@@ -314,6 +314,13 @@ void MainWindow::layoutTransport() {
     const auto width = TransportBar().ActualWidth();
     const bool tight = !compact_ && width > 0 && width < 860;
     const bool stacked = compact_ || (width > 0 && width < 700);
+    const bool split = stacked || width < 985;
+    TransportTrailing().Width(!stacked && width < 1200 ?
+        GridLength{1, GridUnitType::Auto}:GridLength{1, GridUnitType::Star});
+    Grid::SetRow(DockTuning(),split ? 1 : 0);
+    Grid::SetColumn(DockWindow(),split ? 0 : 1);
+    DockEnd().ColumnSpacing(split ? 0 : 6);
+    DockEnd().RowSpacing(split ? 2 : 0);
     Grid::SetRow(NowDetails(),stacked ? 0 : 1);
     Grid::SetColumnSpan(NowDetails(),stacked ? 3 : 1);
     NowDetails().Margin(stacked ? Thickness{0,0,155,0} : Thickness{0,0,12,0});
@@ -352,6 +359,8 @@ void MainWindow::setCompact(bool value) {
     auto window = AppWindow();
     auto presenter = window.Presenter().as<OverlappedPresenter>();
     clearPreview();
+    SkipOptions().Hide();
+    RateOptions().Hide();
     compact_ = value;
     showTimerOptions(timerOptions_);
     if (value) {
@@ -431,6 +440,8 @@ void MainWindow::skipSeconds(int direction) {
 }
 
 void MainWindow::clearTransport() {
+    resumeMiniAfterSound_=false;
+    if (skipToken_) SkipOptions().Hide();
     clearDirectory();
     if (compact_) setCompact(false);
     timer_.Stop();
@@ -468,6 +479,8 @@ void MainWindow::renderTransport() {
     if (previewBar_ && (!show || playing_.key!=scrubKey_ || transportStart()!=scrubFrom_ || transportEnd()!=scrubTo_))
         clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+    NowSkip().IsEnabled(show && transportRate_.token!=0);
+    if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();
     updateDirectory(show && !compact_);
     if (active && !timer_.IsRunning()) timer_.Start();
     else if (!active) timer_.Stop();

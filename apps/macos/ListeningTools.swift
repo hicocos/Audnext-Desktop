@@ -282,7 +282,11 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     private lazy var setOutro = option("", self, #selector(useOutro))
     private let shelf: Shelf
     private let offline: Bool
-    private let token: UUID
+    private let ruleTarget: SkipTarget
+    private let albumTitle: String
+    private var fullLabel = "片头片尾"
+    var compactLabel = false { didSet { if compactLabel != oldValue { updateTitle() } } }
+    var saved: (AudSkip) -> Void = { _ in }
     private var monitor: Task<Void, Never>?
     private var rule: AudSkip
     private let popup = NSPopover()
@@ -291,10 +295,11 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     private let note = label("")
     private lazy var save = option("保存设置",self,#selector(commit),kind: .primary)
 
-    init(_ shelf: Shelf, album: Album, offline: Bool) {
+    init(_ shelf: Shelf, album: Album, offline: Bool, playing: (UInt64, AudSkip)? = nil) {
         self.shelf = shelf
-        token = album.token
-        rule = album.rule
+        ruleTarget = playing.map { .playing($0.0) } ?? .selected(album.token)
+        albumTitle = playing == nil ? "" : album.title
+        rule = playing?.1 ?? album.rule
         self.offline = offline
         super.init(title: "片头片尾", target: nil, action: nil, glyph: "skip-forward", height: 34)
         inset = 9
@@ -342,10 +347,10 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     private func monitorPending() {
         monitor?.cancel()
         guard rule.state == 1, !offline else { return }
-        monitor = Task { [weak self, shelf, token] in
+        monitor = Task { [weak self, shelf, ruleTarget] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled, let value = await shelf.currentRule(token),
+                guard !Task.isCancelled, let value = await shelf.currentRule(ruleTarget),
                       !Task.isCancelled, let self else { return }
                 if popup.isShown || !save.isEnabled || value.state == 1 { continue }
                 rule = value
@@ -360,27 +365,46 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         dismiss()
     }
 
+    func reflect(_ value: AudSkip) {
+        guard !popup.isShown, save.isEnabled else { return }
+        rule = value
+        update()
+        monitorPending()
+    }
+
+    private func updateTitle() {
+        let active = rule.intro != 0 || rule.outro != 0
+        title = compactLabel ? "片头片尾" : fullLabel
+        selected = compactLabel && (active || rule.state == 2)
+        setAccessibilityLabel("跳过片头片尾")
+        setAccessibilityValue(toolTip ?? fullLabel)
+    }
+
     private func update() {
         intro.stringValue = String(rule.intro)
         outro.stringValue = String(rule.outro)
-        title = rule.intro + rule.outro == 0 ? "片头片尾" : "片头 \(rule.intro)s · 片尾 \(rule.outro)s"
-        note.textColor = .secondaryLabelColor
+        fullLabel = rule.intro + rule.outro == 0 ? "片头片尾" : "片头 \(rule.intro)s · 片尾 \(rule.outro)s"
+        note.textColor = Palette.secondary
+        var state = ""
         switch rule.state {
-        case 1: note.stringValue = "已保存到本机，联网后自动同步。"; title += " · 待同步"
+        case 1: note.stringValue = "已保存到本机，联网后自动同步。"; state = " · 待同步"
         case 2:
             note.stringValue = "其他设备已修改，已载入站点设置。请核对后重新保存。"
             note.textColor = .systemOrange
-            title = "片头片尾 · 待确认"
-        case 3: note.stringValue = "站点暂不支持同步，此设置仅在本机生效。"; title += " · 本机"
+            fullLabel = "片头片尾 · 待确认"
+        case 3: note.stringValue = "站点暂不支持同步，此设置仅在本机生效。"; state = " · 本机"
         default: note.stringValue = offline ? "离线修改会在登录原账号后同步。" : "仅作用于此专辑，随账号同步。"
         }
-        toolTip = title + "  ·  " + note.stringValue
+        toolTip = fullLabel + state + "  ·  " + note.stringValue
+        updateTitle()
         superview?.needsLayout = true
     }
 
     func dismiss() { popup.close() }
 
-    @objc func open() {
+    @objc func open() { presentFrom(self) }
+
+    func presentFrom(_ source: NSButton) {
         if popup.isShown { dismiss(); return }
         update()
         let clear = option("全部清零",self,#selector(resetRule),kind: .plain)
@@ -395,7 +419,16 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             button.inset = 9
         }
         showGuidance()
-        var views: [NSView] = [label("跳过片头片尾", heading: true),note]
+        var views: [NSView] = [label("跳过片头片尾", heading: true)]
+        if !albumTitle.isEmpty {
+            let context = NSTextField(labelWithString: "正在播放 · " + albumTitle)
+            context.lineBreakMode = .byTruncatingTail
+            context.widthAnchor.constraint(equalToConstant: 290).isActive = true
+            context.toolTip = albumTitle
+            context.textColor = Palette.accent
+            views.append(context)
+        }
+        views.append(note)
         if let point {
             let elapsed = label("打开时的章节进度   \(timestamp(point.elapsed)) / \(timestamp(point.duration))")
             elapsed.textColor = Palette.accent
@@ -414,7 +447,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             if !pick.isHidden { views.append(pick) }
         }
         views.append(contentsOf: [guidance,NSStackView(views: [clear,save])])
-        present(popup, from: self, views: views)
+        present(popup, from: source, views: views)
     }
     @objc private func moveSkip(_ bar: NSSlider) {
         let field = bar.tag == 0 ? intro : outro
@@ -462,12 +495,21 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         Task {
             defer { save.isEnabled = true }
             do {
-                rule = try await shelf.setRule(token, revision: rule.revision, intro: a, outro: b)
+                rule = try await shelf.setRule(ruleTarget, revision: rule.revision, intro: a, outro: b)
                 update()
+                saved(rule)
                 monitorPending()
                 if rule.state != 2 { dismiss() }
             } catch { note.stringValue = (error as? ShelfError)?.message ?? "设置保存失败" }
         }
+    }
+
+    func previewPlayingRule() async {
+        guard popup.isShown, rule.intro == 1, rule.outro == 1, duration != nil else { exit(124) }
+        await withCheckedContinuation { done in
+            snapshot(popup.contentViewController?.view.window, "miniskip") { done.resume() }
+        }
+        dismiss()
     }
 
     func checkRule() async {
