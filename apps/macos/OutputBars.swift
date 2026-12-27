@@ -37,14 +37,12 @@ final class OutputBars: NSView {
             superview?.needsLayout = true
         }
         guard shown else { return }
-        let volume = player.volume
-        let live = state == 2 && volume.muted == 0 && volume.percent > 0 && volume.disconnected == 0
-        let value = live ? player.levels : 0
+        let value = player.audibleLevels(state)
         let dark = Glass.dark(self)
         guard history != value || dark != night else { return }
         history = value
         night = dark
-        let animate = live && window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
+        let animate = value != 0 && window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
         let colour = Palette.color(dark ? 0x86E6CC:0x067669)
         CATransaction.begin()
         CATransaction.setDisableActions(true)

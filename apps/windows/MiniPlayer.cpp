@@ -44,6 +44,17 @@ void MainWindow::toggleMiniLine() {
 
 void MainWindow::layoutMiniKeys() {
     const bool line=compact_ && singleLine_;
+    const bool lenses=compact_ && usesGlass();
+    MiniMount().Visibility(lenses ? Visibility::Visible:Visibility::Collapsed);
+    for (auto const& button:{NowSpeed(),NowSkip(),NowEffects(),NowTimer()}) {
+        if (lenses) button.BorderThickness(Thickness{});
+        else {
+            button.ClearValue(Control::BorderThicknessProperty());
+            button.ClearValue(Control::BackgroundProperty());
+        }
+    }
+    if (!lenses && (sleep_.mode==1 || sleep_.mode==2))
+        NowTimer().Background(desk::color(0x20BA9A,42));
     const auto full=line ? Visibility::Collapsed:Visibility::Visible;
     for (auto const& key : {NowPrevious(),NowNext()}) key.Visibility(full);
     DockTuning().Visibility(full);

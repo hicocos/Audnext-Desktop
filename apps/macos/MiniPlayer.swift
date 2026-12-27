@@ -104,3 +104,78 @@ final class MiniFoldButton: DeskButton {
         path.stroke()
     }
 }
+
+/// Two caustics travel along the inside of the window rim. Their size is
+/// fixed, so neither the refracted jacket nor the window is redrawn when
+/// the user scrubs. Positions use the visible book, episode or chapter.
+@MainActor
+final class MiniRim: NSView {
+    private let top = CALayer(), bottom = CALayer()
+    private lazy var caustic = GlassScene.readingRim()
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        setAccessibilityElement(false)
+        for strip in [top,bottom] {
+            strip.bounds = CGRect(x: 0, y: 0, width: 176, height: 16)
+            strip.opacity = 0
+            layer?.addSublayer(strip)
+        }
+        bottom.setAffineTransform(CGAffineTransform(scaleX: -1, y: -1))
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidHide() { super.viewDidHide(); reset() }
+    func reset() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for strip in [top,bottom] where strip.opacity > 0 {
+            strip.removeAllAnimations()
+            strip.opacity = 0
+        }
+        CATransaction.commit()
+    }
+
+    func follow(_ fraction: CGFloat, levels: UInt64, preview: Bool) {
+        guard Glass.clear, Glass.moves, bounds.width > 226, bounds.height > 52,
+              window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor,
+              preview || levels != 0, let caustic else { reset(); return }
+        let energy = Float(aud_glass_light_level(levels))
+        let amount: Float = preview ? 0.96 : energy * 0.77
+        if amount < 0.01 { reset(); return }
+        let center = 113 + (bounds.width - 226) * max(0,min(1,fraction))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for strip in [top,bottom] {
+            let point = strip === top ? CGPoint(x:center,y:14) : CGPoint(x:bounds.width-center,y:bounds.height-14)
+            let opacity = strip === top ? amount : amount * 0.64
+            if strip.contents == nil { strip.contents = caustic }
+            let visible = strip.opacity > 0
+            let shown = strip.presentation()
+            if point.y != strip.position.y || abs(strip.position.x-point.x) > 0.18 {
+                let from = shown?.position.x ?? strip.position.x
+                strip.position = point
+                if visible {
+                    let shift = CABasicAnimation(keyPath: "position.x")
+                    shift.fromValue = from
+                    shift.toValue = point.x
+                    shift.duration = preview ? 0.115 : 0.32
+                    shift.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    strip.add(shift,forKey:"audnext.rim.position")
+                }
+            }
+            if abs(opacity-strip.opacity) > 0.008 {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = shown?.opacity ?? strip.opacity
+                fade.toValue = opacity
+                fade.duration = opacity > strip.opacity ? 0.17 : 0.38
+                strip.opacity = opacity
+                strip.add(fade,forKey:"audnext.rim.light")
+            }
+        }
+    }
+}

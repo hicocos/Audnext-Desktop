@@ -339,6 +339,7 @@ void MainWindow::clearPreview(bool animate) {
     previewAlbum_=previewBar_=false;
     trackPreview(false,-1);
     trackPreview(true,-1);
+    if (compact_) lightMiniRim();
     if ((!showingSkip_ && !showingRate_) || !animate) hideReadout(animate);
 }
 
@@ -393,6 +394,7 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     else Elapsed().Text(location);
     const auto fraction=static_cast<double>(time-start)/(end-start);
     trackPreview(dock,static_cast<float>(fraction));
+    if (compact_ && dock) lightMiniRim();
     Windows::Foundation::Point origin{static_cast<float>(9.0+fraction*(slider.ActualWidth()-18.0)),0};
     const auto point=slider.TransformToVisual(Root()).TransformPoint(origin);
     const auto delta=time-((dock || follows_) ? audio_.position : 0);

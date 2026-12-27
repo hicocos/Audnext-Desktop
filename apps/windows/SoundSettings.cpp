@@ -32,23 +32,37 @@ void MainWindow::Comparison::present(Button const& button, std::vector<PanelComm
     desk::tip(button,label+L"，保留快节奏设置");
 }
 
-Image MainWindow::presetMark(size_t index,bool dark) {
+Image MainWindow::presetMark() {
     Image mark;
     mark.Width(27);
     mark.Height(17);
     mark.VerticalAlignment(VerticalAlignment::Center);
     mark.IsHitTestVisible(false);
     Automation::AutomationProperties::SetAccessibilityView(mark,Automation::Peers::AccessibilityView::Raw);
-    std::unique_ptr<AudImage,decltype(&aud_image_free)> data(
-        aud_glass_sound_mark(static_cast<uint32_t>(index),dark),aud_image_free);
-    if (!data) return mark;
-    Media::Imaging::WriteableBitmap image(96,60);
-    auto bytes=image.PixelBuffer();
-    if (bytes.Length()!=aud_image_size(data.get())) return mark;
-    std::memcpy(bytes.data(),aud_image_bytes(data.get()),bytes.Length());
-    image.Invalidate();
-    mark.Source(image);
     return mark;
+}
+
+// Flyouts can be reused in a dark player over a light window. Use the
+// palette of the current surface and hide the decoration in solid mode.
+void MainWindow::refreshSoundMarks() {
+    auto update=[this](auto const& marks,bool dark) {
+        for (uint32_t i=0;i<marks.size();++i) {
+            auto const& mark=marks[i];
+            mark.Visibility(usesGlass() ? Visibility::Visible:Visibility::Collapsed);
+            if (!usesGlass() || (mark.Source() && unbox_value_or<bool>(mark.Tag(),!dark)==dark)) continue;
+            std::unique_ptr<AudImage,decltype(&aud_image_free)> data(aud_glass_sound_mark(i,dark),aud_image_free);
+            if (!data) continue;
+            Media::Imaging::WriteableBitmap image(96,60);
+            auto bytes=image.PixelBuffer();
+            if (bytes.Length()!=aud_image_size(data.get())) continue;
+            std::memcpy(bytes.data(),aud_image_bytes(data.get()),bytes.Length());
+            image.Invalidate();
+            mark.Source(image);
+            mark.Tag(box_value(dark));
+        }
+    };
+    update(sound_.marks,SoundContent().ActualTheme()==ElementTheme::Dark);
+    update(settingsSound_.marks,LibraryPlate().ActualTheme()==ElementTheme::Dark);
 }
 
 void MainWindow::buildSoundPanel(PanelData const& panel) {
@@ -113,7 +127,6 @@ void MainWindow::buildSoundPanel(PanelData const& panel) {
     state.ring.IsHitTestVisible(false);
     Automation::AutomationProperties::SetAccessibilityView(state.ring,Automation::Peers::AccessibilityView::Raw);
     grid.Children().Append(state.ring);
-    const bool dark=LibraryPlate().ActualTheme()==ElementTheme::Dark;
     for (auto const& row:panel.rows) {
         if (row.actions.empty()) continue;
         const auto& cmd=row.actions.front();
@@ -140,11 +153,10 @@ void MainWindow::buildSoundPanel(PanelData const& panel) {
         name.FontWeight({600});
         name.VerticalAlignment(VerticalAlignment::Center);
         head.Children().Append(name);
-        if (usesGlass()) {
-            auto mark=presetMark(index,dark);
-            mark.HorizontalAlignment(HorizontalAlignment::Right);
-            head.Children().Append(mark);
-        }
+        auto mark=presetMark();
+        mark.HorizontalAlignment(HorizontalAlignment::Right);
+        state.marks.push_back(mark);
+        head.Children().Append(mark);
         detail.Style(desk::style(L"Note"));
         detail.FontSize(12);
         detail.Text(winrt::to_hstring(row.info));
@@ -188,6 +200,7 @@ void MainWindow::buildSoundPanel(PanelData const& panel) {
         state.buttons.push_back(key);
     }
     LibraryRows().Children().Append(grid);
+    refreshSoundMarks();
     updateSoundPanel(panel);
 }
 

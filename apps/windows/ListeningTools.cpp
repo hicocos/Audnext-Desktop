@@ -43,6 +43,7 @@ void MainWindow::showTimerOptions(AudTimerOptions options) {
 }
 
 void MainWindow::showSleep(AudSleep s) {
+    const auto changed=sleep_.mode!=s.mode;
     sleep_ = s;
     auto label = sleepLabel();
     SleepLabel().Text(label.empty() ? hstring(L"定时关闭") : label);
@@ -58,7 +59,8 @@ void MainWindow::showSleep(AudSleep s) {
     desk::tip(SleepButton(),s.mode ? hint : hstring(L"定时关闭"));
     desk::tip(NowTimer(),s.mode ? hint : hstring(L"定时关闭"));
     auto indicator=desk::color(0x20BA9A,s.mode==1 || s.mode==2 ? 42:0);
-    NowTimer().Background(indicator);
+    if (!compact_ || !usesGlass()) NowTimer().Background(indicator);
+    else if (changed) queueGlass();
     SleepButton().Background(indicator);
     auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
     auto canExtend = s.mode == 1 || (s.mode == 2 && (queue_.track ? queue_.can_extend != 0 : s.end_ms < audio_.duration));
@@ -97,6 +99,7 @@ void MainWindow::styleListening() {
     const bool sound=toolIndicators_.fast || !toolIndicators_.effect.empty();
     ChooseSound().Style(sound ? on:off);
     NowEffects().Style(sound ? on:off);
+    if (compact_ && glass && !singleLine_) queueGlass();
 }
 
 void MainWindow::showListening(ListeningTools const& state) {

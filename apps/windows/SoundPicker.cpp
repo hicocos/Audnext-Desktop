@@ -9,7 +9,11 @@ using namespace Microsoft::UI::Xaml::Controls;
 void MainWindow::setupSound() {
     ChooseSound().Click([this](auto&&,auto&&) { openSound(false); });
     NowEffects().Click([this](auto&&,auto&&) { openSound(true); });
+    SoundContent().ActualThemeChanged([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) self->refreshSoundMarks();
+    });
     SoundOptions().Opened([this](auto&&,auto&&) {
+        refreshSoundMarks();
         if (!offlineSmoke_) return;
         if (!compact_ || sound_.commands.size()!=14 || sound_.commands[2].key!="clear" ||
             sound_.confirmed!=0 || sound_.confirmedFast) ExitProcess(125);
@@ -148,7 +152,9 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
                 label.Orientation(Orientation::Horizontal);
                 label.VerticalAlignment(VerticalAlignment::Center);
                 label.Spacing(9);
-                if (usesGlass()) label.Children().Append(presetMark(i,Root().ActualTheme()==ElementTheme::Dark));
+                auto mark=presetMark();
+                state.marks.push_back(mark);
+                label.Children().Append(mark);
                 TextBlock name;
                 name.Text(winrt::to_hstring(command.label));
                 name.FontSize(14);
@@ -171,7 +177,10 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
         }
     }
     showSoundChoice(selected,state.confirmedFast,!opening);
-    if (opening) SoundOptions().ShowAt(state.dock ? NowEffects():ChooseSound());
+    if (opening) {
+        refreshSoundMarks();
+        SoundOptions().ShowAt(state.dock ? NowEffects():ChooseSound());
+    }
 
     if (offlineSmoke_ && !opening) {
         if (!compact_ || !activePlayer() || state.commands.size()!=14) ExitProcess(125);

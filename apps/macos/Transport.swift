@@ -27,6 +27,9 @@ final class PlaybackController {
     private(set) var album: Album?
     private(set) var status = AudStatus()
     private(set) var levels: UInt64 = 0
+    func audibleLevels(_ state: Int32) -> UInt64 {
+        state == 2 && volume.muted == 0 && volume.percent > 0 && volume.disconnected == 0 ? levels : 0
+    }
     private(set) var pins: [Int64] = []
     private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
     private(set) var segment = AudRepeat()
@@ -457,6 +460,8 @@ final class TransportView: NSView, GlassSource {
     private(set) var singleLine = false
     private lazy var fold = MiniFoldButton(target: self, action: #selector(toggleLine))
     private let cover = CoverArt()
+    private lazy var backlight = CoverBacklight(cover)
+    private lazy var rim = MiniRim()
     var coverView: CoverArt { cover }
     private let name = DeskButton(title: "", target: nil, action: nil, kind: .heading)
     private let chapter = NSTextField(labelWithString: "")
@@ -514,6 +519,7 @@ final class TransportView: NSView, GlassSource {
         position.preview = { [weak self] target in
             guard let self else { return }
             preview = target
+            updateMiniLight()
             if let target, let book = self.player.album {
                 position.showHint(book,value:target)
             }
@@ -538,6 +544,8 @@ final class TransportView: NSView, GlassSource {
         fold.isHidden = !compact
         directory.isHidden = true
         if compact {
+            addSubview(rim)
+            addSubview(backlight)
             timer.showsCountdown = true
             timer.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
             timer.gap = 4
@@ -568,6 +576,13 @@ final class TransportView: NSView, GlassSource {
     override func layout() {
         super.layout()
         let w = bounds.width
+        defer {
+            if compact {
+                backlight.frame = cover.frame.insetBy(dx: -15, dy: -11)
+                rim.frame = bounds
+                updateMiniLight()
+            }
+        }
         if singleLine {
             layoutLine(width: w)
             return
@@ -697,6 +712,14 @@ final class TransportView: NSView, GlassSource {
         b.setAccessibilityLabel(title)
         return b
     }
+    private func updateMiniLight() {
+        guard compact else { return }
+        let value = player.audibleLevels(player.status.state)
+        backlight.respond(value)
+        let offset = preview ?? Int64(position.doubleValue)
+        rim.follow(CGFloat(offset) / CGFloat(position.span.duration), levels: value, preview: preview != nil)
+    }
+
     private func displayTime() {
         let label = position.span.label
         let text = preview.map { (label.isEmpty ? "" : label + " · ") + "定位到 " + position.span.previewTime(position.span.absolute($0)-position.span.start) } ?? timeText
@@ -759,6 +782,7 @@ final class TransportView: NSView, GlassSource {
             lastKey = album.key
             needsDisplay = true
         }
+        updateMiniLight()
         timer.refresh()
         level.refresh()
         let timerText = compact && !singleLine ? "" : sleepLabel(player.sleep, track: player.queue.track != 0)
@@ -942,6 +966,7 @@ final class TransportView: NSView, GlassSource {
     }
     func clear() {
         bars.present(player,state:0)
+        if compact { rim.reset() }
         discardField()
         dismissSkip()
         chapterPopup.dismiss()

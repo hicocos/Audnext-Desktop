@@ -736,6 +736,14 @@ void MainWindow::discardTransportGlass() {
     g.dockKey.clear();
     g.dockBrush=nullptr;
     NowGlass().Background(nullptr);
+    MiniAura().Background(nullptr);
+    MiniReflection().OpacityTransition(nullptr);
+    MiniReflection().Opacity(0);
+    MiniReflection().Background(nullptr);
+    MiniRim().OpacityTransition(nullptr);
+    MiniRim().Opacity(0);
+    for (auto const& button:{NowSpeed(),NowSkip(),NowEffects(),NowTimer()})
+        button.ClearValue(Control::BackgroundProperty());
     DockWindow().Background(nullptr);
     if (usesGlass()) {
         if (compact_) PaperScene().Background(g.wallpapers[Root().ActualTheme()==ElementTheme::Dark ? 1:0]);
@@ -745,7 +753,9 @@ void MainWindow::discardTransportGlass() {
         NowToggle().ClearValue(Control::BackgroundProperty());
     }
     std::erase_if(g.layers,[this](auto const& layer) {
-        return layer.target==NowGlass() || layer.target==TransportBar() || layer.target==DockTransportLens() ||
+        return layer.target==NowSpeed() || layer.target==NowSkip() || layer.target==NowEffects() ||
+            layer.target==NowTimer() || layer.target==MiniAura() || layer.target==MiniReflection() ||
+            layer.target==NowGlass() || layer.target==TransportBar() || layer.target==DockTransportLens() ||
             layer.target==DockKeyLight() || layer.target==NowToggle() || layer.target==DockWindow();
     });
 }
@@ -838,6 +848,7 @@ void MainWindow::discardAlbumGlass() {
         AlbumToolPlate().Background(nullptr);
     }
     std::erase_if(g.layers,[this](auto const& layer) {
+        if (layer.target==NowGlass() || layer.target==MiniAura() || layer.target==MiniReflection()) return false;
         return layer.spec.role==jacket || layer.spec.role==reading || layer.spec.role==previewLine ||
                layer.target==RoomTabs() || layer.target==RoomArrows() || layer.target==RoomLocate() ||
                layer.spec.role==albumLight || layer.spec.role==roomLight || layer.spec.role==soundLight || layer.spec.role==coverKey ||
@@ -906,6 +917,56 @@ void MainWindow::lightRoomRim(AudGlassRim pose,double height) {
     RoomRimBottom().Translation({static_cast<float>(width-pose.x-pose.width),static_cast<float>(height-18),0});
     RoomRim().Opacity(pose.opacity);
     RoomRim().Visibility(Visibility::Visible);
+}
+
+// The strip coordinates follow the same span as the active slider. The
+// UI compositor moves the two cached images, including during fine seek.
+void MainWindow::lightMiniRim() {
+    const bool visible=compact_ && usesGlass() && glassMoves() && activePlayer() &&
+        TransportBar().Visibility()==Visibility::Visible && (!glass_->host || !IsIconic(glass_->host));
+    const bool preview=visible && (previewBar_ || (scrubbingBar_ && scrub_ && scrub_.IsRunning())) && scrubCurrent(true);
+    const bool live=visible && audio_.state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
+    const auto opacity=preview ? 0.96:live ? 0.77*aud_glass_light_level(levels_):0.;
+    const double w=visible ? TransportBar().ActualWidth():0.;
+    const double h=visible ? TransportBar().ActualHeight():0.;
+    auto band=MiniRim();
+    if (opacity<0.01 || w<=226 || h<=52) {
+        if (band.OpacityTransition()) band.OpacityTransition(nullptr);
+        if (band.Opacity()!=0) band.Opacity(0);
+        return;
+    }
+    auto top=MiniRimTop(),bottom=MiniRimBottom();
+    if (!top.Background()) {
+        Pixels pixels(aud_glass_reading_rim(),aud_image_free);
+        auto brush=imageBrush(pixels.get(),384,36);
+        if (!brush) return;
+        top.Background(brush);
+        bottom.Background(brush);
+        bottom.CenterPoint({88,8,0});
+        bottom.Scale({-1,-1,1});
+    }
+    const auto span=seekSpan(true);
+    const auto value=preview ? scrubAt_:audio_.position;
+    const auto fraction=std::clamp(static_cast<double>(value-span.start)/std::max(int64_t{1},span.end-span.start),0.,1.);
+    const auto left=25+(w-226)*fraction;
+    for (auto const& strip:{top,bottom}) {
+        const auto x=static_cast<float>(strip==top ? left:w-176-left);
+        const auto y=static_cast<float>(strip==top ? 6:h-22);
+        const auto previous=strip.Translation();
+        if (previous.y==y && std::abs(previous.x-x)<=0.18f) continue;
+        if (band.Opacity()>0 && previous.y==y) {
+            Vector3Transition shift;
+            shift.Duration(preview ? 115ms:320ms);
+            strip.TranslationTransition(shift);
+        } else strip.TranslationTransition(nullptr);
+        strip.Translation({x,y,0});
+    }
+    if (std::abs(band.Opacity()-opacity)>0.008) {
+        ScalarTransition fade;
+        fade.Duration(opacity>band.Opacity() ? 170ms:380ms);
+        band.OpacityTransition(fade);
+        band.Opacity(opacity);
+    }
 }
 
 // The travelling cover keeps the decoded print. Only a narrow strip of
@@ -1017,22 +1078,27 @@ void MainWindow::showLevels(bool dock,int state) {
     const bool live=state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
     const auto value=live ? levels_:0;
     const bool minimized=glass_ && glass_->host && IsIconic(glass_->host);
-    if (!dock) {
-        const bool lit=value && follows_ && usesGlass() && glassMoves() && !minimized &&
-            !compact_ && AlbumView().Visibility()==Visibility::Visible;
-        const auto energy=lit ? aud_glass_light_level(value):0.;
-        for (auto const& lamp:{AlbumReflection(),RoomReflection()}) {
-            const bool match=lamp==RoomReflection() ? room_:!room_ && AlbumHeader().Opacity()>0;
-            if (!match || !lit) {
-                lamp.OpacityTransition(nullptr);
-                lamp.Opacity(0);
-            } else if (std::abs(lamp.Opacity()-energy)>0.008) {
-                ScalarTransition fade;
-                fade.Duration(energy>lamp.Opacity() ? 210ms:420ms);
-                lamp.OpacityTransition(fade);
-                lamp.Opacity(energy);
-            }
+    const bool lit=value && usesGlass() && glassMoves() && !minimized &&
+        (dock ? compact_ && TransportBar().Visibility()==Visibility::Visible :
+                follows_ && !compact_ && AlbumView().Visibility()==Visibility::Visible);
+    const auto energy=lit ? aud_glass_light_level(value):0.;
+    auto reflect=[&](Border const& lamp,bool match) {
+        if (!match || !lit) {
+            if (lamp.OpacityTransition()) lamp.OpacityTransition(nullptr);
+            if (lamp.Opacity()!=0) lamp.Opacity(0);
+        } else if (std::abs(lamp.Opacity()-energy)>0.008) {
+            ScalarTransition fade;
+            fade.Duration(energy>lamp.Opacity() ? 210ms:420ms);
+            lamp.OpacityTransition(fade);
+            lamp.Opacity(energy);
         }
+    };
+    if (dock) {
+        reflect(MiniReflection(),compact_);
+        lightMiniRim();
+    } else {
+        reflect(AlbumReflection(),!room_ && AlbumHeader().Opacity()>0);
+        reflect(RoomReflection(),room_);
     }
     if (!shown || minimized) return;
     const auto dark=host.ActualTheme()==ElementTheme::Dark;
@@ -1379,6 +1445,8 @@ void MainWindow::updateMaterial() {
     auto preset=desk::style(clear ? L"GlassPreset":L"ShelfChoice");
     for (auto const& button:rateButtons_) button.Style(preset);
     for (auto const& button:sound_.buttons) button.Style(preset);
+    for (auto const& button:settingsSound_.buttons) button.Style(preset);
+    refreshSoundMarks();
     refreshTabs();
     ScopeButton().Background(clear ? desk::color(0xFFFFFF,dark?24:164):paper);
     ScopeButton().BorderBrush(clear ? desk::color(0xFFFFFF,dark?45:190):edge);
@@ -1815,7 +1883,21 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 auto deck=plane(Root(),dockPlane ? dockPlane:scenes[day]);
                 addJacket(NowGlass(),dockCover,8);
                 add(TransportBar(),deck,compact_ ? miniature:player,compact_ ? 26.f:27.f,compact_ ? 6.f:7.f);
-                if (compact_) add(DockWindow(),deck,accessory,21,2);
+                if (compact_) {
+                    add(DockWindow(),deck,accessory,21,2);
+                    if (!singleLine_) {
+                        const auto speed=transportRate_.token && (transportRate_.percent!=100 || transportRate_.independent);
+                        const auto skip=toolIndicators_.intro || toolIndicators_.outro;
+                        const auto sound=toolIndicators_.fast || !toolIndicators_.effect.empty();
+                        const auto timer=sleep_.mode==1 || sleep_.mode==2;
+                        add(NowSpeed(),deck,speed ? selection:accessory,15);
+                        add(NowSkip(),deck,skip ? selection:accessory,15);
+                        add(NowEffects(),deck,sound ? selection:accessory,15);
+                        add(NowTimer(),deck,timer ? selection:accessory,16);
+                    }
+                    add(MiniAura(),plane(NowFrame(),dockCover),albumLight,8);
+                    if (glassMoves()) add(MiniReflection(),plane(NowFrame(),dockCover),soundLight,8);
+                }
                 add(DockTransportLens(),deck,transportGroup,26,3);
                 add(DockKeyLight(),deck,keyLight,22,1);
                 add(NowToggle(),deck,playKey,24);
@@ -1880,9 +1962,14 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 std::none_of(layers.begin(),layers.end(),[&](auto const& layer) {
                     return layer.target==old.target;
                 })) paint(old.target,nullptr);
-            if ((old.spec.role==selection || old.spec.role==coverKey) && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){
-                    return layer.target==old.target;
-                })) old.target.as<Control>().ClearValue(Control::BackgroundProperty());
+            if ((old.spec.role==selection || old.spec.role==coverKey || old.spec.role==accessory) &&
+                std::none_of(layers.begin(),layers.end(),[&](auto const& layer){ return layer.target==old.target; })) {
+                if (auto button=old.target.try_as<Control>()) {
+                    button.ClearValue(Control::BackgroundProperty());
+                    if (button==NowTimer() && !compact_ && (sleep_.mode==1 || sleep_.mode==2))
+                        button.Background(desk::color(0x20BA9A,42));
+                }
+            }
         }
         for (auto& layer:layers) {
             if (!layer.brush && layer.pixels) {

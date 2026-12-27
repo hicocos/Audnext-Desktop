@@ -1528,6 +1528,11 @@
                 BorderBrush="{ThemeResource DeskLine}" BorderThickness="1"/>
         <Border x:Name="TransportBar" Grid.Row="1" Visibility="Collapsed" Background="{ThemeResource DeskPaper}"
                 BorderBrush="{ThemeResource DeskRule}" BorderThickness="0,1,0,0">
+            <Grid>
+            <Canvas x:Name="MiniRim" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Opacity="0">
+                <Border x:Name="MiniRimTop" Width="176" Height="16"/>
+                <Border x:Name="MiniRimBottom" Width="176" Height="16" Opacity="0.64"/>
+            </Canvas>
             <Grid x:Name="TransportGrid" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -1544,6 +1549,11 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
+                    <Grid x:Name="MiniMount" Margin="-15,-11" IsHitTestVisible="False"
+                          AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">
+                        <Border x:Name="MiniAura"/>
+                        <Border x:Name="MiniReflection" Opacity="0"/>
+                    </Grid>
                     <Border x:Name="NowFrame" Width="53" Height="66" CornerRadius="8" Background="{ThemeResource DeskChip}"
                             ToolTipService.ToolTip="打开正在收听的专辑">
                         <Grid>
@@ -1674,7 +1684,7 @@
                                     AutomationProperties.Name="正在收听的目录" ToolTipService.ToolTip="正在收听的目录 (Ctrl+L)">
                                 <BitmapIcon UriSource="ms-appx:///Controls/playlist.png" Width="19" Height="19"/>
                                 <FlyoutBase.AttachedFlyout>
-                                    <Flyout x:Name="NowDirectory" Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                    <Flyout x:Name="NowDirectory" ShouldConstrainToRootBounds="False" Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource AudioPopover}">
                                         <StackPanel x:Name="DirectoryPanel" Background="{ThemeResource DeskPaper}" Width="380" Padding="16" Spacing="11">
                                             <Grid ColumnSpacing="14">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -1741,6 +1751,7 @@
                         </StackPanel>
                     </Grid>
                 </Grid>
+            </Grid>
             </Grid>
         </Border>
         </Grid>

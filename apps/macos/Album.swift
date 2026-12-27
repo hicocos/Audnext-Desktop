@@ -697,9 +697,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private func update(_ newState: Int32, _ position: Int64) {
         state = newState
         bars.present(controller,state:state)
-        let output = controller.volume
-        let live = follows && state == 2 && output.muted == 0 && output.percent > 0 && output.disconnected == 0
-        let levels = live ? controller.levels:0
+        let levels = follows ? controller.audibleLevels(state) : 0
         artwork.backlight?.respond(focusing ? 0:levels)
         room.art.backlight?.respond(focusing ? levels:0)
         current = position

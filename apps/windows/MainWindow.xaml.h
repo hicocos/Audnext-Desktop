@@ -422,9 +422,11 @@ private:
         Microsoft::UI::Xaml::Controls::Border ring{nullptr};
         std::vector<PanelCommand> commands;
         std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> buttons;
+        std::vector<Microsoft::UI::Xaml::Controls::Image> marks;
         std::vector<Microsoft::UI::Xaml::Controls::TextBlock> names;
     } settingsSound_;
-    Microsoft::UI::Xaml::Controls::Image presetMark(size_t index, bool dark);
+    Microsoft::UI::Xaml::Controls::Image presetMark();
+    void refreshSoundMarks();
     void buildSoundPanel(PanelData const& panel);
     bool updateSoundPanel(PanelData const& panel);
     void restoreSoundPanel();
@@ -438,6 +440,7 @@ private:
         std::string original;
         std::vector<PanelCommand> commands;
         std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> buttons;
+        std::vector<Microsoft::UI::Xaml::Controls::Image> marks;
     } sound_;
     void setupSound();
     void openSound(bool dock);
@@ -654,6 +657,7 @@ private:
     AudStatus audio_{};
     uint64_t levels_{};
     void showLevels(bool dock, int state);
+    void lightMiniRim();
     Album album_;
     Album playing_;
     bool follows_{};
