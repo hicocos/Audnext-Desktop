@@ -716,7 +716,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             label.textColor = Palette.ink
             label.font = .systemFont(ofSize: ReadingStyle.text(13), weight: .medium)
             toggle.setAccessibilityLabel(title)
-            let row = NSStackView(views: [label,NSView(),toggle])
+            let row = NSStackView(views: [label,NSView(),toggle.surface])
             row.alignment = .centerY
             row.widthAnchor.constraint(equalToConstant: 284).isActive = true
             row.edgeInsets = NSEdgeInsets(top: 4, left: 5, bottom: 0, right: 5)

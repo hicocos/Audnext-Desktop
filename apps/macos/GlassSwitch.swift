@@ -6,25 +6,17 @@ import AppKit
 final class GlassSwitch: NSSwitch {
     private let face = SwitchFace(frame: .zero)
     private var tracking: NSTrackingArea?
-    override var intrinsicContentSize: NSSize {
-        Glass.clear ? NSSize(width: 52,height: 32) : super.intrinsicContentSize
+    // AppKit can place its private knob above subviews of NSSwitch.
+    // A sibling covers the entire native drawing, including that knob.
+    var surface: NSView {
+        if let holder = superview as? SwitchHolder { return holder }
+        return SwitchHolder(control: self,face: face)
     }
     override var state: NSControl.StateValue {
         didSet { if oldValue != state { face.update(self) } }
     }
     override var isEnabled: Bool {
         didSet { face.update(self,animate: false) }
-    }
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        face.setAccessibilityElement(false)
-        addSubview(face, positioned: .above, relativeTo: nil)
-    }
-    required init?(coder: NSCoder) { return nil }
-    override func layout() {
-        super.layout()
-        face.frame = NSRect(x: bounds.midX-26,y: bounds.midY-16,width: 52,height: 32)
-        face.needsDisplay = true
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -58,11 +50,38 @@ final class GlassSwitch: NSSwitch {
     }
     override func drawFocusRingMask() {
         guard Glass.clear else { super.drawFocusRingMask(); return }
-        NSBezierPath(roundedRect: face.frame.insetBy(dx: 1, dy: 2),xRadius: 14,yRadius: 14).fill()
+        let ring = convert(face.bounds,from: face).insetBy(dx: 1, dy: 2)
+        NSBezierPath(roundedRect: ring,xRadius: 14,yRadius: 14).fill()
+    }
+}
+
+private final class SwitchHolder: NSView {
+    let control: GlassSwitch
+    let face: SwitchFace
+
+    init(control: GlassSwitch, face: SwitchFace) {
+        self.control = control
+        self.face = face
+        super.init(frame: .zero)
+        face.control = control
+        face.setAccessibilityElement(false)
+        addSubview(control)
+        addSubview(face, positioned: .above, relativeTo: control)
+    }
+    required init?(coder: NSCoder) { return nil }
+    override var intrinsicContentSize: NSSize {
+        Glass.clear ? NSSize(width: 52,height: 32) : control.intrinsicContentSize
+    }
+    override func layout() {
+        super.layout()
+        control.frame = bounds
+        face.frame = NSRect(x: bounds.midX-26,y: bounds.midY-16,width: 52,height: 32)
+        face.needsDisplay = true
     }
 }
 
 private final class SwitchFace: NSView {
+    weak var control: NSSwitch?
     private let position = GlassSpring()
     private let pressure = GlassSpring()
     let hover = GlassSpring()
@@ -118,8 +137,7 @@ private final class SwitchFace: NSView {
         update(control)
     }
     override func draw(_ dirtyRect: NSRect) {
-        guard Glass.clear, let control = superview as? NSSwitch, control.isEnabled,
-              control.bounds.width >= 48, control.bounds.height >= 27 else { return }
+        guard Glass.clear, let control, control.isEnabled else { return }
         let phase = Float(position.value), press = Float(pressure.value), hot = Float(hover.value)
         let dark = Glass.dark(self)
         let key: [Float] = [phase,press,hot,dark ? 1 : 0]

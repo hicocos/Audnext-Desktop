@@ -145,7 +145,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         text.orientation = .vertical
         text.spacing = 3
         text.alignment = .leading
-        let bottom = NSStackView(views: [text,NSView(),fast])
+        let bottom = NSStackView(views: [text,NSView(),fast.surface])
         bottom.alignment = .centerY
         let rule = PaintedView(Palette.rule)
         rule.heightAnchor.constraint(equalToConstant: 1).isActive = true

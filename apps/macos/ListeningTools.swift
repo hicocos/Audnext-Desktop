@@ -888,7 +888,7 @@ final class RateButton: DeskButton {
         }
         let hint = label("本书单独记忆倍速")
         hint.textColor = Palette.ink
-        let toggle = NSStackView(views: [hint,NSView(),separate])
+        let toggle = NSStackView(views: [hint,NSView(),separate.surface])
         toggle.alignment = .centerY
         toggle.widthAnchor.constraint(equalToConstant: 290).isActive = true
         let grid = GlassChoiceGrid()

@@ -43,7 +43,7 @@ enum Glass {
         func redraw(_ view: NSView) {
             view.needsDisplay = true
             view.needsLayout = true
-            if view is GlassSwitch { view.invalidateIntrinsicContentSize() }
+            if view is GlassSwitch { view.superview?.invalidateIntrinsicContentSize() }
             view.subviews.forEach(redraw)
         }
         for window in NSApp.windows {
