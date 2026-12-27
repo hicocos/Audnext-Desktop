@@ -322,6 +322,7 @@ final class CoverArt: NSView {
     var flightBand: CGImage?
     weak var backlight: CoverBacklight?
     weak var playbackKey: CoverPlaybackKey?
+    weak var byline: CoverByline?
     var image: NSImage? { didSet { needsDisplay = true } }
     var placeholder: (title: String, ink: NSColor)?
     var corner: CGFloat = 10
@@ -401,6 +402,21 @@ final class CoverArt: NSView {
             frame.lineWidth = 2
             frame.stroke()
         }
+    }
+}
+
+/// The book title follows the lower edge until the shared cover lands.
+/// Keep layout coordinates separate so a resize can end a flight safely.
+final class CoverByline: NSView {
+    override var isFlipped: Bool { true }
+    private var shift: CGFloat = 0
+    var resting: NSRect = .zero {
+        didSet { frame = resting.offsetBy(dx:0,dy:shift) }
+    }
+    func follow(overhang:CGFloat = 0, reveal:CGFloat = 1) {
+        shift = min(16,max(0,overhang)+6*(1-reveal))
+        frame = resting.offsetBy(dx:0,dy:shift)
+        alphaValue = reveal*min(1,max(0,1-overhang/16))
     }
 }
 

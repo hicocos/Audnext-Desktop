@@ -872,7 +872,7 @@
                             </Grid>
                         </Border>
                     </Canvas>
-                    <StackPanel Grid.Row="1" Spacing="2" Margin="0,5,0,0">
+                    <StackPanel x:Name="AlbumByline" Grid.Row="1" Spacing="2" Margin="0,5,0,0">
                         <TextBlock x:Name="AlbumTitle" FontSize="23" FontWeight="Bold" TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
                         <TextBlock x:Name="Credits" Style="{StaticResource Note}" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
@@ -1174,8 +1174,10 @@
                             </Button>
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="RoomTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="RoomCredits" FontSize="14" TextTrimming="CharacterEllipsis" Opacity="0.74"/>
+                    <StackPanel x:Name="RoomByline" Spacing="6">
+                        <TextBlock x:Name="RoomTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="RoomCredits" FontSize="14" TextTrimming="CharacterEllipsis" Opacity="0.74"/>
+                    </StackPanel>
                 </StackPanel>
                 <Grid x:Name="RoomContext" Grid.Column="1" Margin="0,0,25,0" MaxHeight="595" RowSpacing="10" Background="Transparent">
                     <Grid.RowDefinitions>

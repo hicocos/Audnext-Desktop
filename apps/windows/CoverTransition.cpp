@@ -217,6 +217,12 @@ void MainWindow::stepCoverMove() {
     const auto handoff=m.returning ? 0.:std::clamp((t-0.81)/0.19,0.,1.);
     FlyingCover().Opacity((m.appearing ? alpha:1.)*(1-handoff));
     if (!m.returning) {
+        auto label=m.entering ? RoomByline():AlbumByline();
+        const auto overhang=m.visible.y+m.visible.height-m.to.y-m.to.height;
+        const auto reveal=std::clamp(1.34*ease-0.18,0.,1.);
+        const auto shift=std::min(16.,std::max(0.,overhang)+6*(1-reveal));
+        label.Translation({0,static_cast<float>(shift),0});
+        label.Opacity(reveal*std::clamp(1.-overhang/16.,0.,1.));
         showCoverBand(m.phase);
         target.Opacity(std::min(1.,handoff*2.5));
         (m.entering ? RoomBody():AlbumBody()).Opacity(0.54+0.46*alpha);
@@ -239,6 +245,10 @@ void MainWindow::stopCoverMove() {
     showCoverBand(-1);
     if (auto target=m.destination.get()) target.Opacity(1);
     m.destination=weak_ref<FrameworkElement>{};
+    for (auto const& label:{AlbumByline(),RoomByline()}) {
+        label.Translation({0,0,0});
+        label.Opacity(1);
+    }
     AlbumMount().Opacity(AlbumHeader().Opacity());
     RoomMount().Opacity(1);
     AlbumBody().Opacity(1);

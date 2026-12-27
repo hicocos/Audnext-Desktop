@@ -310,6 +310,8 @@ struct GlassState {
     std::array<Scene,4> sources;
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
+    std::vector<Layer> priorControls;
+    uint32_t presentedMode{3},priorMode{3};
     CoverLight glint;
     Media::Imaging::WriteableBitmap band{nullptr};
     Scene cover,albumPlane,alternatePlane;
@@ -692,6 +694,7 @@ void MainWindow::closeGlass() {
     g.albumBrush=nullptr;
     g.alternatePlane.reset();
     g.alternateBrush=nullptr;
+    g.priorControls.clear();
     g.featureCover.reset();
     g.banner.reset();
     g.bannerBrush=nullptr;
@@ -734,6 +737,30 @@ void MainWindow::prepareAlbumGlass() {
         panel.Background(desk::color(dark ? 0x132532:0xFFFFFF,dark ? 185:126));
     }
     ChapterQuery().Background(desk::color(dark ? 0x162C3A:0xFFFFFF,171));
+    // Theme resources switch immediately. Never leave the old dark
+    // transport under freshly dark glyphs while waiting for worker pixels.
+    AlbumTransportLens().Background(nullptr);
+    AlbumKeyLight().Background(nullptr);
+    for (auto const& button:{FocusButton(),ReadAlong(),ToggleAudio(),DownloadButton()})
+        button.ClearValue(Control::BackgroundProperty());
+    const auto mode=room_ ? 2u:dark ? 1u:0u;
+    auto field=g.albumMode==mode ? g.albumBrush:g.alternateMode==mode ? g.alternateBrush:Brush{nullptr};
+    AlbumColour().Background(field);
+    RoomField().Opacity(room_ && field ? 0.:1.);
+    if (mode!=g.presentedMode && mode!=g.priorMode) return;
+    const auto& previous=mode==g.presentedMode ? g.layers:g.priorControls;
+    for (auto const& item:previous) {
+        const auto view=item.target;
+        if (view!=FocusButton() && view!=AlbumTransportLens() && view!=DeckPlate() &&
+            view!=AlbumToolPlate() && view!=AlbumGlass() && view!=ToggleAudio() &&
+            view!=ChapterQuery() && view!=AlbumTabs() && view!=ReadAlong() && view!=RoomTabs() &&
+            view!=RoomArrows() && view!=NotesGlass() && view!=DownloadButton()) continue;
+        const auto& spec=item.spec;
+        if (item.brush && spec.scale>0 && (spec.dark!=0)==dark &&
+            std::abs(view.ActualWidth()*spec.scale-spec.width)<1. &&
+            std::abs(view.ActualHeight()*spec.scale-spec.height)<1.)
+            paint(view,item.brush);
+    }
 }
 
 void MainWindow::discardAlbumGlass() {
@@ -753,6 +780,8 @@ void MainWindow::discardAlbumGlass() {
     g.albumBrush=nullptr;
     g.alternatePlane.reset();
     g.alternateBrush=nullptr;
+    g.priorControls.clear();
+    g.presentedMode=g.priorMode=3;
     // A window can change albums without a resize. Clear optical pixels
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
@@ -1412,8 +1441,11 @@ void MainWindow::tickReadout() {
 
 Media::Brush MainWindow::tabBrush(Grid const& bar,double x,double width) {
     const bool dark=bar.ActualTheme()==ElementTheme::Dark;
-    const bool local=(bar==AlbumTabs() || bar==RoomTabs()) && glass_->albumPlane;
-    const auto scene=local ? glass_->albumPlane:glass_->sources[dark ? 1:0];
+    const auto mode=bar==RoomTabs() ? 2u:dark ? 1u:0u;
+    const auto field=glass_->albumMode==mode ? glass_->albumPlane:
+        glass_->alternateMode==mode ? glass_->alternatePlane:Scene{};
+    const bool local=(bar==AlbumTabs() || bar==RoomTabs()) && field;
+    const auto scene=local ? field:glass_->sources[dark ? 1:0];
     const auto surface=local ? AlbumView():Root();
     if (usesGlass() && scene && visible(surface)) {
         auto at=bar.TransformToVisual(surface).TransformPoint({static_cast<float>(x),2});
@@ -1612,12 +1644,16 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             }
             auto spec=geometry(view,origin,src,role,radius,inset);
             auto& item=layers.emplace_back(Layer{view,spec,src.scene});
-            for (auto const& old:g.layers) {
-                if (old.target==view && old.scene==src.scene && !std::memcmp(&spec,&old.spec,sizeof(spec))) {
-                    item.brush=old.brush;
-                    break;
+            auto reuse=[&](auto const& entries) {
+                for (auto const& old:entries) {
+                    if (old.target==view && old.scene==src.scene && !std::memcmp(&spec,&old.spec,sizeof(spec))) {
+                        item.brush=old.brush;
+                        return;
+                    }
                 }
-            }
+            };
+            reuse(g.layers);
+            if (album && !item.brush && mode==g.priorMode) reuse(g.priorControls);
         };
         auto addJacket=[&](Border const& edge,Scene const& image,float radius,Button const& key=nullptr) {
             if (!image || !visible(edge)) return;
@@ -1784,6 +1820,19 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 layer.pixels.reset();
             }
             if (layer.brush) paint(layer.target,layer.brush);
+        }
+        if (!album || mode!=g.presentedMode) {
+            g.priorControls.clear();
+            if (album && g.presentedMode<3) {
+                // Keep only controls sampling the adjacent album field,
+                // never the artwork, library or a transient text surface.
+                for (auto const& layer:g.layers)
+                    if (layer.scene && layer.scene==g.alternatePlane &&
+                        layer.spec.role!=reading && layer.spec.role!=previewLine)
+                        g.priorControls.push_back(layer);
+            }
+            g.priorMode=album ? g.presentedMode:3u;
+            g.presentedMode=album ? mode:3u;
         }
         g.layers=std::move(layers);
         if (album && newStage) drawTab(focus ? 4:3,true);

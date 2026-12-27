@@ -8,6 +8,7 @@ final class ListeningRoom: NSView {
     private lazy var backlight = CoverBacklight(art,room:true)
     private(set) lazy var playbackKey = CoverPlaybackKey(art)
     func setJacket(_ scene: GlassScene?) { art.jacket = scene; reading.invalidateLight() }
+    private let byline = CoverByline(frame:.zero)
     private let title = NSTextField(labelWithString: "")
     private let credits = NSTextField(labelWithString: "")
     private let heading = DeskButton(title: "", target: nil, action: nil, kind: .inverse, glyph: "audio-lines")
@@ -90,7 +91,10 @@ final class ListeningRoom: NSView {
         locate.action = #selector(follow)
         for item in [edit,locate] { item.inset = 12; item.radius = 17 }
         locate.toolTip = "回到当前播放位置 (⌘L)"
-        for v: NSView in [backlight,art,playbackKey,title,credits,change,heading,reading,previous,jump,next,locate,edit] {
+        byline.addSubview(title)
+        byline.addSubview(credits)
+        art.byline = byline
+        for v: NSView in [backlight,art,playbackKey,byline,change,heading,reading,previous,jump,next,locate,edit] {
             addSubview(v)
         }
         reading.activate = { [weak self] index in self?.choose(index) }
@@ -128,8 +132,9 @@ final class ListeningRoom: NSView {
         backlight.needsDisplay = true
         playbackKey.align()
         title.font = .systemFont(ofSize: tight ? 20 : 24, weight: .bold)
-        title.frame = NSRect(x: origin-1, y: art.frame.maxY+14, width: start-origin-18, height: 32)
-        credits.frame = NSRect(x: origin-1, y: title.frame.maxY+3, width: title.frame.width, height: 19)
+        byline.resting = NSRect(x:origin-1,y:art.frame.maxY+14,width:start-origin-18,height:54)
+        title.frame = NSRect(x:0,y:0,width:byline.bounds.width,height:32)
+        credits.frame = NSRect(x:0,y:35,width:byline.bounds.width,height:19)
         guard !isHidden else { return }
         let height = min(h,595)
         let top = round((h-height)/2)
@@ -196,8 +201,13 @@ final class ListeningRoom: NSView {
         let switchPage = !lastID.isEmpty && previousSource != useText
         lastID = id
         lastSource = useText
-        change.isHidden = !hasText
-        change.selectedSegment = useText ? 0:1
+        let tabVisible = !change.isHidden
+        // A freshly loaded transcript has no previous visible tab to slide from.
+        if !tabVisible || !hasText {
+            change.isHidden = true
+            change.selectedSegment = useText ? 0:1
+            change.isHidden = !hasText
+        } else { change.selectedSegment = useText ? 0:1 }
         let source = browsing == nil ? (hasText ? "" : "章节   ") : "浏览   "
         heading.title = count == 0 ? "专注收听" : "\(source)\(focus+1) / \(count)"
         heading.glyph = browsing == nil ? "audio-lines":"clock"

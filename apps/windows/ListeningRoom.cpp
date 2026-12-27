@@ -158,6 +158,7 @@ void MainWindow::toggleRoom() {
     desk::tip(FocusButton(),L"退出专注 (Esc)");
     FocusButton().Focus(FocusState::Programmatic);
     showTimerOptions(timerOptions_);
+    prepareAlbumGlass();
     renderRoom(true);
     showCoverMove();
 }
@@ -191,6 +192,7 @@ void MainWindow::hideRoom() {
     desk::tip(FocusButton(),L"专注收听 (Ctrl+I)");
     AlbumBody().Visibility(Visibility::Visible);
     showTimerOptions(timerOptions_);
+    prepareAlbumGlass();
 }
 
 void MainWindow::exitRoom(bool editor) {
@@ -478,6 +480,7 @@ void MainWindow::renderRoom(bool force) {
         }
         return;
     }
+    const bool hadTabs=m.hasText;
     const bool switched=m.focus>=0 && roomReading_!=text;
     m.active=active;
     m.hasText=hasText;
@@ -492,7 +495,7 @@ void MainWindow::renderRoom(bool force) {
     RoomLabel().Text(count ? hstring(source+std::to_wstring(focus+1)+L" / "+std::to_wstring(count)):hstring(L"专注收听"));
     RoomHeadingIcon().UriSource(desk::symbol(roomManual_>=0 ? L"clock":L"audio-lines"));
     RoomTabs().Visibility(hasText ? Visibility::Visible:Visibility::Collapsed);
-    selectTab(4,text ? 0:1,switched);
+    selectTab(4,text ? 0:1,switched && hadTabs);
     RoomEditLabel().Text(hasText || (captions_ && captions_->preview) ? L"管理字幕":L"导入字幕");
     desk::tip(RoomEdit(),RoomEditLabel().Text());
     RoomLocate().Visibility(roomManual_>=0 ? Visibility::Visible:Visibility::Collapsed);

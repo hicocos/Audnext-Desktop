@@ -170,6 +170,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             bounds.fill()
         }
     }
+    private let byline = CoverByline(frame:.zero)
     private let bookName = NSTextField(labelWithString: "")
     private let bookCredits = NSTextField(labelWithString: "")
     private let pages = ShelfChoices(["目录","简介"],size:14)
@@ -321,11 +322,12 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         backlight.needsDisplay = true
         artworkKey.align()
         let textY = artwork.frame.maxY + gap
-        bookName.frame = NSRect(x:inset,y:textY,width:available,height:31)
+        byline.resting = NSRect(x:inset,y:textY,width:available,height:text)
+        bookName.frame = NSRect(x:0,y:0,width:available,height:31)
         bookCredits.isHidden = creditHeight == 0
-        bookCredits.frame = NSRect(x:inset,y:bookName.frame.maxY,width:available,height:creditHeight)
+        bookCredits.frame = NSRect(x:0,y:bookName.frame.maxY,width:available,height:creditHeight)
         fullInfo.isHidden = shallow
-        fullInfo.frame = NSRect(x:inset,y:bookCredits.frame.maxY,width:available,height:linkHeight)
+        fullInfo.frame = NSRect(x:0,y:bookCredits.frame.maxY,width:available,height:linkHeight)
     }
 
     private func layoutPlayback(_ w: CGFloat, _ h: CGFloat, _ pad: CGFloat, _ footer: CGFloat) {
@@ -538,7 +540,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             button.inset = 10
             button.iconSize = 15
         }
-        for v: NSView in [backlight, artwork, artworkKey, title, fullInfo, credits, downloadDivider, downloadInfo, progress, save, remove] {
+        artwork.byline = byline
+        for field:NSView in [title,credits,fullInfo] { byline.addSubview(field) }
+        for v: NSView in [backlight, artwork, artworkKey, byline, downloadDivider, downloadInfo, progress, save, remove] {
             backdrop.addSubview(v)
         }
         emptyDirectory.alignment = .center

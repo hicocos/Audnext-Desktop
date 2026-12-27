@@ -144,6 +144,10 @@ final class CoverTransition: NSView {
         card.needsDisplay = true
         let alpha = min(1,ease*1.6)
         content?.alphaValue = 0.54+0.46*alpha
+        if !returning, let byline = (destination as? CoverArt)?.byline {
+            let below = host.isFlipped ? frame.maxY-to.maxY:to.minY-frame.minY
+            byline.follow(overhang:below,reveal:min(1,max(0,1.34*ease-0.18)))
+        }
         // Wait for the flying print to meet the mount before revealing its edge.
         let landed = min(1,max(0,(t-0.66)/0.34))
         let handoff = returning ? 0:min(1,max(0,(t-0.81)/0.19))
@@ -156,6 +160,7 @@ final class CoverTransition: NSView {
         clock?.invalidate()
         clock = nil
         destination?.alphaValue = 1
+        (destination as? CoverArt)?.byline?.follow()
         (destination as? CoverArt)?.backlight?.alphaValue = 1
         (destination as? CoverArt)?.playbackKey?.alphaValue = 1
         destination?.superview?.needsDisplay = true
