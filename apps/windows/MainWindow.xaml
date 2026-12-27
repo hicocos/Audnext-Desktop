@@ -41,6 +41,10 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
+        <!-- Native backdrop sampling ends here. Overlay controls and their
+             own text never enter the source bitmap. -->
+        <Grid x:Name="PageScene" Grid.RowSpan="2" RowDefinitions="*,Auto">
+        <Border x:Name="PaperScene" Grid.RowSpan="2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
         <Grid x:Name="Workspace">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -62,17 +66,37 @@
         <Grid Grid.Row="1" x:Name="LoginView">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="46*"/>
-                <ColumnDefinition Width="54*" MinWidth="424"/>
+                <ColumnDefinition Width="54*" MinWidth="452"/>
             </Grid.ColumnDefinitions>
-            <Grid Background="#103C48">
-                <Image Source="ms-appx:///Coast.jpg" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+            <Border x:Name="LoginScene" Grid.ColumnSpan="2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+            <Grid>
+                <Border x:Name="ClassicCoast" Background="#103C48">
+                    <Image Source="ms-appx:///Coast.jpg" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+                </Border>
                 <StackPanel Orientation="Horizontal" Spacing="9" Margin="28,26,0,0" VerticalAlignment="Top">
                     <Image Source="ms-appx:///Brand.png" Width="44" Height="44" />
                     <TextBlock Text="Audnext" Foreground="White" FontSize="25" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
+                <Button x:Name="MaterialButton" VerticalAlignment="Bottom" Margin="26,0,0,23" Height="36" Style="{StaticResource Quiet}"
+                        Background="#77132838" Foreground="White" CornerRadius="18" Padding="14,0" AutomationProperties.Name="界面材质">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <BitmapIcon UriSource="ms-appx:///Controls/sliders.png" Width="16" Height="16"/>
+                        <TextBlock Text="界面材质"/>
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="MaterialMenu">
+                            <ToggleMenuFlyoutItem x:Name="UseLiquid" Text="液态玻璃"/>
+                            <ToggleMenuFlyoutItem x:Name="UseClassic" Text="经典"/>
+                            <MenuFlyoutSeparator x:Name="MaterialRule"/>
+                            <ToggleMenuFlyoutItem x:Name="ReduceTransparency" Text="降低透明度"/>
+                            <ToggleMenuFlyoutItem x:Name="ReduceMotion" Text="减弱动效"/>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
             </Grid>
             <ScrollViewer Grid.Column="1" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="LoginForm" Width="370" Margin="18,22" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border x:Name="LoginPlate">
+                <StackPanel x:Name="LoginForm" Width="370" Margin="36,34" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="登录站点" FontSize="29" FontWeight="Bold" Margin="0,0,0,1"/>
                     <TextBlock Text="连接你的有声书站点，在不同设备间接着听。" Style="{StaticResource Note}" Margin="0,0,0,12"/>
                     <Grid>
@@ -134,6 +158,7 @@
                     <TextBlock x:Name="LoginStatus" Style="{StaticResource Note}" TextWrapping="Wrap" TextAlignment="Center" FontSize="12"
                                Text="密码不会保存。自动登录凭据由 Windows 保护。" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
+                </Border>
             </ScrollViewer>
         </Grid>
         <Grid Grid.Row="1" x:Name="BrowserView" Visibility="Collapsed">
@@ -436,7 +461,7 @@
                         </Button>
                     </Grid>
                 </StackPanel>
-                <Border Grid.Row="2" Background="{ThemeResource DeskPaper}" CornerRadius="10">
+                <Border Grid.Row="2" CornerRadius="10">
                     <Grid>
                         <ListView x:Name="BookList" SelectionMode="Single" Padding="0,2" AutomationProperties.Name="书目"/>
                         <GridView x:Name="BookGrid" Visibility="Collapsed" SelectionMode="Single" Padding="0,1,0,8"
@@ -520,6 +545,7 @@
                 </StackPanel>
                 <Button x:Name="SharedPoint" Grid.Column="1" Style="{StaticResource SoftAction}" Visibility="Collapsed"
                         ToolTipService.ToolTip="跳到分享位置，暂停时保持暂停"/>
+                <Border Grid.Column="2" x:Name="AlbumToolPlate" IsHitTestVisible="False" Margin="-6,-4" AutomationProperties.AccessibilityView="Raw"/>
                 <StackPanel x:Name="AlbumTools" Grid.Column="2" Orientation="Horizontal" Spacing="6">
                     <Button x:Name="SleepButton" Style="{StaticResource Quiet}" IsEnabled="False" AutomationProperties.Name="定时关闭">
                         <StackPanel Orientation="Horizontal" Spacing="7">
@@ -907,6 +933,7 @@
                     </StackPanel>
                 </Grid>
             </Grid>
+            <Border Grid.Row="2" x:Name="DeckPlate" Margin="-19,-9,-19,-13" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
             <Grid Grid.Row="2" RowSpacing="6">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
@@ -1231,6 +1258,7 @@
                 </Grid>
             </Grid>
         </Border>
+        </Grid>
         <!-- Overlay only. The slider underneath keeps pointer and keyboard focus. -->
         <Border x:Name="SeekHint" Grid.RowSpan="2" Width="284" Height="64" Background="#102F3B"
                 BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="13" Padding="14,7"
@@ -1252,7 +1280,7 @@
             </Grid>
         </Border>
         <Grid x:Name="LibraryOverlay" TabFocusNavigation="Cycle" Grid.RowSpan="2" Visibility="Collapsed" Background="#68000000" Padding="26">
-            <Border HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource DeskPaper}" MaxWidth="764" MaxHeight="740" CornerRadius="20" Padding="25,20">
+            <Border x:Name="LibraryPlate" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource DeskPaper}" MaxWidth="764" MaxHeight="740" CornerRadius="20" Padding="25,20">
                 <Grid RowSpacing="12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
@@ -1292,5 +1320,20 @@
                 </Grid>
             </Border>
         </Grid>
+        <!-- Local specular light, always outside hit testing and accessibility. -->
+        <Border x:Name="Reflection" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" BorderThickness="1.2">
+            <Border.RenderTransform><TranslateTransform x:Name="LightOffset"/></Border.RenderTransform>
+            <Border.Background>
+                <RadialGradientBrush x:Name="LightFill" MappingMode="Absolute" RadiusX="88" RadiusY="70">
+                    <GradientStop Color="#33FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+                </RadialGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <RadialGradientBrush x:Name="LightEdge" MappingMode="Absolute" RadiusX="95" RadiusY="65">
+                    <GradientStop Color="#EEFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+                </RadialGradientBrush>
+            </Border.BorderBrush>
+        </Border>
     </Grid>
 </Window>

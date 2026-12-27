@@ -22,6 +22,7 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
                               data.theme==2 ? ElementTheme::Dark : ElementTheme::Default);
     }
     style_=data;
+    updateMaterial();
     timeMode_=data.clock;
     if (CaptionSize().SelectedIndex()!=static_cast<int32_t>(data.caption))
         CaptionSize().SelectedIndex(static_cast<int32_t>(data.caption));
@@ -47,6 +48,7 @@ void MainWindow::layoutRail(bool force) {
     if (!force && railNarrow_==narrow && railDense_==dense) return;
     railNarrow_=narrow;
     railDense_=dense;
+    queueGlass();
     const bool folded=railCompact_;
     const auto wide=folded ? Visibility::Collapsed : Visibility::Visible;
     const auto slim=folded ? Visibility::Visible : Visibility::Collapsed;
@@ -465,6 +467,7 @@ void MainWindow::showHomeLinks(std::vector<PanelCommand> const& links) {
             else requestPanel(link.action,{},{},link.arg);
         });
         grid.Children().Append(button);
+        queueGlass();
     }
 }
 

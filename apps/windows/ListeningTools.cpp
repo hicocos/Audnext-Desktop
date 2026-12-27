@@ -30,6 +30,7 @@ hstring MainWindow::sleepLabel() const {
 void MainWindow::showTimerOptions(AudTimerOptions options) {
     using Microsoft::UI::Xaml::ElementTheme;
     timerOptions_=options;
+    queueGlass();
     const auto tone=room_ || options.night ? ElementTheme::Dark : ElementTheme::Default;
     AlbumView().RequestedTheme(tone);
     SleepContent().RequestedTheme(tone);

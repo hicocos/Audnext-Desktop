@@ -332,7 +332,12 @@ void MainWindow::layoutTransport() {
     DockWindow().Margin(stacked ? Thickness{0,0,0,0} : Thickness{1,0,0,0});
     for (auto control : {NowStop(),NowVolume(),NowTimer(),NowLike(),NowMark(),NowMini(),NowDirectoryButton()})
         control.Width(tight ? 28 : 35);
-    TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
+    if (usesGlass()) {
+        TransportGrid().Padding(stacked ? Thickness{22,16,22,16} : tight ? Thickness{19,7,19,15} : Thickness{26,7,26,15});
+        if (!stacked) NowSeek().Margin(Thickness{0,-2,0,0});
+    } else {
+        TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
+    }
     TransportGrid().Background(compact_ ? desk::color(playing_.tint,24) : desk::color(0,0));
 }
 

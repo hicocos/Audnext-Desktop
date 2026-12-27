@@ -156,6 +156,7 @@ MainWindow::MainWindow() {
     });
 
     Closed([this](auto&&, auto&&) {
+        closeGlass();
         releaseMediaKeys();
         if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
         volumeTask_.Stop();
@@ -176,6 +177,7 @@ MainWindow::MainWindow() {
     setupAccount();
     setupLibrary();
     setupShelf();
+    setupGlass();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {
@@ -494,6 +496,7 @@ void MainWindow::clearPage() {
 void MainWindow::selectSection(int section) {
     if (section < 0 || section > static_cast<int>(AUD_HOME)) return;
     section_ = section;
+    queueGlass();
     const auto ordinary = desk::style(L"NavAction");
     const auto selected = desk::style(L"NavSelected");
     int index = 0;
@@ -1239,7 +1242,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         PasswordInput().Password(L"fixture-password");
         login();
     }
-    else if (name == L"home") {
+    else if ((name == L"home" || name == L"classic") &&
+             GetEnvironmentVariableW(L"AUDNEXT_TEST_TRANSPARENCY",nullptr,0)>1) {
+        if (!aud_material_set(7,name==L"home" ? AUD_MATERIAL_CLASSIC:AUD_MATERIAL_OPAQUE)) ExitProcess(122);
+        updateMaterial();
+        if (usesGlass()) ExitProcess(122);
+        snapshot(name==L"home" ? L"classic":L"opaque");
+    }
+    else if (name == L"home" || name==L"opaque") {
+        if (name==L"opaque") {
+            if (!aud_material_set(7,0)) ExitProcess(122);
+            updateMaterial();
+        }
         changeFeature(1);
         switchFeed(true,true);
         if (listening_.size()!=3 || featureIndex_!=1 || rows_.size()!=2 || !seriesPage_) ExitProcess(103);

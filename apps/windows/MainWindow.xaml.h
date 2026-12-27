@@ -3,6 +3,7 @@
 #include <functional>
 
 namespace winrt::Audnext::implementation {
+struct GlassState;
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
@@ -233,6 +234,16 @@ private:
     void showHomeLinks(std::vector<PanelCommand> const& links);
     void loadFeatured();
     void setupShelf();
+    std::shared_ptr<GlassState> glass_;
+    void setupGlass();
+    void closeGlass();
+    bool usesGlass() const;
+    void updateMaterial();
+    void queueGlass();
+    winrt::fire_and_forget drawGlass();
+    winrt::fire_and_forget glassPopup(Microsoft::UI::Xaml::FrameworkElement target);
+    void glassPointer(Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& args, int mode);
+    void clearReflection();
     AudDisplay style_{0,100,124,0,1};
     void applyStyle(AudDisplay data, bool refresh);
     void rememberDisplay(int32_t kind, uint32_t value);

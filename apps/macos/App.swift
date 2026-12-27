@@ -2006,6 +2006,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if verifyDownload && (section == 0 || section == 4) {
                         guard grid, featured != nil, books.count == 5, wall.numberOfItems(inSection: 0) == 5 else { exit(91) }
                         await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
+                        if ProcessInfo.processInfo.environment["AUDNEXT_TEST_TRANSPARENCY"] == "1" {
+                            for (key, flag) in [("classic", AUD_MATERIAL_CLASSIC), ("opaque", AUD_MATERIAL_OPAQUE)] {
+                                guard aud_material_set(7, flag) == 1 else { exit(122) }
+                                Glass.refresh()
+                                guard !Glass.clear else { exit(122) }
+                                await withCheckedContinuation { done in snapshot(window, key) { done.resume() } }
+                            }
+                            guard aud_material_set(7, 0) == 1 else { exit(122) }
+                            Glass.refresh()
+                        }
                         rotateFeature(featuredCard.next)
                         switchFeed()
                         guard listening.count == 3, featureIndex == 1, books.count == 2, seriesPage else { exit(103) }
@@ -2407,7 +2417,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "series", "narrow", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

@@ -1,0 +1,573 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include "Interface.h"
+#include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Windows.UI.ViewManagement.h>
+#include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
+#include <array>
+#include <cstring>
+#include <cmath>
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using namespace std::chrono_literals;
+namespace {
+using Scene = std::shared_ptr<AudGlassScene>;
+using Pixels = std::shared_ptr<AudImage>;
+using Media::Brush;
+using Media::ImageBrush;
+using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
+using Windows::Foundation::Point;
+
+enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field };
+
+struct Layer {
+    FrameworkElement target{nullptr};
+    AudGlassLens spec{};
+    Scene scene;
+    Pixels pixels;
+    Brush brush{nullptr};
+};
+
+void paint(FrameworkElement const& view, Brush const& brush) {
+    if (auto border=view.try_as<Border>()) border.Background(brush);
+    else if (auto panel=view.try_as<Panel>()) panel.Background(brush);
+    else if (auto control=view.try_as<Control>()) control.Background(brush);
+}
+
+ImageBrush imageBrush(AudImage const* pixels, uint32_t width, uint32_t height, bool fill=true) {
+    if (!pixels || !width || !height) return nullptr;
+    Media::Imaging::WriteableBitmap bitmap(static_cast<int32_t>(width),static_cast<int32_t>(height));
+    const auto buffer=bitmap.PixelBuffer();
+    if (buffer.Length()!=aud_image_size(pixels)) return nullptr;
+    std::memcpy(buffer.data(),aud_image_bytes(pixels),buffer.Length());
+    bitmap.Invalidate();
+    ImageBrush brush;
+    brush.ImageSource(bitmap);
+    brush.Stretch(fill ? Media::Stretch::Fill : Media::Stretch::UniformToFill);
+    return brush;
+}
+
+ImageBrush sceneBrush(Scene const& scene, bool fill=true) {
+    uint32_t width{},height{};
+    auto pixels=aud_glass_pixels(scene.get(),&width,&height);
+    return imageBrush(pixels,width,height,fill);
+}
+
+struct Plane {
+    Scene scene;
+    float left{}, top{}, width{}, height{};
+};
+
+bool visible(FrameworkElement const& view) {
+    return view && view.IsLoaded() && view.ActualWidth()>1 && view.ActualHeight()>1 &&
+        view.Visibility()==Visibility::Visible;
+}
+
+AudGlassLens geometry(FrameworkElement const& view, Point origin, Plane const& plane,
+                      Role role, float radius, float inset=0) {
+    const double w=view.ActualWidth(), h=view.ActualHeight();
+    const auto scale=static_cast<float>(std::min({2.0,view.XamlRoot().RasterizationScale(),std::sqrt(630000.0/(w*h))}));
+    return {static_cast<uint32_t>(std::round(w*scale)), static_cast<uint32_t>(std::round(h*scale)),scale,
+        origin.X-plane.left,origin.Y-plane.top,plane.width,plane.height,radius,inset,role,
+        view.ActualTheme()==ElementTheme::Dark ? 1u:0u};
+}
+}
+
+struct GlassState {
+    Windows::UI::ViewManagement::UISettings ui{};
+    Windows::UI::ViewManagement::AccessibilitySettings accessibility{};
+    event_token contrast{}, advanced{}, animations{};
+    Timer redraw{nullptr};
+    Timer motion{nullptr};
+    bool clear{}, moving{}, started{}, closed{}, preview{};
+    uint64_t revision{}, popup{};
+    std::array<Scene,4> sources;
+    std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
+    std::vector<Layer> layers;
+    Scene room;
+    std::vector<uint8_t> roomPng;
+    FrameworkElement lit{nullptr};
+    Point pointer{}, goal{};
+    double brightness{},velocity{},press{},pressure{},speed{};
+    bool outside{};
+};
+
+void MainWindow::setupGlass() {
+    glass_=std::make_shared<GlassState>();
+    auto& g=*glass_;
+    wchar_t enabled[2]{};
+    g.preview=(downloadSmoke_ || offlineSmoke_) && GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER",nullptr,0)>1 &&
+        GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT",nullptr,0)>1 &&
+        GetEnvironmentVariableW(L"AUDNEXT_TEST_TRANSPARENCY",enabled,2)==1 && enabled[0]==L'1';
+    auto ui=Root().DispatcherQueue();
+    const auto weak=get_weak();
+    g.redraw=ui.CreateTimer();
+    g.redraw.IsRepeating(false);
+    g.redraw.Interval(30ms);
+    g.redraw.Tick([weak](auto&&,auto&&) {
+        if (auto self=weak.get(); self && self->usesGlass()) self->drawGlass();
+    });
+    auto changed=[weak,ui](auto&&,auto&&) {
+        ui.TryEnqueue([weak] {
+            if (auto self=weak.get()) self->updateMaterial();
+        });
+    };
+    g.contrast=g.accessibility.HighContrastChanged(changed);
+    g.advanced=g.ui.AdvancedEffectsEnabledChanged(changed);
+    // Older Windows 10 builds lack IUISettings6.
+    if (g.ui.try_as<Windows::UI::ViewManagement::IUISettings6>())
+        g.animations=g.ui.AnimationsEnabledChanged(changed);
+    Root().ActualThemeChanged(changed);
+    AlbumView().ActualThemeChanged(changed);
+    auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
+    for (FrameworkElement const& view: std::vector<FrameworkElement>{
+        Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), SearchBox(), HomeShortcuts(), ContinuePanel(),
+        AlbumView(), AlbumToolPlate(), AlbumHeader(), DeckPlate(), TransportBar(), RoomField()}) {
+        view.Loaded(layout);
+        view.SizeChanged(layout);
+        view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
+    }
+    LibraryOverlay().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
+        if (auto self=weak.get()) {
+            self->clearReflection();
+            if (self->LibraryOverlay().Visibility()==Visibility::Visible) self->glassPopup(self->LibraryPlate());
+            else { ++self->glass_->popup; self->LibraryPlate().Background(desk::color(self->Root().ActualTheme()==ElementTheme::Dark ? 0x151C22:0xFFFFFF)); }
+        }
+    });
+    for (auto const& [flyout,panel]:std::vector<std::pair<Flyout,StackPanel>>{
+        {SleepOptions(),SleepContent()},{SkipOptions(),SkipContent()},{RateOptions(),RateContent()},
+        {VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()}}) {
+        auto target=winrt::make_weak(panel);
+        flyout.Opened([weak,target](auto&&,auto&&) {
+            if (auto self=weak.get()) {
+                self->clearReflection();
+                if (auto view=target.get()) self->glassPopup(view);
+            }
+        });
+        flyout.Closed([weak,target](auto&&,auto&&) {
+            if (auto self=weak.get()) {
+                ++self->glass_->popup;
+                if (auto view=target.get()) paint(view,desk::color(view.ActualTheme()==ElementTheme::Dark ? 0x151C22 : 0xFFFFFF));
+            }
+        });
+    }
+    auto choose=[weak](auto&& sender,auto&&) {
+        auto self=weak.get();
+        if (!self) return;
+        auto item=sender.template as<ToggleMenuFlyoutItem>();
+        uint32_t mask=AUD_MATERIAL_CLASSIC;
+        bool enabled=item==self->UseClassic();
+        if (item==self->ReduceTransparency() || item==self->ReduceMotion()) {
+            enabled=item.IsChecked();
+            mask=item==self->ReduceTransparency() ? AUD_MATERIAL_OPAQUE : AUD_MATERIAL_STILL;
+        }
+        if (!aud_material_set(mask,enabled ? mask : 0))
+            self->LoginStatus().Text(L"无法保存界面材质，请检查本机存储权限。");
+        self->updateMaterial();
+    };
+    for (auto const& item : {UseLiquid(),UseClassic(),ReduceTransparency(),ReduceMotion()}) item.Click(choose);
+
+    for (auto const& [event,mode]:std::vector<std::pair<RoutedEvent,int>>{
+        {UIElement::PointerMovedEvent(),0}, {UIElement::PointerPressedEvent(),1},
+        {UIElement::PointerReleasedEvent(),2}, {UIElement::PointerCanceledEvent(),3}}) {
+        Root().AddHandler(event,Input::PointerEventHandler([weak,mode](auto&&,auto&& args) {
+            if (auto self=weak.get()) self->glassPointer(args,mode);
+        }),true);
+    }
+    Root().PointerExited([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->clearReflection();
+    });
+    Activated([weak](auto&&,auto&& args) {
+        if (auto self=weak.get(); self && args.WindowActivationState()==WindowActivationState::Deactivated)
+            self->clearReflection();
+    });
+    g.motion=ui.CreateTimer();
+    g.motion.Interval(16ms);
+    g.motion.Tick([weak](auto&&,auto&&) {
+        auto self=weak.get();
+        if (!self) return;
+        auto& state=*self->glass_;
+        try {
+            const auto view=state.lit;
+            if (!view || !state.moving || !visible(view)) { self->clearReflection(); return; }
+            auto spring=[](double& x,double& speed,double target) {
+                speed+=(target-x)*0.096-speed*0.43;
+                x+=speed;
+            };
+            spring(state.brightness,state.velocity,state.outside ? 0.0:1.0);
+            spring(state.press,state.speed,state.pressure);
+            const auto origin=view.TransformToVisual(self->Root()).TransformPoint({});
+            auto w=static_cast<float>(view.ActualWidth()), h=static_cast<float>(view.ActualHeight());
+            state.pointer.X+=(state.goal.X-state.pointer.X)*0.42f;
+            state.pointer.Y+=(state.goal.Y-state.pointer.Y)*0.42f;
+            const auto amount=static_cast<float>(state.brightness*0.85-state.press*2.5);
+            view.CenterPoint({w/2,h/2,0});
+            view.Scale({1+amount/std::max(46.f,w),1+amount/std::max(48.f,h),1});
+            self->LightOffset().X(origin.X);
+            self->LightOffset().Y(origin.Y);
+            self->Reflection().Width(w);
+            self->Reflection().Height(h);
+            const auto r=std::min<double>(h/2,22);
+            self->Reflection().CornerRadius({r,r,r,r});
+            for (auto const& brush : {self->LightFill(),self->LightEdge()}) {
+                brush.Center({state.pointer.X,state.pointer.Y});
+                brush.GradientOrigin({state.pointer.X,state.pointer.Y});
+            }
+            self->Reflection().Opacity(std::clamp(state.brightness,0.0,1.0));
+            self->Reflection().Visibility(Visibility::Visible);
+            if (std::abs(state.velocity)+std::abs(state.speed)<0.001 &&
+                std::hypot(state.goal.X-state.pointer.X,state.goal.Y-state.pointer.Y)<0.15) {
+                state.motion.Stop();
+                if (state.outside) self->clearReflection();
+            }
+        } catch (hresult_error const&) { self->clearReflection(); }
+    });
+    updateMaterial();
+}
+
+void MainWindow::closeGlass() {
+    if (!glass_) return;
+    auto& g=*glass_;
+    g.closed=true;
+    g.redraw.Stop();
+    clearReflection();
+    ++g.popup;
+    ++g.revision;
+    g.accessibility.HighContrastChanged(g.contrast);
+    g.ui.AdvancedEffectsEnabledChanged(g.advanced);
+    if (g.animations.value) g.ui.AnimationsEnabledChanged(g.animations);
+    g.layers.clear();
+    g.sources={};
+    g.room.reset();
+}
+
+bool MainWindow::usesGlass() const {
+    return glass_ && glass_->clear && !glass_->closed;
+}
+
+void MainWindow::queueGlass() {
+    if (!usesGlass()) return;
+    ++glass_->revision;
+    glass_->redraw.Start();
+}
+
+void MainWindow::clearReflection() {
+    if (!glass_) return;
+    auto& g=*glass_;
+    if (g.motion) g.motion.Stop();
+    if (g.lit) g.lit.Scale({1,1,1});
+    g.lit=nullptr;
+    g.press=g.speed=g.velocity=g.brightness=g.pressure=0;
+    Reflection().Visibility(Visibility::Collapsed);
+}
+
+void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mode) {
+    if (!usesGlass() || !glass_->moving) return;
+    auto& g=*glass_;
+    try {
+        if (mode==3) { clearReflection(); return; }
+        auto node=args.OriginalSource().try_as<DependencyObject>();
+        FrameworkElement view{nullptr};
+        while (node && node!=Root()) {
+            if (auto button=node.try_as<Primitives::ButtonBase>()) {
+                if (button.IsEnabled()) view=button;
+                break;
+            }
+            node=Media::VisualTreeHelper::GetParent(node);
+        }
+        if (!visible(view)) {
+            if (g.lit) { g.outside=true; g.pressure=0; g.motion.Start(); }
+            return;
+        }
+        auto point=args.GetCurrentPoint(view);
+        const auto pos=point.Position();
+        if (pos.X<0 || pos.Y<0 || pos.X>view.ActualWidth() || pos.Y>view.ActualHeight()) {
+            clearReflection(); return;
+        }
+        if (view!=g.lit) {
+            clearReflection();
+            g.lit=view;
+            g.pointer=pos;
+        }
+        g.goal=pos;
+        g.outside=mode==2 && point.PointerDeviceType()!=Microsoft::UI::Input::PointerDeviceType::Mouse;
+        g.pressure=mode==1 || (mode==0 && point.IsInContact()) ? 1:0;
+        if (!g.motion.IsRunning()) g.motion.Start();
+    } catch (hresult_error const&) { clearReflection(); }
+}
+
+void MainWindow::updateMaterial() {
+    if (!glass_ || glass_->closed) return;
+    auto& g=*glass_;
+    const auto flags=aud_material_flags();
+    const bool classic=(flags&AUD_MATERIAL_CLASSIC)!=0;
+    const bool contrast=g.accessibility.HighContrast();
+    const bool clear=!classic && !(flags&AUD_MATERIAL_OPAQUE) && !contrast && (g.preview || g.ui.AdvancedEffectsEnabled());
+    const bool motion=clear && !(flags&AUD_MATERIAL_STILL) && g.ui.AnimationsEnabled();
+    UseLiquid().IsChecked(!classic);
+    UseClassic().IsChecked(classic);
+    ReduceTransparency().IsChecked((flags&AUD_MATERIAL_OPAQUE)!=0);
+    ReduceMotion().IsChecked((flags&AUD_MATERIAL_STILL)!=0);
+    const auto toggles=classic ? Visibility::Collapsed:Visibility::Visible;
+    MaterialRule().Visibility(toggles);
+    ReduceTransparency().Visibility(toggles);
+    ReduceMotion().Visibility(toggles);
+    g.moving=motion;
+    if (!motion) clearReflection();
+    if (g.started && g.clear==clear) { queueGlass(); return; }
+    g.started=true;
+    g.clear=clear;
+    ++g.revision;
+    ++g.popup;
+    const auto dark=Root().ActualTheme()==ElementTheme::Dark;
+    const auto paper=desk::color(dark ? 0x151C22:0xFFFFFF);
+    const auto chip=desk::color(dark ? 0x23303A:0xF0F4F6);
+    const auto railFill=desk::color(dark ? 0x10171D:0xF4F7F8);
+    auto transparent=desk::color(0,0);
+    if (!clear) {
+        g.redraw.Stop();
+        g.sources={};
+        g.room.reset();
+        g.roomPng.clear();
+        for (auto& wallpaper:g.wallpapers) wallpaper=nullptr;
+        for (auto& entry:g.layers) {
+            if (auto button=entry.target.try_as<Button>()) button.ClearValue(Control::BackgroundProperty());
+        }
+        g.layers.clear();
+        PaperScene().Background(nullptr);
+        LoginScene().Background(nullptr);
+        LoginPlate().Background(nullptr);
+        DeckPlate().Background(nullptr);
+        AlbumToolPlate().Background(nullptr);
+        MaterialButton().Background(desk::color(0x132838,119));
+        FeatureSwitch().Background(desk::color(0x102C38,173));
+        ContinueDetail().Background(desk::color(0xFFFFFF,34));
+    }
+    ClassicCoast().Visibility(clear ? Visibility::Collapsed:Visibility::Visible);
+    LoginForm().Margin(clear ? Thickness{36,34,36,34}:Thickness{18,22,18,22});
+    Sidebar().Background(clear ? transparent:railFill);
+    SearchBox().Background(clear ? transparent:chip);
+    AlbumView().Background(clear ? transparent:paper);
+    CaptionPanel().Background(clear ? transparent:paper);
+    TransportBar().Background(clear ? transparent:paper);
+    TransportBar().BorderThickness(clear ? Thickness{}:Thickness{0,1,0,0});
+    LibraryPlate().Background(paper);
+    for (Control const& input: std::vector<Control>{SiteBox(),AccountBox(),PasswordInput()}) {
+        input.Background(clear ? desk::color(dark ? 0:0xFFFFFF,dark ? 54:159):railFill);
+        input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):desk::color(dark ? 0x3E505B:0xCFDCDF));
+        input.CornerRadius(clear ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
+    }
+    SignIn().CornerRadius(clear ? CornerRadius{22,22,22,22}:CornerRadius{10,10,10,10});
+    AlbumHeader().CornerRadius(clear ? CornerRadius{26,26,26,26}:CornerRadius{19,19,19,19});
+    if (visible(TransportBar())) layoutTransport();
+    if (visible(LibraryOverlay())) glassPopup(LibraryPlate());
+    queueGlass();
+}
+
+// Geometry and XAML brushes are UI-thread objects. Only immutable scenes, the
+// small lens descriptions and the owned pixel buffers cross to the worker.
+winrt::fire_and_forget MainWindow::drawGlass() {
+    auto lifetime=get_strong();
+    auto& g=*glass_;
+    if (!usesGlass() || !visible(Root())) co_return;
+    const auto ticket=g.revision;
+    try {
+        winrt::apartment_context ui;
+        const bool login=LoginView().Visibility()==Visibility::Visible;
+        const bool books=BrowserView().Visibility()==Visibility::Visible && !compact_;
+        const bool album=AlbumView().Visibility()==Visibility::Visible && !compact_;
+        const bool focus=album && room_;
+        const bool feature=books && visible(ContinuePanel());
+        const uint32_t day=Root().ActualTheme()==ElementTheme::Dark ? 1u:0u;
+        const auto tone=album && AlbumView().ActualTheme()==ElementTheme::Dark ? 1u:day;
+        const auto index=login ? 2u:day;
+        auto scenes=g.sources;
+        auto room=g.room;
+        const auto png=focus ? album_.backdrop:std::vector<uint8_t>{};
+        if (g.roomPng!=png) room.reset();
+        std::array<bool,4> needed{};
+        needed[index]=true;
+        if (album) needed[tone]=true;
+        needed[3]=feature;
+        co_await winrt::resume_background();
+        for (uint32_t i=0;i<needed.size();++i) {
+            if (needed[i] && !scenes[i]) scenes[i]=Scene(aud_glass_scene(i,nullptr,0,0,0),aud_glass_free);
+        }
+        if (!png.empty() && !room)
+            room=Scene(aud_glass_scene(5,png.data(),static_cast<uint32_t>(png.size()),0,0),aud_glass_free);
+        co_await ui;
+        if (!usesGlass() || ticket!=g.revision || !scenes[index]) co_return;
+        g.sources=scenes;
+        g.room=room;
+        g.roomPng=png;
+        auto wallpaper=[&](uint32_t id) {
+            if (!g.wallpapers[id]) g.wallpapers[id]=sceneBrush(scenes[id],id!=2);
+            return g.wallpapers[id];
+        };
+        auto at=[this](FrameworkElement const& view) {
+            return view.TransformToVisual(Root()).TransformPoint({});
+        };
+        auto plane=[&](FrameworkElement const& view, Scene const& source) {
+            const auto point=at(view);
+            return Plane{source,point.X,point.Y,static_cast<float>(view.ActualWidth()),static_cast<float>(view.ActualHeight())};
+        };
+        auto page=plane(Root(),scenes[index]);
+        std::vector<Layer> layers;
+        auto add=[&](FrameworkElement const& view,Plane const& src,Role role,float radius,float inset=0) {
+            if (!visible(view) || !src.scene || src.width<1 || src.height<1) return;
+            auto spec=geometry(view,at(view),src,role,radius,inset);
+            auto& item=layers.emplace_back(Layer{view,spec,src.scene});
+            for (auto const& old:g.layers) {
+                if (old.target==view && old.scene==src.scene && !std::memcmp(&spec,&old.spec,sizeof(spec))) {
+                    item.brush=old.brush;
+                    break;
+                }
+            }
+        };
+        if (login) {
+            page=plane(LoginView(),scenes[index]);
+            const float factor=std::max(page.width/3,page.height/2);
+            page.left+=(page.width-factor*3)/2;
+            page.top+=(page.height-factor*2)/2;
+            page.width=factor*3;
+            page.height=factor*2;
+            add(LoginPlate(),page,loginForm,32,9);
+            add(MaterialButton(),page,inverse,18);
+            add(SignIn(),page,primary,22);
+        } else {
+            if (books) {
+                add(Sidebar(),page,rail,26,8);
+                add(SearchBox(),page,field,18);
+                int i=0;
+                for (auto const& button : {NavShelf(),NavListening(),NavCatalog(),NavDownloads(),NavHome()}) {
+                    if (i++==currentSection()) add(button,page,selection,20);
+                }
+                if (visible(HomeShortcuts())) {
+                    for (auto const& child : HomeButtons().Children()) {
+                        auto button=child.as<Button>();
+                        button.CornerRadius({22,22,22,22});
+                        add(button,page,control,22);
+                    }
+                }
+                if (feature) {
+                    auto photo=plane(BayScene(),scenes[3]);
+                    const auto oldWidth=photo.width;
+                    photo.width=photo.height*2.695652f;
+                    photo.left+=(oldWidth-photo.width)/2;
+                    add(FeatureSwitch(),photo,inverse,16);
+                    add(ContinueDetail(),photo,inverse,18);
+                }
+            }
+            if (album) {
+                const auto stage=plane(AlbumView(),room ? room:scenes[tone]);
+                if (visible(AlbumBody())) {
+                    add(AlbumHeader(),stage,albumCard,26);
+                    add(ReadAlong(),stage,control,18);
+                }
+                add(DeckPlate(),stage,player,26,5);
+                add(AlbumToolPlate(),stage,control,24);
+                add(FocusButton(),stage,focus ? selection:control,18);
+                add(ToggleAudio(),stage,primary,24);
+            }
+            if (visible(TransportBar())) {
+                add(TransportBar(),page,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
+                add(NowToggle(),page,primary,24);
+            }
+        }
+        co_await winrt::resume_background();
+        for (auto& item:layers) {
+            if (!item.brush) item.pixels=Pixels(aud_glass_render(item.scene.get(),item.spec),aud_image_free);
+        }
+        co_await ui;
+        if (!usesGlass() || ticket!=g.revision) co_return;
+        // Present the new backdrop and all its lenses in one UI turn.
+        if (login) {
+            LoginScene().Background(wallpaper(2));
+            ClassicCoast().Visibility(Visibility::Collapsed);
+        } else {
+            PaperScene().Background(wallpaper(day));
+            if (album) AlbumView().Background(wallpaper(tone));
+            LoginScene().Background(nullptr);
+            LoginPlate().Background(nullptr);
+            g.wallpapers[2]=nullptr;
+            g.sources[2].reset();
+        }
+        for (auto const& old:g.layers) {
+            if (old.spec.role==selection && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){
+                    return layer.target==old.target;
+                })) old.target.as<Control>().ClearValue(Control::BackgroundProperty());
+        }
+        for (auto& layer:layers) {
+            if (!layer.brush && layer.pixels) {
+                layer.brush=imageBrush(layer.pixels.get(),layer.spec.width,layer.spec.height);
+                layer.pixels.reset();
+            }
+            if (layer.brush) paint(layer.target,layer.brush);
+        }
+        g.layers=std::move(layers);
+    } catch (hresult_error const&) {
+        // A closed window or lost compositor must not interrupt playback.
+    }
+}
+
+// Sample an already composited, bounded app viewport once per opening.
+// The entire overlay is a sibling of PageScene. The sign-in path uses
+// only the illustration, never a bitmap of editable or protected fields.
+winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
+    auto lifetime=get_strong();
+    auto& g=*glass_;
+    const auto ticket=++g.popup;
+    try {
+        const auto fallback=[&] {
+            paint(target,desk::color(target.ActualTheme()==ElementTheme::Dark ? 0x151C22:0xFFFFFF));
+        };
+        fallback();
+        if (!usesGlass()) co_return;
+        auto login=LoginView().Visibility()==Visibility::Visible;
+        winrt::apartment_context ui;
+        co_await winrt::resume_after(45ms);
+        co_await ui;
+        if (!usesGlass() || ticket!=g.popup || !visible(target) ||
+            login!=(LoginView().Visibility()==Visibility::Visible)) co_return;
+        Plane page;
+        Point origin{};
+        if (login) {
+            page={g.sources[2],0,0,static_cast<float>(target.ActualWidth()),static_cast<float>(target.ActualHeight())};
+        } else {
+            const auto width=static_cast<float>(PageScene().ActualWidth());
+            const auto height=static_cast<float>(PageScene().ActualHeight());
+            if (width<2 || height<2) co_return;
+            const auto shrink=std::min(1.f,1440.f/std::max(width,height));
+            Media::Imaging::RenderTargetBitmap bitmap;
+            co_await bitmap.RenderAsync(PageScene(),static_cast<int>(width*shrink),static_cast<int>(height*shrink));
+            if (!usesGlass() || ticket!=g.popup || LoginView().Visibility()==Visibility::Visible) co_return;
+            auto pixels=co_await bitmap.GetPixelsAsync();
+            auto w=bitmap.PixelWidth();
+            auto h=bitmap.PixelHeight();
+            if (!usesGlass() || ticket!=g.popup || !visible(target)) co_return;
+            try {
+                origin=target.TransformToVisual(PageScene()).TransformPoint({});
+            } catch (hresult_error const&) {
+                // A flyout can be hosted in a separate native popup root.
+                origin={static_cast<float>((width-target.ActualWidth())/2),
+                        static_cast<float>((height-target.ActualHeight())/2)};
+            }
+            co_await winrt::resume_background();
+            page={Scene(aud_glass_scene(4,pixels.data(),pixels.Length(),w,h),aud_glass_free),0,0,width,height};
+            co_await ui;
+        }
+        if (!page.scene || !usesGlass() || ticket!=g.popup || !visible(target)) co_return;
+        auto spec=geometry(target,origin,page,sheet,target==LibraryPlate()?22.f:16.f);
+        co_await winrt::resume_background();
+        Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
+        co_await ui;
+        if (usesGlass() && ticket==g.popup && visible(target) && result) {
+            if (auto brush=imageBrush(result.get(),spec.width,spec.height)) paint(target,brush);
+        }
+    } catch (hresult_error const&) {
+        // Closing a popup or losing rendering support leaves a solid surface.
+    }
+}
+}

@@ -7,10 +7,20 @@ import QuartzCore
 enum Glass {
     enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field }
     static private(set) var flags = aud_material_flags()
+    // Only the isolated native screenshot harness supplies a simulated
+    // display preference. Regular windows always honor the system setting.
+    private static let preview: Bool = {
+        let env = ProcessInfo.processInfo.environment
+        guard env["AUDNEXT_TEST_TRANSPARENCY"] == "1", env["AUDNEXT_TEST_RENDER"] != nil,
+              env["AUDNEXT_SMOKE_PORT"] != nil,
+              CommandLine.arguments.contains("--download-smoke") || CommandLine.arguments.contains("--offline-smoke") else { return false }
+        print("Synthetic display · system reduce transparency = \(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency), contrast = \(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)")
+        return true
+    }()
     static var classic: Bool { flags & AUD_MATERIAL_CLASSIC != 0 }
     static var clear: Bool {
         !classic && flags & AUD_MATERIAL_OPAQUE == 0 &&
-            !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency &&
+            (preview || !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) &&
             !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     }
     static var moves: Bool {
