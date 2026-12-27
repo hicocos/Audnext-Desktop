@@ -1346,22 +1346,26 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         previewCoverHover(true);
         snapshot(L"browse");
     }
-    else if ((name == L"browse" || name == L"classic") &&
+    else if (name==L"browse") {
+        previewCoverHover(false);
+        BookGrid().SelectedIndex(-1);
+        turn_={true,0,0,{425,64},featureIndex_};
+        moveTurn({349,64});
+        snapshot(L"turn");
+    }
+    else if ((name == L"turn" || name == L"classic") &&
              GetEnvironmentVariableW(L"AUDNEXT_TEST_TRANSPARENCY",nullptr,0)>1) {
-        if (name==L"browse") {
-            previewCoverHover(false);
-            BookGrid().SelectedIndex(-1);
+        if (name==L"turn") {
+            if (turn_.step!=1 || featureIndex_!=0) ExitProcess(133);
+            finishTurn();
         }
-        if (!aud_material_set(7,name==L"browse" ? AUD_MATERIAL_CLASSIC:AUD_MATERIAL_OPAQUE)) ExitProcess(122);
+        if (!aud_material_set(7,name==L"turn" ? AUD_MATERIAL_CLASSIC:AUD_MATERIAL_OPAQUE)) ExitProcess(122);
         updateMaterial();
         if (usesGlass()) ExitProcess(122);
-        snapshot(name==L"browse" ? L"classic":L"opaque");
+        snapshot(name==L"turn" ? L"classic":L"opaque");
     }
-    else if (name == L"browse" || name==L"opaque") {
-        if (name==L"browse") {
-            previewCoverHover(false);
-            BookGrid().SelectedIndex(-1);
-        }
+    else if (name == L"turn" || name==L"opaque") {
+        if (name==L"turn") finishTurn();
         if (name==L"opaque") {
             if (!aud_material_set(7,0)) ExitProcess(122);
             updateMaterial();

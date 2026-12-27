@@ -837,6 +837,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         for view: NSView in [feedTitle,feedTabs,NSView(),browseAll] { feedHeading.addArrangedSubview(view) }
         feedHeading.isHidden = true
         feedHeight = feedHeading.heightAnchor.constraint(equalToConstant: 0)
+        featuredCard.neighbor = { [weak self] step in
+            guard let self, !transitioning, retry.isEnabled, currentSection == 4, listening.count > 1 else { return nil }
+            return listening[(featureIndex + step + listening.count) % listening.count].title
+        }
         featuredCard.next.target = self
         featuredCard.next.action = #selector(rotateFeature(_:))
         featuredCard.previous.target = self
@@ -2167,6 +2171,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         }
                         wall.deselectItems(at:[path])
                         updateSelection()
+                        await featuredCard.previewTurn()
+                        guard featureIndex == 0 else { exit(133) }
                         if ProcessInfo.processInfo.environment["AUDNEXT_TEST_TRANSPARENCY"] == "1" {
                             for (key, flag) in [("classic", AUD_MATERIAL_CLASSIC), ("opaque", AUD_MATERIAL_OPAQUE)] {
                                 guard aud_material_set(7, flag) == 1 else { exit(122) }
@@ -2618,7 +2624,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

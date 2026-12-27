@@ -429,6 +429,7 @@
                                 </Border.Background>
                             </Border>
                             <Border x:Name="BannerGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                            <Border x:Name="BannerBevel" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                             <Grid x:Name="FeatureBody" ColumnSpacing="23" Margin="25,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Border Width="114" Height="144" CornerRadius="10" BorderThickness="1" BorderBrush="#36FFFFFF" Background="#15000000"
@@ -475,6 +476,23 @@
                                     </StackPanel>
                                 </Border>
                             </Grid>
+                            <Border x:Name="FeaturePeek" Opacity="0" Width="212" Height="74" Margin="0,0,18,24"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center" Background="#102F3B" CornerRadius="17"
+                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Grid Margin="15,9,15,10">
+                                    <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="27"/><RowDefinition Height="10"/></Grid.RowDefinitions>
+                                    <StackPanel Spacing="4" Orientation="Horizontal">
+                                        <BitmapIcon x:Name="PeekArrow" Width="12" Height="12" Foreground="#97EBD7"/>
+                                        <TextBlock x:Name="PeekOrder" FontSize="12" Foreground="#97EBD7"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="PeekHelp" FontSize="12" Foreground="#97EBD7" HorizontalAlignment="Right"/>
+                                    <TextBlock x:Name="PeekTitle" Grid.Row="1" FontSize="15" FontWeight="SemiBold" Foreground="White"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    <Border Grid.Row="2" CornerRadius="1.5" Height="3" Background="#38FFFFFF" VerticalAlignment="Center">
+                                        <Border x:Name="PeekProgress" CornerRadius="1.5" Background="#97EBD7" Width="0"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
                         </Grid>
                     </Border>
                     <Grid x:Name="HomeShortcuts" ColumnSpacing="8" Visibility="Collapsed">

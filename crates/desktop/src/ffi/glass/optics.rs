@@ -130,6 +130,9 @@ impl Finish {
                 0.045,
             ),
             18 => (paper, if dark { 0.14 } else { 0.36 }, 15., 0.28, 0.033),
+            // A light, translucent face for dark lettering over the
+            // illustration. Keep its contrast independent of window theme.
+            20 => ([254., 255., 242.], 0.87, 18., 0.24, 0.065),
             _ => return None,
         };
         Some(Self {
@@ -262,7 +265,9 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let dy = 1. / lens.scene_height;
     let mut pixels = vec![0; n];
     let tint = material.tint;
-    let strength = if disc {
+    let strength = if lens.role == 20 {
+        0.98
+    } else if disc {
         0.91
     } else if lens.role == 18 {
         if material.dark { 0.29 } else { 0.61 }

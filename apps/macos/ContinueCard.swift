@@ -11,6 +11,15 @@ final class ContinueCard: NSView, GlassSource {
     private let dissolve = GlassSpring()
     private var wheel: CGFloat = 0
     private var committed = false
+    private var tracking: NSTrackingArea?
+    private let reflection = GlassFeedback()
+    private let bevel = GlassLens()
+    private let peek = FeaturePeek(frame:.zero)
+    private var origin: NSPoint?
+    private var slide: CGFloat = 0
+    private var step = 0
+    var neighbor: (Int) -> String? = { _ in nil }
+
 
     var glassPlane: GlassPlane? {
         if Glass.clear, let painted { return GlassPlane(scene: painted,frame:bounds) }
@@ -53,6 +62,7 @@ final class ContinueCard: NSView, GlassSource {
         counter.alignment = .center
         progress.luminous = true
         play.iconSize = 13
+        play.opticalRole = .pearl
         for field in [name, detail] {
             field.lineBreakMode = .byTruncatingTail
         }
@@ -67,11 +77,13 @@ final class ContinueCard: NSView, GlassSource {
         pager.opticalRole = .inverse
         more.opticalRole = .inverse
         pager.addSubview(counter)
-        for v: NSView in [artwork, heading, name, progress, detail, play, more, pager] { addSubview(v) }
+        for v: NSView in [artwork, heading, name, progress, detail, play, more, pager, peek] { addSubview(v) }
     }
     required init?(coder: NSCoder) { return nil }
 
     func configure(_ book: Book, at index: Int, count: Int, step: Int = 0) {
+        stopTurn()
+        setAccessibilityHelp(count>1 ? "在横幅上左右拖动，或按方向键切换书目" : nil)
         job?.cancel()
         coverBytes = nil
         requestedRatio = 0
@@ -133,6 +145,9 @@ final class ContinueCard: NSView, GlassSource {
         prepare()
     }
     func reset() {
+        stopTurn()
+        reflection.stop()
+        bevel.clear()
         job?.cancel()
         job = nil
         requestedRatio = 0
@@ -146,6 +161,9 @@ final class ContinueCard: NSView, GlassSource {
     }
     override func viewDidHide() {
         super.viewDidHide()
+        stopTurn()
+        reflection.stop()
+        bevel.clear()
         job?.cancel()
         requestedRatio = 0
         previousScene = nil
@@ -162,6 +180,8 @@ final class ContinueCard: NSView, GlassSource {
     }
     private func prepare() {
         guard Glass.clear else {
+            bevel.clear()
+            reflection.stop()
             job?.cancel()
             requestedRatio = 0
             painted = nil
@@ -196,12 +216,142 @@ final class ContinueCard: NSView, GlassSource {
                 dissolve.set(1,in:self,animate:previousScene != nil && !inLiveResize)
             }
             more.needsDisplay = true
+            play.needsDisplay = true
             pager.needsDisplay = true
             needsDisplay = true
         }
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseEnteredAndExited,.mouseMoved],
+                                  owner:self,userInfo:nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with:event) }
+    override func mouseMoved(with event: NSEvent) {
+        guard Glass.clear else { return }
+        let point = convert(event.locationInWindow,from:nil)
+        let controls: [NSView] = [artwork,play,more,pager]
+        let lit = !controls.contains { !$0.isHidden && $0.frame.contains(point) }
+        reflection.track(self,event:lit ? event:nil)
+    }
+    override func mouseExited(with event: NSEvent) { reflection.track(self,event:nil) }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(self,name:NSWindow.didResignKeyNotification,object:window)
+        }
+        if let newWindow {
+            NotificationCenter.default.addObserver(self,selector:#selector(resigned(_:)),
+                name:NSWindow.didResignKeyNotification,object:newWindow)
+        }
+        super.viewWillMove(toWindow:newWindow)
+    }
+    @objc private func resigned(_ note: Notification) {
+        stopTurn()
+        reflection.stop()
+        needsDisplay = true
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if !pager.isHidden {
+            let x = max(max(play.frame.maxX,more.frame.maxX),name.frame.maxX) + 5
+            if x < bounds.maxX {
+                addCursorRect(NSRect(x:x,y:1,width:bounds.maxX-x,height:max(1,pager.frame.minY-2)),cursor:.openHand)
+            }
+        }
+        if !artwork.frame.isEmpty { addCursorRect(artwork.frame,cursor:.pointingHand) }
+    }
+    override var acceptsFirstResponder: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        let at = convert(event.locationInWindow,from:nil)
+        guard !pager.isHidden, !artwork.frame.contains(at), !pager.frame.contains(at),
+              neighbor(1) != nil else { super.mouseDown(with:event); return }
+        window?.makeFirstResponder(self)
+        startTurn(at)
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard origin != nil else { super.mouseDragged(with:event); return }
+        moveTurn(convert(event.locationInWindow,from:nil))
+        if Glass.clear { reflection.track(self,event:event) }
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard origin != nil else { super.mouseUp(with:event); return }
+        moveTurn(convert(event.locationInWindow,from:nil))
+        stopTurn(commit:true,animate:true)
+        reflection.track(self,event:nil)
+    }
+
+    private func startTurn(_ point: NSPoint) {
+        origin = point
+        step = 0
+        slide = 0
+    }
+    private func moveTurn(_ point: NSPoint) {
+        guard let origin else { return }
+        let dx = point.x-origin.x
+        let dy = point.y-origin.y
+        let direction = dx < 0 ? 1 : -1
+        guard abs(dx)>5, abs(dx)>abs(dy)*1.15, abs(dy)<bounds.height,
+              let title = neighbor(direction) else {
+            step = 0
+            peek.dismiss(animated:true)
+            shift(0,animate:false)
+            return
+        }
+        let amount = min(1,(abs(dx)-5)/57)
+        step = amount >= 1 ? direction:0
+        peek.show(title,step:direction,fraction:amount)
+        shift(Glass.moves ? -CGFloat(direction)*amount*19:0,animate:false)
+    }
+    // Keep the actions and pager still during a drag. Only the artwork
+    // and printed information move, with less travel deeper in the card.
+    private func shift(_ offset: CGFloat, animate: Bool) {
+        guard offset != slide else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (view, depth) in [(artwork as NSView,CGFloat(1)),(name,0.73),(detail,0.54),(progress,0.39)] {
+            guard let layer = view.layer else { continue }
+            let old = layer.presentation()?.transform.m41 ?? slide*depth
+            layer.removeAnimation(forKey:"turn")
+            layer.transform = CATransform3DMakeTranslation(offset*depth,0,0)
+            if animate && Glass.moves {
+                let settle = CABasicAnimation(keyPath:"transform.translation.x")
+                settle.fromValue = old
+                settle.toValue = offset*depth
+                settle.duration = 0.22
+                settle.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                layer.add(settle,forKey:"turn")
+            }
+        }
+        CATransaction.commit()
+        slide = offset
+    }
+    private func stopTurn(commit: Bool = false, animate: Bool = false) {
+        let target = commit && origin != nil ? step:0
+        origin = nil
+        step = 0
+        shift(0,animate:animate && target == 0)
+        peek.dismiss(animated:animate)
+        if target != 0 { (target > 0 ? next:previous).performClick(nil) }
+    }
+    func previewTurn() async {
+        guard CommandLine.arguments.contains("--download-smoke"),let window else { return }
+        let point = NSPoint(x:bounds.width-65,y:bounds.midY)
+        startTurn(point)
+        moveTurn(NSPoint(x:point.x-76,y:point.y))
+        await withCheckedContinuation { done in snapshot(window,"turn") { done.resume() } }
+        stopTurn()
+    }
+
     override func keyDown(with event: NSEvent) {
+        if origin != nil {
+            if event.keyCode == 53 { stopTurn(animate:true) }
+            return
+        }
         if !pager.isHidden, event.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty,
            event.keyCode == 123 || event.keyCode == 124 {
             (event.keyCode == 123 ? previous:next).performClick(nil)
@@ -209,6 +359,7 @@ final class ContinueCard: NSView, GlassSource {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard origin == nil else { return }
         let horizontal = abs(event.scrollingDeltaX)>abs(event.scrollingDeltaY)
         guard !pager.isHidden, horizontal || event.modifierFlags.contains(.shift) else {
             super.scrollWheel(with: event)
@@ -249,6 +400,8 @@ final class ContinueCard: NSView, GlassSource {
         play.frame = NSRect(x: start, y: y, width: 111, height: actionHeight)
         more.frame = NSRect(x: play.isHidden ? start : start + 120, y: y, width: 86, height: actionHeight)
         pager.frame = NSRect(x: w - 115, y: h - 43, width: 102, height: 30)
+        let previewWidth = max(164,min(224,round(w*0.34)))
+        peek.frame = NSRect(x:w-previewWidth-18,y:max(6,round((h-98)/2)),width:previewWidth,height:74)
         previous.frame = NSRect(x: 1, y: 0, width: 30, height: 30)
         next.frame = NSRect(x: 71, y: 0, width: 30, height: 30)
         counter.frame = NSRect(x: 31, y: 7, width: 40, height: 16)
@@ -274,6 +427,10 @@ final class ContinueCard: NSView, GlassSource {
             solid.fill()
             NSGradient(starting: Palette.nightInk, ending: Palette.nightInk.withAlphaComponent(0))?
                 .draw(in: NSRect(x: solid.maxX, y: 0, width: bounds.width * 0.31, height: bounds.height), angle: 0)
+        }
+        if Glass.clear {
+            bevel.draw(self,as:.jacket,radius:18)
+            reflection.shine(NSBezierPath(roundedRect:bounds,xRadius:18,yRadius:18),radius:18,dark:true)
         }
         if !heading.isHidden, let signal {
             Artwork.draw(signal, rect: NSRect(x: heading.frame.minX - 21, y: heading.frame.minY,

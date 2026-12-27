@@ -261,6 +261,17 @@ private:
     int featureWheel_{};
     uint64_t featureWheelAt_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer featureDelay_{nullptr};
+    struct FeatureTurn {
+        bool held{};
+        int step{};
+        uint32_t pointer{};
+        Windows::Foundation::Point start{};
+        size_t index{};
+        int direction{1};
+    } turn_;
+    void moveTurn(Windows::Foundation::Point point);
+    void shiftFeature(float dx, bool animate);
+    void finishTurn(bool commit=false, bool animate=false);
     void setupFeature();
     void showBookplate();
     void featureMotion(int step);

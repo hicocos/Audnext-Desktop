@@ -24,7 +24,7 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -468,6 +468,7 @@ void MainWindow::setupGlass() {
             if (args.WindowActivationState()==WindowActivationState::Deactivated) {
                 self->clearReflection();
                 self->finishFine(false);
+                if (self->turn_.held) self->finishTurn();
             }
             else self->updateMaterial();
         }
@@ -534,13 +535,15 @@ void MainWindow::setupGlass() {
             state.pointer.Y+=(state.goal.Y-state.pointer.Y)*reach;
             const auto amount=static_cast<float>(state.brightness.value*0.85-state.press.value*2.5);
             view.CenterPoint({w/2,h/2,0});
-            view.Scale({1+amount/std::max(46.f,w),1+amount/std::max(48.f,h),1});
+            if (view!=self->ContinuePanel())
+                view.Scale({1+amount/std::max(46.f,w),1+amount/std::max(48.f,h),1});
             if (state.direction) view.Translation({state.direction*static_cast<float>(state.press.value)*2.4f,0,0});
             state.lightOffset.X(origin.X);
             state.lightOffset.Y(origin.Y);
             state.highlight.Width(w);
             state.highlight.Height(h);
-            const auto r=view==self->CoverFrame() ? 11.:view==self->RoomFrame() ? 16.:
+            const auto r=view==self->ContinuePanel() ? 18.:view==self->ContinueCoverFrame() ? 9.:
+                view==self->CoverFrame() ? 11.:view==self->RoomFrame() ? 16.:
                 (view==self->NowFrame() || shelfArt(view)) ? 8.:std::min<double>(h/2,22);
             state.highlight.CornerRadius({r,r,r,r});
             for (auto const& brush : {self->LightFill(),self->LightEdge()}) {
@@ -859,7 +862,11 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
         auto node=args.OriginalSource().try_as<DependencyObject>();
         FrameworkElement view{nullptr};
         while (node && node!=g.lightHost) {
-            if (node==CoverFrame() || node==RoomFrame() || node==NowFrame() || shelfArt(node)) { view=node.as<FrameworkElement>(); break; }
+            if (node==CoverFrame() || node==RoomFrame() || node==NowFrame() ||
+                node==ContinuePanel() || node==ContinueCoverFrame() || shelfArt(node)) {
+                view=node.as<FrameworkElement>();
+                break;
+            }
             if (auto button=node.try_as<Primitives::ButtonBase>()) {
                 if (button.IsEnabled()) view=button;
                 break;
@@ -908,7 +915,8 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
         LightEdge().RadiusX(std::min(reach,1.45*height));
         LightEdge().RadiusY(std::min(reach,1.45*height));
         const bool dark=view.ActualTheme()==ElementTheme::Dark || view==NowToggle() || view==ToggleAudio() ||
-            view==RoomFrame() || view==CoverFrame() || view==NowFrame() || shelfArt(view);
+            view==RoomFrame() || view==CoverFrame() || view==NowFrame() || view==ContinuePanel() ||
+            view==ContinueCoverFrame() || shelfArt(view);
         LightFill().GradientStops().GetAt(0).Color({static_cast<uint8_t>(dark ? 31:61),255,255,255});
     }
     g.goal=pos;
@@ -991,6 +999,7 @@ void MainWindow::updateMaterial() {
     if (!motion) {
         g.sheetMotion.finish();
         if (g.colour) g.colour.Stop();
+        finishTurn();
     }
     if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }
@@ -1018,6 +1027,9 @@ void MainWindow::updateMaterial() {
         g.banner.reset();
         g.bannerBrush=nullptr;
         BannerGlass().Background(nullptr);
+        BannerBevel().Background(nullptr);
+        ContinuePlay().Background(desk::color(0xFFFFFF));
+        FeaturePeek().Background(desk::color(0x102F3B));
         ContinueBevel().Background(nullptr);
         discardAlbumGlass();
         discardTransportGlass();
@@ -1447,7 +1459,10 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
                 if (feature && banner) {
                     auto photo=plane(ContinuePanel(),banner);
+                    add(BannerBevel(),photo,jacket,18);
                     addJacket(ContinueBevel(),featureArt,9);
+                    add(ContinuePlay(),photo,pearl,18);
+                    add(FeaturePeek(),photo,readout,17);
                     add(FeatureSwitch(),photo,inverse,16);
                     add(ContinueDetail(),photo,inverse,18);
                 }

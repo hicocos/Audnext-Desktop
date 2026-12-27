@@ -87,6 +87,7 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
+    if (key==Key::Escape && turn_.held) { finishTurn(false,true); return true; }
     if (key==Key::Escape && fine_.held) { finishFine(false); return true; }
     const bool nudging=key==Key::Number1 || key==Key::Number2;
     if ((busy_ && !(nudging && rateWriting_)) || composing_) return false;

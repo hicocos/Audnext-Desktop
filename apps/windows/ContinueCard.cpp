@@ -57,8 +57,48 @@ void MainWindow::setupFeature() {
     ContinueCoverFrame().Tapped([this](auto&&,auto&&) {
         if (featured_ && !busy_ && ReloadButton().IsEnabled()) openBook(featured_->id,false,true);
     });
+    auto weak=get_weak();
+    auto panel=ContinuePanel();
+    Automation::AutomationProperties::SetHelpText(panel,L"在横幅上左右拖动，或按方向键切换书目");
+    panel.PointerPressed([weak](auto const& sender,auto const& args) {
+        auto self=weak.get();
+        if (!self || self->busy_ || !self->ReloadButton().IsEnabled() || self->listening_.size()<2 ||
+            self->currentSection()!=AUD_HOME || self->turn_.held) return;
+        auto host=sender.template as<Border>();
+        auto node=args.OriginalSource().template try_as<DependencyObject>();
+        while (node && node!=host) {
+            if (node==self->ContinueCoverFrame() || node==self->FeatureSwitch() ||
+                node.template try_as<Primitives::ButtonBase>()) return;
+            node=Media::VisualTreeHelper::GetParent(node);
+        }
+        auto point=args.GetCurrentPoint(host);
+        if (!point.Properties().IsLeftButtonPressed() || !host.CapturePointer(args.Pointer())) return;
+        self->turn_={true,0,point.PointerId(),point.Position(),self->featureIndex_};
+        args.Handled(true);
+    });
+    panel.PointerMoved([weak](auto const& sender,auto const& args) {
+        if (auto self=weak.get(); self && self->turn_.held && args.Pointer().PointerId()==self->turn_.pointer) {
+            self->moveTurn(args.GetCurrentPoint(sender.template as<Border>()).Position());
+            args.Handled(true);
+        }
+    });
+    panel.PointerReleased([weak](auto const& sender,auto const& args) {
+        if (auto self=weak.get(); self && self->turn_.held && args.Pointer().PointerId()==self->turn_.pointer) {
+            auto host=sender.template as<Border>();
+            self->moveTurn(args.GetCurrentPoint(host).Position());
+            self->finishTurn(true,true);
+            host.ReleasePointerCapture(args.Pointer());
+            args.Handled(true);
+        }
+    });
+    auto cancel=[weak](auto&&,auto&&) {
+        if (auto self=weak.get(); self && self->turn_.held) self->finishTurn(false,true);
+    };
+    panel.PointerCanceled(cancel);
+    panel.PointerCaptureLost(cancel);
+    panel.Unloaded(cancel);
     ContinuePanel().PointerWheelChanged([this](auto&&,auto&& args) {
-        if (busy_ || !ReloadButton().IsEnabled() || listening_.size()<2) return;
+        if (turn_.held || busy_ || !ReloadButton().IsEnabled() || listening_.size()<2) return;
         auto props=args.GetCurrentPoint(ContinuePanel()).Properties();
         const bool horizontal=props.IsHorizontalMouseWheel();
         if (!horizontal && ::GetKeyState(VK_SHIFT)>=0) return;
@@ -88,7 +128,86 @@ void MainWindow::setupFeature() {
     }
 }
 
+void MainWindow::moveTurn(Windows::Foundation::Point point) {
+    if (!turn_.held) return;
+    if (busy_ || !ReloadButton().IsEnabled() || currentSection()!=AUD_HOME || listening_.size()<2 ||
+        featureIndex_!=turn_.index) { finishTurn(); return; }
+    const auto dx=point.X-turn_.start.X;
+    const auto dy=std::abs(point.Y-turn_.start.Y);
+    const int step=dx<0 ? 1:-1;
+    const auto distance=std::abs(dx);
+    if (distance<=5 || distance<=dy*1.15 || dy>=ContinuePanel().ActualHeight()) {
+        turn_.step=0;
+        shiftFeature(0,false);
+        FeaturePeek().Opacity(0);
+        return;
+    }
+    const auto fraction=std::min(1.f,(distance-5.f)/57.f);
+    const auto count=listening_.size();
+    const auto index=(turn_.index+(step>0 ? 1:count-1))%count;
+    turn_.step=fraction>=1 ? step:0;
+    if (PeekTitle().Text()!=winrt::to_hstring(listening_[index].title) || turn_.direction!=step) {
+        PeekTitle().Text(winrt::to_hstring(listening_[index].title));
+        PeekOrder().Text(step>0 ? L"下一本":L"上一本");
+        PeekArrow().UriSource(desk::symbol(step>0 ? L"chevron-right":L"chevron-left"));
+        PeekProgress().HorizontalAlignment(step>0 ? HorizontalAlignment::Right:HorizontalAlignment::Left);
+        turn_.direction=step;
+    }
+    PeekHelp().Text(turn_.step ? L"松开切换":L"继续拖动");
+    PeekProgress().Width(182.*fraction);
+    auto card=FeaturePeek();
+    if (glassMoves() && !card.OpacityTransition()) {
+        ScalarTransition fade;
+        fade.Duration(165ms);
+        card.OpacityTransition(fade);
+        Vector3Transition motion;
+        motion.Duration(200ms);
+        card.TranslationTransition(motion);
+        card.ScaleTransition(motion);
+        card.CenterPoint({106,37,0});
+    }
+    card.Opacity(1);
+    card.Translation({0,0,0});
+    card.Scale({1,1,1});
+    shiftFeature(glassMoves() ? -step*fraction*19.f:0,false);
+}
+
+void MainWindow::shiftFeature(float dx,bool animate) {
+    auto move=[&](FrameworkElement const& view,float depth) {
+        if (animate && glassMoves()) {
+            Vector3Transition restore;
+            restore.Duration(220ms);
+            view.TranslationTransition(restore);
+        } else view.TranslationTransition(nullptr);
+        view.Translation({dx*depth,0,0});
+    };
+    move(ContinueCoverFrame(),1);
+    move(ContinueTitle(),0.73f);
+    move(ContinueSubtitle(),0.54f);
+    move(ContinueProgress(),0.39f);
+}
+
+void MainWindow::finishTurn(bool commit,bool animate) {
+    const auto turn=turn_;
+    turn_={};
+    const int step=commit && turn.held && turn.index==featureIndex_ && !busy_ &&
+        ReloadButton().IsEnabled() && currentSection()==AUD_HOME && listening_.size()>1 ? turn.step:0;
+    auto card=FeaturePeek();
+    if (!animate || !glassMoves()) {
+        card.OpacityTransition(nullptr);
+        card.TranslationTransition(nullptr);
+        card.ScaleTransition(nullptr);
+    }
+    card.Opacity(0);
+    card.Translation({12.f*turn.direction,0,0});
+    card.Scale({0.93f,0.82f,1});
+    shiftFeature(0,animate && !step);
+    if (turn.held && !commit) ContinuePanel().ReleasePointerCaptures();
+    if (step) changeFeature(step);
+}
+
 void MainWindow::featureMotion(int step) {
+    if (turn_.held) finishTurn();
     featureDelay_.Stop();
     ++featureVersion_;
     ContinueBevel().Background(nullptr);
@@ -126,6 +245,10 @@ void MainWindow::showFeatureImage(std::vector<uint8_t> const& png) {
 }
 
 void MainWindow::discardFeature() {
+    finishTurn();
+    PeekTitle().Text(L"");
+    FeaturePeek().Background(desk::color(0x102F3B));
+    BannerBevel().Background(nullptr);
     if (featureDelay_) featureDelay_.Stop();
     ++featureVersion_;
     featureImages_.clear();
