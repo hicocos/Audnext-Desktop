@@ -318,6 +318,7 @@ final class ShelfChoices: NSControl {
 
 /// Crop to the cover frame while keeping the printed art in proportion.
 final class CoverArt: NSView {
+    weak var backlight: CoverBacklight?
     var image: NSImage? { didSet { needsDisplay = true } }
     var placeholder: (title: String, ink: NSColor)?
     var corner: CGFloat = 10
@@ -330,6 +331,7 @@ final class CoverArt: NSView {
             guard jacket !== oldValue else { return }
             edge?.clear()
             edge = jacket == nil ? nil : GlassLens()
+            backlight?.reset()
             lighting?.stop()
             lighting = jacket == nil ? nil : GlassFeedback()
             updateTrackingAreas()
@@ -394,6 +396,43 @@ final class CoverArt: NSView {
             frame.lineWidth = 2
             frame.stroke()
         }
+    }
+}
+
+/// A separate, non-interactive layer keeps the contact shadow and coloured
+/// reflections out of both the cover and the neighbouring text.
+@MainActor
+final class CoverBacklight: NSView {
+    private weak var art: CoverArt?
+    private let role: Glass.Role
+    private let lens = GlassLens()
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    init(_ cover: CoverArt, room: Bool = false) {
+        role = room ? .roomLight : .albumLight
+        art = cover
+        super.init(frame: .zero)
+        cover.backlight = self
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func reset() {
+        lens.clear()
+        needsDisplay = true
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        reset()
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.clear, let art, let jacket = art.jacket, !art.bounds.isEmpty else {
+            lens.clear()
+            return
+        }
+        let plane = GlassPlane(scene: jacket, frame: convert(art.bounds, from: art))
+        lens.draw(self, as: role, radius: art.corner, source: plane)
     }
 }
 

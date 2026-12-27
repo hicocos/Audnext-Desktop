@@ -3,6 +3,7 @@
 //! once, then sample in scene coordinates for every lens on that surface.
 mod album;
 mod motion;
+mod mount;
 mod optics;
 mod switch;
 mod track;
@@ -318,6 +319,55 @@ mod tests {
             clear.0[(13 * 96 + x) * 4 + 3] == 255 && (straight - corner).abs() > 125.
         });
         assert!(bent.count() >= 2);
+    }
+
+    #[test]
+    fn cover_light_stays_behind_the_visible_crop_and_fades_before_the_title() {
+        let scene = strip(240, 120);
+        for role in [24, 25] {
+            let spec = Lens {
+                width: 164,
+                height: 200,
+                scale: 1.,
+                left: -34.,
+                top: -36.,
+                scene_width: 96.,
+                scene_height: 120.,
+                radius: 11.,
+                role,
+                ..Lens::default()
+            };
+            let layer = optics::render(&scene, spec).unwrap();
+            let alpha = |x, y| layer.0[(y * 164usize + x) * 4 + 3];
+            assert_eq!(alpha(82, 92), 0);
+            assert!(alpha(33, 92) > 100);
+            assert!(alpha(82, 157) > alpha(82, 168));
+            assert_eq!(alpha(82, 180), 0);
+            assert_eq!(alpha(0, 0), 0);
+            assert!(
+                layer
+                    .0
+                    .chunks_exact(4)
+                    .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+            );
+            for bad in [
+                Lens { scale: 0., ..spec },
+                Lens {
+                    left: f32::NAN,
+                    ..spec
+                },
+                Lens {
+                    scene_height: 0.,
+                    ..spec
+                },
+                Lens {
+                    width: u32::MAX,
+                    ..spec
+                },
+            ] {
+                assert!(optics::render(&scene, bad).is_none());
+            }
+        }
     }
 
     #[test]

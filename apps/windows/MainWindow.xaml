@@ -833,6 +833,7 @@
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Border x:Name="AlbumGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                <Border x:Name="AlbumAura" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 <Grid x:Name="AlbumHeader" Width="320" Padding="18,22,18,16" CornerRadius="19" RowSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -1061,6 +1062,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="42*"/><ColumnDefinition Width="58*"/>
                 </Grid.ColumnDefinitions>
+                <Border x:Name="RoomAura" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 <StackPanel x:Name="RoomBook" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
                     <Border x:Name="RoomFrame" Width="260" Height="325" CornerRadius="16" HorizontalAlignment="Left"
                             BorderBrush="#35FFFFFF" BorderThickness="1" Background="#26FFFFFF" Margin="0,0,0,9">

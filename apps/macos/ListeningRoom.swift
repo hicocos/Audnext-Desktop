@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class ListeningRoom: NSView {
     let art = CoverArt()
+    private lazy var backlight = CoverBacklight(art,room:true)
     func setJacket(_ scene: GlassScene?) { art.jacket = scene; reading.needsDisplay = true }
     private let title = NSTextField(labelWithString: "")
     private let credits = NSTextField(labelWithString: "")
@@ -61,7 +62,7 @@ final class ListeningRoom: NSView {
         locate.target = self
         locate.action = #selector(follow)
         for item in [change,edit,locate] { item.inset = 12; item.radius = 17 }
-        for v: NSView in [art, title, credits, heading, change, edit, locate] { addSubview(v) }
+        for v: NSView in [backlight, art, title, credits, heading, change, edit, locate] { addSubview(v) }
         addSubview(reading)
         for row in rows {
             row.target = self
@@ -72,6 +73,7 @@ final class ListeningRoom: NSView {
     required init?(coder: NSCoder) { return nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard !Glass.clear || art.jacket == nil, art.alphaValue > 0 else { return }
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 24
         shadow.shadowOffset = NSSize(width: 0, height: -9)
@@ -95,6 +97,8 @@ final class ListeningRoom: NSView {
         let available = max(1, w-start-left*0.68)
         let origin = round((start+left-coverWidth) / 2 - 0.039*w)
         art.frame = NSRect(x: origin, y: round((h-coverHeight-63)/2), width: coverWidth, height: coverHeight)
+        backlight.frame = NSRect(x: 0, y: 0, width: start, height: min(h,art.frame.maxY+62))
+        backlight.needsDisplay = true
         title.font = .systemFont(ofSize: tight ? 20 : 24, weight: .bold)
         title.frame = NSRect(x: origin-1, y: art.frame.maxY+14, width: start-origin-18, height: 32)
         credits.frame = NSRect(x: origin-1, y: title.frame.maxY+3, width: title.frame.width, height: 19)

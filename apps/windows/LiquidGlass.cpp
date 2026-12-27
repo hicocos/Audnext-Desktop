@@ -24,7 +24,8 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
+                       albumLight, roomLight };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -402,7 +403,11 @@ void MainWindow::setupGlass() {
             self->SolidPlayer().Visibility(self->TransportBar().Visibility());
     });
     AlbumHeader().RegisterPropertyChangedCallback(UIElement::OpacityProperty(),[weak](auto&&,auto&&) {
-        if (auto self=weak.get()) self->AlbumGlass().Opacity(self->AlbumHeader().Opacity());
+        if (auto self=weak.get()) {
+            self->AlbumGlass().Opacity(self->AlbumHeader().Opacity());
+            self->AlbumAura().Opacity(self->AlbumHeader().Opacity());
+            if (self->AlbumHeader().Opacity()>0) self->queueGlass();
+        }
     });
     LibraryOverlay().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get()) {
@@ -742,6 +747,8 @@ void MainWindow::discardAlbumGlass() {
     // A window can change albums without a resize. Clear optical pixels
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
+    AlbumAura().Background(nullptr);
+    RoomAura().Background(nullptr);
     AlbumTransportLens().Background(nullptr);
     AlbumKeyLight().Background(nullptr);
     g.keys.reset();
@@ -756,7 +763,8 @@ void MainWindow::discardAlbumGlass() {
         AlbumToolPlate().Background(nullptr);
     }
     std::erase_if(g.layers,[this](auto const& layer) {
-        return layer.spec.role==jacket || layer.spec.role==reading || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
+        return layer.spec.role==jacket || layer.spec.role==reading ||
+               layer.spec.role==albumLight || layer.spec.role==roomLight || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
                layer.target==ChapterQuery() || layer.target==ReadAlong() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
@@ -1561,8 +1569,13 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             }
             if (album) {
                 const auto stage=plane(AlbumView(),stageImage ? stageImage:scenes[tone]);
-                if (focus) addJacket(RoomGlass(),cover,15);
-                else if (visible(AlbumBody())) addJacket(CoverGlass(),cover,11);
+                if (focus) {
+                    add(RoomAura(),plane(RoomFrame(),cover),roomLight,16);
+                    addJacket(RoomGlass(),cover,15);
+                } else if (visible(AlbumBody()) && AlbumHeader().Opacity()>0) {
+                    add(AlbumAura(),plane(CoverFrame(),cover),albumLight,11);
+                    addJacket(CoverGlass(),cover,11);
+                }
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
                     add(ChapterQuery(),stage,field,18);
@@ -1640,7 +1653,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             g.sources[i].reset();
         }
         for (auto const& old:g.layers) {
-            if (old.spec.role==jacket && std::none_of(layers.begin(),layers.end(),[&](auto const& layer) {
+            if ((old.spec.role==jacket || old.spec.role==albumLight || old.spec.role==roomLight) &&
+                std::none_of(layers.begin(),layers.end(),[&](auto const& layer) {
                     return layer.target==old.target;
                 })) paint(old.target,nullptr);
             if (old.spec.role==selection && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){

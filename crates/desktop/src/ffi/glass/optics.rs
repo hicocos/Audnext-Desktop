@@ -94,7 +94,7 @@ impl Finish {
             12 | 19 => ([255.; 3], 0.02, 8., -1., 0.),
             // The reading highlight glides beneath text. Its rim is
             // deliberately quieter than one around a clickable chip.
-            13 => ([85., 91., 16.], 0.36, 21., 0.59, 0.036),
+            13 => ([94., 103., 18.], 0.32, 24., 0.62, 0.041),
             // A single convex control group inside the broader player bar.
             14 => (
                 if dark { [78., 60., 39.] } else { paper },
@@ -212,6 +212,9 @@ fn play_key(light: Bgr, x: f32, y: f32) -> Bgr {
 }
 
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
+    if matches!(lens.role, 24 | 25) {
+        return super::mount::render(scene, lens);
+    }
     if lens.role == 23 {
         return highlight(&scene.base, lens);
     }
@@ -328,7 +331,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let book = lens.role == 19;
     let jacket = lens.role == 12 || book;
     let disc = lens.role == 15;
-    let console = matches!(lens.role, 2 | 14 | 16..=18 | 21 | 22);
+    let console = matches!(lens.role, 2 | 8 | 13 | 14 | 16..=18 | 21 | 22);
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -344,7 +347,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     } else if lens.role == 18 {
         if material.dark { 0.29 } else { 0.61 }
     } else if lens.role == 13 {
-        0.24
+        0.37
     } else if book {
         0.72
     } else if jacket {

@@ -197,7 +197,11 @@ void MainWindow::stepCoverMove() {
     FlyingCover().CornerRadius({r,r,r,r});
     const auto alpha=std::min(1.,ease*1.6);
     FlyingCover().Opacity(m.appearing ? alpha:1.);
-    if (!m.returning) (m.entering ? RoomBody():AlbumBody()).Opacity(0.54+0.46*alpha);
+    if (!m.returning) {
+        (m.entering ? RoomBody():AlbumBody()).Opacity(0.54+0.46*alpha);
+        const auto landed=std::clamp((t-0.54)/0.46,0.,1.);
+        (m.entering ? RoomAura():AlbumAura()).Opacity(landed*landed*(3-2*landed));
+    }
 }
 
 void MainWindow::stopCoverMove() {
@@ -211,6 +215,8 @@ void MainWindow::stopCoverMove() {
     FlyingArt().Source(nullptr);
     if (auto target=m.destination.get()) target.Opacity(1);
     m.destination=weak_ref<FrameworkElement>{};
+    AlbumAura().Opacity(AlbumHeader().Opacity());
+    RoomAura().Opacity(1);
     AlbumBody().Opacity(1);
     RoomBody().Opacity(1);
 }

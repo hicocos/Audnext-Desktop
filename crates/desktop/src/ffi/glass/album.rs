@@ -168,16 +168,24 @@ fn colour(tide: &Scene, cover: &Scene, style: u32) -> Option<Scene> {
                     (u - 0.24) * 2.1,
                     (v - 0.71 - (u - 0.24).powi(2) * 0.22) * 9.,
                 );
-                let sky_light = 0.18 * sky + 0.053 * top;
-                let side_light = 0.36 * glow + 0.046 * rim;
-                let under = 0.135 * foot + 0.04 * reflection;
+                // Spread the reflected colour across the lower wall, with
+                // the quietest portion beneath the current line of type.
+                let arc = falloff(
+                    (u - 0.70) * 1.48,
+                    (v - 0.86 + (u - 0.48) * 0.20 - 0.41 * (u - 0.48).powi(2)) * 4.4,
+                );
+                let sky_light = 0.23 * sky + 0.085 * top;
+                let side_light = 0.34 * glow + 0.116 * rim;
+                let under = 0.18 * foot + 0.055 * reflection + 0.081 * arc;
                 std::array::from_fn(|c| {
-                    let hue = tint[c] * (0.055 + side_light)
+                    let hue = tint[c] * (0.061 + side_light)
+                        + local[c] * (0.085 * sky + 0.054 * arc)
                         + lamp.upper[c] * sky_light
                         + lamp.lower[c] * under;
                     let ripple =
-                        (paper[c] - [51., 31., 12.][c]) * (0.11 + 0.31 * foot + 0.24 * rim);
-                    let gleam = (lamp.accent[c] + 28.) * (0.055 * reflection + 0.084 * glow);
+                        (paper[c] - [51., 31., 12.][c]) * (0.157 + 0.32 * foot + 0.31 * rim);
+                    let gleam =
+                        (lamp.accent[c] + 28.) * (0.043 * reflection + 0.098 * glow + 0.024 * arc);
                     ([20., 13., 8.][c] + hue + ripple + gleam).clamp(4., 162.)
                 })
             } else {

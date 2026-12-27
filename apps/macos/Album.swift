@@ -7,7 +7,6 @@ func timestamp(_ ms: Int64) -> String {
 
 private final class AlbumBackdrop: NSView {
     var rgb: UInt32 = 0x228d93
-    weak var artwork: CoverArt?
     private let lens = GlassLens()
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
@@ -19,18 +18,6 @@ private final class AlbumBackdrop: NSView {
             card.fill()
         }
         NSGradient(colors: [shade.withAlphaComponent(0.18),shade.withAlphaComponent(0.02)])?.draw(in: card, angle: 95)
-        if Glass.clear, let artwork, artwork.alphaValue > 0, !artwork.frame.isEmpty {
-            NSGraphicsContext.saveGraphicsState()
-            card.addClip()
-            let shadow = NSShadow()
-            shadow.shadowColor = shade.blended(withFraction: 0.5, of: .black)?.withAlphaComponent(0.39)
-            shadow.shadowBlurRadius = min(22,artwork.frame.height*0.09)
-            shadow.shadowOffset = NSSize(width: 0,height: -7)
-            shadow.set()
-            shade.setFill()
-            NSBezierPath(roundedRect: artwork.frame.insetBy(dx: 1,dy: 1),xRadius: 10,yRadius: 10).fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
     }
 }
 
@@ -138,6 +125,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private let emptyDirectory = NSTextField(labelWithString: "")
     private let divider = PaintedView(Palette.rule)
     private let artwork = CoverArt()
+    private lazy var backlight = CoverBacklight(artwork)
     private let travel = CoverTransition(frame: .zero)
     private var previewPosition: Int64?
     private var narrowLayout: Bool?
@@ -287,6 +275,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let bookWidth = round(bookHeight * 0.80)
         let y: CGFloat = tight ? 12 : 21
         artwork.frame = NSRect(x: round((side-bookWidth)/2), y: y, width: bookWidth, height: bookHeight)
+        backlight.frame = NSRect(x: 0, y: 0, width: side, height: min(height,artwork.frame.maxY+54))
+        backlight.needsDisplay = true
         let textY = artwork.frame.maxY + (tight ? 9 : 15)
         bookName.frame = NSRect(x: inset, y: textY, width: available, height: 33)
         bookCredits.frame = NSRect(x: inset, y: textY+34, width: available, height: 23)
@@ -354,7 +344,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         credits.stringValue = album.credits.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "  ·  ")
         credits.toolTip = album.credits
         backdrop.rgb = album.tint
-        backdrop.artwork = artwork
+        artwork.corner = 11
         let summary = bookSummary
         summary.stringValue = album.summary.isEmpty ? "暂无简介" : album.summary
         summary.isSelectable = true
@@ -509,7 +499,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             button.inset = 10
             button.iconSize = 15
         }
-        for v: NSView in [artwork, title, fullInfo, credits, summary, downloadInfo, progress, save, remove] {
+        for v: NSView in [backlight, artwork, title, fullInfo, credits, summary, downloadInfo, progress, save, remove] {
             backdrop.addSubview(v)
         }
         emptyDirectory.alignment = .center
