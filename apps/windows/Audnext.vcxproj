@@ -103,6 +103,7 @@
     <ClCompile Include="Shelf.cpp" />
     <ClCompile Include="ContinueCard.cpp" />
     <ClCompile Include="LibraryPanel.cpp" />
+    <ClCompile Include="PreferenceRow.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>

@@ -153,6 +153,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var toolGroups: [Group] = []
     private var selectedGroup = ""
     private var soundKey: String?
+    private var preferences = [String:PreferenceRow]()
+    private var rowCount = 0
     private let categories = NSScrollView()
     private let tabs = NSStackView()
     private var bodyLeading: NSLayoutConstraint!
@@ -167,9 +169,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let scroll = NSScrollView()
     private let list = NSStackView()
     private var task: Task<Void,Never>?
+    private var editingPreference = false
     private var running = false {
         didSet {
-            if running { spinner.startAnimation(nil) }
+            if running && !editingPreference { spinner.startAnimation(nil) }
             else { spinner.stopAnimation(nil) }
         }
     }
@@ -339,6 +342,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 filter.stringValue = ""
                 filterTools(top: true)
             }
+            if op == "playback" {
+                guard let jump = preferences["playback.jump"], let auto = preferences["playback.next"] else { exit(156) }
+                for (operation,number) in [("playback.jump",30),("playback.next",0),("playback.jump",15),("playback.next",1)] {
+                    let new = try await shelf.panel(operation, arg: Int64(number), scroll: 0)
+                    guard refreshPreferences(new, changed: operation), jump === preferences["playback.jump"],
+                          auto === preferences["playback.next"] else { exit(157) }
+                    if operation == "playback.next" && number == 0 {
+                        guard auto.entry.at == 0, jump.entry.actions.first(where: { $0.tone == "selected" })?.arg == 30 else { exit(158) }
+                        await withCheckedContinuation { done in snapshot(sheet, "playbackchoices") { done.resume() } }
+                    }
+                }
+            }
             if op == "sound" {
                 guard !back.isHidden, value.previous == "播放设置" else { exit(94) }
                 let parent = try await shelf.panel("panel.back", scroll: 0)
@@ -370,7 +385,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             group.tab.selected = found && !all && group.id == selectedGroup
             group.box.isHidden = !found || (!all && !group.tab.selected)
             let direct = group.commands.filter { button in
-                let text = (button.title + " " + (button.command.hint ?? "")).lowercased()
+                let words = [button.title, button.command.hint ?? "", button.command.keywords ?? ""]
+                let text = words.joined(separator: " ").lowercased()
                 return query.allSatisfy { text.contains($0) }
             }
             for button in group.commands { button.isHidden = !direct.isEmpty && !direct.contains(button) }
@@ -410,6 +426,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         transferMonitor = nil
         meters.removeAll()
         totals.removeAll()
+        preferences.removeAll()
+        rowCount = 0
         toolGroups.removeAll()
         for v in tabs.arrangedSubviews { tabs.removeArrangedSubview(v); v.removeFromSuperview() }
         categories.isHidden = true
@@ -462,11 +480,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
+        editingPreference = preferences[action] != nil
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
-        note.textColor = .secondaryLabelColor
-        note.stringValue = changingPassword ? "正在提交，请稍候…" : "正在读取…"
+        if !editingPreference {
+            note.textColor = .secondaryLabelColor
+            note.stringValue = changingPassword ? "正在提交，请稍候…" : "正在读取…"
+        }
         task = Task { [weak self, shelf] in
             do {
                 var data = try await shelf.panel(action, key: key, value: value, arg: arg, image: image, scroll: position)
@@ -539,12 +560,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 } else if !data.navigate.isEmpty {
                     dismiss()
                     navigate(data)
-                } else { render(data) }
+                } else if !refreshPreferences(data, changed: action) { render(data) }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 endBatch()
                 running = false
                 if (error as? ShelfError)?.signedOut == true { dismiss(); failed(error); return }
+                if let option = preferences[action] { option.update(option.entry) }
                 note.textColor = .systemRed
                 note.stringValue = (error as? ShelfError)?.message ?? "读取失败，请重试"
             }
@@ -984,6 +1006,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         for command in item.actions {
             words.append(command.label)
             words.append(command.hint ?? "")
+            words.append(command.keywords ?? "")
             let button = CommandButton(command,self,#selector(performCommand(_:)),menu: true)
             button.widthAnchor.constraint(equalToConstant: 434).isActive = true
             box.addArrangedSubview(button)
@@ -992,6 +1015,23 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         toolGroups.append(Group(words: words.joined(separator: " ").lowercased(), box: box, tab: tab,
                                 commands: commands, id: item.title))
         list.addArrangedSubview(box)
+    }
+
+    private func refreshPreferences(_ data: PanelData, changed action: String) -> Bool {
+        // Changing theme also rewrites the confirmation for saving to the account.
+        guard action != "appearance.theme", preferences[action] != nil,
+              header.stringValue == data.title, rowCount == data.rows.count,
+              !data.rows.contains(where: { $0.actions.contains { $0.action == "bedtime.play" } })
+        else { return false }
+        let changed = data.rows.filter { PreferenceRow.accepts($0) }
+        guard changed.count == preferences.count, changed.allSatisfy({
+            preferences[$0.actions[0].action]?.matches($0) == true
+        }) else { return false }
+        note.stringValue = data.note
+        note.toolTip = data.note
+        note.textColor = Palette.secondary
+        for row in changed { preferences[row.actions[0].action]?.update(row) }
+        return true
     }
 
     private func render(_ data: PanelData) {
@@ -1007,6 +1047,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         note.toolTip = data.note
         note.textColor = Palette.secondary
         clear()
+        rowCount = data.rows.count
         let tools = data.flags == 61
         filterBox.isHidden = !tools
         categories.isHidden = !tools
@@ -1083,6 +1124,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             box.spacing = 8
             box.edgeInsets = NSEdgeInsets(top: 15, left: 17, bottom: 15, right: 17)
             box.widthAnchor.constraint(equalToConstant: 614).isActive = true
+            if PreferenceRow.accepts(item) {
+                let setting = PreferenceRow(item, in: box)
+                setting.perform = { [weak self, weak setting] command in
+                    guard let self, let setting, !running, preferences[command.action] === setting,
+                          sheet.sheetParent != nil else { return false }
+                    request(command.action, key: command.key, value: command.value, arg: command.arg)
+                    return true
+                }
+                preferences[setting.action] = setting
+                list.addArrangedSubview(box)
+                continue
+            }
             if let emblem = item.emblem {
                 let icon = NSImageView()
                 icon.contentTintColor = Palette.accent

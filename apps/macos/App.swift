@@ -2568,7 +2568,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             if verifyOffline {
                 let session = player.album?.token
                 small.toggleLine()
-                guard small.singleLine, small.bounds.height == MiniPlayer.lineHeight else { exit(150) }
+                guard small.singleLine, small.bounds.height == MiniPlayer.lineHeight,
+                      MiniPlayer.time(4000, total: 16000, label: "") == "00:04 / 00:16",
+                      MiniPlayer.time(360000000, total: 720000000, label: "") == "100:00:00 · 50%" else { exit(150) }
                 await withCheckedContinuation { done in snapshot(mini, "miniline") { done.resume() } }
                 await small.previewChapters()
                 small.toggleLine()

@@ -60,6 +60,7 @@ void MainWindow::layoutMiniKeys() {
     } else FoldGlyph().ScaleTransition(nullptr);
     FoldGlyph().Scale({1,line ? -1.f:1.f,1});
     NowDetails().ColumnSpacing(line ? 11:14);
+    NowTime().FontSize(line ? 12:13);
     if (!line) return;
     // One row of native controls and a full-width seek rail. Preserve the
     // span and the actual slider, including pointer capture and key steps.

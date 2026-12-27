@@ -312,7 +312,7 @@ impl Reader {
             let selected = self.sound.choice == i;
             let mut pick = Cmd::new(label, "sound.select").key(id);
             pick.tone = if selected { "selected" } else { "" };
-            pick.hint = tip;
+            pick.hint = tip.into();
             p.rows.push(Entry {
                 title: label.into(),
                 info: tip.into(),
@@ -491,7 +491,59 @@ impl Reader {
                     _ => continue,
                 };
                 cmd.icon = icon;
-                cmd.hint = hint;
+                cmd.hint = match cmd.action.as_str() {
+                    "playback" => format!(
+                        "快进快退 {} 秒  ·  {}  ·  {}",
+                        self.prefs.jump,
+                        if self.prefs.rewind == 0 {
+                            "续听不回退".into()
+                        } else {
+                            format!("续听回退 {} 秒", self.prefs.rewind)
+                        },
+                        if self.prefs.continuous {
+                            "自动连播"
+                        } else {
+                            "连播已关"
+                        },
+                    ),
+                    "sound" => format!(
+                        "{}  ·  {}",
+                        crate::audio::sound::PRESETS[self.sound.choice].1,
+                        if self.sound.fast {
+                            "快节奏已开"
+                        } else {
+                            "快节奏已关"
+                        }
+                    ),
+                    "appearance" => format!(
+                        "{}  ·  {}",
+                        self.display.summary(),
+                        if self.timer_options.night != 0 {
+                            "夜间播放器已开"
+                        } else {
+                            "夜间播放器已关"
+                        }
+                    ),
+                    _ => hint.into(),
+                };
+                cmd.keywords = match cmd.action.as_str() {
+                    "playback" => {
+                        "跳转 间隔 倍速 睡前 回听 快退 快进 回退 连播 HLS 转码 原音 完听 播放方式 断网 本机下载"
+                    }
+                    "sound" => "声音 人声 均衡 静音 加速 低音 预设 降噪 混响",
+                    "output" => "音量 扬声器 耳机 蓝牙 静音",
+                    "subtitles" => "字幕 跟读 SRT LRC VTT",
+                    "transfers" => "下载 计费 批量 离线许可 网络 流量",
+                    "storage" => "空间 离线 封面 缓存 清理",
+                    "appearance" => {
+                        "主题 材质 液态 玻璃 经典 透明度 动效 动画 深色 浅色 夜间 字体 字号 网格"
+                    }
+                    "home.edit" => "快捷方式 排列",
+                    "media.privacy" => "隐私 锁屏 收听信息",
+                    "about.help" => "快捷键 倍速 片头 片尾 迷你 小窗 定时",
+                    "about" => "更新 正式版 日志 升级",
+                    _ => "",
+                };
             }
         }
         Ok(p)

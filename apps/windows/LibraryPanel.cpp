@@ -100,7 +100,7 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     std::string words=row.title+" "+(standard?row.key:"")+" "+row.info+" "+row.detail;
     ToolGroup group{std::string{},card,nullptr,tab,row.title,{}};
     for (auto const& cmd:row.actions) {
-        words+=" "+cmd.label+" "+cmd.hint;
+        words+=" "+cmd.label+" "+cmd.hint+" "+cmd.keywords;
         Button button;
         button.Style(desk::style(usesGlass() ? L"GlassMenu":L"PanelMenu"));
         Grid line;
@@ -148,7 +148,7 @@ void MainWindow::appendCategory(PanelEntry const& row) {
             if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
         });
         body.Children().Append(button);
-        group.commands.emplace_back(normalized(cmd.label+" "+cmd.hint),button);
+        group.commands.emplace_back(normalized(cmd.label+" "+cmd.hint+" "+cmd.keywords),button);
     }
     card.Child(body);
     group.words=normalized(std::move(words));
@@ -220,6 +220,7 @@ void MainWindow::closeLibrary() {
         enqueue(std::move(cancel));
     }
     toolGroups_.clear();
+    settings_.clear();
     selectedGroup_.clear();
     Categories().Children().Clear();
     CategoryRail().Visibility(Visibility::Collapsed);
@@ -484,6 +485,8 @@ void MainWindow::renderLibrary(PanelData const& data) {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(LibraryBack(),target);
     }
     toolGroups_.clear();
+    settings_.clear();
+    settingRows_=data.rows.size();
     const bool tools=data.flags==61;
     Categories().Children().Clear();
     CategoryRail().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
@@ -691,6 +694,11 @@ void MainWindow::renderLibrary(PanelData const& data) {
             field.Opacity(opacity);
             content.Children().Append(field);
         };
+        if (appendPreference(content,row)) {
+            card.Child(content);
+            LibraryRows().Children().Append(card);
+            continue;
+        }
         if (data.transfers) addTransferRow(row,content);
         else if (!row.emblem.empty()) {
             Grid header;

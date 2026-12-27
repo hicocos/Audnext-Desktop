@@ -49,6 +49,26 @@ pub(super) struct Entry {
     pub flags: i32,
 }
 
+impl Entry {
+    // All options still carry ordinary commands for older native readers.
+    // A switch always has a positive label, an explicit current state and
+    // a single reversible action. Confirmation actions stay separate.
+    pub const SWITCH: i32 = 71;
+    pub const SEGMENTS: i32 = 72;
+
+    pub fn toggle(title: &str, info: &str, action: &str, on: bool) -> Self {
+        let verb = if on { "关闭" } else { "开启" };
+        Self {
+            title: title.into(),
+            info: info.into(),
+            flags: Self::SWITCH,
+            at: i64::from(on),
+            actions: vec![Command::new(&format!("{verb}{title}"), action).arg(i64::from(!on))],
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Default, Serialize)]
 pub(super) struct Command {
     pub label: String,
@@ -56,7 +76,10 @@ pub(super) struct Command {
     // allowed, requires a prompt or needs confirmation.
     pub icon: &'static str,
     pub tone: &'static str,
-    pub hint: &'static str,
+    pub hint: String,
+    /// Additional local search terms. Not shown or sent with the command.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub keywords: &'static str,
     pub action: String,
     pub key: String,
     pub arg: i64,

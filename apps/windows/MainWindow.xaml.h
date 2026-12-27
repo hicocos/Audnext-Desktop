@@ -72,7 +72,7 @@ private:
     struct PanelCommand {
         std::string label,action,key,confirm,prompt,value;
         int64_t arg{};
-        std::string icon,tone,hint;
+        std::string icon,tone,hint,keywords;
     };
     struct PanelEntry {
         std::string key, title, info, detail;
@@ -165,6 +165,22 @@ private:
     void setupAccount();
     void setupLibrary();
     void renderLibrary(PanelData const& data);
+    struct PreferenceRow {
+        PanelEntry entry;
+        Microsoft::UI::Xaml::Controls::TextBlock detail{nullptr};
+        Microsoft::UI::Xaml::Controls::ToggleSwitch toggle{nullptr};
+        Microsoft::UI::Xaml::Controls::Border ring{nullptr};
+        std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> keys;
+        int selected{-1};
+        bool changing{};
+    };
+    std::vector<PreferenceRow> settings_;
+    size_t settingRows_{};
+    bool appendPreference(Microsoft::UI::Xaml::Controls::StackPanel const& content, PanelEntry const& entry);
+    void showPreference(PreferenceRow& row);
+    void changePreference(size_t row, size_t index);
+    bool refreshPreferences(PanelData const& data, std::string const& action);
+    PreferenceRow* preferenceFor(std::string const& action);
     struct ToolGroup {
         std::string words;
         Microsoft::UI::Xaml::Controls::Border card{nullptr};
@@ -515,7 +531,7 @@ private:
     void bindPresetKeys(Microsoft::UI::Xaml::Controls::Primitives::ToggleButton const& choice,
                         bool rate, size_t index);
     bool stepPreset(bool rate, size_t index, Windows::System::VirtualKey key);
-    void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected);
+    void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected, double gap=8);
     void paintPreset(Microsoft::UI::Xaml::Controls::Border const& ring);
     int rateChoice_{-1}, soundChoice_{-1};
     void showRates(AudRate selected, AudRate playing);

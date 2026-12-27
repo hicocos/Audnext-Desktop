@@ -294,11 +294,6 @@ impl Reader {
                 })
                 .collect::<Vec<_>>()
         };
-        let next = if v.continuous {
-            "关闭自动连播"
-        } else {
-            "开启自动连播"
-        };
         let remember = if v.enabled {
             Cmd::new("关闭并清除记录", "bedtime.enable")
                 .confirm("关闭睡前回听并清除此账号在本机的回听记录？")
@@ -316,59 +311,75 @@ impl Reader {
             rows: vec![
                 Entry {
                     title: "快进与快退".into(),
+                    flags: Entry::SEGMENTS,
                     info: "播放器、迷你窗口与媒体键共用此间隔。".into(),
                     actions: presets(&JUMPS, v.jump, "playback.jump"),
                     ..Default::default()
                 },
                 Entry {
                     title: "恢复播放时回退".into(),
+                    flags: Entry::SEGMENTS,
                     info: "从上次进度续听或手动暂停满 30 秒后生效。精确跳转与按章定时不回退。"
                         .into(),
                     actions: presets(&REWINDS, v.rewind, "playback.rewind"),
                     ..Default::default()
                 },
+                Entry::toggle(
+                    "自动连播",
+                    "按书单、收藏或同系列顺序接着听。离线时只连播唯一可用的下一卷。关闭后仍会播放本书下一章。",
+                    "playback.next",
+                    v.continuous,
+                ),
+                Entry::toggle(
+                    "整本播完自动标记已听完",
+                    "自然播完且站点确认进度后生效。单集播放、定时暂停或手动停止不会标记。",
+                    "playback.complete",
+                    v.auto_finish,
+                ),
                 Entry {
-                    title: "书单、收藏与同系列自动连播".into(),
-                    info: "书单与收藏按队列播放。独立收听整本专辑时，按站点的系列推荐接着播，离线只播放唯一可用的相邻下一卷。关闭后仍会连续播放本书各章。".into(),
-                    actions: vec![Cmd::new(next, "playback.next").arg(i64::from(!v.continuous))],
-                    ..Default::default()
-                },
-                Entry {
-                    title:if v.auto_finish{"整本播完自动标记已听完"}else{"仅手动标记已听完"}.into(),
-                    info:"自然播完且站点确认进度到达结尾后生效。单独播放一集、定时暂停或手动停止不会标记。".into(),
-                    actions:vec![Cmd::new(if v.auto_finish{"关闭自动标记"}else{"开启自动标记"},"playback.complete").arg(i64::from(!v.auto_finish))],
-                    ..Default::default()
-                },
-                Entry{
                     title: "在线播放方式".into(),
+                    flags: Entry::SEGMENTS,
                     info: match v.mode {
-                        PlaybackMode::Auto => "逐轨选择原音、重封装或转码，原音解码失败时尝试转码。",
-                        PlaybackMode::DirectOnly => "仅当整本书都能直接播放时起播。遇到不支持的格式会停止。",
+                        PlaybackMode::Auto => {
+                            "逐轨选择原音、重封装或转码，原音解码失败时尝试转码。"
+                        }
+                        PlaybackMode::DirectOnly => {
+                            "仅当整本书都能直接播放时起播。遇到不支持的格式会停止。"
+                        }
                         PlaybackMode::Hls => "由站点转换成 HLS 分段播放。准备可能需要几秒钟。",
-                    }.to_string() + " 下次开始播放时生效。",
+                    }
+                    .to_string()
+                        + " 下次开始播放时生效。",
                     actions: [
                         (PlaybackMode::Auto, "自动"),
                         (PlaybackMode::DirectOnly, "仅原音直放"),
                         (PlaybackMode::Hls, "优先转码"),
-                    ].into_iter().enumerate().map(|(i,(mode,text))| {
-                        let label = if mode == v.mode {format!("✓ {text}")} else {text.to_owned()};
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (mode, text))| {
+                        let label = if mode == v.mode {
+                            format!("✓ {text}")
+                        } else {
+                            text.to_owned()
+                        };
                         Cmd::new(&label, "playback.mode").arg(i as i64)
-                    }).collect(),
+                    })
+                    .collect(),
                     ..Default::default()
                 },
-                Entry {
-                    title: if v.prefer_local { "优先本机下载" } else { "优先在线播放" }.into(),
-                    info: "重新打开专辑或自动切集时生效。本机副本须版本一致且许可有效，也可在专辑页单独选择。".into(),
-                    actions: vec![Cmd::new(if v.prefer_local { "改为优先在线" } else { "改为优先本机" }, "playback.local")
-                        .arg(i64::from(!v.prefer_local))],
-                    ..Default::default()
-                },
-                Entry {
-                    title: "播放开始时断网".into(),
-                    info: "在线会话因网络故障无法建立时，可自动使用同版本且许可有效的本机副本。证书、权限和名额错误不会触发切换。".into(),
-                    actions:vec![Cmd::new(if v.fallback{"关闭自动换源"}else{"开启自动换源"},"playback.fallback").arg(i64::from(!v.fallback))],
-                    ..Default::default()
-                },
+                Entry::toggle(
+                    "优先播放本机下载",
+                    "下次打开专辑或自动切集时，优先使用同版本且许可有效的本机副本。也可在专辑页单独选择。",
+                    "playback.local",
+                    v.prefer_local,
+                ),
+                Entry::toggle(
+                    "断网时自动切换到本机下载",
+                    "仅当网络故障导致在线会话无法建立时生效。证书、权限和设备名额错误不会触发切换。",
+                    "playback.fallback",
+                    v.fallback,
+                ),
                 Entry {
                     title: "记住睡前位置".into(),
                     info: "只保留最近一次定时暂停的起点，不创建站点书签。".into(),

@@ -466,6 +466,7 @@ final class TransportView: NSView, GlassSource {
     private var preview: Int64?
     private var lastKey: String?
     private var timeText = ""
+    private static let clockTip = "点按切换全书、本章和预计剩余时间。本章模式只在章内拖动，条纹表示自动跳过的部分。"
     private lazy var speed = RateButton(player, transport: true)
     private lazy var skip = DeskButton(title: "片头片尾", target: self, action: #selector(editSkip), kind: .soft, height: 30)
     private lazy var effects = DeskButton(title: "音效", target: self, action: #selector(editSound), kind: .soft, height: 30)
@@ -509,7 +510,7 @@ final class TransportView: NSView, GlassSource {
         clock.leading = true
         clock.target = self
         clock.action = #selector(switchTime)
-        clock.toolTip = "点按切换全书、本章和预计剩余时间。本章模式只在章内拖动，条纹表示自动跳过的部分。"
+        clock.toolTip = Self.clockTip
         position.preview = { [weak self] target in
             guard let self else { return }
             preview = target
@@ -577,7 +578,7 @@ final class TransportView: NSView, GlassSource {
         let y: CGFloat = compact ? bounds.height - 37 : 58
         let side: CGFloat = compact ? 32 : w >= 860 ? 35 : 31
         let split = !compact && w < 985
-        let right: [DeskButton] = compact ? [full, fold, pin, instant, love, directory] : [directory, mini, instant, love]
+        let right: [DeskButton] = compact ? [full, fold, pin, directory, instant, love] : [directory, mini, instant, love]
         var edge = w-pad-(compact ? 3 : 0)
         func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
@@ -632,7 +633,7 @@ final class TransportView: NSView, GlassSource {
     private func layoutLine(width w: CGFloat) {
         let y: CGFloat = 43
         var edge = w-22
-        for key in [fold, pin, instant, directory] as [DeskButton] where !key.isHidden {
+        for key in [fold, pin, directory, instant] as [DeskButton] where !key.isHidden {
             edge -= 32
             key.frame = NSRect(x: edge, y: y-16, width: 32, height: 32)
         }
@@ -770,11 +771,16 @@ final class TransportView: NSView, GlassSource {
         let tip = caption + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
         if chapter.toolTip != tip { chapter.toolTip = tip }
         let prefix = span.label.isEmpty ? "" : span.label + " "
+        let clockPair = prefix + timestamp(pos-span.start) + " / " + timestamp(span.duration)
         if player.timeMode == 2 {
-            timeText = prefix + "预计剩余 " + timestamp((span.end-pos)*100 / Int64(max(50,player.speed)))
+            timeText = prefix + (singleLine ? "剩余 " : "预计剩余 ") + timestamp((span.end-pos)*100 / Int64(max(50,player.speed)))
+        } else if singleLine {
+            timeText = MiniPlayer.time(pos-span.start, total: span.duration, label: span.label)
         } else {
-            timeText = prefix + "\(timestamp(pos-span.start)) / \(timestamp(span.duration))"
+            timeText = clockPair
         }
+        let help = singleLine ? clockPair + "\n" + Self.clockTip : Self.clockTip
+        if clock.toolTip != help { clock.toolTip = help }
         displayTime()
         let action = s.state == 3 ? "继续播放" : "暂停"
         play.showPlayback(s.state)

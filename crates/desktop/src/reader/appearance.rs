@@ -75,7 +75,7 @@ impl Display {
             font_size: self.percent,
         }
     }
-    fn summary(&self) -> String {
+    pub(super) fn summary(&self) -> String {
         format!("{}  ·  文字 {}%", THEMES[self.theme as usize], self.percent)
     }
 }
@@ -261,6 +261,7 @@ impl Reader {
                 },
                 Entry {
                     title: "明暗模式".into(),
+                    flags: Entry::SEGMENTS,
                     actions: THEMES
                         .iter()
                         .enumerate()
@@ -268,22 +269,12 @@ impl Reader {
                         .collect(),
                     ..Default::default()
                 },
-                Entry {
-                    title: "夜间播放器".into(),
-                    info: "让专辑、字幕和迷你播放器单独使用深色。书架和站点设置保持不变。".into(),
-                    actions: vec![
-                        Cmd::new(
-                            if self.timer_options.night == 1 {
-                                "关闭夜间播放器"
-                            } else {
-                                "开启夜间播放器"
-                            },
-                            "appearance.night",
-                        )
-                        .arg(i64::from(self.timer_options.night == 0)),
-                    ],
-                    ..Default::default()
-                },
+                Entry::toggle(
+                    "夜间播放器",
+                    "专辑、字幕和迷你播放器单独使用深色。书架和站点设置保持不变。",
+                    "appearance.night",
+                    self.timer_options.night != 0,
+                ),
                 Entry {
                     title: format!("阅读字号  ·  {}%", v.percent),
                     detail: "晨光穿过树林，远处传来一声汽笛。".into(),
@@ -293,6 +284,7 @@ impl Reader {
                 },
                 Entry {
                     title: "封面网格".into(),
+                    flags: Entry::SEGMENTS,
                     info: "只调整网格中每本书的大小。列表和网格可在书架切换。".into(),
                     actions: COVERS
                         .iter()

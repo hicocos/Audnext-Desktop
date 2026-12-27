@@ -233,6 +233,11 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     if lens.role == 19 {
         return sleeve(scene, lens);
     }
+    // A sheet or a popover can cross text in a small window. Its edge
+    // rays must come from blurred pixels even where the slope is steep.
+    if matches!(lens.role, 3 | 21) {
+        return raster(&scene.soft, &scene.soft, &scene.frost, lens);
+    }
     if lens.role == 22 {
         // A moving selection inside a frosted panel must not reveal
         // sharp fragments of an underlying cover, label, or chapter.

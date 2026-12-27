@@ -127,8 +127,10 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
         if (LibraryOverlay().Visibility() == Visibility::Visible)
             job.panelOffset = static_cast<int64_t>(LibraryScroll().VerticalOffset());
-        LibraryWait().IsActive(true);
-        LibraryRows().IsHitTestVisible(false);
+        if (!preferenceFor(operation)) {
+            LibraryWait().IsActive(true);
+            LibraryRows().IsHitTestVisible(false);
+        }
     }
     job.operation = std::move(operation);
     job.item = std::move(key);
@@ -176,7 +178,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 auto field = [&](wchar_t const* name) { return command.HasKey(name) ? text(name) : std::string{}; };
                 list.push_back({text(L"label"), text(L"action"), text(L"key"), text(L"confirm"),
                     text(L"prompt"), text(L"value"), static_cast<int64_t>(command.GetNamedNumber(L"arg")),
-                    field(L"icon"), field(L"tone"),field(L"hint")});
+                    field(L"icon"), field(L"tone"),field(L"hint"),field(L"keywords")});
             }
             return list;
         };
@@ -279,6 +281,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         if (downloadSmoke_) ExitProcess(92);
         message.Visibility(Visibility::Visible);
         message.Text(winrt::to_hstring(result.error));
+        if (auto setting=preferenceFor(job.operation)) showPreference(*setting);
         if (job.operation == "network") lanGrant_ = 0;
         return;
     }
@@ -382,8 +385,22 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             clearTransport();
             if (AlbumView().Visibility()==Visibility::Visible) renderStatus(AudStatus{});
         }
-        renderLibrary(p);
+        const bool updated=refreshPreferences(p,job.operation);
+        if (!updated) renderLibrary(p);
         if (downloadSmoke_) {
+            if (job.operation=="playback.jump") {
+                auto state=preferenceFor("playback.jump");
+                if (!updated || !state || state->selected!=(job.at==30 ? 3:2)) ExitProcess(157);
+                requestPanel("playback.next",{},{},job.at==30 ? 0:1);
+                return;
+            }
+            if (job.operation=="playback.next") {
+                auto state=preferenceFor("playback.next");
+                if (!updated || !state || !state->toggle || state->toggle.IsOn()!=(job.at==1)) ExitProcess(158);
+                if (!job.at) snapshot(L"playbackchoices");
+                else requestPanel("sound");
+                return;
+            }
             if (p.rows.empty()) ExitProcess(93);
             if (job.operation == "panel.back") {
                 if (p.title != "播放设置") ExitProcess(95);

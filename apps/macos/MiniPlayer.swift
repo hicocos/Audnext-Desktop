@@ -9,6 +9,16 @@ enum MiniPlayer {
     static let fullHeight: CGFloat = 192
     static let lineHeight: CGFloat = 110
 
+    static func time(_ at: Int64, total: Int64, label: String) -> String {
+        let elapsed = min(max(0, at), max(1, total))
+        let prefix = label.isEmpty ? "" : label + " "
+        if total < 3_600_000 {
+            return prefix + String(timestamp(elapsed).suffix(5)) + " / " + String(timestamp(total).suffix(5))
+        }
+        let progress = min(100, Int(100 * Double(elapsed) / Double(max(1, total))))
+        return prefix + timestamp(elapsed) + " · " + String(progress) + "%"
+    }
+
     static func resize(_ window: NSWindow, singleLine: Bool) {
         let height = singleLine ? lineHeight : fullHeight
         let field = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame

@@ -15,6 +15,7 @@ struct Marker {
     motion::Spring left,top;
     motion::Clock::time_point tick{};
     int columns{},previous{-1},selected{-1},wait{};
+    double gap{};
     bool live{};
 
     void reset() {
@@ -38,8 +39,8 @@ struct Marker {
         if (previous>=0) {
             // Grid already placed the marker at its new destination.
             // Rebase the displacement, preserving its current velocity.
-            left.value+=(previous%columns-selected%columns)*(w+8);
-            top.value+=(previous/columns-selected/columns)*(h+8);
+            left.value+=(previous%columns-selected%columns)*(w+gap);
+            top.value+=(previous/columns-selected/columns)*(h+gap);
             previous=-1;
         }
         const auto dt=motion::elapsed(tick);
@@ -56,7 +57,7 @@ struct Marker {
 }
 
 struct GlassPresets {
-    std::array<Marker,5> markers;
+    std::array<Marker,6> markers;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -106,10 +107,10 @@ bool MainWindow::stepPreset(bool rate,size_t index,Windows::System::VirtualKey k
     return true;
 }
 
-void MainWindow::movePreset(Border const& ring,int columns,int previous,int selected) {
+void MainWindow::movePreset(Border const& ring,int columns,int previous,int selected,double gap) {
     if (!presets_) return;
     auto& marker=presets_->markers[ring==RateHighlight() ? 0:ring==SoundRing() ? 1:
-        ring==JumpModeRing() ? 3:ring==JumpPointRing() ? 4:2];
+        ring==JumpModeRing() ? 3:ring==JumpPointRing() ? 4:gap==0 ? 5:2];
     if (!glassLayout() || selected<0) {
         marker.reset();
         ring.Visibility(Visibility::Collapsed);
@@ -129,6 +130,7 @@ void MainWindow::movePreset(Border const& ring,int columns,int previous,int sele
     marker.previous=previous;
     marker.selected=selected;
     marker.columns=columns;
+    marker.gap=gap;
     marker.wait=0;
     marker.live=true;
     marker.step(true);

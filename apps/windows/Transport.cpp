@@ -18,6 +18,13 @@ std::wstring displayTime(int64_t ms) {
     auto part = [](int64_t v) { return (v < 10 ? L"0" : L"") + std::to_wstring(v); };
     return part(s / 3600) + L":" + part(s / 60 % 60) + L":" + part(s % 60);
 }
+std::wstring miniTime(int64_t at,int64_t total) {
+    const auto elapsed=displayTime(at);
+    if (total<3600000) return elapsed.substr(3)+L" / "+displayTime(total).substr(3);
+    const auto percent=static_cast<int>(100.*static_cast<double>(at)/static_cast<double>(total));
+    return elapsed+L" · "+std::to_wstring(std::clamp(percent,0,100))+L"%";
+}
+constexpr auto clockTip=L"切换全书、本章和预计剩余时间。本章模式只在章内拖动，条纹表示自动跳过的部分。";
 }
 
 bool MainWindow::activePlayer() const {
@@ -541,6 +548,8 @@ void MainWindow::setupTransport() {
     TransportBar().SizeChanged([this](auto&&,auto&&) { layoutTransport(); });
     NowPrevious().Click([this](auto&&,auto&&) { audio(Action::Control,4); });
     NowNext().Click([this](auto&&,auto&&) { audio(Action::Control,5); });
+    if (offlineSmoke_ && (miniTime(4000,16000)!=L"00:04 / 00:16" ||
+        miniTime(360000000,720000000)!=L"100:00:00 · 50%")) ExitProcess(155);
     NowClock().Click([this](auto&&,auto&&) {
         advanceClock(true);
     });
@@ -848,13 +857,16 @@ void MainWindow::renderTransport() {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(NowNext(),after);
     }
     if (!previewBar_ && !(scrubbingBar_ && scrub_.IsRunning())) {
-        if (timeMode_==2) {
-            auto speed=transportRate_.percent ? transportRate_.percent : 100u;
-            NowTime().Text(L"预计剩余 " + displayTime((end-pos)*100/speed));
-        } else {
-            auto span=seekSpan(true);
-            const auto prefix=span.scope==SeekScope::Book ? L"":std::wstring(span.label())+L" ";
-            NowTime().Text(prefix+displayTime(pos-span.start)+L" / "+displayTime(span.end-span.start));
+        const auto span=seekSpan(true);
+        const auto prefix=span.scope==SeekScope::Book ? L"":std::wstring(span.label())+L" ";
+        const auto pair=prefix+displayTime(pos-span.start)+L" / "+displayTime(span.end-span.start);
+        const bool line=compact_ && singleLine_;
+        const auto speed=transportRate_.percent ? transportRate_.percent : 100u;
+        const auto clock=timeMode_==2 ? (line ? L"剩余 ":L"预计剩余 ")+displayTime((end-pos)*100/speed) :
+            line ? prefix+miniTime(pos-span.start,span.end-span.start):pair;
+        if (NowTime().Text()!=clock) {
+            NowTime().Text(clock);
+            ToolTipService::SetToolTip(NowClock(),box_value(hstring(line ? pair+L"\n"+clockTip:std::wstring(clockTip))));
         }
     }
     if (lastToggle_ != audio_.state) {

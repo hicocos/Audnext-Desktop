@@ -1450,7 +1450,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"points") requestPanel("storage");
     else if (name == L"storage") requestPanel("listen",{},{},30);
     else if (name == L"listen") requestPanel("playback");
-    else if (name == L"playback") requestPanel("sound");
+    else if (name == L"playback") {
+        auto state=preferenceFor("playback.jump");
+        if (!state || state->keys.size()!=5 || state->selected!=2) ExitProcess(156);
+        state->keys[3].Focus(FocusState::Keyboard);
+        requestPanel("playback.jump",{},{},30);
+    }
+    else if (name == L"playbackchoices") requestPanel("playback.jump",{},{},15);
     else if (name == L"sound") {
         if (LibraryBack().Visibility()!=Visibility::Visible) ExitProcess(94);
         requestPanel("panel.back");

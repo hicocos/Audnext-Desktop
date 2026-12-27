@@ -809,6 +809,7 @@ final class GlassChoiceGrid: NSStackView {
     private var presented: NSRect?
     private let fraction = GlassSpring()
     var radius: CGFloat = 16
+    var well = false
 
     func step(from button: DeskButton, key: UInt16) -> Bool {
         let rows = arrangedSubviews.compactMap { $0 as? NSStackView }
@@ -848,6 +849,21 @@ final class GlassChoiceGrid: NSStackView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if well {
+            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 19, yRadius: 19)
+            if Glass.clear {
+                let dark = Glass.dark(self)
+                let shadow = Palette.nightInk.withAlphaComponent(dark ? 0.38 : 0.10)
+                let light = NSColor.white.withAlphaComponent(dark ? 0.055 : 0.42)
+                NSGradient(starting: shadow, ending: light)?.draw(in: path, angle: isFlipped ? 90 : -90)
+                NSColor.white.withAlphaComponent(dark ? 0.18 : 0.81).setStroke()
+            } else {
+                Palette.paper.setFill()
+                path.fill()
+                Palette.line.setStroke()
+            }
+            path.stroke()
+        }
         guard Glass.enabled, let target, !target.bounds.isEmpty else { return }
         var rect = convert(target.bounds, from: target)
         if let origin, Glass.moves, fraction.value != 1, !origin.bounds.isEmpty {
