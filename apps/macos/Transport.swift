@@ -27,6 +27,7 @@ final class PlaybackController {
     private(set) var album: Album?
     private(set) var status = AudStatus()
     private(set) var levels: UInt64 = 0
+    private(set) var pins: [Int64] = []
     private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
     private(set) var segment = AudRepeat()
     private(set) var queue = AudQueue()
@@ -123,6 +124,7 @@ final class PlaybackController {
         task?.cancel()
         task = nil
         album = nil
+        pins = []
         artwork = nil
         status = AudStatus()
         levels = 0
@@ -169,6 +171,7 @@ final class PlaybackController {
             substituted = false
             delivery = AudDelivery()
             album = start
+            pins = []
             artwork = start.artwork.flatMap { NSImage(data: $0) }
             levels = 0
             status = current ?? AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
@@ -208,6 +211,7 @@ final class PlaybackController {
                     let value = snapshot.status
                     status = value
                     levels = snapshot.levels
+                    pins = controls.pins
                     listening = controls.listening
                     sleep = controls.timer
                     mediaPublic = controls.mediaPublic
@@ -832,7 +836,7 @@ final class TransportView: NSView, GlassSource {
         speed.dismiss()
         timer.dismiss()
         level.dismiss()
-        position.mediaKey = ""
+        position.resetMedia()
         preview = nil
         timeText = ""
         position.clearPreview()

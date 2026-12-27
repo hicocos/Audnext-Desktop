@@ -467,10 +467,18 @@ def check_api(lib, folder, server, item, media):
         assert arm(client, 2, 2, 0, 0) and arm(client, 0, 0, 0, 0)
         assert not arm(client, 2, 1000, 0, 0)
         assert display(client, 2, 1) and not display(client, 2, 2)
+        class BookmarkTimes(c.Structure):
+            _fields_ = [("times", c.POINTER(ms)), ("count", c.c_uint32)]
+
+        bookmarks = method("reader_bookmark_times", BookmarkTimes, ptr)
+        pins = bookmarks(client)
+        assert pins.times[:pins.count] == list(range(0, 12001, 500))
         assert not send_panel(client, b"instant.add", b"old", b"", 12000)
         assert panel("instant.add", token, 12000)["navigate"] == "marked"
         assert "已有" in panel("instant.add", token, 12000)["note"]
+        assert bookmarks(client).count == 25  # two notes at the same time
         assert control(client, 0, 0)
+        assert bookmarks(client).count == 0
         view = notebook_action(view, "reset")
         for _ in range(26):
             view = notebook_action(view, "delete", row=0)

@@ -6,6 +6,8 @@ import AppKit
 final class Timeline: NSSlider {
     private var tracking: NSTrackingArea?
     fileprivate var marks: [Float] = []
+    fileprivate var pins: [Float] = []
+    private var pinTimes: [Int64] = []
     private let bubble = SeekHint(frame: .zero)
     private let skipped = SkipReadout(frame: .zero)
     private(set) var dragging = false
@@ -19,7 +21,17 @@ final class Timeline: NSSlider {
     }
     private var fine: FineDrag?
     private var actual: Int64 = 0
-    var mediaKey = ""
+    private var mediaKey = ""
+    func resetMedia() {
+        cancelFine()
+        mediaKey = ""
+        bookID = nil
+        marks = []
+        pins = []
+        pinTimes = []
+        keep = nil
+        (cell as? TrackCell)?.invalidate()
+    }
     var emphasized: Bool { dragging || hover != nil || window?.firstResponder === self }
 
     override init(frame: NSRect) {
@@ -68,7 +80,8 @@ final class Timeline: NSSlider {
         skipped.dismiss()
         let normalized = Float(at - span.start) / Float(span.duration)
         let cut = keep.map { normalized < $0.lowerBound ? "片头" : normalized >= $0.upperBound ? "片尾" : "" } ?? ""
-        bubble.set(album, at:at, span:span, cut:cut, delta:at-span.start-actual, fine:fine?.origin)
+        let point = closestPin(at:at)
+        bubble.set(album, at:at, span:span, cut:cut, pin:point, delta:at-span.start-actual, fine:fine?.origin)
         bubble.present(above: self, at: anchor, size: NSSize(width:296,height:fine == nil ? 80:98))
     }
     func acknowledgeSkip(_ direction: Int64, moved: Int64) {
@@ -228,6 +241,18 @@ final class Timeline: NSSlider {
     fileprivate var keep: Range<Float>?
     private var bookID: UUID?
 
+    private func closestPin(at time: Int64) -> Int64? {
+        let reach = min(6_000,max(1_000,span.duration/100))
+        var nearest: Int64?
+        for pin in pinTimes where pin >= span.start && pin < span.end {
+            if pin > time + reach { break }
+            if abs(pin-time) <= reach, abs(pin-time) < (nearest.map { abs($0-time) } ?? Int64.max) {
+                nearest = pin
+            }
+        }
+        return nearest
+    }
+
     @discardableResult
     func update(_ album: Album, at position: Int64, player: PlaybackController, active: Bool) -> Span {
         var next = Span(start: 0, end: max(1,album.duration), label:"")
@@ -264,6 +289,18 @@ final class Timeline: NSSlider {
             lens?.invalidate()
             needsDisplay = true
             skipped.dismiss()
+        }
+        let times = active ? player.pins : []
+        if changed || pinTimes != times {
+            pinTimes = times
+            pins = times.compactMap { at -> Float? in
+                guard at >= next.start, at < next.end else { return nil }
+                return Float(at-next.start)/Float(next.duration)
+            }
+            let hint = pins.isEmpty ? "" : "，有 \(pins.count) 处书签"
+            setAccessibilityHelp("按住 Shift 拖动可从当前时间精调，松开鼠标定位，Esc 取消" + hint)
+            lens?.invalidate()
+            needsDisplay = true
         }
         let cuts = aud_skip_window(next.duration,player.listening.intro,player.listening.outro)
         let retained: Range<Float>? = !next.label.isEmpty && cuts.state == 1
@@ -389,7 +426,7 @@ private final class TrackCell: NSSliderCell {
             (spec.value*Float(spec.width)*8).rounded(), spec.preview, spec.hover,
             spec.press, spec.velocity, Float(spec.dark), Float(spec.steps)]
         if previous == nil || stamp != key {
-            previous = GlassScene.track(spec, marks:time?.marks ?? [], keep:time?.keep)
+            previous = GlassScene.track(spec, marks:time?.marks ?? [], pins:time?.pins ?? [], keep:time?.keep)
             stamp = key
         }
         guard let previous else { return false }

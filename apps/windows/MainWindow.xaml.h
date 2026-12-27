@@ -112,6 +112,7 @@ private:
     };
     struct Result {
         std::optional<ListeningTools> listening;
+        std::optional<std::vector<int64_t>> pins;
         std::shared_ptr<Transcript> captions;
         PanelData panel;
         std::vector<PanelCommand> homeLinks;
@@ -367,6 +368,8 @@ private:
     void saveSkip();
     void readPlayingSkip();
     ListeningTools toolIndicators_;
+    std::vector<int64_t> bookmarkTimes_;
+    uint64_t bookmarkRevision_{};
     void showListening(ListeningTools const& state);
     void styleListening();
     struct SoundState {
@@ -454,7 +457,7 @@ private:
     SeekSpan seekSpan(bool dock) const;
     void updateTimeline(bool dock,int64_t position);
     void advanceClock(bool dock);
-    bool scrubCurrent(bool dock) const;
+    bool scrubCurrent(bool dock);
     std::string tintedKey_;
     int lastToggle_{-1};
     int64_t transportStart() const;

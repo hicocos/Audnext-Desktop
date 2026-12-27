@@ -112,8 +112,9 @@ final class SeekHint: GlassReadout {
     private var change = ""
     private var fraction: CGFloat = 0
     private var ruler: CGImage?
+    private var nearBookmark = false
 
-    func set(_ album: Album, at time: Int64, span: Timeline.Span, cut: String, delta: Int64, fine: Int64?) {
+    func set(_ album: Album, at time: Int64, span: Timeline.Span, cut: String, pin: Int64?, delta: Int64, fine: Int64?) {
         let offset = span.start, end = span.end
         name = album.title
         detail = timestamp(max(0,time-offset))
@@ -128,6 +129,10 @@ final class SeekHint: GlassReadout {
         if !span.label.isEmpty {
             let clock = timestamp(time-offset)
             detail = cut.isEmpty ? "\(span.label) \(clock) / \(timestamp(end-offset))" : "\(cut) \(clock) · 可手动收听"
+        }
+        nearBookmark = pin != nil
+        if let pin {
+            name = "书签 \(timestamp(pin-offset)) · " + name
         }
         ruler = nil
         if let fine {
@@ -156,8 +161,9 @@ final class SeekHint: GlassReadout {
         Palette.mint.withAlphaComponent(0.14).setFill()
         NSBezierPath(roundedRect: pill, xRadius: 10, yRadius: 10).fill()
         (change as NSString).draw(at: NSPoint(x: pill.minX+7.5, y: pill.midY-size.height/2), withAttributes: badge)
-        if let icon = Artwork.icon("audio-lines",16) {
-            Artwork.draw(icon,rect: NSRect(x: 20, y: 16, width: 16, height: 16),color: Palette.mint)
+        if let icon = Artwork.icon(nearBookmark ? "bookmark":"audio-lines",16) {
+            Artwork.draw(icon,rect:NSRect(x:20,y:16,width:16,height:16),
+                         color:nearBookmark ? Palette.color(0xFFC3A6):Palette.mint)
         }
         (name as NSString).draw(in: NSRect(x: 43,y: 15,width: max(0,pill.minX-50),height: 21),
             withAttributes: [.font: NSFont.systemFont(ofSize: 14,weight: .semibold),

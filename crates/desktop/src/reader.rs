@@ -230,6 +230,7 @@ pub(crate) struct Reader {
     downloads: Option<Manager>,
     selected: Option<Selected>,
     playing: Option<Selected>,
+    pins: Option<(u64, Vec<i64>)>,
     offline: bool,
     loopback: bool,
     sync: Option<crate::progress::Service>,
@@ -275,6 +276,7 @@ impl Reader {
             downloads: None,
             selected: None,
             playing: None,
+            pins: None,
             offline: false,
             loopback: false,
             rt: Builder::new_multi_thread()
@@ -1341,6 +1343,7 @@ impl Reader {
         self.record_bedtime();
         self.browse.clear_pages();
         self.playing = None;
+        self.pins = None;
         self.captions = None;
         self.sequence.clear();
         if let Some(player) = self.player.take() {
@@ -1358,6 +1361,7 @@ impl Reader {
         if !self.active() {
             self.player.take();
             self.playing = None;
+            self.pins = None;
             if let Some(d) = self.downloads.take() {
                 let _ = d.catalog.deactivate();
             }

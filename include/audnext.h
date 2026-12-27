@@ -245,9 +245,11 @@ typedef struct AudGlassTrack {
 // Returns an owned BGRA image. Release with aud_image_free.
 AudImage *aud_glass_track(AudGlassTrack track, const float *marks, uint32_t count);
 
-// As above for a single chapter or queue episode. The normalized [from,
-// until) interval is the part retained by aud_skip_window. Full = [0,1).
-AudImage *aud_glass_chapter(AudGlassTrack track, float from, float until);
+// Same ownership. The additional pins are up to 512 sorted bookmark
+// positions normalized to the visible span. A chapter or queued episode
+// retains the normalized [from, until) from aud_skip_window. Full = [0,1).
+AudImage *aud_glass_timeline(AudGlassTrack track, const float *marks, uint32_t count,
+                            const float *pins, uint32_t pin_count, float from, float until);
 
 // Shift-drag works in the local time of the book, chapter or queued track.
 // Positions and durations are milliseconds. dx is a logical-pixel delta.
@@ -281,6 +283,15 @@ AudStatus aud_reader_status(AudReader *reader);
 // 25 ms post-gain RMS levels (0..255, newest byte least significant).
 // Zero on pause, buffering, end or error. No PCM or borrowed memory.
 AudStatus aud_reader_status_levels(AudReader *reader, uint64_t *levels);
+// Up to 512 recent local bookmarks on the currently playing edition,
+// sorted and deduplicated in whole-book milliseconds. Borrowed until the
+// next reader call. The native worker copies the array on its own queue.
+typedef struct AudBookmarkTimes {
+    const int64_t *times;
+    uint32_t count;
+} AudBookmarkTimes;
+AudBookmarkTimes aud_reader_bookmark_times(AudReader *reader);
+
 typedef struct AudDisplay {
     uint32_t theme; // 0 system, 1 light, 2 dark
     uint32_t percent; // 80-150 for reading text

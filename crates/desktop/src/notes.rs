@@ -12,13 +12,24 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use uuid::Uuid;
 
 const DISK: &str = "本机书签记录读写失败";
 pub const CHANGED: &str = "书签已变化，请刷新后再操作";
 const LIMIT: &str = "书签数量过多，请在站点整理后再刷新";
+
+// The background sync worker can update bookmarks between two UI polls.
+// Only an invalidation counter is process-wide. The positions themselves
+// belong to the reader and are discarded when its playback changes.
+static CHANGES: AtomicU64 = AtomicU64::new(1);
+pub(crate) fn revision() -> u64 {
+    CHANGES.load(Ordering::Acquire)
+}
 
 pub struct Store(pub Arc<Mutex<Connection>>);
 #[derive(Serialize, Deserialize)]
@@ -98,6 +109,7 @@ impl Note {
             params![self.item.to_string(), self.id.to_string(), data, state],
         )
         .map_err(|_| DISK)?;
+        CHANGES.fetch_add(1, Ordering::Release);
         Ok(())
     }
     fn remove(&self, db: &Connection) -> Result<()> {
@@ -106,6 +118,7 @@ impl Note {
             [self.item.to_string(), self.id.to_string()],
         )
         .map_err(|_| DISK)?;
+        CHANGES.fetch_add(1, Ordering::Release);
         Ok(())
     }
 }
@@ -156,6 +169,28 @@ fn book(db: &Connection, item: Uuid) -> Result<Vec<Note>> {
 impl Store {
     pub fn add(&self, n: &Note) -> Result<()> {
         n.save(&self.0.lock().unwrap())
+    }
+    // Fetch positions only. Deleted notes and other audio editions must not
+    // create ghost pins. The timeline still checks track IDs and offsets.
+    pub(crate) fn positions(&self, item: Uuid, version: Uuid) -> Result<Vec<Point>> {
+        let db = self.0.lock().unwrap();
+        let mut q = db.prepare(
+            "SELECT json_extract(body,'$.point') FROM reader_notes WHERE item=?1
+             AND json_extract(body,'$.point.media_version_id')=?2 AND json_type(body,'$.text')='text'
+             ORDER BY json_extract(body,'$.stamp') DESC,id LIMIT 512"
+        ).map_err(|_|DISK)?;
+        let rows = q
+            .query_map([item.to_string(), version.to_string()], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(|_| DISK)?;
+        let mut points = vec![];
+        for row in rows {
+            if let Ok(point) = serde_json::from_str(&row.map_err(|_| DISK)?) {
+                points.push(point);
+            }
+        }
+        Ok(points)
     }
     pub fn list(&self, item: Uuid) -> Result<Vec<Note>> {
         book(&self.0.lock().unwrap(), item)
@@ -422,6 +457,14 @@ mod tests {
             text: n.text.clone(),
         });
         store.add(&n).unwrap();
+        assert!(store.positions(item, point.media_version_id).unwrap() == vec![point]);
+        assert!(store.positions(item, Uuid::new_v4()).unwrap().is_empty());
+        assert!(
+            store
+                .positions(Uuid::new_v4(), point.media_version_id)
+                .unwrap()
+                .is_empty()
+        );
         store
             .change(item, n.id, n.token, Some("later".into()))
             .unwrap();
@@ -434,5 +477,11 @@ mod tests {
         store.change(item, n.id, edited.token, None).unwrap();
         assert_eq!(store.pending(Some(item)).unwrap(), vec![(item, n.id)]);
         assert!(store.get(item, n.id).unwrap().text.is_none());
+        assert!(
+            store
+                .positions(item, point.media_version_id)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

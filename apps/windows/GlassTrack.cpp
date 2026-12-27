@@ -26,7 +26,8 @@ struct Track {
     uint32_t steps{};
     std::string book;
     int64_t first{}, limit{};
-    std::vector<float> marks;
+    std::vector<float> marks, pins;
+    uint64_t revision{};
     AudGlassTrack painted{};
 
     void restore() {
@@ -36,6 +37,8 @@ struct Track {
         bitmap=nullptr;
         rail=nullptr;
         ticking=false;
+        pins.clear();
+        revision=0;
         zoom={};
         last={};
     }
@@ -423,13 +426,23 @@ void MainWindow::drawTrack(size_t index) {
             changed|=item.keptFrom!=from || item.keptUntil!=until;
             item.keptFrom=from;
             item.keptUntil=until;
-            if (item.book!=book.key || item.first!=start || item.limit!=end || (local && !item.marks.empty())) {
+            const auto revision=(index || follows_) && activePlayer() ? bookmarkRevision_:0;
+            if (item.book!=book.key || item.first!=start || item.limit!=end || item.revision!=revision ||
+                (local && !item.marks.empty())) {
                 if (item.book!=book.key) item.zoom={};
                 changed=true;
                 item.book=book.key;
                 item.first=start;
                 item.limit=end;
                 item.marks.clear();
+                item.revision=revision;
+                item.pins.clear();
+                if (revision) {
+                    for (auto at:bookmarkTimes_) {
+                        if (at>=end) break;
+                        if (at>=start) item.pins.push_back(static_cast<float>(at-start)/static_cast<float>(end-start));
+                    }
+                }
                 auto it=std::upper_bound(book.chapters.begin(),book.chapters.end(),start,
                     [](int64_t at,Chapter const& chapter) { return at<chapter.offset; });
                 for (;!local && it!=book.chapters.end() && it->offset<end;++it) {
@@ -449,7 +462,9 @@ void MainWindow::drawTrack(size_t index) {
         if (item.bitmap && !changed && !std::memcmp(&stamp,&item.painted,sizeof(stamp))) return;
 
         std::unique_ptr<AudImage,decltype(&aud_image_free)> pixels(
-            item.local ? aud_glass_chapter(spec,item.keptFrom,item.keptUntil) :
+            (item.local || !item.pins.empty()) ?
+            aud_glass_timeline(spec,item.marks.data(),static_cast<uint32_t>(item.marks.size()),
+                               item.pins.data(),static_cast<uint32_t>(item.pins.size()),item.keptFrom,item.keptUntil) :
             aud_glass_track(spec,item.marks.data(),static_cast<uint32_t>(item.marks.size())),aud_image_free);
         if (!pixels) { item.restore(); return; }
         if (!item.bitmap || spec.width!=item.painted.width || spec.height!=item.painted.height) {

@@ -55,10 +55,10 @@ impl Colours {
 
 impl Track {
     fn draw(self, marks: &[f32]) -> Option<Image> {
-        self.draw_range(marks, 0., 1.)
+        self.draw_range(marks, &[], 0., 1.)
     }
 
-    fn draw_range(self, marks: &[f32], from: f32, until: f32) -> Option<Image> {
+    fn draw_range(self, marks: &[f32], pins: &[f32], from: f32, until: f32) -> Option<Image> {
         if !(0.0..until).contains(&from) || until > 1. {
             return None;
         }
@@ -209,6 +209,28 @@ impl Track {
             draw_dot(&mut pixels, self, x, r + 0.72, palette.paper, 0.93);
             draw_dot(&mut pixels, self, x, r, palette.ink, 0.90);
         }
+        // Cluster only the drawing on a dense rail. The full sorted set
+        // is still available to the pointer readout and to chapter zoom.
+        let mut prior = -12.;
+        for &pin in pins {
+            if !(0.0..=1.0).contains(&pin) {
+                continue;
+            }
+            let x = pad + pin * travel;
+            if x - prior < 9. {
+                continue;
+            }
+            prior = x;
+            let distance = if self.preview >= 0. {
+                (preview - x).abs()
+            } else if contact > 0. {
+                (value - x).abs()
+            } else {
+                24.
+            };
+            let lift = (1. - distance / 24.).clamp(0., 1.);
+            draw_pin(&mut pixels, self, x, hover, lift, &palette);
+        }
         if self.preview >= 0. && (preview - value).abs() > 6. {
             draw_dot(&mut pixels, self, preview, 3.85, palette.paper, 1.);
             draw_dot(&mut pixels, self, preview, 2.6, palette.accent, 1.);
@@ -304,6 +326,45 @@ impl Track {
     }
 }
 
+// A small folded bookmark with a notched tail. It sits above the chapter
+// dots and shares the same refraction sample as the rail beneath the thumb.
+fn draw_pin(pixels: &mut [u8], track: Track, x: f32, hover: f32, lift: f32, colours: &Colours) {
+    let s = track.scale;
+    let stride = track.width as usize * 4;
+    let half = 2.55 + hover * 0.48 + lift * 0.7;
+    let height = 6.85 + hover * 1.15 + lift * 1.25;
+    let cx = x * s;
+    let cy = track.height as f32 * 0.5;
+    let left = (cx - (half + 1.5) * s).max(0.) as usize;
+    let right = ((cx + (half + 1.5) * s).ceil() as usize).min(track.width as usize);
+    let ink = if track.dark != 0 {
+        [165., 195., 255.]
+    } else {
+        [91., 50., 174.]
+    };
+    let top = (cy - height * s - 1.5 * s).max(0.) as usize;
+    for j in top..((cy + 3. * s).ceil() as usize).min(track.height as usize) {
+        let y = (j as f32 + 0.5 - cy) / s;
+        for i in left..right {
+            let dx = ((i as f32 + 0.5 - cx) / s).abs();
+            let corner = (dx - half + 1.25)
+                .max(0.)
+                .hypot((1.25 - height - y).max(0.))
+                - 1.25;
+            let d = corner.max(y + 0.65 - 0.72 * dx);
+            let start = j * stride + 4 * i;
+            let p = &mut pixels[start..][..4];
+            over(p, colours.paper, (0.5 + (0.93 - d) * s).clamp(0., 1.));
+            let light = (1. - (y + height - 0.75).abs()).clamp(0., 1.);
+            over(
+                p,
+                blend(ink, [255.; 3], light * 0.28),
+                (0.5 - d * s).clamp(0., 1.),
+            );
+        }
+    }
+}
+
 fn draw_dot(pixels: &mut [u8], track: Track, x: f32, r: f32, colour: Ink, alpha: f32) {
     let stride = track.width as usize * 4;
     let s = track.scale;
@@ -342,8 +403,33 @@ unsafe extern "C" fn aud_glass_track(spec: Track, marks: *const f32, count: u32)
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn aud_glass_chapter(spec: Track, from: f32, until: f32) -> *mut Image {
-    spec.draw_range(&[], from, until)
+unsafe extern "C" fn aud_glass_timeline(
+    spec: Track,
+    marks: *const f32,
+    count: u32,
+    pins: *const f32,
+    pin_count: u32,
+    from: f32,
+    until: f32,
+) -> *mut Image {
+    if count > 512
+        || pin_count > 512
+        || (count > 0 && marks.is_null())
+        || (pin_count > 0 && pins.is_null())
+    {
+        return std::ptr::null_mut();
+    }
+    let marks = if count > 0 {
+        unsafe { std::slice::from_raw_parts(marks, count as usize) }
+    } else {
+        &[]
+    };
+    let pins = if pin_count > 0 {
+        unsafe { std::slice::from_raw_parts(pins, pin_count as usize) }
+    } else {
+        &[]
+    };
+    spec.draw_range(marks, pins, from, until)
         .map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
 }
 
@@ -471,13 +557,27 @@ mod tests {
             ..Default::default()
         };
         let full = track.draw(&[]).unwrap();
-        let cuts = track.draw_range(&[], 0.125, 0.875).unwrap();
+        let pins = track.draw_range(&[], &[0., 0.5, 1.], 0., 1.).unwrap();
+        let dense = track
+            .draw_range(&[], &[0., 0.0001, 0.5, 0.501, 1.], 0., 1.)
+            .unwrap();
+        assert_eq!(dense.0, pins.0);
+        assert_ne!(pins.0, full.0);
+        assert!(
+            pins.0
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+        );
+        let null = std::ptr::null();
+        assert!(unsafe { aud_glass_timeline(track, null, 0, null, 1, 0., 1.) }.is_null());
+        assert!(unsafe { aud_glass_timeline(track, null, 513, null, 0, 0., 1.) }.is_null());
+        let cuts = track.draw_range(&[], &[], 0.125, 0.875).unwrap();
         let section = |x: usize| (24 * 600 + x) * 4..(24 * 600 + x + 20) * 4;
         for x in [42, 540] {
             assert_ne!(full.0[section(x)], cuts.0[section(x)]);
         }
         assert_eq!(full.0[section(290)], cuts.0[section(290)]);
-        assert_eq!(full.0, track.draw_range(&[], 0., 1.).unwrap().0);
+        assert_eq!(full.0, track.draw_range(&[], &[], 0., 1.).unwrap().0);
         for (from, until) in [
             (0.5, 0.5),
             (f32::NAN, 1.),
@@ -485,7 +585,7 @@ mod tests {
             (-0.1, 1.),
             (0., 1.1),
         ] {
-            assert!(track.draw_range(&[], from, until).is_none());
+            assert!(track.draw_range(&[], &[], from, until).is_none());
         }
     }
 

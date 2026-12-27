@@ -1535,7 +1535,8 @@
                         <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="19"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <Grid ColumnSpacing="7">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="16" Height="16" Foreground="#A2F2E1"/>
+                            <BitmapIcon x:Name="SeekAudio" UriSource="ms-appx:///Controls/audio-lines.png" Width="16" Height="16" Foreground="#A2F2E1"/>
+                            <BitmapIcon x:Name="SeekBookmark" UriSource="ms-appx:///Controls/bookmark.png" Width="16" Height="16" Foreground="#FFC3A6" Visibility="Collapsed"/>
                             <TextBlock x:Name="SeekHeading" Grid.Column="1" Foreground="White" FontSize="14" FontWeight="SemiBold"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <Border Grid.Column="2" Padding="8,0" Height="20" CornerRadius="10" Background="#2897EBD7">

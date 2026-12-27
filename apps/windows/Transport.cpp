@@ -221,7 +221,7 @@ MainWindow::SeekSpan MainWindow::seekSpan(bool dock) const {
     return {0,book.duration,SeekScope::Book};
 }
 
-bool MainWindow::scrubCurrent(bool dock) const {
+bool MainWindow::scrubCurrent(bool dock) {
     if (scrubSpan_!=seekSpan(dock)) return false;
     if (dock)
         return activePlayer() && TransportBar().Visibility()==Visibility::Visible && playing_.key==scrubKey_;
@@ -381,6 +381,18 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     SeekRuler().Visibility(fine_.held ? Visibility::Visible:Visibility::Collapsed);
     SeekLine().Visibility(fine_.held ? Visibility::Collapsed:Visibility::Visible);
     FinePrompt().Visibility(SeekLine().Visibility());
+    int64_t closest=-1;
+    if ((dock || follows_) && activePlayer()) {
+        const auto reach=std::clamp<int64_t>((end-start)/100,1000,6000);
+        for (auto at:bookmarkTimes_) {
+            if (at>=end || at>time+reach) break;
+            if (at>=start && std::abs(at-time)<=reach && (closest<0 || std::abs(at-time)<std::abs(closest-time)))
+                closest=at;
+        }
+    }
+    if (closest>=0) name=hstring(L"书签 "+displayTime(closest-start)+L" · ")+name;
+    SeekBookmark().Visibility(closest>=0 ? Visibility::Visible:Visibility::Collapsed);
+    SeekAudio().Visibility(closest<0 ? Visibility::Visible:Visibility::Collapsed);
     SeekHeading().Text(name);
     SeekPosition().Text(detail);
     SeekProgress().Width(256.0*static_cast<double>(time-offset)/(limit-offset));
@@ -696,6 +708,8 @@ void MainWindow::showPlayingArtwork() {
 }
 
 void MainWindow::clearTransport() {
+    bookmarkTimes_.clear();
+    ++bookmarkRevision_;
     SleepOptions().Hide();
     dismissSound();
     if (skipToken_) SkipOptions().Hide();

@@ -223,10 +223,15 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image,512,48)
     }
 
-    static func track(_ spec: AudGlassTrack, marks: [Float], keep: Range<Float>? = nil) -> CGImage? {
+    static func track(_ spec: AudGlassTrack, marks: [Float], pins: [Float], keep: Range<Float>?) -> CGImage? {
         let raw: OpaquePointer?
-        if let keep {
-            raw = aud_glass_chapter(spec, keep.lowerBound, keep.upperBound)
+        if keep != nil || !pins.isEmpty {
+            raw = marks.withUnsafeBufferPointer { ticks in
+                pins.withUnsafeBufferPointer { points in
+                    aud_glass_timeline(spec,ticks.baseAddress,UInt32(ticks.count),points.baseAddress,
+                                       UInt32(points.count),keep?.lowerBound ?? 0,keep?.upperBound ?? 1)
+                }
+            }
         } else {
             raw = marks.withUnsafeBufferPointer { buffer in
                 aud_glass_track(spec, buffer.baseAddress, UInt32(buffer.count))

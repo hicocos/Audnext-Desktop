@@ -729,6 +729,25 @@ extern "C" fn aud_reader_status_levels(
     status
 }
 
+#[repr(C)]
+struct BookmarkTimes {
+    times: *const i64,
+    count: u32,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_bookmark_times(client: Option<&mut Client>) -> BookmarkTimes {
+    let times = client.map_or(&[][..], |c| c.reader.bookmark_times());
+    BookmarkTimes {
+        times: if times.is_empty() {
+            std::ptr::null()
+        } else {
+            times.as_ptr()
+        },
+        count: times.len() as u32,
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_reader_speed(client: Option<&mut Client>, percent: u32) -> i32 {
     i32::from(

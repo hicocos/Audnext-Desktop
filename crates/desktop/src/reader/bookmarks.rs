@@ -33,6 +33,42 @@ fn keys(s: &str) -> Result<(Uuid, Uuid)> {
     Ok((id(a)?, id(b)?))
 }
 impl Reader {
+    pub fn bookmark_times(&mut self) -> &[i64] {
+        if !self.active() || self.playing.is_none() {
+            self.pins = None;
+            return &[];
+        }
+        let revision = crate::notes::revision();
+        if self.pins.as_ref().is_none_or(|p| p.0 != revision) {
+            self.pins = Some((revision, self.playing_pins().unwrap_or_default()));
+        }
+        self.pins.as_ref().map_or(&[], |(_, pins)| pins)
+    }
+
+    fn playing_pins(&self) -> Result<Vec<i64>> {
+        let book = &self.playing.as_ref().ok_or(STALE)?.album;
+        let layout = book.timeline.as_ref().ok_or(STALE)?;
+        let store = Store(self.sync.as_ref().ok_or(SIGN_IN)?.database());
+        let points = store.positions(book.item_id, layout.media_version_id)?;
+        if points.is_empty() {
+            return Ok(vec![]);
+        }
+        let timeline = album::timeline(layout)?;
+        let mut times = vec![];
+        for point in points {
+            if !(0..layout.duration_ms).contains(&point.book_ms) {
+                continue;
+            }
+            let sample = timeline.position(point.book_ms);
+            if sample.track_id == point.track_id.as_u128() && sample.track_ms == point.track_ms {
+                times.push(point.book_ms);
+            }
+        }
+        times.sort_unstable();
+        times.dedup();
+        Ok(times)
+    }
+
     // The playing album may differ from the selected detail. Bind to the key
     // and timestamp captured by the native transport when the user clicked.
     pub(super) fn instant_bookmark(&mut self, key: &str, at: i64) -> Result<Panel> {

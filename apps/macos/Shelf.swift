@@ -395,7 +395,13 @@ extension Shelf {
         return ToolState(effect: value.effect.map { String(cString: $0) } ?? "", fast: value.fast != 0,
                          intro: value.intro, outro: value.outro)
     }
+    func playingBookmarks() -> [Int64] {
+        let view = aud_reader_bookmark_times(reader)
+        guard let times = view.times, (1...512).contains(view.count) else { return [] }
+        return Array(UnsafeBufferPointer(start:times,count:Int(view.count)))
+    }
     struct Controls: Sendable {
+        let pins: [Int64]
         let listening: ToolState
         let timer: AudSleep
         let heart: AudHeart
@@ -409,7 +415,7 @@ extension Shelf {
         let transportRate, selectionRate: AudRate
     }
     func playerControls() -> Controls {
-        Controls(listening: listeningTools(), timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
+        Controls(pins: playingBookmarks(), listening: listeningTools(), timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
                  segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader),
                  substituted: aud_reader_substituted(reader) == 1, delivery: aud_reader_delivery(reader),
                  transportRate: aud_reader_rate(reader, 1), selectionRate: aud_reader_rate(reader, 0))

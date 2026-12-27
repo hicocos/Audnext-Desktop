@@ -117,6 +117,9 @@ MainWindow::MainWindow() {
                 job.action!=Action::Thumbnail && job.action!=Action::Display && job.action!=Action::Logout) {
                 const auto tools=aud_reader_listening_tools(reader.get());
                 result.listening=ListeningTools{tools.effect ? tools.effect:"",tools.fast!=0,tools.intro,tools.outro};
+                const auto pins=aud_reader_bookmark_times(reader.get());
+                result.pins.emplace();
+                if (pins.times && pins.count<=512) result.pins->assign(pins.times,pins.times+pins.count);
             }
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action != Action::Display && job.action != Action::Sound &&
@@ -766,6 +769,10 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (result.pins && bookmarkTimes_!=*result.pins) {
+        bookmarkTimes_=*result.pins;
+        ++bookmarkRevision_;
+    }
     if (result.listening && *result.listening!=toolIndicators_) showListening(*result.listening);
     if (job.action == Action::Sound) { displaySound(job,result); return; }
     if (job.action == Action::Display) {
