@@ -115,13 +115,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let heading = NSTextField(labelWithString: "")
     private let identity = NSTextField(labelWithString: "")
     private let empty = ShelfMessage(frame: .zero)
-    private struct SearchOrigin {
-        let section: Int
-        let page: UInt32
-        let book, feature: String?
-        let series: Bool
-        let mode, progress, local: UInt32
-    }
     private var searchOrigin: SearchOrigin?
     private var focusResults = false
     private var loadingNotice: Task<Void, Never>?
@@ -1708,7 +1701,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
               retry.isEnabled, peopleMode != 0, books.indices.contains(row) else { return }
         let name = books[row]
         contributor = CatalogContributor(id:name.id,name:name.title,query:search.stringValue,
-                                         mode:peopleMode,page:pageIndex,filters:catalogOptions)
+                                         mode:peopleMode,directory:originHere(selected:name.id))
         searchMode = 0
         catalogOptions = 0
         search.stringValue = ""
@@ -1718,12 +1711,29 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard let who = contributor, !transitioning, !browser.isHidden else { return }
         contributor = nil
         searchMode = who.mode
-        catalogOptions = who.filters
+        catalogOptions = who.directory.progress
         search.stringValue = who.query
-        let origin = SearchOrigin(section:2,page:who.page,book:who.id,feature:nil,series:false,
-                                  mode:who.mode,progress:who.filters,local:localFilter)
-        load(who.page,returning:origin)
+        load(who.directory.page,returning:who.directory)
     }
+
+    /// A search in a person's works is one level below the directory and
+    /// does not replace the user's original shelf or its selected book.
+    private func refineWorks(editing: Bool) {
+        guard let person = contributor else { return }
+        if search.stringValue.isEmpty {
+            let origin = person.works
+            contributor?.works = nil
+            if let origin { catalogOptions = origin.progress }
+            load(origin?.page ?? 0,returning:origin)
+        } else {
+            if person.works == nil {
+                let origin = originHere()
+                contributor?.works = origin
+            }
+            load(0,editing:editing)
+        }
+    }
+
     private func leaveSearchLayer() -> Bool {
         guard !transitioning, !browser.isHidden, !search.isComposing else { return false }
         if history.requested { history.dismiss() }
@@ -1731,7 +1741,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             if search.stringValue.isEmpty { returnToPeople() }
             else {
                 search.stringValue = ""
-                load(0)
+                refineWorks(editing:false)
             }
         } else if searchOrigin != nil { endSearch() }
         else { return false }
@@ -1746,11 +1756,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard searchOptions.indices.contains(searchModes.selectedSegment) else { return }
         chooseScope(searchOptions[searchModes.selectedSegment])
     }
+    private func originHere(selected: String? = nil) -> SearchOrigin {
+        let id = selected ?? (books.indices.contains(selectedBook) ? books[selectedBook].id : nil)
+        return SearchOrigin(section:currentSection,page:pageIndex,book:id,feature:featured?.id,
+                            series:seriesPage,mode:searchMode,progress:catalogOptions,local:localFilter,
+                            viewport:(grid ? coverScroll : shelfScroll).anchor(in:books))
+    }
     private func rememberSearchOrigin() {
         guard !demo, contributor == nil, searchOrigin == nil, !search.stringValue.isEmpty else { return }
-        let id = books.indices.contains(selectedBook) ? books[selectedBook].id : nil
-        searchOrigin = SearchOrigin(section: currentSection, page: pageIndex, book: id, feature: featured?.id,
-                                    series: seriesPage, mode: searchMode, progress: catalogOptions, local: localFilter)
+        searchOrigin = originHere()
     }
     @objc private func endSearch() { finishSearch(keepEditing: false) }
     private func finishSearch(keepEditing: Bool) {
@@ -1854,7 +1868,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
         finder.sweep()
-        if contributor != nil { load(0) }
+        if contributor != nil { refineWorks(editing:false) }
         else { chooseScope(currentSection == 3 ? 3 : searchMode, submit: true) }
         return true
     }
@@ -1968,7 +1982,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !browser.isHidden, !transitioning, !search.isComposing else { return }
         focusResults = false
         if contributor != nil && search.stringValue.contains("://") { contributor = nil }
-        if contributor != nil { load(0,editing:!search.stringValue.isEmpty); return }
+        if contributor != nil { refineWorks(editing:true); return }
         if search.stringValue.isEmpty && searchOrigin != nil { finishSearch(keepEditing: true); return }
         rememberSearchOrigin()
         if !demo && currentSection != 3 { currentSection = 2 }
@@ -2355,7 +2369,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if section == 4 { populateHome(returning: homeOrigin) }
                     let restore = id.flatMap { chosen in books.firstIndex(where: { $0.id == chosen }) }
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
-                    if section == 2 || searchOrigin != nil {
+                    if let origin, origin.page == pageIndex, let spot = origin.viewport {
+                        window.contentView?.layoutSubtreeIfNeeded()
+                        (grid ? coverScroll : shelfScroll).restore(spot,in:books)
+                    }
+                    if section == 2 || searchOrigin != nil || origin != nil {
                         let direction = origin != nil || pageIndex < previousIndex ? -1:pageIndex > previousIndex ? 1:0
                         revealCatalog(grid ? coverScroll:shelfScroll,direction:direction)
                     }
@@ -2975,7 +2993,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard contributor != nil, !grid, books.count == 1, books[0].title == "潮汐档案",
                   leaveSearchLayer() else { exit(195) }
         case 8:
-            guard contributor != nil, books.count == 4, leaveSearchLayer() else { exit(196) }
+            guard contributor != nil, books.count == 4, selectedBook == 2, leaveSearchLayer() else { exit(196) }
         case 9:
             guard contributor == nil, peopleMode == 256, selectedBook == 0, search.stringValue == "林" else { exit(197) }
             endSearch()
@@ -3003,7 +3021,25 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard pageIndex == 1, selectedBook == 2, searchOrigin == nil else { exit(201) }
             previous()
         case 13:
-            guard grid, books.first?.id == "10000000-0000-4000-8000-000000000043" else { exit(202) }
+            guard grid, books.count == 24 else { exit(202) }
+            window.contentView?.layoutSubtreeIfNeeded()
+            wall.scrollToItems(at:[IndexPath(item:10,section:0)],scrollPosition:.top)
+            search.stringValue = "林"
+            chooseScope(512)
+        case 14:
+            guard peopleMode == 512, !grid, books.count == 5 else { exit(207) }
+            table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+            await capture("voices")
+            openAlbum()
+        case 15:
+            guard contributor?.mode == 512, books.count == 2, leaveSearchLayer() else { exit(208) }
+        case 16:
+            guard contributor == nil, peopleMode == 512, selectedBook == 0 else { exit(209) }
+            endSearch()
+        case 17:
+            guard grid, pageIndex == 0, books.first?.id == "10000000-0000-4000-8000-000000000043" else { exit(210) }
+            await capture("bindings")
+            guard let spot = coverScroll.anchor(in:books), spot.item != books[0].id else { exit(211) }
             selectFirstSearchResult()
             openAlbum()
         default: exit(203)
@@ -3050,7 +3086,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

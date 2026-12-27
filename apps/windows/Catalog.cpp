@@ -228,7 +228,8 @@ void MainWindow::layoutCatalog() {
 void MainWindow::openContributor(size_t row) {
     if (busy_ || !people_ || !ReloadButton().IsEnabled() || row>=rows_.size() || contributor_) return;
     auto const& r=rows_[row];
-    contributor_=Contributor{r.id,r.title,winrt::to_string(SearchBox().Text()),people_,index_,filters_};
+    contributor_=Contributor{r.id,r.title,winrt::to_string(SearchBox().Text()),people_,originHere(),{}};
+    contributor_->directory.book=r.id;
     switching_=true;
     SearchBox().Text(L"");
     switching_=false;
@@ -241,12 +242,12 @@ void MainWindow::returnToPeople() {
     auto origin=std::move(*contributor_);
     contributor_.reset();
     searchMode_=origin.mode;
-    filters_=origin.filters;
+    filters_=origin.directory.filter;
     switching_=true;
     SearchBox().Text(winrt::to_hstring(origin.query));
     switching_=false;
-    returning_=SearchOrigin{AUD_CATALOG,origin.page,origin.mode,origin.filters,localFilter_,origin.id,{},false};
-    request(origin.page);
+    returning_=std::move(origin.directory);
+    request(returning_->page);
 }
 
 bool MainWindow::leaveSearchLayer() {
@@ -574,7 +575,7 @@ void MainWindow::previewCatalog() {
         if (!leaveSearchLayer()) ExitProcess(195);
         break;
     case 8:
-        if (!contributor_ || rows_.size()!=4 || !leaveSearchLayer()) ExitProcess(196);
+        if (!contributor_ || rows_.size()!=4 || selectedBook()!=2 || !leaveSearchLayer()) ExitProcess(196);
         break;
     case 9:
         if (contributor_ || people_!=256 || selectedBook()!=0 || SearchBox().Text()!=L"林") ExitProcess(197);
@@ -594,9 +595,26 @@ void MainWindow::previewCatalog() {
         request(0);
         break;
     case 13:
-        if (!grid_ || rows_.empty() || rows_.front().id!="10000000-0000-4000-8000-000000000043") ExitProcess(201);
-        BookGrid().SelectedIndex(0);
-        openAlbum();
+        if (!grid_ || rows_.size()!=24) ExitProcess(201);
+        BookGrid().UpdateLayout();
+        BookGrid().ScrollIntoView(BookGrid().Items().GetAt(10),ScrollIntoViewAlignment::Leading);
+        snapshot(L"position");
+        break;
+    case 14:
+        if (people_!=512 || grid_ || rows_.size()!=5) ExitProcess(208);
+        BookList().SelectedIndex(0);
+        snapshot(L"voices");
+        break;
+    case 15:
+        if (!contributor_ || contributor_->mode!=512 || rows_.size()!=2 || !leaveSearchLayer()) ExitProcess(209);
+        break;
+    case 16:
+        if (contributor_ || people_!=512 || selectedBook()!=0) ExitProcess(210);
+        endSearch();
+        break;
+    case 17:
+        if (!grid_ || index_ || rows_.empty() || rows_.front().id!="10000000-0000-4000-8000-000000000043") ExitProcess(211);
+        snapshot(L"bindings");
         break;
     default: ExitProcess(202);
     }

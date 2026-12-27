@@ -24,10 +24,14 @@ private:
         uint32_t page{},mode{},filter{},local{};
         std::string book,feature;
         bool series{};
+        std::string firstVisible;
+        double clipped{};
     };
     struct Contributor {
         std::string id, name, query;
-        uint32_t mode{}, page{}, filters{};
+        uint32_t mode{};
+        SearchOrigin directory;
+        std::optional<SearchOrigin> works;
     };
     struct Request {
         std::string person, priorStatus;
@@ -331,6 +335,9 @@ private:
     bool leaveSearchLayer();
     void revealResults(int direction);
     void markMatch(Microsoft::UI::Xaml::Controls::TextBlock const& label,std::vector<AudTextMatch> const& marks);
+    SearchOrigin originHere();
+    void restoreViewport(SearchOrigin const& spot);
+    void refineWorks(bool editing);
     void rememberSearch();
     void endSearch();
     void focusFirstResult();

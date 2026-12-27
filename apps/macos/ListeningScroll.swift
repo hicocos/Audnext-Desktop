@@ -178,3 +178,38 @@ final class ListeningScroll: NSScrollView {
         }
     }
 }
+
+extension ListeningScroll {
+    private func rowFrame(_ row: Int) -> NSRect? {
+        if let table = documentView as? NSTableView, row < table.numberOfRows {
+            return table.rect(ofRow:row)
+        }
+        if let grid = documentView as? NSCollectionView, grid.numberOfSections > 0,
+           row < grid.numberOfItems(inSection:0) {
+            return grid.collectionViewLayout?.layoutAttributesForItem(at:IndexPath(item:row,section:0))?.frame
+        }
+        return nil
+    }
+
+    /// Retain only the first visible ID and the fraction clipped above it.
+    /// Retaining a raw scroll offset fails when the number of columns changes.
+    func anchor(in books: [Book]) -> SearchOrigin.Anchor? {
+        let area = documentVisibleRect
+        guard !area.isEmpty else { return nil }
+        for row in books.indices {
+            guard let rect = rowFrame(row), rect.height > 0, rect.intersects(area) else { continue }
+            return .init(item:books[row].id, fraction:min(1,max(0,(area.minY-rect.minY)/rect.height)))
+        }
+        return nil
+    }
+
+    func restore(_ spot: SearchOrigin.Anchor, in books: [Book]) {
+        guard let doc = documentView, let row = books.firstIndex(where:{ $0.id == spot.item }),
+              let rect = rowFrame(row), !rect.isEmpty else { return }
+        let top = rect.minY + rect.height*spot.fraction
+        let end = max(0,doc.bounds.height-contentView.bounds.height)
+        contentView.scroll(to:NSPoint(x:0,y:min(end,row == 0 && spot.fraction == 0 ? 0 : max(0,top))))
+        reflectScrolledClipView(contentView)
+        markSelection()
+    }
+}

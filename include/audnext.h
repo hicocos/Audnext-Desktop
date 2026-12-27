@@ -109,7 +109,7 @@ int32_t aud_reader_download(AudReader *reader, int32_t action);
 // For other callers omitting both flags preserves explicit ordering.
 // 256 authors or 512 narrators instead of books. 1024 records an intentional
 // search submission in the local history when the owner has enabled it.
-// AUD_RETURN_PAGE asks to restore an earlier shelf or directory cursor on
+// AUD_RETURN_PAGE asks to restore an prior shelf, directory or active contributor cursor on
 // Back. A changed sort, missing trail or invalid anchor restarts at page 0.
 #define AUD_RETURN_PAGE 2048u
 // Downloads only: low 3 bits = all, ready, tasks, issues, expires in 3 days,

@@ -113,7 +113,10 @@ final class CoverTile: NSCollectionViewItem {
         printTitle.textColor = .white
         printTitle.maximumNumberOfLines = 2
         printTitle.alignment = .center
-        printTitle.lineBreakMode = .byTruncatingTail
+        printTitle.cell?.usesSingleLineMode = false
+        printTitle.cell?.wraps = true
+        printTitle.cell?.truncatesLastVisibleLine = true
+        printTitle.lineBreakMode = .byCharWrapping
         printTitle.preferredMaxLayoutWidth = 93
         printTitle.translatesAutoresizingMaskIntoConstraints = false
         plate.addSubview(printTitle)

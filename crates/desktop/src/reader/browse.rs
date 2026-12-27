@@ -41,6 +41,7 @@ struct Cached {
 /// nested in a search. Save only opaque cursors, never old result rows.
 struct Trail {
     section: Section,
+    contributor: Option<Contributor>,
     query: String,
     filter: u32,
     cursors: Vec<String>,
@@ -64,7 +65,6 @@ impl Browse {
         };
         if page.index == 0
             || page.cursors.is_empty()
-            || self.contributor.is_some()
             || section == Section::Downloads
             || page.link.is_some()
             || (!query.is_empty() && self.options & search::PEOPLE == 0)
@@ -72,10 +72,15 @@ impl Browse {
             return;
         }
         let filter = self.options;
-        self.trails
-            .retain(|p| p.section != section || p.filter != filter || p.query != query);
+        self.trails.retain(|p| {
+            p.section != section
+                || p.contributor != self.contributor
+                || p.filter != filter
+                || p.query != query
+        });
         self.trails.push_front(Trail {
             section,
+            contributor: self.contributor,
             query,
             filter,
             cursors: std::mem::take(&mut page.cursors),
@@ -89,8 +94,9 @@ impl Browse {
         query: &str,
         filter: u32,
         index: usize,
+        contributor: Option<Contributor>,
     ) -> bool {
-        if self.contributor.is_none()
+        if self.contributor == contributor
             && self.options == filter
             && page.cursor(section, query, index).is_ok()
         {
@@ -98,6 +104,7 @@ impl Browse {
         }
         let Some(i) = self.trails.iter().position(|p| {
             p.section == section
+                && p.contributor == contributor
                 && p.filter == filter
                 && p.query == query
                 && index <= p.cursors.len()
@@ -110,7 +117,7 @@ impl Browse {
             cursors: trail.cursors,
             ..Default::default()
         };
-        self.contributor = None;
+        self.contributor = contributor;
         self.options = filter;
         true
     }
@@ -255,10 +262,9 @@ impl Reader {
         let fresh = options & 8 != 0;
         if index > 0 {
             if options & search::RETURN != 0
-                && contributor.is_none()
                 && !self
                     .browse
-                    .restore(&mut self.pages, section, query, filter, index)
+                    .restore(&mut self.pages, section, query, filter, index, contributor)
             {
                 // The browsing order may have changed while searching.
                 return Err(audnext_site::BAD_QUERY);

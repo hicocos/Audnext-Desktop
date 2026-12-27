@@ -114,7 +114,13 @@ impl Reader {
             NARRATORS => Contributor::Narrator(id),
             _ => return Err(INVALID_PAGE),
         };
-        if self.offline || options & (PEOPLE | RETURN) != 0 || query.contains("://") {
+        let returning = options & RETURN != 0;
+        if self.offline
+            || options & PEOPLE != 0
+            || query.contains("://")
+            || (returning
+                && (index == 0 || !query.is_empty() || self.browse.contributor != Some(creator)))
+        {
             return Err(INVALID_PAGE);
         }
         if self.browse.contributor != Some(creator) {

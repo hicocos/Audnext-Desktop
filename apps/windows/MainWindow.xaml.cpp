@@ -1285,7 +1285,8 @@ void MainWindow::display(Request const& job, Result const& result) {
                 if (rows_[i].id==job.item) { restore=static_cast<int>(i); break; }
         }
         addRows(restore);
-        if (job.section==AUD_CATALOG || searchOrigin_)
+        if (job.returning && job.returning->page==index_) restoreViewport(*job.returning);
+        if (job.section==AUD_CATALOG || searchOrigin_ || job.returning)
             revealResults(job.returning || index_<previousIndex ? -1 : index_>previousIndex ? 1 : 0);
     }
     layoutCatalog();
@@ -1675,7 +1676,14 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         AppWindow().MoveAndResize(normalBounds_);
         changeSearch(256,L"林",false);
     }
-    else if (name==L"authors") openAlbum();
+    else if (name==L"authors" || name==L"voices") openAlbum();
+    else if (name==L"position") changeSearch(512,L"林",false);
+    else if (name==L"bindings") {
+        auto spot=originHere();
+        if (spot.firstVisible.empty() || spot.firstVisible==rows_.front().id) ExitProcess(212);
+        focusFirstResult();
+        openAlbum();
+    }
     else if (name==L"works") SearchBox().Text(L"潮汐");
     else if (name==L"suggest") {
         if (FindPalette().Visibility()!=Visibility::Visible ||

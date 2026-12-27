@@ -150,6 +150,52 @@ struct GlassRows {
     }
 };
 
+// Store a position in the row rather than a pixel offset. The user may
+// resize the window or fold the rail while searching a different list.
+MainWindow::SearchOrigin MainWindow::originHere() {
+    auto selected=selectedBook();
+    auto id=selected>=0 && static_cast<size_t>(selected)<rows_.size() ? rows_[selected].id:std::string{};
+    SearchOrigin origin{currentSection(),index_,searchMode_,filters_,localFilter_,std::move(id),
+                        featured_ ? featured_->id:std::string{},seriesPage_,{},0.};
+    auto list=grid_ ? BookGrid().as<ListViewBase>():BookList().as<ListViewBase>();
+    if (!list.IsLoaded()) return origin;
+    for (uint32_t i=0;i<rows_.size();++i) {
+        auto cell=list.ContainerFromIndex(i).try_as<FrameworkElement>();
+        if (!cell || !cell.IsLoaded() || cell.ActualHeight()<1) continue;
+        auto y=cell.TransformToVisual(list).TransformPoint({}).Y;
+        if (y+cell.ActualHeight()<=0 || y>=list.ActualHeight()) continue;
+        origin.firstVisible=rows_[i].id;
+        origin.clipped=std::clamp(-y/cell.ActualHeight(),0.,1.);
+        break;
+    }
+    return origin;
+}
+
+void MainWindow::restoreViewport(SearchOrigin const& spot) {
+    if (spot.firstVisible.empty()) return;
+    const auto before=std::find_if(rows_.begin(),rows_.end(),[&](auto const& row){ return row.id==spot.firstVisible; });
+    if (before==rows_.end()) return;
+    const auto index=static_cast<uint32_t>(before-rows_.begin());
+    auto list=grid_ ? BookGrid().as<ListViewBase>():BookList().as<ListViewBase>();
+    if (index>=list.Items().Size()) return;
+    list.ScrollIntoView(list.Items().GetAt(index),ScrollIntoViewAlignment::Leading);
+    list.DispatcherQueue().TryEnqueue([weak=get_weak(),grid=grid_,index,serial=serial_,spot] {
+        auto self=weak.get();
+        if (!self || self->serial_!=serial || grid!=self->grid_ || index>=self->rows_.size() ||
+            self->rows_[index].id!=spot.firstVisible || self->BrowserView().Visibility()!=Visibility::Visible) return;
+        auto list=grid ? self->BookGrid().as<ListViewBase>():self->BookList().as<ListViewBase>();
+        if (!list.IsLoaded()) return;
+        list.UpdateLayout();
+        auto cell=list.ContainerFromIndex(index).try_as<FrameworkElement>();
+        auto scroll=scrollOf(list);
+        if (!cell || !cell.IsLoaded() || !scroll || cell.ActualHeight()<1) return;
+        auto y=cell.TransformToVisual(scroll).TransformPoint({}).Y;
+        auto top=std::clamp(scroll.VerticalOffset()+y+spot.clipped*cell.ActualHeight(),0.,scroll.ScrollableHeight());
+        if (std::abs(scroll.VerticalOffset()-top)>0.65)
+            scroll.ChangeView(nullptr,box_value(top).as<Windows::Foundation::IReference<double>>(),nullptr,true);
+    });
+}
+
 void MainWindow::setupGlassRows() {
     glassRows_=std::make_shared<GlassRows>();
     auto& rows=*glassRows_;

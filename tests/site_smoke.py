@@ -504,6 +504,16 @@ def smoke_library(library, origin):
                     assert child and grid(child) and title(child,0).decode() == ["第一本作品","第二本作品"][index]
                     assert method("page_people",num,ptr)(child) == 0
                     free_page(child)
+                # Back within works belongs only to the active person. The
+                # global catalog has a different cursor for the same query.
+                narrowed = works_page(reader,256,ITEM.encode(),"第一".encode(),0,5)
+                assert narrowed
+                free_page(narrowed)
+                assert not works_page(reader,512,ITEM.encode(),b"",1,2048 | 5)
+                assert not works_page(reader,256,OTHER.encode(),b"",1,2048 | 5)
+                second = works_page(reader,256,ITEM.encode(),b"",1,2048 | 5)
+                assert second and title(second,0).decode() == "第二本作品"
+                free_page(second)
                 assert not works_page(reader,256,OTHER.encode(),b"",0,5)
                 changed = browse(reader, 2, "林".encode(), 0, 512)
                 assert changed and token(first) != token(changed) and not portrait(changed,0)

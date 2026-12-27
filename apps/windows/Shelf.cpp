@@ -211,7 +211,7 @@ void MainWindow::setupShelf() {
         if (args.Key()!=Windows::System::VirtualKey::Enter) return;
         args.Handled(true);
         refreshFinder(true);
-        if (contributor_) request(0);
+        if (contributor_) refineWorks(false);
         else changeSearch(currentSection()==AUD_DOWNLOADS ? 3 : searchMode_, SearchBox().Text(), true);
     });
     PersonBack().Click([this](auto&&,auto&&){ returnToPeople(); });
@@ -243,7 +243,7 @@ void MainWindow::editSearch() {
     focusResults_=false;
     hideHistory();
     if (contributor_ && winrt::to_string(SearchBox().Text()).find("://")!=std::string::npos) contributor_.reset();
-    if (contributor_) { request(0,!SearchBox().Text().empty()); return; }
+    if (contributor_) { refineWorks(true); return; }
     if (SearchBox().Text().empty() && searchOrigin_) { endSearch(); return; }
     if (!SearchBox().Text().empty()) rememberSearch();
     if (!demo_ && currentSection()!=AUD_CATALOG && currentSection()!=AUD_DOWNLOADS) {
@@ -268,11 +268,20 @@ void MainWindow::changeSearch(uint32_t mode, hstring const& term, bool submit) {
 }
 
 void MainWindow::rememberSearch() {
-    if (demo_ || searchOrigin_) return;
-    const auto i=selectedBook();
-    const auto id=i>=0 && static_cast<size_t>(i)<rows_.size() ? rows_[i].id : std::string{};
-    searchOrigin_=SearchOrigin{currentSection(),index_,searchMode_,filters_,localFilter_,id,
-                               featured_ ? featured_->id : std::string{},seriesPage_};
+    if (!demo_ && !searchOrigin_) searchOrigin_=originHere();
+}
+
+void MainWindow::refineWorks(bool editing) {
+    if (!contributor_) return;
+    if (SearchBox().Text().empty()) {
+        returning_=std::move(contributor_->works);
+        contributor_->works.reset();
+        if (returning_) filters_=returning_->filter;
+        request(returning_ ? returning_->page:0);
+    } else {
+        if (!contributor_->works) contributor_->works=originHere();
+        request(0,editing);
+    }
 }
 
 void MainWindow::endSearch() {

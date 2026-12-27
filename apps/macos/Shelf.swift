@@ -14,9 +14,24 @@ struct Book: Sendable {
     let byline: String?
 }
 
+struct SearchOrigin: Sendable {
+    let section: Int
+    let page: UInt32
+    let book, feature: String?
+    let series: Bool
+    let mode, progress, local: UInt32
+    struct Anchor: Sendable {
+        let item: String
+        let fraction: CGFloat
+    }
+    var viewport: Anchor?
+}
+
 struct CatalogContributor: Sendable {
     let id, name, query: String
-    let mode, page, filters: UInt32
+    let mode: UInt32
+    let directory: SearchOrigin
+    var works: SearchOrigin?
 }
 
 struct BookPage: Sendable {
