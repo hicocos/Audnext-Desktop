@@ -65,7 +65,7 @@ void MainWindow::setupShortcuts() {
         if (node && shortcut(Key::P)) args.Handled(true);
     });
     ShelfMaterial().Click([this](auto&&,auto&&) { shortcut(static_cast<Key>(VK_OEM_COMMA)); });
-    for (Key key : {static_cast<Key>(VK_OEM_COMMA),Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,
+    for (Key key : {static_cast<Key>(VK_OEM_COMMA),Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,Key::C,
                     Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2,
                     Key::Number0,Key::S,Key::E,Key::T}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
@@ -114,7 +114,13 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (key==Key::F) { DirectorySearch().Focus(FocusState::Keyboard); DirectorySearch().SelectAll(); return true; }
     }
     const bool album = !compact_ && AlbumView().Visibility()==Visibility::Visible;
+    if (compact_ && singleLine_ && (key==Key::Number0 || key==Key::S || key==Key::E ||
+                                  key==Key::T || key==Key::V)) toggleMiniLine();
     switch (key) {
+    case Key::C:
+        if (!compact_) return false;
+        toggleMiniLine();
+        return true;
     case Key::I:
         if (!album) return false;
         toggleRoom();
@@ -550,6 +556,7 @@ void MainWindow::setupTransport() {
         desk::tip(PinMini(),pinned_ ? L"取消置顶":L"窗口置顶");
         AppWindow().Presenter().as<OverlappedPresenter>().IsAlwaysOnTop(pinned_);
     });
+    FoldMini().Click([this](auto&&,auto&&) { toggleMiniLine(); });
     ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
     NowTitle().Tapped([this](auto&&,auto&&) { expandPlayer(); });
     NowFrame().Tapped([this](auto&&,auto&&) { expandPlayer(); });
@@ -576,7 +583,7 @@ void MainWindow::layoutTransport() {
     DockEnd().RowSpacing(split ? 2 : 0);
     Grid::SetRow(NowDetails(),stacked ? 0 : 1);
     Grid::SetColumnSpan(NowDetails(),stacked ? 3 : 1);
-    NowDetails().Margin(stacked ? Thickness{0,0,186,0} : Thickness{0,0,12,0});
+    NowDetails().Margin(stacked ? Thickness{0,0,209,0} : Thickness{0,0,12,0});
     NowFrame().Width(stacked ? 64 : 53);
     NowFrame().Height(stacked ? 80 : 66);
     NowTitle().FontSize(stacked ? 18 : 16);
@@ -620,6 +627,7 @@ void MainWindow::layoutTransport() {
     } else {
         TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
     }
+    layoutMiniKeys();
     TransportGrid().Background(compact_ && !usesGlass() ? desk::color(playing_.tint,24) : desk::color(0,0));
 }
 
@@ -646,7 +654,7 @@ void MainWindow::setCompact(bool value) {
         auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
         double scale = Root().XamlRoot().RasterizationScale();
         int w = (std::min)(area.Width, static_cast<int32_t>(552 * scale));
-        int h = (std::min)(area.Height, static_cast<int32_t>(244 * scale));
+        int h = (std::min)(area.Height, static_cast<int32_t>((singleLine_ ? 149:244) * scale));
         auto x = hasPosition_ ? miniPosition_.X : area.X + area.Width - w - 18;
         auto y = hasPosition_ ? miniPosition_.Y : area.Y + area.Height - h - 18;
         x = (std::clamp)(x, area.X, area.X + area.Width - w);
@@ -665,6 +673,7 @@ void MainWindow::setCompact(bool value) {
         presenter.IsResizable(false);
         presenter.IsAlwaysOnTop(pinned_);
         Title(L"Audnext  ·  迷你播放器");
+        animateMini();
     } else {
         if (presenter.State() != OverlappedPresenterState::Minimized) {
             miniPosition_ = window.Position();
@@ -682,6 +691,7 @@ void MainWindow::setCompact(bool value) {
         NowMini().Visibility(Visibility::Visible);
         PinMini().Visibility(Visibility::Collapsed);
         Title(L"Audnext");
+        animateMini();
     }
     renderTransport();
 }
@@ -818,7 +828,7 @@ void MainWindow::renderTransport() {
     else caption=(label.empty() ? label : label+L"  ·  ")+winrt::to_hstring((next-1)->name);
     if (queue_.total) caption=hstring(L"队列 "+std::to_wstring(queue_.number)+L"/"+
         std::to_wstring(queue_.total))+L"  ·  "+caption;
-    if (sleep_.mode && !compact_) caption=sleepLabel()+L"  ·  "+caption;
+    if (sleep_.mode && (!compact_ || singleLine_)) caption=sleepLabel()+L"  ·  "+caption;
     if (repeat_.current) caption=repeatLabel()+L"  ·  "+caption;
     if (substituted_) caption=hstring(L"已转本机  ·  ")+caption;
     if (GetTickCount64()<markUntil_) caption=markResult_;

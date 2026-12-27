@@ -469,6 +469,9 @@ private:
     void publishTimeline();
     void clearTransport();
     void setCompact(bool value);
+    void layoutMiniKeys();
+    void toggleMiniLine();
+    void animateMini();
     void expandPlayer();
     void seekNow(int64_t target);
     void skipSeconds(int direction);
@@ -600,6 +603,7 @@ private:
     bool follows_{};
     unsigned timeMode_{};
     bool compact_{};
+    bool singleLine_{};
     bool pinned_{true};
     bool maximized_{};
     bool scrubbingBar_{};

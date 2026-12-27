@@ -1,0 +1,113 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include "Interface.h"
+#include <cmath>
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using namespace Microsoft::UI::Windowing;
+using namespace std::chrono_literals;
+
+// The title bar and presenter stay native. Hold the nearest edge in place
+// as the content folds, clamping again after a monitor or DPI change.
+void MainWindow::toggleMiniLine() {
+    if (!compact_ || !activePlayer()) return;
+    auto window=AppWindow();
+    auto presenter=window.Presenter().as<OverlappedPresenter>();
+    if (presenter.State()==OverlappedPresenterState::Minimized) return;
+    auto point=window.Position();
+    auto size=window.Size();
+    auto area=DisplayArea::GetFromWindowId(window.Id(),DisplayAreaFallback::Primary).WorkArea();
+    auto scale=Root().XamlRoot().RasterizationScale();
+    singleLine_=!singleLine_;
+    const int height=std::min(area.Height,static_cast<int32_t>(std::round((singleLine_ ? 149.:244.)*scale)));
+    const int width=std::min(area.Width,size.Width);
+    const auto y=point.Y+(point.Y+size.Height/2>=area.Y+area.Height/2 ? size.Height-height:0);
+    const auto left=std::clamp(point.X,area.X,area.X+area.Width-width);
+    const auto top=std::clamp(y,area.Y,area.Y+area.Height-height);
+    clearPreview();
+    clearDirectory();
+    clearReflection();
+    VolumeOptions().Hide();
+    SleepOptions().Hide();
+    SkipOptions().Hide();
+    RateOptions().Hide();
+    dismissSound();
+    window.MoveAndResize({left,top,width,height});
+    layoutTransport();
+    renderTransport();
+    Root().UpdateLayout();
+    queueGlass();
+    animateMini();
+}
+
+void MainWindow::layoutMiniKeys() {
+    const bool line=compact_ && singleLine_;
+    const auto full=line ? Visibility::Collapsed:Visibility::Visible;
+    for (auto const& key : {NowPrevious(),NowNext()}) key.Visibility(full);
+    DockTuning().Visibility(full);
+    DockSound().Visibility(full);
+    DockRate().Visibility(full);
+    NowLike().Visibility(!line && activePlayer() && heart_.token ? Visibility::Visible:Visibility::Collapsed);
+    FoldMini().Visibility(compact_ ? Visibility::Visible:Visibility::Collapsed);
+    desk::tip(FoldMini(),line ? L"展开小窗 (Ctrl+Alt+C)":L"收为单行 (Ctrl+Alt+C)");
+    FoldGlyph().CenterPoint({9,9,0});
+    if (glassMoves() && compact_) {
+        Vector3Transition flip;
+        flip.Duration(230ms);
+        FoldGlyph().ScaleTransition(flip);
+    } else FoldGlyph().ScaleTransition(nullptr);
+    FoldGlyph().Scale({1,line ? -1.f:1.f,1});
+    NowDetails().ColumnSpacing(line ? 11:14);
+    if (!line) return;
+    // One row of native controls and a full-width seek rail. Preserve the
+    // span and the actual slider, including pointer capture and key steps.
+    TransportTrailing().Width({1,GridUnitType::Auto});
+    Grid::SetColumnSpan(NowDetails(),1);
+    NowDetails().Margin({0,0,17,0});
+    NowFrame().Width(48);
+    NowFrame().Height(60);
+    NowTitle().FontSize(15);
+    NowSeekFrame().Margin({-4,2,-4,0});
+    for (auto const& plate : {DockTransportLens(),DockKeyLight()}) Grid::SetRow(plate,0);
+    Grid::SetRow(TransportActions(),0);
+    Grid::SetColumn(DockTools(),2);
+    Grid::SetColumnSpan(DockTools(),1);
+    Grid::SetRowSpan(DockTools(),1);
+    DockTools().HorizontalAlignment(HorizontalAlignment::Right);
+    DockTools().VerticalAlignment(VerticalAlignment::Center);
+    DockWindow().Margin({14,0,0,0});
+    ExpandPlayer().Visibility(Visibility::Collapsed);
+    TransportGrid().Padding({21,10,19,10});
+}
+
+// No timers are attached to playback. Use finite compositor transitions
+// on the native elements and leave hit testing at the final geometry.
+void MainWindow::animateMini() {
+    const bool moving=compact_ && glassMoves();
+    auto enter=[moving](FrameworkElement const& view,float dy,auto length) {
+        view.TranslationTransition(nullptr);
+        view.OpacityTransition(nullptr);
+        const bool play=moving && view.Visibility()==Visibility::Visible;
+        view.Translation({0,play ? dy:0.f,0});
+        view.Opacity(play ? 0.42:1.);
+        if (!play) return;
+        Vector3Transition slide;
+        slide.Duration(length);
+        ScalarTransition light;
+        light.Duration(length);
+        view.TranslationTransition(slide);
+        view.OpacityTransition(light);
+        view.Translation({0,0,0});
+        view.Opacity(1);
+    };
+    const float direction=singleLine_ ? -1.f:1.f;
+    enter(NowDetails(),direction*9,260ms);
+    enter(TransportActions(),direction*-8,290ms);
+    enter(DockTransportLens(),direction*-8,290ms);
+    enter(DockRate(),direction*6,310ms);
+    enter(DockSound(),direction*6,310ms);
+    enter(DockTuning(),direction*6,310ms);
+}
+}

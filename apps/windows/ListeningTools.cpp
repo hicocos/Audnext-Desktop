@@ -255,7 +255,7 @@ void MainWindow::saveSkip() {
 void MainWindow::updateHeart() {
     auto visible = activePlayer() && heart_.token;
     LikeTrack().Visibility(visible && follows_ ? Visibility::Visible : Visibility::Collapsed);
-    NowLike().Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
+    NowLike().Visibility(visible && !(compact_ && singleLine_) ? Visibility::Visible : Visibility::Collapsed);
     LikeIcon().UriSource(desk::symbol(heart_.state == 1 ? L"heart-fill" : L"heart"));
     NowLikeIcon().UriSource(desk::symbol(heart_.state == 1 ? L"heart-fill" : L"heart"));
     auto label = box_value(hstring(heart_.state == 1 ? L"取消音频收藏" : L"收藏当前音频"));

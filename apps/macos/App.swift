@@ -51,7 +51,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var checkedEmptySearch = false
     private var lastFrames: UInt64 = 0
     private lazy var mini: NSWindow = {
-        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 506, height: 192),
+        let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MiniPlayer.width, height: MiniPlayer.fullHeight),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         value.title = "Audnext · 迷你播放器"
         value.acceptsMouseMovedEvents = true
@@ -388,6 +388,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         returnFlight.stop()
         player.sound.dismiss()
         dock.dismissTools()
+        MiniPlayer.resize(mini, singleLine: small.singleLine)
         small.render()
         Glass.titlebar(mini)
         mini.makeKeyAndOrderFront(nil)
@@ -502,7 +503,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m"),
             ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2"), ("在播放处加书签", "b"), ("查找设置和功能", "k"),
             ("专注收听", "i"), ("返回目录或书架", "["),
-            ("播放倍速…", "0"), ("片头片尾…", "s"), ("音效与快节奏…", "e"), ("定时关闭…", "t")
+            ("播放倍速…", "0"), ("片头片尾…", "s"), ("音效与快节奏…", "e"), ("定时关闭…", "t"),
+            ("切换小窗单行模式", "c")
         ]
         for (index,pair) in actions.enumerated() {
             if index == 4 || index == 8 || index == 17 { playback.addItem(.separator()) }
@@ -1511,6 +1513,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else if player.active { player.toggle() }
             else { panel?.shortcut("play") }
         case 1 where window.isKeyWindow: panel?.shortcut("time")
+        case 21 where mini.isKeyWindow: small.toggleLine()
         case 2 where mini.isKeyWindow: small.openChapters()
         case 2 where window.isKeyWindow:
             if let panel { panel.shortcut("locate") }
@@ -2563,7 +2566,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard player.sleep.mode == 1, player.sleep.seconds > 1740 else { exit(85) }
             await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
             if verifyOffline {
+                let session = player.album?.token
+                small.toggleLine()
+                guard small.singleLine, small.bounds.height == MiniPlayer.lineHeight else { exit(150) }
+                await withCheckedContinuation { done in snapshot(mini, "miniline") { done.resume() } }
                 await small.previewChapters()
+                small.toggleLine()
+                guard !small.singleLine, player.active, player.album?.token == session,
+                      small.bounds.height == MiniPlayer.fullHeight, mini.level == .floating else { exit(151) }
                 await small.previewTimer()
                 await small.previewSkip()
                 let playing = player.album?.token

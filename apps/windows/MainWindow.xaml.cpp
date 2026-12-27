@@ -1679,6 +1679,12 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         remote(Windows::Media::SystemMediaTransportControlsButton::Pause);
     }
     else if (name == L"mini" && offlineSmoke_) {
+        if (!shortcut(Windows::System::VirtualKey::C)) ExitProcess(153);
+        snapshot(L"miniline");
+    }
+    else if (name == L"miniline") {
+        if (!compact_ || !singleLine_ || !activePlayer() || NowSeek().ActualWidth()<350 ||
+            NowPrevious().Visibility()==Visibility::Visible || Root().ActualHeight()>145) ExitProcess(154);
         if (!shortcut(Windows::System::VirtualKey::L)) ExitProcess(150);
         snapshot(L"minidirectory");
     }
@@ -1692,7 +1698,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"minitimer");
     }
     else if (name == L"minitimer") {
-        if (!compact_ || !activePlayer() || !SleepOptions().IsOpen() || !FinishChapter().IsOn()) ExitProcess(132);
+        if (singleLine_ || !compact_ || !activePlayer() || !SleepOptions().IsOpen() || !FinishChapter().IsOn()) ExitProcess(132);
         SleepOptions().Hide();
         readPlayingSkip();
     }

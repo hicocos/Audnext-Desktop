@@ -1694,6 +1694,13 @@
                                           AutomationProperties.Name="窗口置顶" ToolTipService.ToolTip="窗口置顶">
                                 <BitmapIcon UriSource="ms-appx:///Controls/pin.png" Width="17" Height="17"/>
                             </ToggleButton>
+                            <Button x:Name="FoldMini" Visibility="Collapsed" Style="{StaticResource IconAction}" Width="32" Height="32"
+                                    AutomationProperties.Name="收为单行" ToolTipService.ToolTip="收为单行 (Ctrl+Alt+C)">
+                                <Grid Width="18" Height="18" x:Name="FoldGlyph" IsHitTestVisible="False">
+                                    <Path Data="M 3,14.5 L 15,14.5 M 4,4 L 9,9 L 14,4" Stroke="{ThemeResource DeskMuted}"
+                                          StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                </Grid>
+                            </Button>
                             <Button x:Name="ExpandPlayer" Style="{StaticResource IconAction}" AutomationProperties.Name="展开播放器" ToolTipService.ToolTip="展开播放器">
                                 <BitmapIcon UriSource="ms-appx:///Controls/expand.png" Width="17" Height="17"/>
                             </Button>

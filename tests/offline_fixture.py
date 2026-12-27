@@ -18,7 +18,7 @@ import zlib
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
     for name in (
-        "login", "download", "shelf", "player", "background", "mini", "minidirectory", "miniskip", "minisound",
+        "login", "download", "shelf", "player", "background", "mini", "miniline", "minidirectory", "miniskip", "minisound",
         "minitimer", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "turn", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound",
         "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts",

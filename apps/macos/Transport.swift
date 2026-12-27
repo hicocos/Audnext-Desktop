@@ -454,6 +454,8 @@ final class TransportView: NSView, GlassSource {
     }
     private let player: PlaybackController
     private let compact: Bool
+    private(set) var singleLine = false
+    private lazy var fold = MiniFoldButton(target: self, action: #selector(toggleLine))
     private let cover = CoverArt()
     var coverView: CoverArt { cover }
     private let name = DeskButton(title: "", target: nil, action: nil, kind: .heading)
@@ -532,6 +534,7 @@ final class TransportView: NSView, GlassSource {
         pin.selected = true
         pin.isHidden = !compact
         mini.isHidden = compact
+        fold.isHidden = !compact
         directory.isHidden = true
         if compact {
             timer.showsCountdown = true
@@ -553,8 +556,10 @@ final class TransportView: NSView, GlassSource {
         }
         for v: NSView in [cover, name, chapter, bars, clock, position, previous, earlier, play, later, next,
                           stop, instant, speed, timer, level, love, mini, pin, full, directory, skip, effects] {
+            if compact { v.wantsLayer = true }
             addSubview(v)
         }
+        if compact { addSubview(fold) }
         transportLight.install(on: self, keys: [previous,earlier,play,later,next])
     }
     required init?(coder: NSCoder) { return nil }
@@ -562,13 +567,17 @@ final class TransportView: NSView, GlassSource {
     override func layout() {
         super.layout()
         let w = bounds.width
+        if singleLine {
+            layoutLine(width: w)
+            return
+        }
         let pad: CGFloat = compact ? 19 : w < 860 ? 20 : 28
         let size: CGFloat = compact ? 46 : w < 860 ? 44 : 48
         let gap: CGFloat = compact ? 42 : w < 860 ? 39 : 48
         let y: CGFloat = compact ? bounds.height - 37 : 58
         let side: CGFloat = compact ? 32 : w >= 860 ? 35 : 31
         let split = !compact && w < 985
-        let right: [DeskButton] = compact ? [full, pin, instant, love, directory] : [directory, mini, instant, love]
+        let right: [DeskButton] = compact ? [full, fold, pin, instant, love, directory] : [directory, mini, instant, love]
         var edge = w-pad-(compact ? 3 : 0)
         func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
@@ -620,6 +629,35 @@ final class TransportView: NSView, GlassSource {
         chapter.frame = NSRect(x:start-2+advance,y:cover.frame.midY-7,width:lines+2-advance,height:18)
         clock.frame = NSRect(x: start, y: cover.frame.maxY-18, width: lines, height: 18)
     }
+    private func layoutLine(width w: CGFloat) {
+        let y: CGFloat = 43
+        var edge = w-22
+        for key in [fold, pin, instant, directory] as [DeskButton] where !key.isHidden {
+            edge -= 32
+            key.frame = NSRect(x: edge, y: y-16, width: 32, height: 32)
+        }
+        accessoryFrame = NSRect(x: edge-6, y: y-21, width: w-19-edge+6, height: 42)
+        let middle = edge-87
+        earlier.frame = NSRect(x: middle-60, y: y-18, width: 36, height: 36)
+        later.frame = NSRect(x: middle+24, y: y-18, width: 36, height: 36)
+        play.frame = NSRect(x: middle-23, y: y-23, width: 46, height: 46)
+        transportLight.frame = controlFrame
+        cover.frame = NSRect(x: 21, y: 13, width: 48, height: 60)
+        let start: CGFloat = 80
+        let length = max(60, controlFrame.minX-start-8)
+        name.frame = NSRect(x: start, y: 13, width: length, height: 20)
+        let advance: CGFloat = bars.isHidden || length < 119 ? 0 : OutputBars.width + 6
+        bars.frame = advance == 0 ? .zero : NSRect(x: start,y: 35,width: OutputBars.width,height: 17)
+        chapter.frame = NSRect(x: start-2+advance, y: 35, width: length+2-advance, height: 18)
+        clock.frame = NSRect(x: start, y: 55, width: length, height: 18)
+        position.frame = NSRect(x: 16, y: bounds.height-34, width: w-32, height: 22)
+    }
+
+    private var controlFrame: NSRect {
+        let group = singleLine ? earlier.frame.union(later.frame) : previous.frame.union(next.frame)
+        return group.insetBy(dx: -8, dy: compact ? -9 : -11)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         if !Glass.clear { discardField() }
         if Glass.enabled {
@@ -635,7 +673,7 @@ final class TransportView: NSView, GlassSource {
                 if compact && Glass.clear {
                     accessoryLens.draw(self, rect: accessoryFrame, as: .accessory, radius: 21, inset: 2)
                 }
-                let group = previous.frame.union(next.frame).insetBy(dx: -8, dy: compact ? -9 : -11)
+                let group = controlFrame
                 transportLens.draw(self, rect: group, as: .transport, radius: group.height/2, inset: 3)
                 return
             }
@@ -675,7 +713,7 @@ final class TransportView: NSView, GlassSource {
         if ruleToken != 0 && (ruleToken != player.transportRate.token || !player.active) { dismissSkip() }
         skip.isEnabled = player.active && player.transportRate.token != 0
         let hidden = love.isHidden
-        player.renderHeart(love)
+        if singleLine { love.isHidden = true } else { player.renderHeart(love) }
         if hidden != love.isHidden { needsLayout = true }
         guard let album = player.album else { return }
         let s = player.status
@@ -722,7 +760,7 @@ final class TransportView: NSView, GlassSource {
         }
         timer.refresh()
         level.refresh()
-        let timerText = compact ? "" : sleepLabel(player.sleep, track: player.queue.track != 0)
+        let timerText = compact && !singleLine ? "" : sleepLabel(player.sleep, track: player.queue.track != 0)
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
         let state = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label,
@@ -794,11 +832,48 @@ final class TransportView: NSView, GlassSource {
         position.acknowledgeSkip(direction, moved: moved)
     }
 
-    func volumePopup() { level.open() }
+    @objc func toggleLine() {
+        guard compact, player.active, let window, window.isVisible, !window.isMiniaturized else { return }
+        player.sound.dismiss()
+        dismissTools()
+        _ = position.cancelFine()
+        position.clearPreview()
+        transportLight.clear()
+        singleLine.toggle()
+        fold.reflect(singleLine)
+        for key in [full, skip, effects, previous, next, speed, stop, timer, level] as [DeskButton] {
+            key.isHidden = singleLine
+        }
+        name.font = .systemFont(ofSize: singleLine ? 15 : 18, weight: .semibold)
+        clock.font = .monospacedDigitSystemFont(ofSize: singleLine ? 11 : 12, weight: .medium)
+        MiniPlayer.resize(window, singleLine: singleLine)
+        render()
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        needsDisplay = true
+        let dy: CGFloat = singleLine ? 8 : -10
+        MiniPlayer.reveal(cover, offset: dy, delay: 0, scale: singleLine ? 1.09 : 0.90)
+        for (index, item) in ([name,chapter,clock] as [NSView]).enumerated() {
+            MiniPlayer.reveal(item, offset: dy, delay: Double(index)*0.022)
+        }
+        for key in [earlier, play, later] {
+            MiniPlayer.reveal(key, offset: -dy, delay: 0.015, scale: 0.91)
+        }
+        if !singleLine {
+            for key in [skip, effects, speed, stop, timer, level, previous, next] as [DeskButton] {
+                MiniPlayer.reveal(key, offset: 6, delay: 0.04, scale: 0.94)
+            }
+        }
+    }
+    func volumePopup() {
+        if singleLine { toggleLine() }
+        level.open()
+    }
     func stepRate(_ delta: Int) { if player.active { speed.nudge(delta) } }
 
     func shortcut(_ action: String) {
         guard player.active, !isHiddenOrHasHiddenAncestor else { return }
+        if singleLine { toggleLine() }
         switch action {
         case "speed": speed.open()
         case "skip": editSkip()
