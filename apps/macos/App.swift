@@ -2077,7 +2077,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         guard album.key.hasPrefix(id+"/"), !browser.isHidden, peopleMode == 0 else { return nil }
         if banner { return featured?.id == id ? featuredCard.artwork : nil }
-        guard let row = books.firstIndex(where: { $0.id == id }), let image = thumbnails[id]?.image else { return nil }
+        guard let row = books.firstIndex(where: { $0.id == id }) else { return nil }
+        return displayedJacket(row)
+    }
+
+    private func displayedJacket(_ row: Int) -> ShelfCover? {
+        guard books.indices.contains(row), let image = thumbnails[books[row].id]?.image else { return nil }
         if grid {
             guard let tile = wall.tile(row), tile.hasCover(image) else { return nil }
             return tile.coverView
@@ -2610,24 +2615,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !demo, !transitioning, retry.isEnabled, layoutButton.isEnabled else { return }
         layoutButton.isEnabled = false
         let section = currentSection
-        let selection = selectedBook
-        let anchor = (grid ? coverScroll:shelfScroll).anchor(in:books)
         let next = !grid
         layoutTask = Task {
             do {
                 let answer = try await shelf.panel("layout", key: next ? "1" : "0", arg: Int64(section))
                 try Task.checkCancellation()
                 guard answer.navigate == "layout", currentSection == section, panel == nil else { return }
-                // Either density invalidates outstanding reader tickets.
-                // Already decoded large covers are still useful in the list.
-                cancelImageRequests()
-                if next { for book in books { thumbnails.removeValue(forKey:book.id) } }
-                displayBooks(asGrid: next, selected: selection)
-                if selection < 0, let anchor {
-                    window.contentView?.layoutSubtreeIfNeeded()
-                    (grid ? coverScroll:shelfScroll).restore(anchor,in:books)
-                }
-                if section == 2 { revealCatalog(grid ? coverScroll:shelfScroll) }
+                changeLayout(next)
             } catch {
                 guard !Task.isCancelled else { return }
                 layoutButton.isEnabled = true
@@ -2635,6 +2629,30 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 else { status.stringValue = (error as? ShelfError)?.message ?? "无法切换视图" }
             }
         }
+    }
+
+    private func changeLayout(_ next: Bool) {
+        let selection = selectedBook
+        let anchor = (grid ? coverScroll:shelfScroll).anchor(in:books)
+        let catalog = currentSection == 2
+        let host = window.contentView
+        let jacket = catalog && Glass.moves ? displayedJacket(selection) : nil
+        let image = jacket?.image
+        let scene = jacket?.scene
+        let source = host.flatMap { root in jacket.flatMap { returnFlight.layoutSource($0,in:root) } }
+        // Keep an already authorized thumbnail while a larger version
+        // arrives. The layout change invalidated any outstanding tickets.
+        cancelImageRequests()
+        if next && !catalog { for book in books { thumbnails.removeValue(forKey:book.id) } }
+        displayBooks(asGrid:next,selected:selection)
+        let scroll = grid ? coverScroll : shelfScroll
+        host?.layoutSubtreeIfNeeded()
+        if selection < 0, let anchor { scroll.restore(anchor,in:books) }
+        guard catalog else { return }
+        if let source, let image, let host, let target = displayedJacket(selection),
+           target.image === image, CoverTransition.visible(target,in:window) {
+            returnFlight.move(from:source,to:target,in:host,entering:next,swapping:true,scene:scene)
+        } else { revealCatalog(scroll) }
     }
 
     private func displayBooks(asGrid: Bool, selected: Int) {
@@ -2679,10 +2697,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if grid { updateSelection() }
     }
 
+    private func needsImage(_ id: String) -> Bool {
+        guard let thumb = thumbnails[id] else { return true }
+        return currentSection == 2 && grid && !thumb.large
+    }
     private func requestCover(_ row: Int) {
         guard !demo, !transitioning, books.indices.contains(row), peopleMode == 0 || books[row].portrait else { return }
         let id = books[row].id
-        guard thumbnails[id] == nil, images[id] == nil else { return }
+        guard needsImage(id), images[id] == nil else { return }
         guard currentSection == 2 else { requestImage(id); return }
         queuedCovers.insert(row)
         if coverPump == nil, images.count < 3 {
@@ -2712,7 +2734,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         for row in order {
             if images.count >= 3 { break }
             queuedCovers.remove(row)
-            guard books.indices.contains(row), thumbnails[books[row].id] == nil else { continue }
+            guard books.indices.contains(row), needsImage(books[row].id) else { continue }
             requestImage(books[row].id)
         }
     }
@@ -2734,8 +2756,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 guard let data, let cover = NSImage(data: data) else { return }
                 let rows = books.indices.filter { books[$0].id == id }
                 guard featured?.id == id || !rows.isEmpty else { return }
-                let item = ShelfThumbnail(image:cover,bytes:data)
-                thumbnails[id] = item
+                let item = ShelfThumbnail(image:cover,bytes:data,large:grid)
+                let previous = thumbnails.updateValue(item,forKey:id)
+                if let previous { returnFlight.upgrade(previous.image,to:cover) }
                 if currentSection == 2, peopleMode == 0, rows.contains(selectedBook) {
                     selectionBar.select(books[selectedBook],cover:item)
                 }
@@ -2748,11 +2771,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     featuredCard.setCover(cover,bytes:data,animate:true)
                 }
                 for row in rows {
-                    if grid { wall.tile(row)?.show(item,animate:true) }
+                    if grid { wall.tile(row)?.show(item,animate:previous == nil) }
                     else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ContributorCell {
                         v.show(cover)
                     } else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
-                        v.art.display(item,animate:true)
+                        v.art.display(item,animate:previous == nil)
                     }
                 }
             } catch {
@@ -2996,6 +3019,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             window.appearance = NSAppearance(named:.darkAqua)
             await capture("catalognight")
             window.appearance = old
+            toggleLayout()
+            await layoutTask?.value
+            guard !grid, selectedBook == 1 else { exit(212) }
+            await capture("tolist")
+            try? await Task.sleep(nanoseconds:220_000_000)
+            toggleLayout()
+            await layoutTask?.value
+            guard grid, selectedBook == 1 else { exit(213) }
+            await capture("togrid")
             next()
         case 1:
             guard books.count == 6, pageIndex == 1, back.isEnabled else { exit(188) }
@@ -3139,14 +3171,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
     let delay: Double
     switch name {
-    case "arrival", "focusroll": delay = 0.115
+    case "arrival", "focusroll", "tolist", "togrid": delay = 0.115
     case "toolslide": delay = 0.082
     case "focusenter": delay = 0.158
     case "focusreturn": delay = 0.067

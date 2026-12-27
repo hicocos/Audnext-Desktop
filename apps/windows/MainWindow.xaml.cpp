@@ -888,10 +888,13 @@ void MainWindow::display(Request const& job, Result const& result) {
                 showFeatureImage(result.png);
             }
             for (size_t i=0;i<covers_.size() && i<rows_.size();++i) {
-                if (rows_[i].id!=job.item || covers_[i].Source()) continue;
+                if (rows_[i].id!=job.item) continue;
+                const bool upgrade=covers_[i].Source() && currentSection()==AUD_CATALOG && grid_ &&
+                    i<actions_.size() && !actions_[i].largeCover;
+                if (covers_[i].Source() && !upgrade) continue;
                 setSleeve(i,result.png);
                 if (feature && ContinueCover().Source()) covers_[i].Source(ContinueCover().Source());
-                else showImage(covers_[i],result.png);
+                else showImage(covers_[i],result.png,upgrade);
             }
         }
         return;
@@ -1018,7 +1021,10 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Panel) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
-        else displayPanel(job, result);
+        else {
+            displayPanel(job, result);
+            if (job.operation=="layout" && searchPending_) editSearch();
+        }
         return;
     }
     if (job.action == Action::Restore || job.action == Action::Forget) {
@@ -1447,7 +1453,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 co_await ui;
                 ratePreview(editingRate_.percent);
             }
-            const auto delay=name==L"toolslide" ? 82:name==L"arrival" || name==L"focusroll" ? 115:
+            const auto delay=name==L"toolslide" ? 82:name==L"arrival" || name==L"focusroll" || name==L"tolist" || name==L"togrid" ? 115:
                 name==L"focusenter" ? 158:name==L"focusreturn" ? 67:400;
             co_await winrt::resume_after(std::chrono::milliseconds(delay));
             co_await ui;
@@ -1690,6 +1696,14 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name==L"catalognight") {
         Root().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Default);
+        requestPanel("layout","0",{},AUD_CATALOG);
+    }
+    else if (name==L"tolist") {
+        if (grid_ || selectedBook()!=1) ExitProcess(213);
+        requestPanel("layout","1",{},AUD_CATALOG);
+    }
+    else if (name==L"togrid") {
+        if (!grid_ || selectedBook()!=1) ExitProcess(214);
         request(1);
     }
     else if (name==L"matches") commitTab(5,2);

@@ -31,6 +31,8 @@ CoverBounds locate(FrameworkElement const& view, Canvas const& plane) {
 struct CoverTransition {
     CoverBounds from,to,visible;
     bool entering{},appearing{},fromShelf{},returning{};
+    int swapRow{-1};
+    std::shared_ptr<AudGlassScene> print;
     double width{},height{};
     double phase{},interrupted{-1},startPhase{},endPhase{1},duration{0.36};
     weak_ref<Image> shelf;
@@ -101,6 +103,53 @@ void MainWindow::linkShelfCover(Request const* opening) {
     EntryThumbnail().Source(source.Source());
 }
 
+// Bridge only the selected book. Nothing else is captured, so a new
+// search can clear the page (and stop this move) without exposing old rows.
+void MainWindow::changeBookLayout(bool grid) {
+    const int row=selectedBook();
+    const auto before=originHere();
+    const bool catalog=currentSection()==AUD_CATALOG;
+    auto& m=*coverMove_;
+    CoverBounds from;
+    Media::ImageSource picture{nullptr};
+    std::shared_ptr<AudGlassScene> surface;
+    double progress=-1;
+    if (catalog && glassMoves() && row>=0 && static_cast<size_t>(row)<covers_.size() &&
+        static_cast<size_t>(row)<actions_.size() && covers_[row].Source()) {
+        auto bounds=locate(covers_[row],CoverPlane());
+        auto bitmap=covers_[row].Source().try_as<Media::Imaging::BitmapSource>();
+        if (bitmap && bitmap.PixelWidth()>0 && locate(ResultsPort(),CoverPlane()).contains(bounds)) {
+            picture=covers_[row].Source();
+            surface=actions_[row].artwork;
+            from=bounds;
+            if (m.timer.IsRunning() && m.swapRow==row) {
+                from=m.visible;
+                progress=m.phase;
+            }
+        }
+    }
+    stopCoverMove();
+    grid_=grid;
+    addRows(row);
+    if (row<0) restoreViewport(before);
+    if (!catalog) return;
+    if (picture && static_cast<size_t>(row)<covers_.size() && static_cast<size_t>(row)<actions_.size()) {
+        Root().UpdateLayout();
+        auto target=actions_[row].mount;
+        if (covers_[row].Source()==picture && locate(ResultsPort(),CoverPlane()).contains(locate(target,CoverPlane()))) {
+            m.swapRow=row;
+            m.print=std::move(surface);
+            m.from=from;
+            m.interrupted=progress;
+            m.returning=true;
+            m.entering=false;
+            launchCoverMove(target,picture);
+            return;
+        }
+    }
+    revealResults(0);
+}
+
 void MainWindow::beginCoverMove() {
     auto& m=*coverMove_;
     const bool reversing=m.timer.IsRunning();
@@ -161,10 +210,11 @@ void MainWindow::launchCoverMove(FrameworkElement const& target,Media::ImageSour
             m.from={m.to.x+m.to.width*0.035,m.to.y+m.to.height*0.035+7,
                     m.to.width*0.93,m.to.height*0.93};
         }
-        m.endPhase=m.returning || (!m.entering && !m.fromShelf && m.from.width>m.to.width) ? 0.:1.;
+        m.endPhase=m.swapRow>=0 ? (grid_ ? 1.:0.):
+            m.returning || (!m.entering && !m.fromShelf && m.from.width>m.to.width) ? 0.:1.;
         m.startPhase=m.interrupted<0 ? 1.-m.endPhase:m.interrupted;
         m.interrupted=-1;
-        m.duration=std::max(0.14,0.36*std::abs(m.endPhase-m.startPhase));
+        m.duration=std::max(0.14,(m.swapRow>=0 ? 0.30:0.36)*std::abs(m.endPhase-m.startPhase));
         if (!m.returning && !m.fromShelf && usesGlass())
             FlyingBevel().Background((m.entering ? CoverGlass():RoomGlass()).Background());
         if (usesGlass() && !FlyingCover().Shadow()) FlyingCover().Shadow(Media::ThemeShadow{});
@@ -194,7 +244,13 @@ void MainWindow::stepCoverMove() {
         stopCoverMove();
         return;
     }
-    if (m.returning) {
+    if (m.swapRow>=0) {
+        if (m.swapRow!=selectedBook() || static_cast<size_t>(m.swapRow)>=actions_.size() ||
+            actions_[m.swapRow].mount!=target || LibraryOverlay().Visibility()==Visibility::Visible) {
+            stopCoverMove();
+            return;
+        }
+    } else if (m.returning) {
         const auto image=target.try_as<Image>();
         if (!image || image.Source()!=FlyingArt().Source()) {
             stopCoverMove();
@@ -214,9 +270,12 @@ void MainWindow::stepCoverMove() {
     const auto r=m.returning ? mix(11,8):m.fromShelf ? mix(8,11):m.entering ? mix(11,16):mix(16,11);
     FlyingCover().CornerRadius({r,r,r,r});
     const auto alpha=std::min(1.,ease*1.6);
-    const auto handoff=m.returning ? 0.:std::clamp((t-0.81)/0.19,0.,1.);
+    const auto handoff=m.returning && m.swapRow<0 ? 0.:std::clamp((t-0.81)/0.19,0.,1.);
     FlyingCover().Opacity((m.appearing ? alpha:1.)*(1-handoff));
-    if (!m.returning) {
+    if (m.swapRow>=0) {
+        if (m.print) showCoverBand(m.phase,m.print.get());
+        target.Opacity(std::min(1.,handoff*2.5));
+    } else if (!m.returning) {
         auto label=m.entering ? RoomByline():AlbumByline();
         const auto overhang=m.visible.y+m.visible.height-m.to.y-m.to.height;
         const auto reveal=std::clamp(1.34*ease-0.18,0.,1.);
@@ -237,6 +296,8 @@ void MainWindow::stopCoverMove() {
     m.from={};
     m.interrupted=-1;
     m.returning=m.fromShelf=false;
+    m.swapRow=-1;
+    m.print.reset();
     if (!m.timer.IsRunning() && !FlyingArt().Source()) return;
     m.timer.Stop();
     FlyingCover().Visibility(Visibility::Collapsed);

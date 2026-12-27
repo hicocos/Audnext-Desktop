@@ -1015,10 +1015,11 @@ void MainWindow::lightMiniRim() {
 
 // The travelling cover keeps the decoded print. Only a narrow strip of
 // refracted rays changes, in a bounded bitmap shared by the flight frames.
-void MainWindow::showCoverBand(double phase) {
+void MainWindow::showCoverBand(double phase,AudGlassScene const* surface) {
     if (!glass_) return;
     auto& g=*glass_;
-    if (phase<=0 || phase>=1 || !g.cover || !usesGlass() || !glassMoves()) {
+    auto source=surface ? surface:g.cover.get();
+    if (phase<=0 || phase>=1 || !source || !usesGlass() || !glassMoves()) {
         if (g.band) FlyingBand().Background(nullptr);
         g.band=nullptr;
         return;
@@ -1029,7 +1030,7 @@ void MainWindow::showCoverBand(double phase) {
         const auto w=static_cast<int>(width),h=static_cast<int>(height);
         AudGlassLens spec{static_cast<uint32_t>(w),static_cast<uint32_t>(h),1,0,0,0,0,0,
             static_cast<float>(phase),crossing,0};
-        Pixels patch(aud_glass_render(g.cover.get(),spec),aud_image_free);
+        Pixels patch(aud_glass_render(source,spec),aud_image_free);
         if (!patch) return;
         if (!g.band || g.band.PixelWidth()!=w || g.band.PixelHeight()!=h) {
             g.band=Media::Imaging::WriteableBitmap(w,h);
@@ -2121,6 +2122,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
 
 void MainWindow::setSleeve(size_t row,std::vector<uint8_t> const& bytes) {
     if (row>=actions_.size() || bytes.empty() || bytes.size()>32*1024*1024) return;
+    actions_[row].largeCover=grid_;
+    if (actions_[row].edge) actions_[row].edge.Tag(nullptr);
     actions_[row].png=std::make_shared<const std::vector<uint8_t>>(bytes);
 }
 

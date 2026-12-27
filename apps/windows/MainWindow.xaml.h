@@ -719,7 +719,7 @@ private:
     Microsoft::UI::Dispatching::DispatcherQueueTimer rateTask_{nullptr};
     std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> rateButtons_;
     uint64_t conflictToken_{};
-    static winrt::fire_and_forget showImage(Microsoft::UI::Xaml::Controls::Image image, std::vector<uint8_t> bytes);
+    static winrt::fire_and_forget showImage(Microsoft::UI::Xaml::Controls::Image image, std::vector<uint8_t> bytes, bool upgrade=false);
     void openAlbum();
     void leaveAlbum();
     void audio(Action action, int32_t command = 0, int64_t at = 0, int skipDirection = 0);
@@ -746,7 +746,7 @@ private:
         Microsoft::UI::Xaml::Controls::Border picture{nullptr}, spot{nullptr};
         std::shared_ptr<AudGlassScene> artwork;
         Microsoft::UI::Xaml::Controls::Button more{nullptr};
-        bool menuOpen{};
+        bool menuOpen{}, largeCover{};
         Microsoft::UI::Xaml::Controls::BitmapIcon signal{nullptr};
         Microsoft::UI::Xaml::Controls::TextBlock detail{nullptr};
         Microsoft::UI::Xaml::Controls::ProgressBar meter{nullptr};
@@ -823,7 +823,8 @@ private:
                          Microsoft::UI::Xaml::Media::ImageSource const& picture);
     void showCoverMove();
     void stepCoverMove();
-    void showCoverBand(double phase);
+    void showCoverBand(double phase,AudGlassScene const* surface=nullptr);
+    void changeBookLayout(bool grid);
     void stopCoverMove();
     void setupRoom();
     void wakeRoom();

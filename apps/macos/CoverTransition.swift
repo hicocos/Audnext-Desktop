@@ -20,6 +20,8 @@ final class CoverTransition: NSView {
     private var extent = NSSize.zero
     private var entering = false
     private var returning = false
+    private var swapping = false
+    private var previewScene: GlassScene?
     private var appearing = false
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -63,14 +65,32 @@ final class CoverTransition: NSView {
         return visible.width >= frame.width*0.88 && visible.height >= frame.height*0.88
     }
 
+    func layoutSource(_ cover: ShelfCover, in host: NSView) -> NSRect? {
+        guard let window = host.window, Self.visible(cover,in:window) else { return nil }
+        let reversing = swapping && superview === host && card.image === cover.image
+        let rect = reversing ? frame : cover.convert(cover.artwork,to:host)
+        let progress = reversing ? phase : nil
+        stop()
+        interrupted = progress
+        return rect
+    }
+
+    // An upgrade from the list thumbnail to grid resolution belongs to
+    // this same verified row. Swap in place without restarting the motion.
+    func upgrade(_ previous: NSImage, to next: NSImage) {
+        if swapping, card.image === previous { card.image = next }
+    }
+
     func move(from origin: NSRect?, to cover: NSView, in host: NSView,
-              entering: Bool, reveal content: NSView? = nil) {
+              entering: Bool, reveal content: NSView? = nil, swapping: Bool = false, scene: GlassScene? = nil) {
         guard Glass.moves, let window = host.window, window.isVisible, let image = Self.picture(cover) else { return }
         host.layoutSubtreeIfNeeded()
         guard Self.visible(cover,in:window) else { return }
         let resumed = interrupted
         stop()
         returning = content == nil
+        self.swapping = swapping
+        previewScene = scene
         self.entering = entering
         self.content = content
         destination = cover
@@ -79,9 +99,9 @@ final class CoverTransition: NSView {
         appearing = origin == nil
         from = origin ?? to.insetBy(dx: to.width*0.035,dy:to.height*0.035).offsetBy(dx:0,dy:7)
         // The highlight reverses at its current position just like the print.
-        endPhase = returning || (!entering && from.width > to.width) ? 0:1
+        endPhase = swapping ? (entering ? 1:0) : returning || (!entering && from.width > to.width) ? 0:1
         startPhase = resumed ?? (1-endPhase)
-        duration = max(0.14, 0.36 * Double(abs(endPhase-startPhase)))
+        duration = max(0.14, (swapping ? 0.30:0.36) * Double(abs(endPhase-startPhase)))
         frame = from
         card.image = image
         host.addSubview(self, positioned: .above, relativeTo: nil)
@@ -122,7 +142,7 @@ final class CoverTransition: NSView {
         let targetRadius = (destination as? CoverArt)?.corner ?? (destination as? ShelfCover)?.corner ?? 6
         let startRadius: CGFloat = returning ? 10 : (entering ? 10: min(16,from.width/10))
         card.corner = startRadius+(targetRadius-startRadius)*ease
-        if Glass.clear, let jacket = (destination as? CoverArt)?.jacket {
+        if Glass.clear, let jacket = (destination as? CoverArt)?.jacket ?? previewScene {
             if card.jacket !== jacket { card.jacket = jacket }
             let width = min(280,max(48,to.width.rounded()))
             let height = min(360,max(48,(width*to.height/to.width).rounded()))
@@ -150,9 +170,10 @@ final class CoverTransition: NSView {
         }
         // Wait for the flying print to meet the mount before revealing its edge.
         let landed = min(1,max(0,(t-0.66)/0.34))
-        let handoff = returning ? 0:min(1,max(0,(t-0.81)/0.19))
+        let handoff = returning && !swapping ? 0:min(1,max(0,(t-0.81)/0.19))
         (destination as? CoverArt)?.backlight?.alphaValue = landed*landed*(3-2*landed)
         (destination as? CoverArt)?.playbackKey?.alphaValue = landed
+        if swapping { (destination as? ShelfCover)?.setOverlayAlpha(landed) }
         destination.alphaValue = min(1,handoff*2.5)
         alphaValue = (appearing ? alpha:1)*(1-handoff)
     }
@@ -160,6 +181,7 @@ final class CoverTransition: NSView {
         clock?.invalidate()
         clock = nil
         destination?.alphaValue = 1
+        if swapping { (destination as? ShelfCover)?.setOverlayAlpha(1) }
         (destination as? CoverArt)?.byline?.follow()
         (destination as? CoverArt)?.backlight?.alphaValue = 1
         (destination as? CoverArt)?.playbackKey?.alphaValue = 1
@@ -168,6 +190,8 @@ final class CoverTransition: NSView {
         destination = nil
         content = nil
         interrupted = nil
+        swapping = false
+        previewScene = nil
         card.image = nil
         card.jacket = nil
         card.flightBand = nil

@@ -44,14 +44,17 @@ std::vector<uint8_t> copyImage(const AudImage* source) {
 }
 }
 
-winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> bytes) {
+winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> bytes, bool upgrade) {
     // A new Image belongs to each shelf row. A delayed decode cannot replace
     // another book's thumbnail even if the user opens another page.
     try {
         // Bind the source before yielding. A later selection can clear it or
         // replace it while the stream is written without a stale reassignment.
         Microsoft::UI::Xaml::Media::Imaging::BitmapImage bitmap;
-        image.Source(bitmap);
+        // A density upgrade can continue showing the authorized small
+        // image. Never overwrite a new source assigned while decoding it.
+        const auto previous=upgrade ? image.Source():nullptr;
+        if (!previous) image.Source(bitmap);
         Windows::Storage::Streams::InMemoryRandomAccessStream memory;
         Windows::Storage::Streams::DataWriter writer{memory};
         writer.WriteBytes(bytes);
@@ -59,6 +62,7 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
         writer.DetachStream();
         memory.Seek(0);
         co_await bitmap.SetSourceAsync(memory);
+        if (previous && image.Source()==previous) image.Source(bitmap);
     } catch (winrt::hresult_error const&) {
         // Covers are optional. A missing image must not block album playback.
     }
@@ -66,7 +70,10 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
 
 void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     if (serial != serial_ || row >= rows_.size() || row >= covers_.size() || (people_ && !rows_[row].portrait)) return;
-    if (covers_[row].Source()) { paintSleeve(row); return; }
+    if (covers_[row].Source()) {
+        paintSleeve(row);
+        if (currentSection()!=AUD_CATALOG || !grid_ || row>=actions_.size() || actions_[row].largeCover) return;
+    }
     Request job;
     job.action = Action::Thumbnail;
     job.section = static_cast<uint32_t>(currentSection());
@@ -659,10 +666,12 @@ void MainWindow::addRows(int selection) {
             // The image can still be decoding after its bytes arrive.
             // Retain the bookplate until WinUI can actually paint the cover.
             cover.ImageOpened([weak=get_weak(),i,placeholder=winrt::make_weak(blank)](auto&& sender,auto&&) {
-                if (auto view=placeholder.get()) view.Visibility(Visibility::Collapsed);
+                auto view=placeholder.get();
+                const bool newImage=view && view.Visibility()==Visibility::Visible;
+                if (view) view.Visibility(Visibility::Collapsed);
                 if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender) {
                     auto picture=self->covers_[i];
-                    if (self->glassMoves() && picture.IsLoaded() && picture.Opacity()==1) {
+                    if (newImage && self->glassMoves() && picture.IsLoaded() && picture.Opacity()==1) {
                         using namespace Microsoft::UI::Xaml::Media::Animation;
                         Storyboard arrival;
                         DoubleAnimation fade;
@@ -749,7 +758,8 @@ void MainWindow::addRows(int selection) {
                         self->actions_[i].artwork.reset();
                 });
                 if (i<old.size() && i<prior.size() && prior[i].book==row.id && old[i].Source() &&
-                    (!grid_ || old[i].Width()>54)) {
+                    (currentSection()==AUD_CATALOG || !grid_ || old[i].Width()>54)) {
+                    item.largeCover=prior[i].largeCover;
                     item.png=std::move(prior[i].png);
                     cover.Source(old[i].Source());
                     blank.Visibility(Visibility::Collapsed);

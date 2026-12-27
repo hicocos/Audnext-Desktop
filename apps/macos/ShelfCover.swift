@@ -4,6 +4,7 @@ import QuartzCore
 struct ShelfThumbnail {
     let image: NSImage
     let bytes: Data
+    let large: Bool
 }
 
 /// Keep the art, its refracting edge and the shadow in the same view. Moving
@@ -18,7 +19,7 @@ final class ShelfCover: NSView {
     private var pending: Task<Void, Never>?
     private var size: Size?
     private var edge: CGImage?
-    private var scene: GlassScene?
+    private(set) var scene: GlassScene?
     weak var badge: ShelfBadge?
     weak var play: ShelfPlayButton?
     weak var secondary: ShelfMenuButton?
@@ -31,6 +32,13 @@ final class ShelfCover: NSView {
     var corner: CGFloat = 9
     var image: NSImage? { thumbnail?.image }
     var artwork: NSRect { bounds.insetBy(dx: Self.margin, dy: Self.margin) }
+
+    func setOverlayAlpha(_ value: CGFloat) {
+        play?.alphaValue = value
+        badge?.alphaValue = value
+        secondary?.alphaValue = value
+        saveKey?.alphaValue = value
+    }
 
     deinit { pending?.cancel() }
 

@@ -341,12 +341,9 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         LibraryNote().Text(winrt::to_hstring(p.note));
     } else if (p.navigate == "layout") {
         if (p.value == currentSection() && !demo_) {
-            int selection = selectedBook();
-            const auto before=originHere();
-            grid_ = p.flags != 0;
-            addRows(selection);
-            if (selection<0) restoreViewport(before);
-            if (currentSection()==AUD_CATALOG) revealResults(0);
+            changeBookLayout(p.flags!=0);
+            if (downloadSmoke_ && catalogStep_==1 && currentSection()==AUD_CATALOG)
+                snapshot(grid_ ? L"togrid":L"tolist");
         }
     } else if (p.navigate == "verify" && !p.actions.empty()) {
         busy_=true;
