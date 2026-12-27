@@ -91,14 +91,14 @@ void MainWindow::styleListening() {
     auto speed=[](AudRate rate) { return rate.token && (rate.percent!=100 || rate.independent); };
     PlaybackSpeed().Style(speed(selectionRate_) ? on:off);
     NowSpeed().Style(speed(transportRate_) ? on:off);
-    NowSkip().Style(listening_.intro || listening_.outro ? on:off);
-    const bool sound=listening_.fast || !listening_.effect.empty();
+    NowSkip().Style(toolIndicators_.intro || toolIndicators_.outro ? on:off);
+    const bool sound=toolIndicators_.fast || !toolIndicators_.effect.empty();
     ChooseSound().Style(sound ? on:off);
     NowEffects().Style(sound ? on:off);
 }
 
 void MainWindow::showListening(ListeningTools const& state) {
-    listening_=state;
+    toolIndicators_=state;
     const auto label=state.effect.empty() ? hstring(L"原声"):winrt::to_hstring(state.effect);
     const auto sound=hstring(L"音效 · ")+label+(state.fast ? L" · 快节奏":L"");
     desk::tip(ChooseSound(),sound);

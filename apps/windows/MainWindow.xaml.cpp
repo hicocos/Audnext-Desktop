@@ -766,7 +766,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
-    if (result.listening && *result.listening!=listening_) showListening(*result.listening);
+    if (result.listening && *result.listening!=toolIndicators_) showListening(*result.listening);
     if (job.action == Action::Sound) { displaySound(job,result); return; }
     if (job.action == Action::Display) {
         if (result.timerOptions.minutes) showTimerOptions(result.timerOptions);

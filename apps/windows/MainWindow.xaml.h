@@ -339,7 +339,7 @@ private:
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
     void readPlayingSkip();
-    ListeningTools listening_;
+    ListeningTools toolIndicators_;
     void showListening(ListeningTools const& state);
     void styleListening();
     struct SoundState {

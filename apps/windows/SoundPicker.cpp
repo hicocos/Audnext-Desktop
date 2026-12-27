@@ -164,11 +164,11 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
     if (offlineSmoke_ && !opening) {
         if (!compact_ || !activePlayer() || state.commands.size()!=14) ExitProcess(125);
         if (job.operation=="sound.fast" && job.at==1) {
-            if (state.confirmed!=2 || !state.confirmedFast || !listening_.fast ||
-                listening_.effect!=state.commands[2].label) ExitProcess(125);
+            if (state.confirmed!=2 || !state.confirmedFast || !toolIndicators_.fast ||
+                toolIndicators_.effect!=state.commands[2].label) ExitProcess(125);
             snapshot(L"minisound");
         } else if (job.operation=="sound.select" && job.item==state.original) {
-            if (state.confirmed!=0 || !state.confirmedFast || !listening_.fast || !listening_.effect.empty()) ExitProcess(126);
+            if (state.confirmed!=0 || !state.confirmedFast || !toolIndicators_.fast || !toolIndicators_.effect.empty()) ExitProcess(126);
             SoundFast().IsOn(false);
         } else {
             if (state.confirmed!=0 || state.confirmedFast) ExitProcess(126);
