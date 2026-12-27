@@ -493,7 +493,7 @@ void MainWindow::stepRoom() {
         row.text.MaxLines(chosen ? 3:2);
         row.text.FontSize(size);
         row.text.FontWeight({static_cast<uint16_t>(line.weight>0.5 ? 700:500)});
-        row.text.Opacity(row.index==roomCurrent_ ? std::max(0.83,line.opacity):line.opacity);
+        row.text.Opacity(row.index==roomCurrent_ ? std::min(1.,line.opacity*1.46):line.opacity);
     }
 }
 

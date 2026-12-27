@@ -355,7 +355,7 @@ private final class ReadingLine: DeskButton {
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineBreakStrategy = .standard
         let color = active ? Palette.mint : NSColor.white
-        let alpha = hot ? 1 : active ? max(0.83,ink):ink
+        let alpha = hot ? min(1,ink*1.75) : active ? min(1,ink*1.46):ink
         var attributes: [NSAttributedString.Key:Any] = [
             .paragraphStyle:paragraph, .foregroundColor:color.withAlphaComponent(alpha)
         ]

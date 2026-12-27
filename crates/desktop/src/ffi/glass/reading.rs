@@ -143,7 +143,10 @@ extern "C" fn aud_glass_line(layout: Lines, index: i32, origin: f64, focus: f64)
     let height = layout.stride + weight * layout.extra;
     let extent = f64::from(layout.visible) * layout.stride + layout.extra;
     let visible = ((top + height).min(extent - top) / height).clamp(0., 1.);
-    let edge = visible * visible * (3. - 2. * visible);
+    // A half-visible row cuts through the centre of a glyph. Fade its
+    // ink before that point, preserving geometry and the next full row.
+    let coverage = ((visible - 0.54) / 0.46).clamp(0., 1.);
+    let edge = coverage * coverage * (3. - 2. * coverage);
     let ink = 1. - 0.24 * distance.abs().min(1.) - 0.19 * (distance.abs() - 1.).clamp(0., 1.);
     Line {
         top,
@@ -291,6 +294,19 @@ mod tests {
         }
         assert_eq!(aud_glass_pull(l, 0, 0, 0., 1).index, -1);
         assert_eq!(aud_glass_pull(l, 8, 0, f64::NAN, 1).index, -1);
+    }
+
+    #[test]
+    fn partial_rows_fade_before_the_clip_crosses_their_text() {
+        let plan = aud_glass_lines(520., 420., 100, 30, 14);
+        for (index, origin) in [(12, 12.5), (17, 12.5)] {
+            assert_eq!(aud_glass_line(plan, index, origin, 14.5).opacity, 0.);
+        }
+        assert!(aud_glass_line(plan, 12, 12., 14.).opacity > 0.5);
+        assert!(
+            aud_glass_line(plan, 12, 12.1, 14.1).opacity
+                > aud_glass_line(plan, 12, 12.3, 14.3).opacity
+        );
     }
 
     #[test]
