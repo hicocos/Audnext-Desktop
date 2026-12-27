@@ -171,6 +171,7 @@ private:
     std::string selectedGroup_;
     void filterTools(bool scroll, bool selecting = false);
     void appendCategory(PanelEntry const& row);
+    void materialChoices(Microsoft::UI::Xaml::Controls::StackPanel const& body, PanelEntry const& row);
     winrt::fire_and_forget performPanel(PanelCommand command);
     void closeLibrary();
     void updateBadge(PanelData const& data);

@@ -2420,6 +2420,8 @@ func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
           (["home", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
+    view.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
         defer { then() }
         window.displayIfNeeded()

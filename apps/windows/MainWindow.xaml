@@ -43,7 +43,11 @@
         </Grid.RowDefinitions>
         <!-- Native backdrop sampling ends here. Overlay controls and their
              own text never enter the source bitmap. -->
-        <Grid x:Name="PageScene" Grid.RowSpan="2" RowDefinitions="*,Auto">
+        <Grid x:Name="PageScene" Grid.RowSpan="2">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
         <Border x:Name="PaperScene" Grid.RowSpan="2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
         <Grid x:Name="Workspace">
         <Grid.RowDefinitions>
@@ -683,6 +687,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
+                <Border x:Name="AlbumGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 <Grid x:Name="AlbumHeader" Width="320" Padding="18,22,18,16" CornerRadius="19" RowSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>

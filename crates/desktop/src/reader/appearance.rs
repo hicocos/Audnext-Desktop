@@ -253,6 +253,7 @@ impl Reader {
             },
             rows: vec![
                 Entry {
+                    flags: 70,
                     title: "界面材质".into(),
                     info: "这台电脑的登录页和所有账号共用。系统辅助功能优先。".into(),
                     actions: material,

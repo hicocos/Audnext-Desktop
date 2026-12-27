@@ -108,8 +108,10 @@
   <Target Name="CopyRustCore" AfterTargets="Build">
     <Copy SourceFiles="$(Repo)apps\assets\Audnext.png;$(Repo)apps\assets\Brand.png;$(Repo)apps\windows\Audnext.ico" DestinationFolder="$(OutDir)" />
     <ItemGroup>
+      <MaterialPreview Include="$(Repo)apps\assets\Glass\*.png" />
       <PlayerIcon Include="$(Repo)apps\assets\Controls\*.png" />
     </ItemGroup>
+    <Copy SourceFiles="@(MaterialPreview)" DestinationFolder="$(OutDir)" />
     <Copy SourceFiles="@(PlayerIcon)" DestinationFolder="$(OutDir)Controls" />
     <Copy SourceFiles="$(Repo)apps\assets\Bay.jpg;$(Repo)apps\assets\Coast.jpg" DestinationFolder="$(OutDir)" />
     <Copy SourceFiles="$(Repo)target\release\audnext_desktop.dll" DestinationFolder="$(OutDir)" />

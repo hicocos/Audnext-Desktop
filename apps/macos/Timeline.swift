@@ -192,11 +192,11 @@ private final class TrackCell: NSSliderCell {
         var fill = track
         if let hover = (slider as? Timeline)?.hover {
             fill.size.width *= CGFloat((hover-minValue) / max(1,maxValue-minValue))
-            Palette.accent.withAlphaComponent(0.24).setFill()
+            Palette.track.withAlphaComponent(0.24).setFill()
             fill.fill()
         }
         fill.size.width = max(0, knobRect(flipped: flipped).midX-track.minX)
-        Palette.accent.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
+        Palette.track.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
         fill.fill()
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -213,7 +213,7 @@ private final class TrackCell: NSSliderCell {
         }
         let radius: CGFloat = (slider as? Timeline)?.emphasized != false ? 6.5 : 4.5
         let dot = NSRect(x: rect.midX-radius, y: slider.bounds.midY-radius, width: 2*radius, height: 2*radius)
-        Palette.accent.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
+        Palette.track.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
         NSBezierPath(ovalIn: dot).fill()
     }
 }

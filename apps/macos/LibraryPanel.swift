@@ -31,6 +31,44 @@ private final class CommandButton: DeskButton {
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
+        if destination && command.action == "appearance.material" {
+            let dark = Glass.dark(self)
+            let night = dark ? "Night" : "Day"
+            let art = (command.arg == 0 ? "Liquid" : "Classic") + night
+            let body = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 17, yRadius: 17)
+            (hovering || isHighlighted ? Palette.hover : Palette.paper).setFill()
+            body.fill()
+            let photo = NSRect(x: 7, y: 7, width: bounds.width - 14, height: 72)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: photo, xRadius: 12, yRadius: 12).addClip()
+            NSImage(named: art)?.draw(in: photo, from: .zero, operation: .sourceOver, fraction: 1,
+                respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            NSGraphicsContext.restoreGraphicsState()
+            let label = command.arg == 0 ? "液态玻璃" : "经典"
+            (label as NSString).draw(at: NSPoint(x: 14,y: 86), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+                .foregroundColor: selected ? Palette.accent : Palette.ink])
+            let circle = NSRect(x: bounds.width-32, y: 86, width: 18, height: 18)
+            let dot = NSBezierPath(ovalIn: circle)
+            if selected {
+                Palette.accent.setFill()
+                dot.fill()
+                let tick = NSBezierPath()
+                tick.move(to: NSPoint(x: circle.minX + 4.5,y: circle.midY))
+                tick.line(to: NSPoint(x: circle.minX + 8,y: circle.midY+3))
+                tick.line(to: NSPoint(x: circle.minX + 13.5,y: circle.midY-3))
+                tick.lineWidth = 1.9
+                tick.lineCapStyle = .round
+                tick.lineJoinStyle = .round
+                Palette.paper.setStroke()
+                tick.stroke()
+            } else { Palette.line.setStroke(); dot.stroke() }
+            (selected ? Palette.accent : Palette.line).setStroke()
+            body.lineWidth = selected ? 2 : 1
+            body.stroke()
+            drawGlint()
+            return
+        }
         if destination && command.action == "sound.select" {
             if Glass.clear {
                 Glass.card(self, selected: selected, hot: hovering || isHighlighted)
@@ -651,6 +689,51 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         return v
     }
 
+    private func materialChoices(_ commands: [PanelCommand], in box: NSStackView) {
+        let styles = NSStackView()
+        styles.spacing = 12
+        for command in commands where command.action == "appearance.material" {
+            let button = CommandButton(command, self, #selector(performCommand(_:)), menu: true)
+            button.controlHeight = 114
+            button.radius = 17
+            button.widthAnchor.constraint(equalToConstant: 284).isActive = true
+            button.setAccessibilityRole(.radioButton)
+            button.setAccessibilityValue(button.selected ? 1 : 0)
+            styles.addArrangedSubview(button)
+        }
+        box.addArrangedSubview(styles)
+        if !Glass.classic && !Glass.clear && Glass.flags & AUD_MATERIAL_OPAQUE == 0 {
+            box.addArrangedSubview(line("系统已限制透明效果，当前显示实色背景。", width: 580, size: 12))
+        }
+        let options = NSStackView()
+        options.spacing = 12
+        for command in commands where command.action != "appearance.material" {
+            let toggle = NSSwitch()
+            toggle.tag = command.action == "appearance.transparency" ? 0 : 1
+            toggle.state = command.arg == 0 ? .on : .off
+            toggle.target = self
+            toggle.action = #selector(changeMaterial(_:))
+            let title = toggle.tag == 0 ? "降低透明度" : "减弱动效"
+            let label = NSTextField(labelWithString: title)
+            label.textColor = Palette.ink
+            label.font = .systemFont(ofSize: ReadingStyle.text(13), weight: .medium)
+            toggle.setAccessibilityLabel(title)
+            let row = NSStackView(views: [label,NSView(),toggle])
+            row.alignment = .centerY
+            row.widthAnchor.constraint(equalToConstant: 284).isActive = true
+            row.edgeInsets = NSEdgeInsets(top: 4, left: 5, bottom: 0, right: 5)
+            options.addArrangedSubview(row)
+        }
+        if !options.arrangedSubviews.isEmpty { box.addArrangedSubview(options) }
+    }
+
+    @objc private func changeMaterial(_ sender: NSSwitch) {
+        let action = sender.tag == 0 ? "appearance.transparency" : "appearance.motion"
+        let value: Int64 = sender.state == .on ? 1 : 0
+        if running { sender.state = value == 0 ? .on : .off; return }
+        request(action, key: "", value: "", arg: value)
+    }
+
     private func actions(_ commands: [PanelCommand], in stack: NSStackView, width: CGFloat, insetCard: Bool = false) {
         var row = NSStackView()
         var used: CGFloat = 0
@@ -1024,7 +1107,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 box.addArrangedSubview(info)
             }
             if !item.detail.isEmpty { box.addArrangedSubview(line(item.detail, width: 580, size: 14)) }
-            actions(item.actions, in: box, width: 580, insetCard: true)
+            if item.flags == 70 { materialChoices(item.actions, in: box) }
+            else { actions(item.actions, in: box, width: 580, insetCard: true) }
             list.addArrangedSubview(box)
         }
         if tools { filterTools(top: false); sheet.makeFirstResponder(filter) }

@@ -16,10 +16,10 @@
                     <SolidColorBrush x:Key="DeskRail" Color="#F4F7F8"/>
                     <SolidColorBrush x:Key="DeskChip" Color="#F0F4F6"/>
                     <SolidColorBrush x:Key="DeskInk" Color="#142B38"/>
-                    <SolidColorBrush x:Key="DeskMuted" Color="#536A76"/>
+                    <SolidColorBrush x:Key="DeskMuted" Color="#31505F"/>
                     <SolidColorBrush x:Key="DeskRule" Color="#E4EBED"/>
                     <SolidColorBrush x:Key="DeskLine" Color="#CFDCDF"/>
-                    <SolidColorBrush x:Key="DeskAccent" Color="#08786B"/>
+                    <SolidColorBrush x:Key="DeskAccent" Color="#065B53"/>
                     <SolidColorBrush x:Key="DeskSoft" Color="#D9F3EC"/>
                     <SolidColorBrush x:Key="DeskHover" Color="#E7EFF1"/>
                     <SolidColorBrush x:Key="DeskPrimary" Color="#08786B"/>
@@ -29,10 +29,10 @@
                     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#06564E"/>
                     <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#DEF5EE"/>
-                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#08786B"/>
-                    <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="#536A76"/>
+                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#065B53"/>
+                    <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="#31505F"/>
                     <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#142B38"/>
-                    <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#536A76"/>
+                    <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#31505F"/>
                     <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#E7EFF1"/>
                     <SolidColorBrush x:Key="ProgressBarForeground" Color="#08786B"/>
                     <SolidColorBrush x:Key="SliderTrackValueFill" Color="#08786B"/>
@@ -47,10 +47,10 @@
                     <SolidColorBrush x:Key="DeskRail" Color="#10171D"/>
                     <SolidColorBrush x:Key="DeskChip" Color="#23303A"/>
                     <SolidColorBrush x:Key="DeskInk" Color="#EFF5F7"/>
-                    <SolidColorBrush x:Key="DeskMuted" Color="#B0C0C7"/>
+                    <SolidColorBrush x:Key="DeskMuted" Color="#C0D1D9"/>
                     <SolidColorBrush x:Key="DeskRule" Color="#2B3942"/>
                     <SolidColorBrush x:Key="DeskLine" Color="#3E505B"/>
-                    <SolidColorBrush x:Key="DeskAccent" Color="#5FD9BC"/>
+                    <SolidColorBrush x:Key="DeskAccent" Color="#69E1C7"/>
                     <SolidColorBrush x:Key="DeskSoft" Color="#15453F"/>
                     <SolidColorBrush x:Key="DeskHover" Color="#2C3D47"/>
                     <SolidColorBrush x:Key="DeskPrimary" Color="#08786B"/>
@@ -60,10 +60,10 @@
                     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#08594F"/>
                     <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF"/>
                     <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#DEF5EE"/>
-                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#5FD9BC"/>
-                    <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="#B0C0C7"/>
+                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#69E1C7"/>
+                    <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="#C0D1D9"/>
                     <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#EFF5F7"/>
-                    <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#B0C0C7"/>
+                    <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#C0D1D9"/>
                     <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#2C3D47"/>
                     <SolidColorBrush x:Key="ProgressBarForeground" Color="#5FD9BC"/>
                     <SolidColorBrush x:Key="SliderTrackValueFill" Color="#5FD9BC"/>

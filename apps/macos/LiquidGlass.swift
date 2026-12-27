@@ -40,7 +40,7 @@ enum Glass {
             view.subviews.forEach(redraw)
         }
         for window in NSApp.windows {
-            if let root = window.contentView { redraw(root) }
+            if let root = window.contentView, root is GlassSource { redraw(root) }
         }
     }
     private static let scenes: NSCache<NSNumber, GlassScene> = {
@@ -200,15 +200,31 @@ final class GlassLens {
                 previous = plane.scene.render(spec)
                 finished = key
             } else {
+                if finished?.scene != key.scene || finished?.dark != key.dark || finished?.role != key.role {
+                    // A first frame in the new colour scheme is cheaper than
+                    // flashing a solid card until the full resolution is ready.
+                    let draft = min(pixelScale, max(0.25, sqrt(28_000 / area)))
+                    if area * draft * draft < 65_000 {
+                        var initial = spec
+                        initial.scale = Float(draft)
+                        initial.width = UInt32((frame.width * draft).rounded())
+                        initial.height = UInt32((frame.height * draft).rounded())
+                        previous = plane.scene.render(initial)
+                        finished = key
+                    }
+                }
                 pending = Task { [weak self, weak view] in
                     // Wait for geometry to settle before rasterizing a large panel.
                     try? await Task.sleep(nanoseconds: 24_000_000)
                     guard !Task.isCancelled else { return }
                     let image = await Task.detached(priority: .userInitiated) { plane.scene.render(spec) }.value
                     guard let self, !Task.isCancelled, self.requested == key else { return }
-                    self.previous = image
-                    self.finished = key
-                    view?.needsDisplay = true
+                    if let image {
+                        self.previous = image
+                        self.finished = key
+                        view?.needsDisplay = true
+                    }
+                    self.pending = nil
                 }
             }
         }
@@ -398,6 +414,11 @@ final class GlassSheet: NSView, GlassSource {
         backdrop = nil
         lens.clear()
         needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { reset() }
     }
 
     static func wrap(_ content: NSView, from button: NSButton) -> NSView {

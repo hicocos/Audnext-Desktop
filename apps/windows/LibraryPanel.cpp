@@ -362,6 +362,106 @@ void MainWindow::refreshTransfers(PanelData const& data) {
     if (!data.transfers->pending) clearTransferView();
 }
 
+void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) {
+    Grid styles,options;
+    for (auto const& pair : {styles,options}) {
+        pair.ColumnSpacing(12);
+        pair.ColumnDefinitions().Append(ColumnDefinition{});
+        pair.ColumnDefinitions().Append(ColumnDefinition{});
+    }
+    const bool dark=LibraryPlate().ActualTheme()==ElementTheme::Dark;
+    for (auto const& cmd:row.actions) {
+        if (cmd.action=="appearance.material") {
+            const bool liquid=cmd.arg==0;
+            const bool selected=cmd.tone=="selected";
+            Button choice;
+            choice.Style(desk::style(L"PanelChoice"));
+            choice.HorizontalAlignment(HorizontalAlignment::Stretch);
+            choice.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+            choice.CornerRadius({17,17,17,17});
+            choice.Padding({6,6,6,8});
+            choice.BorderThickness({2,2,2,2});
+            if (selected) choice.BorderBrush(desk::color(dark ? 0x5FD9BC:0x08786B));
+            StackPanel card;
+            card.Spacing(6);
+            Border frame;
+            frame.CornerRadius({11,11,11,11});
+            frame.Height(74);
+            Image preview;
+            preview.Stretch(Media::Stretch::UniformToFill);
+            auto update=[liquid](Image const& view, bool night) {
+                std::wstring path=L"ms-appx:///";
+                path+=liquid ? L"Liquid":L"Classic";
+                path+=night ? L"Night.png":L"Day.png";
+                view.Source(Media::Imaging::BitmapImage(Windows::Foundation::Uri(hstring(path))));
+            };
+            update(preview,dark);
+            preview.ActualThemeChanged([update](auto&& sender,auto&&) {
+                auto image=sender.template as<Image>();
+                update(image,image.ActualTheme()==ElementTheme::Dark);
+            });
+            frame.Child(preview);
+            card.Children().Append(frame);
+            Grid footer;
+            footer.Margin({8,0,7,0});
+            TextBlock title;
+            title.Text(liquid ? L"液态玻璃":L"经典");
+            title.FontSize(14);
+            title.FontWeight({600});
+            footer.Children().Append(title);
+            FontIcon state;
+            state.Glyph(selected ? L"\uE73E":L"\uEA3A");
+            state.FontSize(18);
+            state.HorizontalAlignment(HorizontalAlignment::Right);
+            state.Foreground(desk::color(dark ? 0x5FD9BC:0x08786B,selected ? 255:100));
+            footer.Children().Append(state);
+            card.Children().Append(footer);
+            choice.Content(card);
+            desk::tip(choice,title.Text());
+            Automation::AutomationProperties::SetItemStatus(choice,selected ? L"已选中":L"");
+            choice.Click([weak=get_weak(),cmd](auto&&,auto&&) {
+                if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
+            });
+            Grid::SetColumn(choice,liquid?0:1);
+            styles.Children().Append(choice);
+        } else {
+            const bool reduceTransparency=cmd.action=="appearance.transparency";
+            Grid line;
+            line.Margin({5,0,5,0});
+            TextBlock label;
+            label.VerticalAlignment(VerticalAlignment::Center);
+            label.Text(reduceTransparency ? L"降低透明度":L"减弱动效");
+            label.FontSize(readingSize(13));
+            line.Children().Append(label);
+            ToggleSwitch toggle;
+            toggle.OnContent(box_value(hstring{}));
+            toggle.OffContent(box_value(hstring{}));
+            toggle.HorizontalAlignment(HorizontalAlignment::Right);
+            toggle.MinWidth(0);
+            toggle.IsOn(cmd.arg==0);
+            desk::tip(toggle,label.Text());
+            toggle.Toggled([weak=get_weak(),cmd](auto&& sender,auto&&) {
+                auto view=sender.template as<ToggleSwitch>();
+                if (view.IsOn()==(cmd.arg==0)) return;
+                if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
+                else view.IsOn(cmd.arg==0);
+            });
+            line.Children().Append(toggle);
+            Grid::SetColumn(line,reduceTransparency?0:1);
+            options.Children().Append(line);
+        }
+    }
+    body.Children().Append(styles);
+    if (!(aud_material_flags()&(AUD_MATERIAL_CLASSIC|AUD_MATERIAL_OPAQUE)) && !usesGlass()) {
+        TextBlock explanation;
+        explanation.Style(desk::style(L"Note"));
+        explanation.Text(L"系统已限制透明效果，当前显示实色背景。");
+        explanation.TextWrapping(TextWrapping::Wrap);
+        body.Children().Append(explanation);
+    }
+    if (options.Children().Size()) body.Children().Append(options);
+}
+
 void MainWindow::renderLibrary(PanelData const& data) {
     clearTransferView();
     Workspace().IsHitTestVisible(false);
@@ -608,7 +708,8 @@ void MainWindow::renderLibrary(PanelData const& data) {
             text(row.info,13,0.77);
         }
         text(row.detail,14,1);
-        appendActions(content,row.actions,535.0,true);
+        if (row.flags==70) materialChoices(content,row);
+        else appendActions(content,row.actions,535.0,true);
         card.Child(content);
         LibraryRows().Children().Append(card);
     }

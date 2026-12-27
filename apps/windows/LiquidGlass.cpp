@@ -84,7 +84,13 @@ struct GlassState {
     Timer selectionTimer{nullptr};
     double navY{}, navGoal{}, navSpeed{};
     Button selected{nullptr};
-    bool clear{}, moving{}, started{}, closed{}, preview{};
+    bool clear{}, moving{}, started{}, closed{}, preview{}, contrast{};
+    ElementTheme theme=ElementTheme::Default;
+    ElementTheme playerTheme=ElementTheme::Default;
+    Media::SolidColorBrush paper(bool dark) const {
+        if (contrast) return Media::SolidColorBrush(ui.UIElementColor(Windows::UI::ViewManagement::UIElementType::Window));
+        return desk::color(dark ? 0x151C22:0xFFFFFF);
+    }
     uint64_t revision{}, popup{};
     std::array<Scene,4> sources;
     std::array<Brush,2> thumbs{nullptr,nullptr};
@@ -145,6 +151,7 @@ void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, b
 }
 
 void MainWindow::setupGlass() {
+    desk::checkpoint("Display settings");
     glass_=std::make_shared<GlassState>();
     auto& g=*glass_;
     wchar_t enabled[2]{};
@@ -164,11 +171,14 @@ void MainWindow::setupGlass() {
             if (auto self=weak.get()) self->updateMaterial();
         });
     };
-    g.contrast=g.accessibility.HighContrastChanged(changed);
-    g.advanced=g.ui.AdvancedEffectsEnabledChanged(changed);
-    // Older Windows 10 builds lack IUISettings6.
-    if (g.ui.try_as<Windows::UI::ViewManagement::IUISettings6>())
-        g.animations=g.ui.AnimationsEnabledChanged(changed);
+    // Desktop systems can expose display settings without supporting
+    // subscriptions from an unpackaged window. Recheck on activation too.
+    try { g.contrast=g.accessibility.HighContrastChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Contrast change observer",e.message()); }
+    try { g.advanced=g.ui.AdvancedEffectsEnabledChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Effects change observer",e.message()); }
+    if (g.ui.try_as<Windows::UI::ViewManagement::IUISettings6>()) {
+        try { g.animations=g.ui.AnimationsEnabledChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Motion change observer",e.message()); }
+    }
+    desk::checkpoint("Geometry observers");
     Root().ActualThemeChanged(changed);
     AlbumView().ActualThemeChanged(changed);
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
@@ -179,11 +189,17 @@ void MainWindow::setupGlass() {
         view.SizeChanged(layout);
         view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
     }
+    AlbumHeader().RegisterPropertyChangedCallback(UIElement::OpacityProperty(),[weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->AlbumGlass().Opacity(self->AlbumHeader().Opacity());
+    });
     LibraryOverlay().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get()) {
             self->clearReflection();
             if (self->LibraryOverlay().Visibility()==Visibility::Visible) self->glassPopup(self->LibraryPlate());
-            else { ++self->glass_->popup; self->LibraryPlate().Background(desk::color(self->Root().ActualTheme()==ElementTheme::Dark ? 0x151C22:0xFFFFFF)); }
+            else {
+                ++self->glass_->popup;
+                self->LibraryPlate().Background(self->glass_->paper(self->Root().ActualTheme()==ElementTheme::Dark));
+            }
         }
     });
     for (auto const& [flyout,panel]:std::vector<std::pair<Flyout,StackPanel>>{
@@ -199,7 +215,7 @@ void MainWindow::setupGlass() {
         flyout.Closed([weak,target](auto&&,auto&&) {
             if (auto self=weak.get()) {
                 ++self->glass_->popup;
-                if (auto view=target.get()) paint(view,desk::color(view.ActualTheme()==ElementTheme::Dark ? 0x151C22 : 0xFFFFFF));
+                if (auto view=target.get()) paint(view,self->glass_->paper(view.ActualTheme()==ElementTheme::Dark));
             }
         });
     }
@@ -219,6 +235,7 @@ void MainWindow::setupGlass() {
     };
     for (auto const& item : {UseLiquid(),UseClassic(),ReduceTransparency(),ReduceMotion()}) item.Click(choose);
 
+    desk::checkpoint("Pointer routing");
     for (auto const& [event,mode]:std::vector<std::pair<RoutedEvent,int>>{
         {UIElement::PointerMovedEvent(),0}, {UIElement::PointerPressedEvent(),1},
         {UIElement::PointerReleasedEvent(),2}, {UIElement::PointerCanceledEvent(),3}}) {
@@ -230,8 +247,10 @@ void MainWindow::setupGlass() {
         if (auto self=weak.get()) self->clearReflection();
     });
     Activated([weak](auto&&,auto&& args) {
-        if (auto self=weak.get(); self && args.WindowActivationState()==WindowActivationState::Deactivated)
-            self->clearReflection();
+        if (auto self=weak.get()) {
+            if (args.WindowActivationState()==WindowActivationState::Deactivated) self->clearReflection();
+            else self->updateMaterial();
+        }
     });
     for (auto const& slider : {SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()}) {
         auto rest=[weak](auto&& sender,auto&&) {
@@ -296,7 +315,9 @@ void MainWindow::setupGlass() {
             }
         } catch (hresult_error const&) { self->clearReflection(); }
     });
+    desk::checkpoint("Apply material");
     updateMaterial();
+    desk::checkpoint("Material ready");
 }
 
 void MainWindow::closeGlass() {
@@ -308,8 +329,8 @@ void MainWindow::closeGlass() {
     clearReflection();
     ++g.popup;
     ++g.revision;
-    g.accessibility.HighContrastChanged(g.contrast);
-    g.ui.AdvancedEffectsEnabledChanged(g.advanced);
+    if (g.contrast.value) g.accessibility.HighContrastChanged(g.contrast);
+    if (g.advanced.value) g.ui.AdvancedEffectsEnabledChanged(g.advanced);
     if (g.animations.value) g.ui.AnimationsEnabledChanged(g.animations);
     g.layers.clear();
     g.sources={};
@@ -387,7 +408,11 @@ void MainWindow::updateMaterial() {
     MaterialRule().Visibility(toggles);
     ReduceTransparency().Visibility(toggles);
     ReduceMotion().Visibility(toggles);
-    const bool change=g.clear!=clear || g.moving!=motion;
+    const bool change=g.clear!=clear || g.moving!=motion || g.contrast!=contrast ||
+        g.theme!=Root().ActualTheme() || g.playerTheme!=AlbumView().ActualTheme();
+    g.theme=Root().ActualTheme();
+    g.playerTheme=AlbumView().ActualTheme();
+    g.contrast=contrast;
     g.moving=motion;
     if (change) {
         g.clear=clear;
@@ -402,9 +427,12 @@ void MainWindow::updateMaterial() {
     ++g.revision;
     ++g.popup;
     const auto dark=Root().ActualTheme()==ElementTheme::Dark;
-    const auto paper=desk::color(dark ? 0x151C22:0xFFFFFF);
-    const auto chip=desk::color(dark ? 0x23303A:0xF0F4F6);
-    const auto railFill=desk::color(dark ? 0x10171D:0xF4F7F8);
+    const auto paper=g.paper(dark);
+    const auto playerPaper=g.paper(AlbumView().ActualTheme()==ElementTheme::Dark);
+    const auto chip=contrast ? paper:desk::color(dark ? 0x23303A:0xF0F4F6);
+    const auto railFill=contrast ? paper:desk::color(dark ? 0x10171D:0xF4F7F8);
+    const auto edge=contrast ? Media::SolidColorBrush(g.ui.UIElementColor(Windows::UI::ViewManagement::UIElementType::WindowText))
+                             :desk::color(dark ? 0x3E505B:0xCFDCDF);
     auto transparent=desk::color(0,0);
     if (!clear) {
         g.redraw.Stop();
@@ -420,23 +448,24 @@ void MainWindow::updateMaterial() {
         LoginScene().Background(nullptr);
         LoginPlate().Background(nullptr);
         DeckPlate().Background(nullptr);
+        AlbumGlass().Background(nullptr);
         AlbumToolPlate().Background(nullptr);
         MaterialButton().Background(desk::color(0x132838,119));
         FeatureSwitch().Background(desk::color(0x102C38,173));
         ContinueDetail().Background(desk::color(0xFFFFFF,34));
     }
-    ClassicCoast().Visibility(clear ? Visibility::Collapsed:Visibility::Visible);
+    if (!clear) ClassicCoast().Visibility(Visibility::Visible);
     LoginForm().Margin(clear ? Thickness{36,34,36,34}:Thickness{18,22,18,22});
     Sidebar().Background(clear ? transparent:railFill);
     SearchBox().Background(clear ? transparent:chip);
-    AlbumView().Background(clear ? transparent:paper);
-    CaptionPanel().Background(clear ? transparent:paper);
+    AlbumView().Background(clear ? transparent:playerPaper);
+    CaptionPanel().Background(clear ? transparent:playerPaper);
     TransportBar().Background(clear ? transparent:paper);
     TransportBar().BorderThickness(clear ? Thickness{}:Thickness{0,1,0,0});
     LibraryPlate().Background(paper);
     for (Control const& input: std::vector<Control>{SiteBox(),AccountBox(),PasswordInput()}) {
         input.Background(clear ? desk::color(dark ? 0:0xFFFFFF,dark ? 54:159):railFill);
-        input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):desk::color(dark ? 0x3E505B:0xCFDCDF));
+        input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
         input.CornerRadius(clear ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
     SignIn().CornerRadius(clear ? CornerRadius{22,22,22,22}:CornerRadius{10,10,10,10});
@@ -611,7 +640,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (album) {
                 const auto stage=plane(AlbumView(),room ? room:scenes[tone]);
                 if (visible(AlbumBody())) {
-                    add(AlbumHeader(),stage,albumCard,26);
+                    add(AlbumGlass(),stage,albumCard,26);
                     add(ReadAlong(),stage,control,18);
                 }
                 add(DeckPlate(),stage,player,26,5);
@@ -669,7 +698,7 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
     const auto ticket=++g.popup;
     try {
         const auto fallback=[&] {
-            paint(target,desk::color(target.ActualTheme()==ElementTheme::Dark ? 0x151C22:0xFFFFFF));
+            paint(target,g.paper(target.ActualTheme()==ElementTheme::Dark));
         };
         fallback();
         if (!usesGlass()) co_return;

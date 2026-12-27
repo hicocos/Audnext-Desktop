@@ -5,6 +5,8 @@
 namespace winrt::Audnext::desk {
 namespace xaml = Microsoft::UI::Xaml;
 using xaml::Controls::BitmapIcon;
+// Only build.ps1 --smoke, which never opens a reader or a real site.
+void checkpoint(char const* step, hstring const& info = {});
 
 inline xaml::Style style(wchar_t const* key) {
     return xaml::Application::Current().Resources().Lookup(box_value(hstring(key))).as<xaml::Style>();
