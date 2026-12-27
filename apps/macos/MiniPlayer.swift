@@ -13,8 +13,10 @@ enum MiniPlayer {
         let elapsed = min(max(0, at), max(1, total))
         let prefix = label.isEmpty ? "" : label + " "
         if total < 3_600_000 {
-            return prefix + String(timestamp(elapsed).suffix(5)) + " / " + String(timestamp(total).suffix(5))
+            let divider = label.isEmpty ? " / " : "/"
+            return prefix + String(timestamp(elapsed).suffix(5)) + divider + String(timestamp(total).suffix(5))
         }
+        if !label.isEmpty { return prefix + timestamp(elapsed) }
         let progress = min(100, Int(100 * Double(elapsed) / Double(max(1, total))))
         return prefix + timestamp(elapsed) + " · " + String(progress) + "%"
     }

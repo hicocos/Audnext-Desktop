@@ -660,20 +660,20 @@ final class TransportView: NSView, GlassSource {
         let y: CGFloat = 43
         var edge = w-22
         for key in [fold, pin, settings, directory, instant] as [DeskButton] where !key.isHidden {
-            edge -= 32
-            key.frame = NSRect(x: edge, y: y-16, width: 32, height: 32)
+            edge -= 30
+            key.frame = NSRect(x: edge, y: y-16, width: 30, height: 32)
         }
         accessoryFrame = NSRect(x: edge-6, y: y-21, width: w-19-edge+6, height: 42)
-        let middle = edge-87
+        let middle = edge-83
         earlier.frame = NSRect(x: middle-60, y: y-18, width: 36, height: 36)
         later.frame = NSRect(x: middle+24, y: y-18, width: 36, height: 36)
         play.frame = NSRect(x: middle-23, y: y-23, width: 46, height: 46)
         transportLight.frame = controlFrame
-        cover.frame = NSRect(x: 21, y: 13, width: 48, height: 60)
-        let start: CGFloat = 80
+        cover.frame = NSRect(x: 19, y: 13, width: 48, height: 60)
+        let start: CGFloat = 77
         let length = max(60, controlFrame.minX-start-8)
         name.frame = NSRect(x: start, y: 13, width: length, height: 20)
-        let advance: CGFloat = bars.isHidden || length < 119 ? 0 : OutputBars.width + 6
+        let advance: CGFloat = bars.isHidden || length < 132 ? 0 : OutputBars.width + 6
         bars.frame = advance == 0 ? .zero : NSRect(x: start,y: 35,width: OutputBars.width,height: 17)
         chapter.frame = NSRect(x: start-2+advance, y: 35, width: length+2-advance, height: 18)
         clock.frame = NSRect(x: start, y: 55, width: length, height: 18)
@@ -733,7 +733,11 @@ final class TransportView: NSView, GlassSource {
 
     private func displayTime() {
         let label = position.span.label
-        let text = preview.map { (label.isEmpty ? "" : label + " · ") + "定位到 " + position.span.previewTime(position.span.absolute($0)-position.span.start) } ?? timeText
+        let text = preview.map { target in
+            let prefix = singleLine ? (label.isEmpty ? "定位 " : label + " ") :
+                (label.isEmpty ? "" : label + " · ") + "定位到 "
+            return prefix + position.span.previewTime(position.span.absolute(target)-position.span.start)
+        } ?? timeText
         if clock.title != text {
             clock.title = text
             clock.setAccessibilityValue(text)
@@ -800,11 +804,24 @@ final class TransportView: NSView, GlassSource {
         let timerText = compact && !singleLine ? "" : sleepLabel(player.sleep, track: player.queue.track != 0)
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
-        let state = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label,
-                     track.isEmpty ? "正在播放" : track].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        let caption = device.isEmpty ? (player.markNotice ?? state) : state
+        let output = player.substituted ? "已转本机" : ""
+        let mute = singleLine && (player.volume.muted != 0 || player.volume.percent == 0) ? "已静音" : ""
+        let loop = repeatLabel(player.segment)
+        let state = [device, output, timerText, loop, order, label, mute, track.isEmpty ? "正在播放" : track]
+            .filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let notice = player.markNotice ?? ""
+        let caption: String
+        if singleLine {
+            // The queue and source still appear in the tooltip. Leave space
+            // for the chapter beside the most urgent status on the line.
+            let status = [device, notice, label, mute, output, timerText, loop].first { !$0.isEmpty } ?? ""
+            caption = status.isEmpty ? (track.isEmpty ? "正在播放" : track) :
+                (track.isEmpty || !device.isEmpty || !notice.isEmpty ? status : status + " · " + track)
+        } else {
+            caption = device.isEmpty && !notice.isEmpty ? notice : state
+        }
         if chapter.stringValue != caption { chapter.stringValue = caption }
-        let tip = caption + (player.sourceName.isEmpty ? "" : "  ·  " + player.sourceName)
+        let tip = [notice, state, player.sourceName].filter { !$0.isEmpty }.joined(separator: "  ·  ")
         if chapter.toolTip != tip { chapter.toolTip = tip }
         let prefix = span.label.isEmpty ? "" : span.label + " "
         let clockPair = prefix + timestamp(pos-span.start) + " / " + timestamp(span.duration)
@@ -897,6 +914,7 @@ final class TransportView: NSView, GlassSource {
             key.isHidden = singleLine
         }
         name.font = .systemFont(ofSize: singleLine ? 15 : 18, weight: .semibold)
+        chapter.font = .systemFont(ofSize: singleLine ? 12 : 13)
         clock.font = .monospacedDigitSystemFont(ofSize: singleLine ? 11 : 12, weight: .medium)
         needsLayout = true
         needsDisplay = true

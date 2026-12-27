@@ -537,12 +537,17 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             if (liquid && !mini) {
                 Grid art;
                 art.Children().Append(preview);
-                Canvas light;
-                light.IsHitTestVisible(false);
-                Automation::AutomationProperties::SetAccessibilityView(light,Automation::Peers::AccessibilityView::Raw);
+                // The image and its local sample must have the same
+                // arranged bounds, including a wrapped or resized sheet.
                 Border lens;
-                light.Children().Append(lens);
-                art.Children().Append(light);
+                lens.Width(0);
+                lens.Height(0);
+                lens.HorizontalAlignment(HorizontalAlignment::Left);
+                lens.VerticalAlignment(VerticalAlignment::Top);
+                lens.IsHitTestVisible(false);
+                lens.RenderTransform(Media::TranslateTransform{});
+                Automation::AutomationProperties::SetAccessibilityView(lens,Automation::Peers::AccessibilityView::Raw);
+                art.Children().Append(lens);
                 frame.Child(art);
                 materialSample_=winrt::make_weak(choice);
                 sampleLight_=winrt::make_weak(lens);

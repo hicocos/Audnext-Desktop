@@ -391,7 +391,9 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
             detail=(time-start<cuts.start ? L"片头 ":L"片尾 ")+clock+L" · 可手动收听";
     }
     const auto location=(local ? std::wstring(span.label())+L" · ":L"")+L"定位到 "+clock;
-    if (dock) NowTime().Text(location);
+    if (dock && compact_ && singleLine_)
+        NowTime().Text((local ? std::wstring(span.label())+L" ":L"定位 ")+clock);
+    else if (dock) NowTime().Text(location);
     else Elapsed().Text(location);
     const auto fraction=static_cast<double>(time-start)/(end-start);
     trackPreview(dock,static_cast<float>(fraction));
@@ -843,20 +845,36 @@ void MainWindow::renderTransport() {
     const auto pos = (std::clamp)(audio_.position,start,(std::max)(start,end-1));
     auto next = std::upper_bound(playing_.chapters.begin(), playing_.chapters.end(), pos,
         [](int64_t pos, Chapter const& chapter) { return pos < chapter.offset; });
-    hstring caption;
-    if (next==playing_.chapters.begin()) caption=label.empty() ? hstring(L"正在播放") : label;
-    else caption=(label.empty() ? label : label+L"  ·  ")+winrt::to_hstring((next-1)->name);
+    const bool line=compact_ && singleLine_;
+    const auto chapter=next==playing_.chapters.begin() ? hstring{}:winrt::to_hstring((next-1)->name);
+    const auto timer=sleep_.mode && (!compact_ || singleLine_) ? sleepLabel():hstring{};
+    const auto loop=repeat_.current ? repeatLabel():hstring{};
+    const hstring output(substituted_ ? L"已转本机":L"");
+    const hstring mute(line && (volume_.muted || !volume_.percent) ? L"已静音":L"");
+    const hstring notice=GetTickCount64()<markUntil_ ? markResult_:hstring{};
+    const hstring device(volume_.disconnected ? L"音频设备已断开，请选择输出设备":L"");
+    hstring caption=chapter.empty() ? (label.empty() ? hstring(L"正在播放"):label) :
+        (label.empty() ? label:label+L"  ·  ")+chapter;
     if (queue_.total) caption=hstring(L"队列 "+std::to_wstring(queue_.number)+L"/"+
         std::to_wstring(queue_.total))+L"  ·  "+caption;
-    if (sleep_.mode && (!compact_ || singleLine_)) caption=sleepLabel()+L"  ·  "+caption;
-    if (repeat_.current) caption=repeatLabel()+L"  ·  "+caption;
-    if (substituted_) caption=hstring(L"已转本机  ·  ")+caption;
-    if (GetTickCount64()<markUntil_) caption=markResult_;
-    if (volume_.disconnected) caption=L"音频设备已断开，请选择输出设备";
-    if (caption!=NowChapter().Text()) {
-        NowChapter().Text(caption);
-        ToolTipService::SetToolTip(NowChapter(),box_value(caption));
+    for (auto const& info:{timer,loop,output})
+        if (!info.empty()) caption=info+L"  ·  "+caption;
+    auto tip=caption;
+    for (auto const& info:{mute,notice,device})
+        if (!info.empty()) tip=info+L"  ·  "+tip;
+    if (!device.empty()) caption=line ? hstring(L"设备已断开"):device;
+    else if (!notice.empty()) caption=notice;
+    else if (line) {
+        caption=chapter.empty() ? hstring(L"正在播放"):chapter;
+        for (auto const& status:{label,mute,output,timer,loop}) {
+            if (status.empty()) continue;
+            caption=chapter.empty() ? status:status+L" · "+chapter;
+            break;
+        }
     }
+    if (caption!=NowChapter().Text()) NowChapter().Text(caption);
+    if (unbox_value_or<hstring>(ToolTipService::GetToolTip(NowChapter()),hstring{})!=tip)
+        ToolTipService::SetToolTip(NowChapter(),box_value(tip));
     const bool single = queue_.track != 0;
     NowNext().IsEnabled(single ? queue_.number < queue_.total : next != playing_.chapters.end());
     if (trackButtons_!=single) {
@@ -871,10 +889,11 @@ void MainWindow::renderTransport() {
         const auto span=seekSpan(true);
         const auto prefix=span.scope==SeekScope::Book ? L"":std::wstring(span.label())+L" ";
         const auto pair=prefix+displayTime(pos-span.start)+L" / "+displayTime(span.end-span.start);
-        const bool line=compact_ && singleLine_;
         const auto speed=transportRate_.percent ? transportRate_.percent : 100u;
         const auto clock=timeMode_==2 ? (line ? L"剩余 ":L"预计剩余 ")+displayTime((end-pos)*100/speed) :
-            line ? prefix+miniTime(pos-span.start,span.end-span.start):pair;
+            !line ? pair:prefix.empty() ? miniTime(pos-span.start,span.end-span.start) :
+            span.end-span.start>=3600000 ? prefix+displayTime(pos-span.start) :
+            prefix+displayTime(pos-span.start).substr(3)+L"/"+displayTime(span.end-span.start).substr(3);
         if (NowTime().Text()!=clock) {
             NowTime().Text(clock);
             ToolTipService::SetToolTip(NowClock(),box_value(hstring(line ? pair+L"\n"+clockTip:std::wstring(clockTip))));

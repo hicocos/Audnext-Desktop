@@ -103,7 +103,7 @@ struct CoverLight {
 
     void place(Border const& target,Scene const& scene,Point pointer,float level,bool sample=false,float pressure=0) {
         if (!scene || !target || !target.IsLoaded() || level<=0.012f) { clear(); return; }
-        auto canvas=target.Parent().try_as<Canvas>();
+        const auto canvas=target.Parent().try_as<FrameworkElement>();
         if (!visible(canvas) || !canvas.XamlRoot()) { clear(); return; }
         const auto width=static_cast<float>(canvas.ActualWidth());
         const auto height=static_cast<float>(canvas.ActualHeight());
@@ -145,7 +145,13 @@ struct CoverLight {
         bitmap.Invalidate();
         layer.Width(side);
         layer.Height(side);
-        layer.Translation({x,y,0});
+        if (sample) {
+            // Keep the optical patch in XAML space so clipping and window
+            // snapshots use the same coordinates as the sampled image.
+            auto offset=layer.RenderTransform().as<Media::TranslateTransform>();
+            offset.X(x);
+            offset.Y(y);
+        } else layer.Translation({x,y,0});
         stamp=spec;
     }
 };
@@ -662,7 +668,7 @@ void MainWindow::setupGlass() {
                         state.exampleTone=tone;
                         state.materialExample=Scene(aud_glass_scene(tone,nullptr,0,0,0),aud_glass_free);
                     }
-                    auto canvas=lens.Parent().as<Canvas>();
+                    auto canvas=lens.Parent().as<Grid>();
                     const auto p=view.TransformToVisual(canvas).TransformPoint(state.pointer);
                     state.glint.place(lens,state.materialExample,p,light,true,static_cast<float>(state.press.value));
                 }
@@ -1105,7 +1111,8 @@ void MainWindow::tickPlaybackIcon(bool dock) {
 void MainWindow::showLevels(bool dock,int state) {
     const auto host=dock ? NowLevels():PlayerLevels();
     const auto line=host.Parent().try_as<FrameworkElement>();
-    const bool enough=!line || line.ActualWidth()==0 || line.ActualWidth()>=(dock ? 119.:150.);
+    const double threshold=dock ? (compact_ && singleLine_ ? 132.:119.):150.;
+    const bool enough=!line || line.ActualWidth()==0 || line.ActualWidth()>=threshold;
     const bool sound=!dock || !compact_ || miniLights_;
     const bool shown=usesGlass() && glassMoves() && state>=1 && state<=3 && enough && sound;
     host.Visibility(shown ? Visibility::Visible:Visibility::Collapsed);

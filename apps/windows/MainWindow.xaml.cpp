@@ -1519,7 +1519,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"materialsample");
     }
     else if (name == L"materialsample") {
-        clearReflection();
+        if (usesGlass() && glassMoves() && GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER",nullptr,0)>1) {
+            const auto lens=sampleLight_.get();
+            if (!lens || !lens.IsLoaded()) ExitProcess(196);
+            if (!lens.Background() || lens.ActualWidth()<48) ExitProcess(197);
+            clearReflection();
+            if (lens.Background()) ExitProcess(198);
+        } else clearReflection();
         if (!readingScale_.host || readingScale_.draft!=100) ExitProcess(165);
         previewReadingScale(120);
         if (readingScale_.draft!=120 || style_.percent!=100 || readingScale_.selected!=2) ExitProcess(166);

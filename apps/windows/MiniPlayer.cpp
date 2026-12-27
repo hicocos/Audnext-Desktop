@@ -80,8 +80,13 @@ void MainWindow::layoutMiniKeys() {
         FoldGlyph().ScaleTransition(flip);
     } else FoldGlyph().ScaleTransition(nullptr);
     FoldGlyph().Scale({1,line ? -1.f:1.f,1});
-    NowDetails().ColumnSpacing(line ? 11:14);
+    NowDetails().ColumnSpacing(line ? 10:14);
     NowTime().FontSize(line ? 12:13);
+    NowChapter().FontSize(line ? 12:13);
+    if (compact_) {
+        for (auto key:{NowMark(),NowDirectoryButton(),MiniSettings(),FoldMini()}) key.Width(line ? 30:32);
+        PinMini().Width(line ? 30:32);
+    }
     if (!line) return;
     // One row of native controls and a full-width seek rail. Preserve the
     // span and the actual slider, including pointer capture and key steps.
