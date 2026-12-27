@@ -7,7 +7,7 @@ import QuartzCore
 enum Glass {
     enum Role: UInt32 {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
-        case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset
+        case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset, highlight
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -301,7 +301,7 @@ final class GlassLens {
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail
             case .album, .player, .rail: color = Palette.paper
-            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset: return false
+            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset, .highlight: return false
             }
             let edge = inset + 0.5
             guard frame.width > 2*edge, frame.height > 2*edge else { return false }
@@ -400,6 +400,9 @@ final class GlassFeedback {
     private var speed: CGFloat = 0
     private var animation: Timer?
     private var lastTick = 0.0
+    private var patch: CGImage?
+    private var patchKey: [Float] = []
+    private var patchSource: UUID?
 
     func track(_ view: NSView, event: NSEvent?, down: Bool = false) {
         guard Glass.moves, view.window != nil else { stop(); return }
@@ -457,6 +460,9 @@ final class GlassFeedback {
     }
 
     func stop() {
+        patch = nil
+        patchKey.removeAll()
+        patchSource = nil
         animation?.invalidate()
         animation = nil
         intensity = 0
@@ -482,6 +488,32 @@ final class GlassFeedback {
         g.translateBy(x: rect.midX + direction*2.4*compression, y: rect.midY)
         g.scaleBy(x: 1 + emphasis / max(46, rect.width), y: 1 + emphasis / max(48, rect.height))
         g.translateBy(x: -rect.midX, y: -rect.midY)
+    }
+
+    // Paint inside the cover's existing clip. The local surface changes
+    // radius as it opens instead of cross-fading two displaced pictures.
+    func refract(_ view: NSView, art: NSRect, source: NSRect, scene: GlassScene) {
+        guard Glass.clear, Glass.moves, intensity > 0.012, !source.isEmpty, art.width>28 else {
+            patch = nil
+            return
+        }
+        let size = min(168,max(42,(art.width*0.90).rounded()))
+        let density = min(view.window?.backingScaleFactor ?? 1,2,210/size)
+        let px = UInt32((size*density).rounded())
+        let frame = NSRect(x:(position.x-size/2).rounded(),y:(position.y-size/2).rounded(),width:size,height:size)
+        let x = Float(frame.minX-source.minX)
+        let y = Float(view.isFlipped ? frame.minY-source.minY:source.maxY-frame.maxY)
+        let radius = Float(max(1,(size*0.5*min(1,intensity)).rounded()))
+        let key = [x,y,Float(source.width),Float(source.height),Float(px),radius]
+        if patch == nil || key != patchKey || patchSource != scene.id {
+            let spec = AudGlassLens(width:px,height:px,scale:Float(CGFloat(px)/size),
+                left:x,top:y,scene_width:key[2],scene_height:key[3],radius:radius,
+                inset:0,role:Glass.Role.highlight.rawValue,dark:0)
+            patch = scene.render(spec)
+            patchKey = key
+            patchSource = scene.id
+        }
+        if let patch { Glass.paint(patch,in:frame) }
     }
 
     func shine(_ path: NSBezierPath, radius: CGFloat, dark: Bool) {

@@ -321,6 +321,48 @@ mod tests {
     }
 
     #[test]
+    fn moving_cover_highlight_returns_to_the_print_at_the_rim() {
+        let scene = strip(144, 144);
+        let spec = Lens {
+            width: 96,
+            height: 96,
+            scale: 1.,
+            scene_width: 144.,
+            scene_height: 144.,
+            top: 24.,
+            left: 24.,
+            radius: 40.,
+            role: 23,
+            ..Lens::default()
+        };
+        let patch = optics::render(&scene, spec).unwrap();
+        let at = |x: usize| &patch.0[(48 * 96 + x) * 4..][..4];
+        assert_eq!(at(7), [0; 4]);
+        assert!((1..255).contains(&at(12)[3]));
+        assert_eq!(at(48)[3], 255);
+        assert_eq!(at(88), [0; 4]);
+        assert!(
+            patch
+                .0
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+        );
+        for lens in [
+            Lens { height: 77, ..spec },
+            Lens {
+                top: f32::NAN,
+                ..spec
+            },
+            Lens {
+                radius: f32::INFINITY,
+                ..spec
+            },
+        ] {
+            assert!(optics::render(&scene, lens).is_none());
+        }
+    }
+
+    #[test]
     fn shelf_bevel_respects_aspect_fill_and_does_not_cover_the_print() {
         let landscape = Scene::new(Level::new(
             300,

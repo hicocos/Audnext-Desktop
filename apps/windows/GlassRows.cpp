@@ -248,7 +248,10 @@ void MainWindow::stepGlassRows() {
                     pane.scroller=winrt::make_weak(scroller);
                     scroller.ViewChanged([weak=get_weak(),i](auto&& sender,auto&&) {
                         if (auto self=weak.get();self && self->glassRows_ && self->usesGlass() &&
-                            self->glassRows_->panes[i].scroller.get()==sender) self->glassRows_->enqueue(i,false,true);
+                            self->glassRows_->panes[i].scroller.get()==sender) {
+                            self->clearReflection(self->glassRows_->panes[i].list);
+                            self->glassRows_->enqueue(i,false,true);
+                        }
                     });
                 }
             }

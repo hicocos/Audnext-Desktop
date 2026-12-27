@@ -132,6 +132,10 @@ void MainWindow::revealPlay(size_t index) {
     auto const& row = rows_[index];
     const bool requested = view.hover || isCurrent(row.id) || selectedBook() == static_cast<int>(index);
     const bool show = row.quickPlay && requested;
+    if (view.more) {
+        const bool visible=view.hover || view.menuOpen || selectedBook()==static_cast<int>(index);
+        view.more.Visibility(visible ? Visibility::Visible:Visibility::Collapsed);
+    }
     if (view.badge) {
         const bool visible=requested && !view.time.Text().empty() && index<placeholders_.size() &&
             placeholders_[index].Visibility()==Visibility::Collapsed;
@@ -329,8 +333,8 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
         art.Children().Append(badge);
         view.badge=badge;
     }
-    auto hover = [weak=get_weak(),i,id=book.id](bool over) {
-        if (auto self = weak.get(); self && i < self->rows_.size() && i < self->actions_.size() && self->rows_[i].id == id) {
+    auto hover = [weak=get_weak(),i,source=winrt::make_weak(button)](bool over) {
+        if (auto self=weak.get(); self && i<self->actions_.size() && self->actions_[i].play==source.get()) {
             self->actions_[i].hover = over;
             self->revealPlay(i);
         }
@@ -384,6 +388,44 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
         desk::tip(more,L"更多操作 · " + winrt::to_hstring(book.title));
         Grid::SetColumn(more,3);
         line.Children().Append(more);
+    } else {
+        const bool direct=book.favorite<0;
+        Button more;
+        more.Style(desk::style(L"IconAction"));
+        more.Width(31);
+        more.Height(31);
+        more.Padding({0,0,0,0});
+        more.CornerRadius({16,16,16,16});
+        more.HorizontalAlignment(HorizontalAlignment::Left);
+        more.VerticalAlignment(VerticalAlignment::Bottom);
+        more.Margin({9,0,0,11});
+        more.Visibility(Visibility::Collapsed);
+        more.DoubleTapped(consume);
+        Border lens;
+        lens.Width(31);
+        lens.Height(31);
+        lens.CornerRadius({15.5,15.5,15.5,15.5});
+        lens.Background(desk::color(0x102E3B));
+        const auto icon=desk::icon(direct ? L"book-open":L"more-horizontal",16);
+        icon.Foreground(desk::color(0xFFFFFF));
+        lens.Child(icon);
+        more.Content(lens);
+        desk::tip(more,hstring(direct ? L"专辑详情 · ":L"更多操作 · ")+winrt::to_hstring(book.title));
+        if (direct) more.Click([invoke](auto&&,auto&&) { invoke(1); });
+        else {
+            more.Flyout(menu);
+            auto keep=[weak=get_weak(),i,host=winrt::make_weak(more)](bool open) {
+                if (auto self=weak.get();self && i<self->actions_.size() && self->actions_[i].more==host.get()) {
+                    self->actions_[i].menuOpen=open;
+                    self->revealPlay(i);
+                }
+            };
+            menu.Opening([keep](auto&&,auto&&) {keep(true);});
+            menu.Closed([keep](auto&&,auto&&) {keep(false);});
+        }
+        art.Children().Append(more);
+        view.more=more;
+        view.secondary=lens;
     }
 }
 
@@ -503,16 +545,24 @@ void MainWindow::addRows(int selection) {
                 auto& item=actions_.back();
                 item.mount=mount;
                 item.edge=edge;
+                item.picture=frame;
+                Canvas light;
+                light.IsHitTestVisible(false);
+                item.spot=Border();
+                light.Children().Append(item.spot);
+                layers.Children().Append(light);
                 item.book=row.id;
                 mount.Child(stack);
                 cover.RegisterPropertyChangedCallback(UIElement::OpacityProperty(),
                     [weak=winrt::make_weak(edge)](auto const& obj,auto&&) {
                         if (auto target=weak.get()) target.Opacity(obj.template as<UIElement>().Opacity());
                     });
-                edge.Unloaded([](auto const& sender,auto&&){
+                edge.Unloaded([weak=get_weak(),i](auto const& sender,auto&&){
                     auto edge=sender.template as<Border>();
                     edge.Tag(nullptr);
                     edge.Background(nullptr);
+                    if (auto self=weak.get(); self && i<self->actions_.size() && self->actions_[i].edge==edge)
+                        self->actions_[i].artwork.reset();
                 });
                 if (i<old.size() && i<prior.size() && prior[i].book==row.id && old[i].Source() &&
                     (!grid_ || old[i].Width()>54)) {

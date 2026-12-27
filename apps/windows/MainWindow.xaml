@@ -437,6 +437,9 @@
                                     <Grid>
                                         <Border x:Name="ContinuePlaceholder" AutomationProperties.AccessibilityView="Raw"/>
                                         <Image x:Name="ContinueCover" Stretch="UniformToFill"/>
+                                        <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                            <Border x:Name="BannerSpot"/>
+                                        </Canvas>
                                         <Border x:Name="ContinueBevel" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                                     </Grid>
                                 </Border>
@@ -840,6 +843,9 @@
                             <FontIcon x:Name="CoverPlaceholder" Glyph="&#xE736;" FontSize="38" Opacity="0.48"/>
                             <Image x:Name="EntryThumbnail" Stretch="UniformToFill" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                             <Image x:Name="Artwork" Stretch="UniformToFill" AutomationProperties.Name="专辑封面"/>
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="CoverSpot"/>
+                            </Canvas>
                             <Border x:Name="CoverGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         </Grid>
                     </Border>
@@ -1061,6 +1067,9 @@
                         <Grid>
                             <BitmapIcon x:Name="RoomFallback" UriSource="ms-appx:///Controls/book-open.png" Width="38" Height="38" Opacity="0.5"/>
                             <Image x:Name="RoomCover" AutomationProperties.Name="专辑封面" Stretch="UniformToFill"/>
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="RoomSpot"/>
+                            </Canvas>
                             <Border x:Name="RoomGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         </Grid>
                     </Border>
@@ -1327,6 +1336,9 @@
                         <Grid>
                             <FontIcon x:Name="NowFallback" Glyph="&#xE736;" Opacity="0.6"/>
                             <Image x:Name="NowCover" Stretch="UniformToFill" AutomationProperties.Name="正在收听的专辑"/>
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="NowSpot"/>
+                            </Canvas>
                             <Border x:Name="NowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         </Grid>
                     </Border>

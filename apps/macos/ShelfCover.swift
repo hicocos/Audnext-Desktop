@@ -20,6 +20,7 @@ final class ShelfCover: NSView {
     private var scene: GlassScene?
     weak var badge: ShelfBadge?
     weak var play: ShelfPlayButton?
+    weak var secondary: ShelfMenuButton?
     private var thumbnail: ShelfThumbnail?
     private var symbol: NSImage?
     private var tracking: NSTrackingArea?
@@ -48,6 +49,7 @@ final class ShelfCover: NSView {
         scene = nil
         badge?.needsDisplay = true
         play?.needsDisplay = true
+        secondary?.needsDisplay = true
     }
 
     override func viewDidHide() {
@@ -110,6 +112,7 @@ final class ShelfCover: NSView {
                 edge = result.1
                 badge?.needsDisplay = true
                 play?.needsDisplay = true
+                secondary?.needsDisplay = true
                 needsDisplay = true
             } else { clear() }
         }
@@ -131,8 +134,9 @@ final class ShelfCover: NSView {
         let w = image.size.width*scale, h = image.size.height*scale
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
-        image.draw(in:NSRect(x:rect.midX-w/2,y:rect.midY-h/2,width:w,height:h), from:.zero,
-                   operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+        let visible = NSRect(x:rect.midX-w/2,y:rect.midY-h/2,width:w,height:h)
+        image.draw(in:visible,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+        if let scene { light.refract(self,art:rect,source:visible,scene:scene) }
         NSGraphicsContext.restoreGraphicsState()
         guard Glass.clear else { clear(); light.stop(); return }
         sample(thumbnail.bytes)
@@ -230,5 +234,19 @@ final class ShelfBadge: NSView {
             Artwork.draw(icon,rect:NSRect(x:x,y:round(bounds.midY-6.5),width:13,height:13),color:Palette.mint)
         }
         text.draw(at:NSPoint(x:x+shift,y:round(bounds.midY-size.height/2)),withAttributes:style)
+    }
+}
+
+/// A single action is direct. Only books with a choice of additional
+/// actions need a menu. List rows keep their ordinary trailing menu.
+final class ShelfMenuButton: DeskButton, GlassSource {
+    weak var cover: ShelfCover?
+    var glassPlane: GlassPlane? { cover?.plane(in:self) }
+    override func draw(_ dirtyRect: NSRect) {
+        if cover != nil && !Glass.clear {
+            Palette.nightInk.setFill()
+            NSBezierPath(ovalIn:bounds).fill()
+        }
+        super.draw(dirtyRect)
     }
 }

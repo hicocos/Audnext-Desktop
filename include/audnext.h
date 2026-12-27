@@ -210,6 +210,7 @@ typedef struct AudGlassLens {
                    // 16 travelling control highlight, 17 selected item, 18 hovered item
                    // 19 shelf cover with inset for shadow, aspect-fill crop computed from scene
                    // 20 pale banner action, 21 floating audio tools, 22 selected preset
+                   // 23 square pointer patch (8..384 px) in aspect-filled cover coordinates
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null

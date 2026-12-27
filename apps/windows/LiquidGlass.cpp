@@ -24,7 +24,7 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -83,6 +83,62 @@ AudGlassLens geometry(FrameworkElement const& view, Point origin, Plane const& p
         view.ActualTheme()==ElementTheme::Dark ? 1u:0u};
 }
 }
+
+// Only the view under the pointer owns a sampled bitmap. The patch sits
+// inside the original artwork clip and below all interactive controls.
+struct CoverLight {
+    Border layer{nullptr};
+    Media::Imaging::WriteableBitmap bitmap{nullptr};
+    AudGlassLens stamp{};
+    Scene picture;
+
+    void clear() {
+        if (layer) layer.Background(nullptr);
+        layer=nullptr;
+        bitmap=nullptr;
+        stamp={};
+        picture.reset();
+    }
+
+    void place(Border const& target,Scene const& scene,Point pointer,float level) {
+        if (!scene || !target || !target.IsLoaded() || level<=0.012f) { clear(); return; }
+        auto canvas=target.Parent().try_as<Canvas>();
+        if (!visible(canvas) || !canvas.XamlRoot()) { clear(); return; }
+        const auto width=static_cast<float>(canvas.ActualWidth());
+        const auto height=static_cast<float>(canvas.ActualHeight());
+        uint32_t sw{},sh{};
+        if (!aud_glass_pixels(scene.get(),&sw,&sh) || !sw || !sh || width<28) { clear(); return; }
+        if (layer!=target || picture!=scene) {
+            clear();
+            layer=target;
+            picture=scene;
+        }
+        auto side=std::clamp(std::round(width*0.90f),42.f,168.f);
+        auto x=std::round(pointer.X-side/2),y=std::round(pointer.Y-side/2);
+        auto px=static_cast<uint32_t>(std::round(std::min({side*2.,side*canvas.XamlRoot().RasterizationScale(),210.})));
+        const auto zoom=std::max(width/sw,height/sh);
+        AudGlassLens spec{px,px,px/side,x+(zoom*sw-width)/2,y+(zoom*sh-height)/2,
+            zoom*sw,zoom*sh,std::max(1.f,std::round(side*0.5f*std::min(1.f,level))),0,coverHighlight,0};
+        if (bitmap && !std::memcmp(&stamp,&spec,sizeof(stamp))) return;
+        Pixels patch(aud_glass_render(scene.get(),spec),aud_image_free);
+        if (!patch) { clear(); return; }
+        if (!bitmap || stamp.width!=px) {
+            bitmap=Media::Imaging::WriteableBitmap(px,px);
+            ImageBrush brush;
+            brush.ImageSource(bitmap);
+            brush.Stretch(Media::Stretch::Fill);
+            layer.Background(brush);
+        }
+        auto buffer=bitmap.PixelBuffer();
+        if (buffer.Length()!=aud_image_size(patch.get())) { clear(); return; }
+        std::memcpy(buffer.data(),aud_image_bytes(patch.get()),buffer.Length());
+        bitmap.Invalidate();
+        layer.Width(side);
+        layer.Height(side);
+        layer.Translation({x,y,0});
+        stamp=spec;
+    }
+};
 
 struct PlayFace {
     Media::Imaging::WriteableBitmap bitmap{nullptr};
@@ -253,6 +309,7 @@ struct GlassState {
     std::array<Scene,4> sources;
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
+    CoverLight glint;
     Scene cover,albumPlane;
     Scene presetSurface;
     weak_ref<FrameworkElement> presetHost;
@@ -539,6 +596,22 @@ void MainWindow::setupGlass() {
             const auto reach=static_cast<float>(1-std::exp(-33*dt));
             state.pointer.X+=(state.goal.X-state.pointer.X)*reach;
             state.pointer.Y+=(state.goal.Y-state.pointer.Y)*reach;
+            const auto light=static_cast<float>(state.brightness.value);
+            if (view==self->CoverFrame()) state.glint.place(self->CoverSpot(),state.cover,state.pointer,light);
+            else if (view==self->RoomFrame()) state.glint.place(self->RoomSpot(),state.cover,state.pointer,light);
+            else if (view==self->NowFrame()) state.glint.place(self->NowSpot(),state.dockCover,state.pointer,light);
+            else if (view==self->ContinueCoverFrame()) {
+                auto p=state.pointer;
+                p.X-=1;
+                p.Y-=1;
+                if (state.featureVersion==self->featureVersion_)
+                    state.glint.place(self->BannerSpot(),state.featureCover,p,light);
+                else state.glint.clear();
+            } else if (shelfArt(view)) {
+                auto it=std::find_if(self->actions_.begin(),self->actions_.end(),
+                    [&](auto const& action) { return action.picture==view; });
+                if (it!=self->actions_.end()) state.glint.place(it->spot,it->artwork,state.pointer,light);
+            }
             const auto amount=static_cast<float>(state.brightness.value*0.85-state.press.value*2.5);
             view.CenterPoint({w/2,h/2,0});
             if (view!=self->ContinuePanel())
@@ -616,6 +689,7 @@ void MainWindow::discardTransportGlass() {
     if (!glass_ || glass_->closed) return;
     auto& g=*glass_;
     ++g.revision;
+    if (g.lit==NowFrame()) clearReflection();
     g.dockCover.reset();
     g.dockPlane.reset();
     g.dockKey.clear();
@@ -654,6 +728,7 @@ void MainWindow::discardAlbumGlass() {
     if (!glass_) return;
     stopCoverMove();
     auto& g=*glass_;
+    if (g.lit==CoverFrame() || g.lit==RoomFrame()) clearReflection();
     ++g.revision;
     if (g.colour) g.colour.Stop();
     g.colour=nullptr;
@@ -838,10 +913,16 @@ void MainWindow::queueGlass() {
     glass_->redraw.Start();
 }
 
-void MainWindow::clearReflection() {
+void MainWindow::clearReflection(DependencyObject const& scope) {
     if (!glass_) return;
     auto& g=*glass_;
+    if (scope) {
+        DependencyObject node=g.lit;
+        while (node && node!=scope) node=Media::VisualTreeHelper::GetParent(node);
+        if (!node) return;
+    }
     g.keys.leave();
+    g.glint.clear();
     if (g.motion) g.motion.Stop();
     if (g.lit) {
         if (g.litUnloaded.value) g.lit.Unloaded(g.litUnloaded);
@@ -987,7 +1068,9 @@ void MainWindow::updateMaterial() {
             if (!item.edge) continue;
             item.edge.Tag(nullptr);
             item.edge.Background(nullptr);
+            item.artwork.reset();
             item.play.ClearValue(Control::BackgroundProperty());
+            if (item.secondary) item.secondary.Background(desk::color(0x102E3B));
             if (item.badge) item.badge.Background(desk::color(0x102E3B));
             revealPlay(i);
             if (clear) paintSleeve(i);
@@ -1614,8 +1697,8 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
         // Both controls refract the same centered crop as the native Image.
         uint32_t width{},height{};
         aud_glass_pixels(artwork.get(),&width,&height);
-        AudGlassLens key{},tag{};
-        Pixels disc,clock;
+        AudGlassLens key{},tag{},option{};
+        Pixels disc,clock,more;
         if (width && height) {
             const auto zoom=std::max(w/width,h/height);
             const auto left=(zoom*width-w)*0.5f,top=(zoom*height-h)*0.5f;
@@ -1627,9 +1710,10 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
             if (tiled) {
                 tag={px(76),px(24),static_cast<float>(scale),left+8,top+8,zoom*width,zoom*height,12,0,readout,1};
                 clock=Pixels(aud_glass_render(artwork.get(),tag),aud_image_free);
+                option={px(31),px(31),static_cast<float>(scale),left+9,top+h-42,zoom*width,zoom*height,15.5f,0,readout,1};
+                more=Pixels(aud_glass_render(artwork.get(),option),aud_image_free);
             }
         }
-        artwork.reset();
         co_await ui;
         if (unbox_value_or<uint64_t>(edge.Tag(),0)!=ticket) co_return;
         if (!usesGlass() || serial!=serial_ || !cover.IsLoaded() || row>=actions_.size() ||
@@ -1637,8 +1721,12 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
             edge.Tag(nullptr);
             co_return;
         }
+        actions_[row].artwork=std::move(artwork);
         if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) edge.Background(brush);
         if (auto brush=imageBrush(disc.get(),key.width,key.height)) actions_[row].play.Background(brush);
+        if (actions_[row].secondary && more) {
+            if (auto brush=imageBrush(more.get(),option.width,option.height)) actions_[row].secondary.Background(brush);
+        }
         if (actions_[row].badge && clock) {
             if (auto brush=imageBrush(clock.get(),tag.width,tag.height)) actions_[row].badge.Background(brush);
         }

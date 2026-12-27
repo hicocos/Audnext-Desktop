@@ -212,6 +212,9 @@ fn play_key(light: Bgr, x: f32, y: f32) -> Bgr {
 }
 
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
+    if lens.role == 23 {
+        return highlight(&scene.base, lens);
+    }
     if lens.role == 19 {
         return sleeve(scene, lens);
     }
@@ -221,6 +224,56 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
         return raster(&scene.frost, &scene.frost, &scene.frost, lens);
     }
     raster(&scene.base, &scene.soft, &scene.frost, lens)
+}
+
+/// A local convex surface follows the pointer on the printed art. Both
+/// normal and coverage go to zero at the outer edge so there is no visible
+/// circle or seam. The native frame still owns clipping and the bezel.
+fn highlight(cover: &Level, lens: Lens) -> Option<Image> {
+    if lens.width != lens.height
+        || !(8..=384).contains(&lens.width)
+        || !(0.0..=384.).contains(&lens.radius)
+        || !(0.5..=3.).contains(&lens.scale)
+        || !lens.left.is_finite()
+        || !lens.top.is_finite()
+        || !(1.0..=65536.).contains(&lens.scene_width)
+        || !(1.0..=65536.).contains(&lens.scene_height)
+    {
+        return None;
+    }
+    let half = lens.width as f32 / (2. * lens.scale);
+    let radius = if lens.radius > 0. {
+        lens.radius.clamp(0.5, half)
+    } else {
+        half
+    };
+    let mut pixels = vec![0; length(lens.width, lens.height)?];
+    let u = 1. / lens.scene_width;
+    let v = 1. / lens.scene_height;
+    for (j, line) in pixels.chunks_exact_mut(lens.width as usize * 4).enumerate() {
+        let y = (j as f32 + 0.5) / lens.scale;
+        let b = (y - half) / radius;
+        for (i, pixel) in line.chunks_exact_mut(4).enumerate() {
+            let x = (i as f32 + 0.5) / lens.scale;
+            let a = (x - half) / radius;
+            let r2 = a * a + b * b;
+            if r2 >= 1. {
+                continue;
+            }
+            // Return to the original ray before fading out. An ordinary
+            // translucent magnifier would double the edges of printed type.
+            let inner = (1. - r2 / 0.64).max(0.);
+            let r = r2.sqrt().max(0.00001);
+            let bend = offset(0.69 * r * inner * inner, radius * 0.48) / r;
+            let sx = (lens.left + x - a * bend) * u;
+            let sy = (lens.top + y - b * bend) * v;
+            let base = cover.sample(sx, sy);
+            let band = (1. - (a * 0.78 + b * 0.63 + 0.27).abs() * 3.2).max(0.);
+            let ink = mix(base, [255., 252., 239.], band * band * 0.105);
+            pack(pixel, ink, smooth((1. - r2) / 0.36));
+        }
+    }
+    Some(Image(pixels))
 }
 
 /// A transparent overlay around a native aspect-filled thumbnail. Sample

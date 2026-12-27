@@ -127,7 +127,7 @@ final class ListeningRow: NSTableRowView {
 final class BookActions: NSObject {
     enum Command: Int { case play, detail, favorite }
     let play = ShelfPlayButton(title: "", target: nil, action: nil, kind: .main, glyph: "play-fill", height: 36)
-    let more = DeskButton(title: "", target: nil, action: nil, kind: .round, glyph: "more-horizontal")
+    let more = ShelfMenuButton(title: "", target: nil, action: nil, kind: .round, glyph: "more-horizontal")
     private let options = NSMenu()
     private weak var host: NSView?
     private var current = false
@@ -138,6 +138,9 @@ final class BookActions: NSObject {
     private var duration = ""
     private var itemID = ""
     private var playable = false
+    private var menuOpen = false
+    private var directDetail = false
+    private var enabled = false
     private var inside = false
     var onHover: ((Bool) -> Void)?
     var selected = false { didSet { reveal() } }
@@ -165,6 +168,17 @@ final class BookActions: NSObject {
         play.translatesAutoresizingMaskIntoConstraints = !tile
         view.addSubview(play)
         guard tile else { return }
+        more.cover = cover
+        cover.secondary = more
+        more.kind = .inverse
+        more.controlHeight = 31
+        more.iconSize = 16
+        more.radius = 15.5
+        more.opticalRole = .readout
+        more.wantsLayer = true
+        more.isHidden = true
+        more.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(more)
         let badge = ShelfBadge()
         self.badge = badge
         badge.cover = cover
@@ -173,6 +187,9 @@ final class BookActions: NSObject {
         badge.setAccessibilityElement(false)
         view.addSubview(badge)
         NSLayoutConstraint.activate([
+            more.leadingAnchor.constraint(equalTo:artwork.leadingAnchor,constant:9),
+            more.bottomAnchor.constraint(equalTo:artwork.bottomAnchor,constant:-11),
+            more.widthAnchor.constraint(equalToConstant:31),
             badge.leadingAnchor.constraint(equalTo:artwork.leadingAnchor,constant:8),
             badge.topAnchor.constraint(equalTo:artwork.topAnchor,constant:8),
             badge.widthAnchor.constraint(equalToConstant:76),
@@ -211,7 +228,11 @@ final class BookActions: NSObject {
         play.showPlayback(active ? state:0)
         play.toolTip = label + " · " + book.title
         play.setAccessibilityLabel(play.toolTip)
-        more.isHidden = !enabled
+        self.enabled = enabled
+        directDetail = badge != nil && book.favorite == nil
+        more.glyph = directDetail ? "book-open":"more-horizontal"
+        more.toolTip = (directDetail ? "专辑详情":"更多操作") + " · " + book.title
+        more.setAccessibilityLabel(more.toolTip)
         options.removeAllItems()
         if playable { add(label, .play) }
         add("专辑详情", .detail)
@@ -242,7 +263,18 @@ final class BookActions: NSObject {
     }
     private func reveal() {
         play.reveal(playable && (inside || current || selected))
-        badge?.update(current ? live : (inside || selected) ? duration : "",active:current)
+        badge?.update(current ? live : (inside || selected || menuOpen) ? duration : "",active:current)
+        let show = enabled && (badge == nil || inside || selected || menuOpen)
+        if more.isHidden == show {
+            more.isHidden = !show
+            if show, badge != nil, Glass.moves {
+                let enter = CABasicAnimation(keyPath:"opacity")
+                enter.fromValue = 0.22
+                enter.toValue = 1
+                enter.duration = 0.17
+                more.layer?.add(enter,forKey:"audnext.unfold")
+            }
+        }
     }
     @objc func mouseEntered(with event: NSEvent) { inside = true; reveal(); onHover?(true) }
     @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
@@ -250,7 +282,13 @@ final class BookActions: NSObject {
     @objc private func run(_ item: NSMenuItem) {
         if let command = Command(rawValue: item.tag) { performAction(command) }
     }
-    @objc private func showMenu() { options.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY), in: more) }
+    @objc private func showMenu() {
+        guard enabled else { return }
+        if directDetail { performAction(.detail); return }
+        menuOpen = true
+        defer { menuOpen = false; reveal() }
+        options.popUp(positioning:nil,at:NSPoint(x:0,y:more.bounds.maxY),in:more)
+    }
 }
 
 final class BookCell: NSTableCellView {

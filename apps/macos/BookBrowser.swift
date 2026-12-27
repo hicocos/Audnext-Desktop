@@ -367,6 +367,7 @@ final class CoverArt: NSView {
             let visible = NSRect(x: bounds.midX-w/2, y: bounds.midY-h/2, width: w, height: h)
             image.draw(in: visible, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             if Glass.clear, let jacket, let edge {
+                lighting?.refract(self,art:bounds,source:visible,scene:jacket)
                 edge.draw(self, as: .jacket, radius: corner, source: GlassPlane(scene: jacket, frame: visible))
                 lighting?.shine(frame, radius: corner, dark: true)
             }

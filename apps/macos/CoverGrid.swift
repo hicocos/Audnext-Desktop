@@ -31,8 +31,12 @@ final class CoverGrid: NSCollectionView {
 
     @objc private func openBook(_ recognizer: NSClickGestureRecognizer) {
         guard let path = indexPathForItem(at: recognizer.location(in: self)) else { return }
-        if let button = tile(path.item)?.actions.play, !button.isHidden,
-           button.bounds.contains(recognizer.location(in: button)) { return }
+        if let actions = tile(path.item)?.actions {
+            let buttons: [NSButton] = [actions.play, actions.more]
+            for button in buttons where !button.isHidden {
+                if button.bounds.contains(recognizer.location(in: button)) { return }
+            }
+        }
         open(path.item)
     }
     override func keyDown(with event: NSEvent) {

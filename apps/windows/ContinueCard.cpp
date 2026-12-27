@@ -215,6 +215,7 @@ void MainWindow::finishTurn(bool commit,bool animate) {
 }
 
 void MainWindow::featureMotion(int step) {
+    clearReflection(ContinueCoverFrame());
     if (turn_.held) finishTurn();
     featureDelay_.Stop();
     ++featureVersion_;
@@ -253,6 +254,7 @@ void MainWindow::showFeatureImage(std::vector<uint8_t> const& png) {
 }
 
 void MainWindow::discardFeature() {
+    clearReflection(ContinuePanel());
     finishTurn();
     PeekTitle().Text(L"");
     FeaturePeek().Background(desk::color(0x102F3B));

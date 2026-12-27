@@ -329,7 +329,7 @@ private:
     winrt::fire_and_forget drawGlass();
     winrt::fire_and_forget glassPopup(Microsoft::UI::Xaml::FrameworkElement target);
     void glassPointer(Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& args, int mode);
-    void clearReflection();
+    void clearReflection(Microsoft::UI::Xaml::DependencyObject const& scope=nullptr);
     void reflectAt(Microsoft::UI::Xaml::FrameworkElement const& target, Windows::Foundation::Point position,
                    bool pressed, bool leave);
     void moveGlassSelection(bool animate);
@@ -532,7 +532,11 @@ private:
         Microsoft::UI::Xaml::Controls::BitmapIcon glyph;
         Microsoft::UI::Xaml::Controls::TextBlock time;
         Microsoft::UI::Xaml::Controls::MenuFlyoutItem command;
-        Microsoft::UI::Xaml::Controls::Border mount{nullptr}, edge{nullptr}, badge{nullptr};
+        Microsoft::UI::Xaml::Controls::Border mount{nullptr}, edge{nullptr}, badge{nullptr}, secondary{nullptr};
+        Microsoft::UI::Xaml::Controls::Border picture{nullptr}, spot{nullptr};
+        std::shared_ptr<AudGlassScene> artwork;
+        Microsoft::UI::Xaml::Controls::Button more{nullptr};
+        bool menuOpen{};
         Microsoft::UI::Xaml::Controls::BitmapIcon signal{nullptr};
         Microsoft::UI::Xaml::Controls::TextBlock detail{nullptr};
         Microsoft::UI::Xaml::Controls::ProgressBar meter{nullptr};
