@@ -26,6 +26,9 @@
             <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource DeskStateTone}"/>
             <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource DeskStateTone}"/>
             <SolidColorBrush x:Key="GridViewItemBackgroundSelected" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="GridViewItemBackgroundSelectedPointerOver" Color="{ThemeResource DeskStateTone}"/>
+            <SolidColorBrush x:Key="GridViewItemBackgroundPointerOver" Color="{ThemeResource DeskStateTone}" Opacity="0.48"/>
+            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="{ThemeResource DeskStateTone}" Opacity="0.48"/>
             <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="{ThemeResource DeskStateTone}"/>
             <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="{ThemeResource DeskStateTone}"/>
             <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="{ThemeResource DeskStateTone}"/>
@@ -499,6 +502,8 @@
                 </StackPanel>
                 <Border Grid.Row="2" CornerRadius="10">
                     <Grid>
+                        <Canvas x:Name="BookRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                        <Canvas x:Name="GridRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         <ListView x:Name="BookList" SelectionMode="Single" Padding="0,2" AutomationProperties.Name="书目"/>
                         <GridView x:Name="BookGrid" Visibility="Collapsed" SelectionMode="Single" Padding="0,1,0,8"
                                   AutomationProperties.Name="封面网格" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -908,6 +913,7 @@
                             </Button.Flyout>
                         </Button>
                     </Grid>
+                    <Canvas Grid.Row="2" x:Name="ChapterRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                     <ListView x:Name="Chapters" Grid.Row="2" SelectionMode="Single" Background="Transparent" Padding="0,5,0,0"
                               BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DeskRule}" AutomationProperties.Name="章节目录"/>
                     <TextBlock Grid.Row="2" x:Name="NoChapter" HorizontalAlignment="Center" Visibility="Collapsed" Style="{StaticResource Note}"/>
@@ -987,6 +993,7 @@
                     </StackPanel>
                 </Grid>
                 <Grid Grid.Row="2" x:Name="CueDropArea" AllowDrop="True" Background="Transparent">
+                    <Canvas x:Name="CaptionRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                     <ListView x:Name="CaptionLines" Background="Transparent" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource DeskRule}"
                               Padding="0,6" SelectionMode="Single" AutomationProperties.Name="字幕内容"/>
                     <TextBlock x:Name="CaptionEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"

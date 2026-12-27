@@ -79,6 +79,7 @@
     </ClInclude>
     <ClCompile Include="LiquidGlass.cpp" />
     <ClCompile Include="GlassTrack.cpp" />
+    <ClCompile Include="GlassRows.cpp" />
     <ClCompile Include="GlassCounter.cpp" />
     <ClCompile Include="GlassPresets.cpp" />
     <ClCompile Include="GlassTabs.cpp" />

@@ -109,6 +109,7 @@ final class PaintedView: NSView {
 final class ListeningRow: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
     override func drawSelection(in dirtyRect: NSRect) {
+        if Glass.clear, enclosingScrollView is ListeningScroll { return }
         let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 10, yRadius: 10)
         Palette.soft.setFill()
         pill.fill()

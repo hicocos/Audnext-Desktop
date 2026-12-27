@@ -116,6 +116,20 @@ impl Finish {
                 0.13,
                 0.11,
             ),
+            // Selection should remain distinct from both a hovered row
+            // and the clear shelf, with no change to text colour.
+            17 => (
+                if dark {
+                    [75., 102., 7.]
+                } else {
+                    [220., 255., 165.]
+                },
+                if dark { 0.62 } else { 0.68 },
+                23.,
+                0.42,
+                0.045,
+            ),
+            18 => (paper, if dark { 0.14 } else { 0.36 }, 15., 0.28, 0.033),
             _ => return None,
         };
         Some(Self {
@@ -212,7 +226,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let radius = lens.radius.min(half);
     let jacket = lens.role == 12;
     let disc = lens.role == 15;
-    let console = matches!(lens.role, 2 | 14 | 16);
+    let console = matches!(lens.role, 2 | 14 | 16..=18);
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -223,6 +237,8 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let tint = material.tint;
     let strength = if disc {
         0.91
+    } else if lens.role == 18 {
+        if material.dark { 0.29 } else { 0.61 }
     } else if lens.role == 13 {
         0.24
     } else if jacket {
@@ -269,6 +285,11 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         for (i, px) in line.chunks_exact_mut(4).enumerate() {
             let x = (i as f32 + 0.5) / lens.scale - w;
             let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
+            let dye = if lens.role == 17 {
+                material.dye * (0.66 + 0.34 * (0.5 - x / (2. * w)).powi(2))
+            } else {
+                material.dye
+            };
             let (d, nx, ny) = shoulder(x, y, w - lens.inset, h - lens.inset, radius);
             if jacket && d >= bevel {
                 continue;
@@ -280,7 +301,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 let colour = if disc {
                     play_key(light, x / half, y / half)
                 } else {
-                    tint_sample(light, material.dye)
+                    tint_sample(light, dye)
                 };
                 pack(px, mix(colour, [255.; 3], ambient * strength), 1.);
                 continue;
@@ -326,7 +347,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             let mut surface = if disc {
                 play_key(light, x / half, y / half)
             } else {
-                tint_sample(light, material.dye * (1. - 0.45 * slope.powi(3)))
+                tint_sample(light, dye * (1. - 0.45 * slope.powi(3)))
             };
             // A thin caustic, a recessed inner band and two lights grazing
             // opposite shoulders. Keep the reading plane calm at the centre.
@@ -351,6 +372,18 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 + slope.powi(4) * (0.048 + 0.31 * side.abs().powi(3))
                 + rim * (0.23 + 0.62 * side.abs() + 0.10 * side);
             surface = mix(surface, [255.; 3], (strength * light).min(0.96));
+            if lens.role == 17 {
+                let rule = 1. - smooth((d * lens.scale - 0.18) / 1.05);
+                surface = mix(
+                    surface,
+                    if material.dark {
+                        [202., 255., 115.]
+                    } else {
+                        [100., 115., 0.]
+                    },
+                    rule * (0.44 - 0.18 * side),
+                );
+            }
             let alpha = coverage + shadow * (1. - coverage);
             pack(px, mix(shade, surface, coverage / alpha), alpha);
         }

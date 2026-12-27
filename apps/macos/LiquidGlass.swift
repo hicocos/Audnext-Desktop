@@ -7,7 +7,7 @@ import QuartzCore
 enum Glass {
     enum Role: UInt32 {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
-        case field, readout, jacket, reading, transport, playKey, keyLight
+        case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -283,13 +283,13 @@ final class GlassLens {
             guard Glass.enabled else { return false }
             let color: NSColor
             switch role {
-            case .selection: color = Palette.soft
+            case .selection, .selectedItem: color = Palette.soft
             case .reading: color = Palette.color(0x143D45)
             case .primary, .playKey: color = Palette.primary
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail
             case .album, .player, .rail: color = Palette.paper
-            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight: return false
+            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem: return false
             }
             let edge = inset + 0.5
             guard frame.width > 2*edge, frame.height > 2*edge else { return false }

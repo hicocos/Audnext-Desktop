@@ -27,7 +27,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
     private let album: Album
     private let player: PlaybackController
     private let table = ListeningTable()
-    private let scroll = NSScrollView()
+    private let scroll = ListeningScroll()
     private let dropHint = PaintedView(Palette.soft.withAlphaComponent(0.98),radius: 14)
     private var dragToken: String?
     private let notice = NSTextField(labelWithString: "")
@@ -151,6 +151,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         table.rowHeight = CGFloat(size.selectedItem?.tag ?? 17) * 2.8 + 15
         table.setAccessibilityLabel("字幕内容")
         scroll.documentView = table
+        scroll.observeDocument()
         NotificationCenter.default.addObserver(self, selector: #selector(browsing(_:)), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         empty.alignment = .center
         empty.textColor = .secondaryLabelColor
@@ -398,6 +399,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         changedByClock = false
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
+        scroll.markSelection()
         if !changedByClock && table.selectedRow >= 0 { following = false }
         updateControls()
     }

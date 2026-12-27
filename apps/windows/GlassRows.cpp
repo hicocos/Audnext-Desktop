@@ -1,0 +1,266 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include "GlassMotion.h"
+#include "Interface.h"
+#include <array>
+#include <cmath>
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using Windows::Foundation::Rect;
+
+namespace {
+ScrollViewer scrollOf(DependencyObject const& node) {
+    const auto n=Media::VisualTreeHelper::GetChildrenCount(node);
+    for (int i=0;i<n;++i) {
+        auto child=Media::VisualTreeHelper::GetChild(node,i);
+        if (auto scroll=child.try_as<ScrollViewer>()) return scroll;
+        if (auto nested=scrollOf(child)) return nested;
+    }
+    return nullptr;
+}
+
+bool same(Rect a,Rect b) {
+    return a.X==b.X && a.Y==b.Y && a.Width==b.Width && a.Height==b.Height;
+}
+
+struct ItemLight {
+    Border view;
+    Rect bounds{};
+    motion::Spring x,y,alpha;
+    bool dirty{true};
+
+    void reset() {
+        view.Opacity(0);
+        view.Background(nullptr);
+        view.Tag(nullptr);
+        bounds={};
+        x=y=alpha={};
+        dirty=true;
+    }
+
+    // The visible row is the destination immediately. Only the sampled
+    // background lags behind, never the text, hit target or keyboard focus.
+    bool move(Rect rect,bool slide,bool animate,double dt) {
+        const bool has=rect.Width>0;
+        if (has && !same(rect,bounds)) {
+            const auto dx=bounds.X-rect.X+x.value;
+            const auto dy=bounds.Y-rect.Y+y.value;
+            const bool nearItem=slide && animate && rect.Width==bounds.Width && rect.Height==bounds.Height &&
+                std::abs(dx)<rect.Width*2.3 && std::abs(dy)<rect.Height*2.3;
+            if (nearItem) { x.value=dx; y.value=dy; }
+            else x=y={};
+            bounds=rect;
+            view.Width(rect.Width);
+            view.Height(rect.Height);
+            view.CenterPoint({rect.Width/2,rect.Height/2,0});
+            dirty=true;
+        }
+        if (!has && bounds.Width<=0) return false;
+        bool live=x.step(0,dt,animate,AUD_SPRING_NAV);
+        live|=y.step(0,dt,animate,AUD_SPRING_NAV);
+        live|=alpha.step(has ? 1:0,dt,animate,has ? AUD_SPRING_LIGHT:AUD_SPRING_LEAVE);
+        if (!has && alpha.value<=0.01) { reset(); return false; }
+        const auto sx=std::min(5.,std::abs(x.speed)*0.002);
+        const auto sy=std::min(4.,std::abs(y.speed)*0.002);
+        view.Translation({bounds.X+static_cast<float>(x.value),bounds.Y+static_cast<float>(y.value),0});
+        view.Scale({static_cast<float>(1+2*sx/bounds.Width),static_cast<float>(1+2*sy/bounds.Height),1});
+        view.Opacity(std::clamp(alpha.value,0.,1.));
+        return live;
+    }
+};
+
+struct RowSurface {
+    ListViewBase list{nullptr};
+    Canvas canvas{nullptr};
+    weak_ref<FrameworkElement> pointer;
+    weak_ref<ScrollViewer> scroller;
+    ItemLight choice,hover;
+    bool needs{},slide{},scrolling{};
+    int wait{};
+    motion::Clock::time_point last{};
+
+    void clear() {
+        choice.reset();
+        hover.reset();
+        pointer=weak_ref<FrameworkElement>{};
+        last={};
+        wait=0;
+        needs=slide=scrolling=false;
+    }
+
+    Rect locate(FrameworkElement item,bool tiled) const {
+        if (!item || !item.IsLoaded()) return {};
+        if (tiled) {
+            if (auto c=item.try_as<GridViewItem>())
+                if (auto content=c.Content().try_as<FrameworkElement>()) item=content;
+        }
+        if (item.ActualWidth()<10 || item.ActualHeight()<10) return {};
+        const auto p=item.TransformToVisual(canvas).TransformPoint({});
+        const auto w=static_cast<float>(item.ActualWidth());
+        const auto h=static_cast<float>(item.ActualHeight());
+        if (p.Y+h<=0 || p.Y>=canvas.ActualHeight() || p.X+w<=0 || p.X>=canvas.ActualWidth()) return {};
+        return {p.X,p.Y,w,h};
+    }
+};
+}
+
+struct GlassRows {
+    std::array<RowSurface,4> panes;
+    Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
+    void enqueue(size_t index,bool select=false,bool scroll=false) {
+        auto& pane=panes[index];
+        if (!pane.needs) pane.last={};
+        pane.needs=true;
+        if (select) { pane.slide=true; pane.wait=0; }
+        if (scroll) { pane.slide=false; pane.scrolling=true; pane.pointer=weak_ref<FrameworkElement>{}; }
+        if (!timer.IsRunning()) timer.Start();
+    }
+};
+
+void MainWindow::setupGlassRows() {
+    glassRows_=std::make_shared<GlassRows>();
+    auto& rows=*glassRows_;
+    auto weak=get_weak();
+    rows.timer=Root().DispatcherQueue().CreateTimer();
+    rows.timer.Interval(std::chrono::milliseconds(16));
+    rows.timer.Tick([weak](auto&& timer,auto&&) {
+        if (auto self=weak.get();self && self->glassRows_) self->stepGlassRows();
+        else timer.Stop();
+    });
+    auto bind=[&](size_t index,ListViewBase const& list,Canvas const& canvas) {
+        auto& pane=rows.panes[index];
+        pane.list=list;
+        pane.canvas=canvas;
+        canvas.Children().Append(pane.hover.view);
+        canvas.Children().Append(pane.choice.view);
+        pane.clear();
+        auto update=[weak,index](bool selection=false,bool scroll=false) {
+            if (auto self=weak.get();self && self->glassRows_ && self->usesGlass())
+                self->glassRows_->enqueue(index,selection,scroll);
+        };
+        list.SelectionChanged([update](auto&&,auto&&){update(true);});
+        list.Loaded([update](auto&&,auto&&){update();});
+        list.Unloaded([weak,index](auto&&,auto&&) {
+            if (auto self=weak.get();self && self->glassRows_) self->glassRows_->panes[index].clear();
+        });
+        list.SizeChanged([update](auto&&,auto&&){update(false,true);});
+        list.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[update](auto&&,auto&&){update(false,true);});
+        list.RegisterPropertyChangedCallback(ItemsControl::ItemsSourceProperty(),[weak,index,update](auto&&,auto&&) {
+            if (auto self=weak.get();self && self->glassRows_) self->glassRows_->panes[index].clear();
+            update();
+        });
+        list.PointerExited([weak,index,update](auto&&,auto&&) {
+            if (auto self=weak.get();self && self->glassRows_) {
+                self->glassRows_->panes[index].pointer=weak_ref<FrameworkElement>{};
+                update();
+            }
+        });
+        list.AddHandler(UIElement::PointerMovedEvent(),box_value(Input::PointerEventHandler(
+            [weak,index,update](auto&&,auto&& args) {
+                auto self=weak.get();
+                if (!self || !self->glassRows_ || !self->usesGlass()) return;
+                auto& state=self->glassRows_->panes[index];
+                auto node=args.OriginalSource().template try_as<DependencyObject>();
+                FrameworkElement hit{nullptr};
+                while (node && node!=state.list) {
+                    if (node.template try_as<Primitives::SelectorItem>()) {
+                        hit=node.template as<FrameworkElement>();
+                        break;
+                    }
+                    node=Media::VisualTreeHelper::GetParent(node);
+                }
+                if (hit==state.pointer.get()) return;
+                state.pointer=hit ? winrt::make_weak(hit):weak_ref<FrameworkElement>{};
+                update();
+            })),true);
+    };
+    bind(0,BookList(),BookRowGlass());
+    bind(1,BookGrid(),GridRowGlass());
+    bind(2,Chapters(),ChapterRowGlass());
+    bind(3,CaptionLines(),CaptionRowGlass());
+}
+
+void MainWindow::refreshGlassRows(bool reset) {
+    if (!glassRows_) return;
+    auto& rows=*glassRows_;
+    if (reset) {
+        rows.timer.Stop();
+        // Retain the default item presenters for keyboard navigation,
+        // automation, focus and accessible solid or high contrast modes.
+        auto ink=[&](wchar_t const* key,double opacity=1) {
+            if (auto brush=Root().Resources().Lookup(box_value(hstring(key))).try_as<Media::Brush>())
+                brush.Opacity(usesGlass() ? 0:opacity);
+        };
+        for (auto key:{L"ListViewItemBackgroundSelected",L"ListViewItemBackgroundSelectedPointerOver",
+                       L"GridViewItemBackgroundSelected",L"GridViewItemBackgroundSelectedPointerOver",
+                       L"GridViewItemSelectedBorderBrush",L"GridViewItemSelectedPointerOverBorderBrush"})
+            ink(key);
+        ink(L"ListViewItemBackgroundPointerOver",0.48);
+        ink(L"GridViewItemBackgroundPointerOver",0.48);
+    }
+    for (size_t i=0;i<rows.panes.size();++i) {
+        auto& pane=rows.panes[i];
+        if (reset) pane.clear();
+        if (!usesGlass()) continue;
+        pane.choice.dirty=pane.hover.dirty=true;
+        rows.enqueue(i);
+    }
+}
+
+void MainWindow::stepGlassRows() {
+    auto& rows=*glassRows_;
+    bool more=false;
+    for (size_t i=0;i<rows.panes.size();++i) {
+        auto& pane=rows.panes[i];
+        if (!pane.needs) continue;
+        const auto& list=pane.list;
+        const auto& canvas=pane.canvas;
+        if (!usesGlass() || !list.IsLoaded() || list.Visibility()!=Visibility::Visible ||
+            !canvas.IsLoaded() || canvas.ActualWidth()<1 || canvas.ActualHeight()<1) {
+            pane.clear();
+            continue;
+        }
+        try {
+            if (!pane.scroller.get()) {
+                if (auto scroller=scrollOf(list)) {
+                    pane.scroller=winrt::make_weak(scroller);
+                    scroller.ViewChanged([weak=get_weak(),i](auto&& sender,auto&&) {
+                        if (auto self=weak.get();self && self->glassRows_ && self->usesGlass() &&
+                            self->glassRows_->panes[i].scroller.get()==sender) self->glassRows_->enqueue(i,false,true);
+                    });
+                }
+            }
+            const Rect area{0,0,static_cast<float>(canvas.ActualWidth()),static_cast<float>(canvas.ActualHeight())};
+            if (!canvas.Clip() || !same(canvas.Clip().Rect(),area)) {
+                Media::RectangleGeometry clip;
+                clip.Rect(area);
+                canvas.Clip(clip);
+            }
+            const auto index=list.SelectedIndex();
+            auto element=index>=0 ? list.ContainerFromIndex(index).try_as<FrameworkElement>():nullptr;
+            const Rect selected=pane.locate(element,i==1);
+            const auto pointer=pane.pointer.get();
+            const Rect hover=pointer==element ? Rect{}:pane.locate(pointer,i==1);
+            const bool animate=glassMoves() && !pane.scrolling;
+            const auto dt=motion::elapsed(pane.last);
+            pane.needs=pane.choice.move(selected,pane.slide,animate,dt);
+            pane.needs|=pane.hover.move(hover,false,animate,dt);
+            if (index>=0 && !element && pane.wait++<3) pane.needs=true;
+            for (auto light:{&pane.choice,&pane.hover}) {
+                if (light->dirty && light->bounds.Width>0) {
+                    light->dirty=false;
+                    paintRow(light->view,i>=2,light==&pane.hover,light->bounds);
+                }
+            }
+            pane.slide=pane.scrolling=false;
+            more|=pane.needs;
+        } catch (hresult_error const&) {
+            // A virtualized item may leave the visual tree between events.
+            pane.clear();
+        }
+    }
+    if (!more) rows.timer.Stop();
+}
+}

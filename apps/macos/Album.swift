@@ -134,7 +134,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private var returnToEditor = false
     private var focusing: Bool { !room.isHidden }
     override var acceptsFirstResponder: Bool { true }
-    private let scroll = NSScrollView()
+    private let scroll = ListeningScroll()
     private let emptyDirectory = NSTextField(labelWithString: "")
     private let divider = PaintedView(Palette.rule)
     private let artwork = CoverArt()
@@ -421,6 +421,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         chapters.target = self
         chapters.doubleAction = #selector(chapter)
         scroll.documentView = chapters
+        scroll.observeDocument()
         chapters.reloadData()
         slider.setAccessibilityLabel("整书播放位置")
         slider.preview = { [weak self] value in
@@ -614,7 +615,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { directory.visible.count }
-    func tableViewSelectionDidChange(_ notification: Notification) { refreshSelection() }
+    func tableViewSelectionDidChange(_ notification: Notification) { scroll.markSelection(); refreshSelection() }
     private func refreshSelection() {
         pick.isEnabled = canPlay && directory.visible.indices.contains(chapters.selectedRow)
         actionsButton.isEnabled = pick.isEnabled && !album.key.isEmpty

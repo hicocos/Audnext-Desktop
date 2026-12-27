@@ -24,7 +24,7 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -244,7 +244,7 @@ struct GlassState {
         if (contrast) return Media::SolidColorBrush(ui.UIElementColor(Windows::UI::ViewManagement::UIElementType::Window));
         return desk::color(dark ? 0x151C22:0xFFFFFF);
     }
-    uint64_t revision{}, popup{};
+    uint64_t revision{}, popup{}, rowImage{};
     std::array<Scene,4> sources;
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
@@ -458,6 +458,7 @@ void MainWindow::setupGlass() {
         }
     });
     setupTracks();
+    setupGlassRows();
     g.keys.timer=ui.CreateTimer();
     g.keys.timer.Interval(16ms);
     g.keys.timer.Tick([weak](auto&& sender,auto&&) {
@@ -558,6 +559,8 @@ void MainWindow::closeGlass() {
     tabs_.reset();
     g.playback.Stop();
     g.keys.reset();
+    refreshGlassRows(true);
+    glassRows_.reset();
     g.readout.timer.Stop();
     g.readout.linger.Stop();
     g.readout.patch={};
@@ -616,6 +619,7 @@ void MainWindow::discardAlbumGlass() {
     AlbumTransportLens().Background(nullptr);
     AlbumKeyLight().Background(nullptr);
     g.keys.reset();
+    refreshGlassRows(true);
     RoomGlass().Background(nullptr);
     RoomMarker().Background(desk::color(0x143D45));
     RoomField().Opacity(1);
@@ -870,6 +874,7 @@ void MainWindow::updateMaterial() {
     if (change) {
         g.clear=clear;
         g.keys.reset();
+        refreshGlassRows(true);
         for (bool dock:{false,true}) {
             auto& face=g.faces[dock];
             face.running=motion && face.state==1;
@@ -1418,8 +1423,49 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (layer.brush) paint(layer.target,layer.brush);
         }
         g.layers=std::move(layers);
+        refreshGlassRows();
     } catch (hresult_error const&) {
         // A closed window or lost compositor must not interrupt playback.
+    }
+}
+
+// Paint only the current and pointed items. Keep the previous plate
+// moving while its destination is sampled. The tag belongs to this one
+// decoration and is cleared on reuse, scroll-out, sign-out and teardown.
+winrt::fire_and_forget MainWindow::paintRow(Border target,bool album,bool hover,Windows::Foundation::Rect rect) {
+    auto lifetime=get_strong();
+    auto& g=*glass_;
+    if (!usesGlass() || rect.Width<9 || rect.Height<9) co_return;
+    try {
+        const auto request=++g.rowImage;
+        target.Tag(box_value(request));
+        if (!target.Background()) {
+            target.CornerRadius({15,15,15,15});
+            target.Background(desk::color(hover ? 0xFFFFFF:0x24C4A1,hover ? 31:53));
+        }
+        auto host=album ? AlbumView().as<FrameworkElement>():Root().as<FrameworkElement>();
+        auto dark=host.ActualTheme()==ElementTheme::Dark;
+        auto scene=album && g.albumPlane ? g.albumPlane:g.sources[dark ? 1:0];
+        auto parent=target.Parent().try_as<FrameworkElement>();
+        if (!scene || !parent || !visible(host)) co_return;
+        auto start=parent.TransformToVisual(host).TransformPoint({rect.X,rect.Y});
+        const auto scale=std::min({2.,host.XamlRoot().RasterizationScale(),std::sqrt(440000./(rect.Width*rect.Height))});
+        AudGlassLens spec{static_cast<uint32_t>(std::round(rect.Width*scale)),
+            static_cast<uint32_t>(std::round(rect.Height*scale)),static_cast<float>(scale),start.X,start.Y,
+            static_cast<float>(host.ActualWidth()),static_cast<float>(host.ActualHeight()),
+            15,2,hover ? hoveredItem:selectedItem,dark ? 1u:0u};
+        winrt::apartment_context ui;
+        co_await winrt::resume_background();
+        Pixels pixels(aud_glass_render(scene.get(),spec),aud_image_free);
+        co_await ui;
+        if (usesGlass() && target.IsLoaded() && unbox_value_or<uint64_t>(target.Tag(),0)==request) {
+            if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) {
+                target.CornerRadius({0,0,0,0});
+                target.Background(brush);
+            }
+        }
+    } catch (hresult_error const&) {
+        // The list can be removed while the worker is sampling the field.
     }
 }
 

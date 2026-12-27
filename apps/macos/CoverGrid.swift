@@ -49,7 +49,7 @@ private final class TileSurface: NSView {
     weak var artwork: NSView?
     var marked = false { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
-        if marked {
+        if marked && !Glass.clear {
             let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11)
             Palette.soft.setFill()
             shape.fill()

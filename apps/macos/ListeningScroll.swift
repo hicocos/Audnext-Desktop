@@ -1,0 +1,142 @@
+import AppKit
+
+/// Draw below the document. Rows and collection items remain native,
+/// including their focus rings, accessibility, and selection behaviour.
+final class ListeningScroll: NSScrollView {
+    private let selected = GlassLens()
+    private let hovered = GlassLens()
+    private let offsetX = GlassSpring()
+    private let offsetY = GlassSpring()
+    private let contact = GlassSpring()
+    private var last = NSRect.zero
+    private var hot = NSRect.zero
+    private var tracking: NSTrackingArea?
+    private var watching = false
+    private var scrollOffset = NSPoint.zero
+    private var retarget = false
+    private var point: NSPoint?
+
+    func observeDocument() {
+        guard !watching else { return }
+        watching = true
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)),
+            name: NSView.boundsDidChangeNotification, object: contentView)
+    }
+
+    @objc private func scrolled(_ note: Notification) {
+        retarget = false
+        needsDisplay = true
+    }
+    func markSelection() {
+        retarget = true
+        needsDisplay = true
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        selected.clear()
+        hovered.clear()
+        last = .zero
+        hot = .zero
+        point = nil
+        contact.set(0,in:self,animate:false)
+        retarget = false
+    }
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        needsDisplay = true
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseEnteredAndExited,.mouseMoved],
+                                  owner:self,userInfo:nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with:event) }
+    override func mouseMoved(with event: NSEvent) {
+        guard Glass.clear else { return }
+        let here = convert(event.locationInWindow,from:nil)
+        point = here
+        if hot.isEmpty || !hot.contains(here) { needsDisplay = true }
+    }
+    override func mouseExited(with event: NSEvent) {
+        point = nil
+        needsDisplay = true
+    }
+
+    // Use the actual item frame. A wrapped grid is not a fixed number of
+    // columns, and the last line may not fill the width of the viewport.
+    private func rect(at location: NSPoint? = nil) -> NSRect {
+        guard let document = documentView else { return .zero }
+        let raw: NSRect
+        if let table = document as? NSTableView {
+            let index = location.map { table.row(at:table.convert($0,from:self)) } ?? table.selectedRow
+            guard index >= 0, index < table.numberOfRows else { return .zero }
+            raw = table.rect(ofRow:index)
+        } else if let grid = document as? NSCollectionView {
+            let path: IndexPath?
+            if let location { path = grid.indexPathForItem(at:grid.convert(location,from:self)) }
+            else { path = grid.selectionIndexPaths.first }
+            guard let path, path.section == 0, grid.numberOfSections > 0,
+                  path.item < grid.numberOfItems(inSection:0),
+                  let frame = grid.collectionViewLayout?.layoutAttributesForItem(at:path)?.frame else { return .zero }
+            raw = frame
+        } else { return .zero }
+        let local = document.convert(raw,to:self)
+        return local.intersects(contentView.frame) ? local:.zero
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard Glass.clear, !isHiddenOrHasHiddenAncestor, !contentView.frame.isEmpty,
+              let ctx = NSGraphicsContext.current?.cgContext else {
+            last = .zero
+            hot = .zero
+            selected.clear()
+            hovered.clear()
+            return
+        }
+        let destination = rect()
+        let moved = contentView.bounds.origin != scrollOffset
+        if moved || destination != last {
+            let shift = NSPoint(x:last.midX-destination.midX + offsetX.value,
+                                y:last.midY-destination.midY + offsetY.value)
+            let glide = retarget && !moved && !last.isEmpty && last.size == destination.size &&
+                abs(shift.y) <= destination.height * 2.3 && abs(shift.x) <= destination.width * 2.3
+            offsetX.set(glide ? shift.x:0,in:self,animate:false)
+            offsetY.set(glide ? shift.y:0,in:self,animate:false)
+            if glide {
+                offsetX.set(0,in:self,curve:AUD_SPRING_NAV)
+                offsetY.set(0,in:self,curve:AUD_SPRING_NAV)
+            }
+            last = destination
+            scrollOffset = contentView.bounds.origin
+        }
+        retarget = false
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(to:contentView.frame)
+        let grid = documentView is NSCollectionView
+        let radius: CGFloat = grid ? 16 : 15
+        let underMouse = point.map { rect(at:$0) } ?? .zero
+        let light = !underMouse.isEmpty && underMouse != destination && window?.isKeyWindow == true
+        if light { hot = underMouse }
+        contact.set(light ? 1:0,in:self,animate:!moved,curve:light ? AUD_SPRING_LIGHT:AUD_SPRING_LEAVE)
+        if !hot.isEmpty && contact.value > 0.01 {
+            ctx.saveGState()
+            ctx.setAlpha(min(1,contact.value))
+            hovered.draw(self,rect:hot,as:.hoveredItem,radius:radius,inset:2)
+            ctx.restoreGState()
+        }
+        guard !destination.isEmpty else { return }
+        let x = min(5, abs(offsetX.velocity)*0.002)
+        let y = min(4, abs(offsetY.velocity)*0.002)
+        let item = destination.offsetBy(dx:offsetX.value,dy:offsetY.value).insetBy(dx:-x,dy:-y)
+        if !selected.draw(self,rect:item,as:.selectedItem,radius:radius,inset:2) {
+            Palette.soft.setFill()
+            NSBezierPath(roundedRect:item.insetBy(dx:2,dy:2),xRadius:radius,yRadius:radius).fill()
+        }
+    }
+}

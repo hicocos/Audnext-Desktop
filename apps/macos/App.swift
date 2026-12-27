@@ -184,8 +184,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         backing: .buffered, defer: false)
     private let search = NSSearchField()
     private let table = ListeningTable()
-    private let shelfScroll = NSScrollView()
-    private let coverScroll = NSScrollView()
+    private let shelfScroll = ListeningScroll()
+    private let coverScroll = ListeningScroll()
     private let wall = CoverGrid()
     private var grid = false
     private var layoutTask: Task<Void, Never>?
@@ -671,6 +671,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         table.delegate = self
         table.dataSource = self
         scroll.documentView = table
+        scroll.observeDocument()
         wall.prepare()
         wall.dataSource = self
         wall.delegate = self
@@ -684,6 +685,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         coverScroll.layer?.cornerRadius = 12
         coverScroll.layer?.masksToBounds = true
         coverScroll.documentView = wall
+        coverScroll.observeDocument()
         coverScroll.isHidden = true
         layoutButton.imagePosition = .imageOnly
         layoutButton.setAccessibilityLabel("切换列表和封面网格")
@@ -2416,6 +2418,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if !grid { updateSelection() }
     }
     private func updateSelection() {
+        (grid ? coverScroll : shelfScroll).markSelection()
         let row = selectedBook
         details.title = peopleMode == 0 ? "专辑详情" : "查看作品"
         details.isHidden = demo || !books.indices.contains(row)
