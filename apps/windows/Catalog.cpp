@@ -204,20 +204,16 @@ void MainWindow::layoutCatalog() {
     double width=BrowseHeader().ActualWidth();
     if (width<80) return;
     layoutFooter();
-    const bool two=width<702;
-    bool filters=ProgressModes().Visibility()==Visibility::Visible;
     const bool local=LocalOptions().Visibility()==Visibility::Visible;
+    const bool modes=SearchModes().Visibility()==Visibility::Visible || PersonBack().Visibility()==Visibility::Visible;
+    const bool two=width<(local ? (modes ? 735:482):702);
+    const bool filters=ProgressModes().Visibility()==Visibility::Visible;
     Grid::SetRow(ProgressModes(),two ? 1:0);
     Grid::SetColumn(ProgressModes(),two ? 0:1);
     Grid::SetColumnSpan(ProgressModes(),two ? 3:1);
-    ProgressModes().HorizontalAlignment(two||OrderBar().Visibility()!=Visibility::Visible ?
+    ProgressModes().HorizontalAlignment(two || !modes || (!local && OrderBar().Visibility()!=Visibility::Visible) ?
         HorizontalAlignment::Left : HorizontalAlignment::Center);
-    const bool wrapLocal=local && SearchModes().Visibility()==Visibility::Visible && width<603;
-    Grid::SetRow(LocalOptions(),wrapLocal?1:0);
-    Grid::SetColumn(LocalOptions(),wrapLocal?0:1);
-    Grid::SetColumnSpan(LocalOptions(),wrapLocal?3:2);
-    LocalOptions().HorizontalAlignment(wrapLocal ? HorizontalAlignment::Left:HorizontalAlignment::Right);
-    CatalogBar().RowSpacing((two && filters) || wrapLocal ? 7:0);
+    CatalogBar().RowSpacing(two && filters ? 7:0);
     if (finder_->requested && FindWell().IsLoaded() && FindWell().ActualWidth()>0) {
         auto source=FindWell().TransformToVisual(Root()).TransformPoint({});
         auto start=BrowseHeader().TransformToVisual(Root()).TransformPoint({});

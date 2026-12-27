@@ -349,7 +349,9 @@ private:
     void selectSection(int section);
     uint32_t filters_{};
     uint32_t localFilter_{};
-    bool showingLocal_{};
+    uint32_t localOrder_{};
+    bool localProgress_{};
+    void displayLocalMenus();
     void showOrder(uint32_t order, bool recent, bool searching);
     std::optional<Row> featured_;
     std::vector<Row> listening_, arrivals_, series_;

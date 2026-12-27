@@ -214,17 +214,6 @@ void MainWindow::setupShelf() {
         if (contributor_) request(0);
         else changeSearch(currentSection()==AUD_DOWNLOADS ? 3 : searchMode_, SearchBox().Text(), true);
     });
-    LocalFilter().SelectionChanged([this](auto&&, auto&&) {
-        auto selected = LocalFilter().SelectedIndex();
-        if (showingLocal_ || busy_ || currentSection()!=AUD_DOWNLOADS || selected<0) return;
-        localFilter_ = static_cast<uint32_t>(selected);
-        request(0);
-    });
-    LocalOrder().SelectionChanged([this](auto&&, auto&&) {
-        auto selected = LocalOrder().SelectedIndex();
-        if (showingLocal_ || busy_ || currentSection()!=AUD_DOWNLOADS || selected<0) return;
-        request(0,false,false,64u | (selected==4 ? 128u : static_cast<uint32_t>(selected)<<4));
-    });
     PersonBack().Click([this](auto&&,auto&&){ returnToPeople(); });
 }
 
@@ -376,6 +365,43 @@ void MainWindow::showShelfMessage(bool error) {
     else show(EmptyIntent::Catalog,L"library",featured_?L"暂时没有其他书目":L"书架等你来填满",L"",L"去书库看看");
 }
 
+void MainWindow::displayLocalMenus() {
+    using namespace Microsoft::UI::Xaml::Controls;
+    const std::vector<hstring> status{L"全部下载",L"可离线收听",L"下载任务",L"需处理",L"3 天内到期",L"本机可接着听",L"本机未开始",L"本机已播至结尾"};
+    const std::vector<hstring> sort{L"最近添加",L"占用空间",L"许可到期",L"书名",L"最近收听"};
+    if (localFilter_>=status.size() || localOrder_>=sort.size()) return;
+    auto menu=[this](auto const& labels,uint32_t active,bool sorting) {
+        MenuFlyout picker;
+        for (uint32_t n=0;n<labels.size();++n) {
+            if (!sorting && n==4) picker.Items().Append(MenuFlyoutSeparator{});
+            MenuFlyoutItem item;
+            item.Text((n==active ? hstring(L"✓  "):hstring{})+labels[n]);
+            item.IsEnabled(n!=active);
+            item.Click([weak=get_weak(),sorting,n](auto&&,auto&&) {
+                auto self=weak.get();
+                if (!self || self->busy_ || self->composing_ || self->currentSection()!=AUD_DOWNLOADS ||
+                    self->BrowserView().Visibility()!=Visibility::Visible || !self->ReloadButton().IsEnabled()) return;
+                if (sorting) self->request(0,false,false,64u | (n==4 ? 128u:n<<4));
+                else {
+                    self->localFilter_=n;
+                    self->request(0);
+                }
+            });
+            picker.Items().Append(item);
+        }
+        return picker;
+    };
+    const wchar_t* names[]{L"3 天内到期",L"可接着听",L"未开始",L"已播至结尾"};
+    LocalFilterText().Text(localFilter_>3 ? names[localFilter_-4]:L"更多筛选");
+    LocalOrderText().Text(sort[localOrder_]);
+    desk::tip(LocalFilter(),L"下载状态筛选 · "+status[localFilter_]);
+    desk::tip(LocalOrder(),L"本机下载排序 · "+sort[localOrder_]);
+    LocalFilter().Flyout(menu(status,localFilter_,false));
+    LocalOrder().Flyout(menu(sort,localOrder_,true));
+    LocalFilter().Style(desk::style(localFilter_>3 ? L"GlassActiveTool":usesGlass() ? L"GlassChoice":L"SoftAction"));
+    queueGlass();
+}
+
 void MainWindow::searchControls() {
     const bool local=currentSection()==AUD_DOWNLOADS;
     const bool catalog=currentSection()==AUD_CATALOG;
@@ -388,12 +414,26 @@ void MainWindow::searchControls() {
     PersonBack().Visibility(contributor_ ? Visibility::Visible:Visibility::Collapsed);
     PersonName().Text(contributor_ ? winrt::to_hstring(contributor_->name):L"");
     if (contributor_) desk::tip(PersonBack(),hstring(contributor_->mode==256 ? L"返回作者列表 · ":L"返回演播者列表 · ")+PersonName().Text());
+    else desk::tip(PersonBack(),L"返回人物列表");
     LocalOptions().Visibility(!demo_ && local ? Visibility::Visible : Visibility::Collapsed);
     selectTab(1,local ? 3:searchMode_==256 ? 1:searchMode_==512 ? 2:0);
     const bool persons=catalog && searchMode_!=0;
     if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
-    ProgressModes().Visibility(demo_ || !catalog || persons || link ? Visibility::Collapsed : Visibility::Visible);
-    selectTab(5,static_cast<int>(filters_ & 3));
+    if (local!=localProgress_) {
+        localProgress_=local;
+        NotStarted().Content(box_value(hstring(local ? L"可离线":L"未开始")));
+        InProgress().Content(box_value(hstring(local ? L"任务":L"在听")));
+        CompletedBooks().Content(box_value(hstring(local ? L"需处理":L"已听完")));
+        desk::tip(AnyProgress(),local ? L"全部下载":L"全部收听进度");
+        desk::tip(NotStarted(),local ? L"可离线收听":L"未开始");
+        desk::tip(InProgress(),local ? L"下载任务":L"在听");
+        desk::tip(CompletedBooks(),local ? L"需处理":L"已听完");
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(ProgressModes(),
+            local ? L"下载状态筛选":L"收听进度筛选");
+    }
+    ProgressModes().Visibility(demo_ || (!local && (!catalog || persons || link)) ? Visibility::Collapsed : Visibility::Visible);
+    if (local) displayLocalMenus();
+    selectTab(5,local ? (localFilter_<4 ? static_cast<int>(localFilter_):-1):static_cast<int>(filters_ & 3));
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);
     if (!demo_) SearchBox().PlaceholderText(contributor_ ? L"在此人的作品中搜索" : local ? L"搜索本机书名、作者、演播或系列" :
         catalog && searchMode_==256 ? L"搜索作者" : catalog && searchMode_==512 ? L"搜索演播者" :

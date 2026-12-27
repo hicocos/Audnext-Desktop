@@ -338,3 +338,58 @@ final class SearchIllustration: NSView {
         if let texture { Glass.paint(texture,in:bounds) }
     }
 }
+
+/// The main four local filters are directly selectable. Keep the full set
+/// and the sorting choices in native menus with keyboard and VoiceOver.
+@MainActor
+final class CatalogMenu: DeskButton {
+    private let labels: [String]
+    private let sorting: Bool
+    private var index = 0
+    var onPick: (UInt32) -> Void = { _ in }
+
+    init(sorting: Bool) {
+        self.sorting = sorting
+        labels = sorting ? ["最近添加","占用空间","许可到期","书名","最近收听"] :
+            ["全部下载","可离线收听","下载任务","需处理","3 天内到期","本机可接着听","本机未开始","本机已播至结尾"]
+        super.init(title:"",target:nil,action:nil,kind:.soft,glyph:sorting ? "arrow-up-down":"filter",height:33,size:13)
+        target = self
+        action = #selector(showMenu)
+        iconSize = 14
+        opticalRole = .browseTrack
+        gap = 6
+        inset = 11
+        setAccessibilityRole(.popUpButton)
+        selectItem(at:0)
+    }
+    required init?(coder: NSCoder) { return nil }
+    func selectItem(at n: Int) {
+        guard labels.indices.contains(n) else { return }
+        index = n
+        selected = !sorting && n >= 4
+        let text = sorting ? labels[n] : selected ? labels[n].replacingOccurrences(of:"本机",with:"") : "更多筛选"
+        if title != text {
+            title = text
+            invalidateIntrinsicContentSize()
+        }
+        toolTip = (sorting ? "本机下载排序 · " : "下载状态筛选 · ") + labels[n]
+        setAccessibilityLabel(toolTip)
+        setAccessibilityValue(labels[n])
+        needsDisplay = true
+    }
+    @objc private func showMenu() {
+        let menu = NSMenu()
+        for (i,label) in labels.enumerated() {
+            if !sorting && i == 4 { menu.addItem(.separator()) }
+            let item = menu.addItem(withTitle:label,action:#selector(pick(_:)),keyEquivalent:"")
+            item.target = self
+            item.state = i == index ? .on : .off
+            item.tag = i
+        }
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:isFlipped ? bounds.maxY : 0),in:self)
+    }
+    @objc private func pick(_ item: NSMenuItem) {
+        guard isEnabled, labels.indices.contains(item.tag), item.tag != index else { return }
+        onPick(UInt32(item.tag))
+    }
+}

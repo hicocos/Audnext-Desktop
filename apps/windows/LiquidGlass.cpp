@@ -425,7 +425,7 @@ void MainWindow::setupGlass() {
     AlbumView().ActualThemeChanged(changed);
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
     for (FrameworkElement const& view: std::vector<FrameworkElement>{
-        Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), FindWell(), FindPalette(), ProgressModes(), HomeShortcuts(), ContinuePanel(),
+        Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), FindWell(), FindPalette(), ProgressModes(), PlaySelected(), LocalOptions(), HomeShortcuts(), ContinuePanel(),
         AlbumView(), AlbumToolPlate(), AlbumHeader(), NotesGlass(), DownloadButton(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), DockWindow(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
@@ -1465,6 +1465,13 @@ void MainWindow::updateMaterial() {
     FindPalette().Background(paper);
     FooterGlass().Background(!clear && solid ? paper:transparent);
     FooterGlass().CornerRadius({20,20,20,20});
+    PlaySelected().CornerRadius(enabled ? CornerRadius{18,18,18,18}:CornerRadius{10,10,10,10});
+    if (!clear) {
+        for (auto const& button:{LocalFilter(),LocalOrder(),PlaySelected()})
+            button.ClearValue(Control::BackgroundProperty());
+    }
+    LocalFilter().Style(desk::style(localFilter_>3 ? L"GlassActiveTool":clear ? L"GlassChoice":L"SoftAction"));
+    LocalOrder().Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
     paintSelection();
     refreshFinder();
     drawSearchArt();
@@ -1927,11 +1934,16 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(Sidebar(),page,rail,26,8);
                 refreshFinder();
                 if (visible(FooterGlass())) add(FooterGlass(),page,selectionBar,20,6);
+                if (visible(PlaySelected())) add(PlaySelected(),page,primary,17);
                 moveGlassSelection(false);
                 if (visible(HomeHeading())) add(FeedStrip(),page,control,17);
                 if (visible(CatalogBar())) {
                     add(SearchModes(),page,browseTrack,17);
                     add(ProgressModes(),page,browseTrack,17);
+                    if (visible(LocalOptions())) {
+                        add(LocalFilter(),page,localFilter_>3 ? scopeLens:browseTrack,17);
+                        add(LocalOrder(),page,browseTrack,17);
+                    }
                     if (visible(OrderBar())) add(SortStrip(),page,browseTrack,17);
                     drawTab(5);
                 }

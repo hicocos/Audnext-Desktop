@@ -214,8 +214,10 @@ void MainWindow::commitTab(size_t group,int index) {
         return;
     }
     if (group==5) {
-        if (currentSection()!=AUD_CATALOG || searchMode_ || ProgressModes().Visibility()!=Visibility::Visible) return;
-        filters_=static_cast<uint32_t>(index);
+        if (ProgressModes().Visibility()!=Visibility::Visible) return;
+        if (currentSection()==AUD_DOWNLOADS) localFilter_=static_cast<uint32_t>(index);
+        else if (currentSection()==AUD_CATALOG && !searchMode_) filters_=static_cast<uint32_t>(index);
+        else return;
         selectTab(group,index);
         request(0);
     } else if (group==4) {

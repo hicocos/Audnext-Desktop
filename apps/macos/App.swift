@@ -152,7 +152,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let progressModes = ShelfChoices(["全部","未开始","在听","已听完"])
     private var progressLeft: NSLayoutConstraint!
     private var progressTop: NSLayoutConstraint!
-    private var localTop: NSLayoutConstraint!
     private lazy var personBack = DeskButton(title:"返回",target:self,action:#selector(returnToPeople),
                                               kind:.soft,glyph:"chevron-left",height:34,size:13)
     private var contributor: CatalogContributor?
@@ -180,8 +179,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     private var catalogOptions: UInt32 = 0
     private var localFilter: UInt32 = 0
-    private let localStatus = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let localOrder = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let localStatus = CatalogMenu(sorting:false)
+    private let localOrder = CatalogMenu(sorting:true)
     private let localOptions = NSStackView()
     private lazy var transferButton = DeskButton(title: "下载管理", target: self, action: #selector(showTransfers), kind: .soft, glyph: nil, height: 34, size: 13)
     private lazy var exitButton = DeskButton(title: "退出登录", target: self, action: #selector(logout), kind: .plain, glyph: nil, height: 27, size: 12)
@@ -941,19 +940,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sortControl.action = #selector(orderBooks)
         sortControl.setAccessibilityLabel("书目排序")
         sortControl.isHidden = true
-        localStatus.addItems(withTitles: ["全部下载", "可离线收听", "下载任务", "需处理", "3 天内到期", "本机可接着听", "本机未开始", "本机已播至结尾"])
-        localOrder.addItems(withTitles: ["最近添加", "占用空间", "许可到期", "书名", "最近收听"])
-        localStatus.setAccessibilityLabel("下载状态筛选")
-        localOrder.setAccessibilityLabel("本机下载排序")
         localOptions.orientation = .horizontal
         localOptions.spacing = 7
-        for box in [localStatus, localOrder] {
-            box.controlSize = .large
-            box.font = .systemFont(ofSize: 13)
-            box.target = self
-            box.action = #selector(changeLocalView(_:))
-            localOptions.addArrangedSubview(box)
-        }
+        localStatus.onPick = { [weak self] in self?.changeLocalView($0,sorting:false) }
+        localOrder.onPick = { [weak self] in self?.changeLocalView($0,sorting:true) }
+        for box in [localStatus, localOrder] { localOptions.addArrangedSubview(box) }
         localOptions.isHidden = true
         let pageTitle = NSStackView(views: [returnSearch,heading])
         pageTitle.spacing = 5
@@ -1020,7 +1011,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         progressLeft = progressModes.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor)
         progressTop = progressModes.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18)
-        localTop = localOptions.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18)
         let searchWidth = finder.widthAnchor.constraint(equalToConstant: 492)
         searchWidth.priority = .init(246)
         NSLayoutConstraint.activate([
@@ -1070,7 +1060,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             sortControl.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             sortControl.centerYAnchor.constraint(equalTo: searchModes.centerYAnchor),
             localOptions.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            localTop,
+            localOptions.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18),
             scroll.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             homeButtons.topAnchor.constraint(equalTo: featuredCard.bottomAnchor),
@@ -1890,8 +1880,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchModes.selectedSegment = local ? 3 : (searchOptions.firstIndex(of: searchMode) ?? 0)
         searchModes.isEnabled = !transitioning
         if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
-        progressModes.isHidden = demo || !catalog || searchMode != 0 || link
-        progressModes.selectedSegment = Int(catalogOptions & 3)
+        progressModes.isHidden = demo || (!local && (!catalog || searchMode != 0 || link))
+        progressModes.setLabels(local ? ["全部","可离线","任务","需处理"] : ["全部","未开始","在听","已听完"])
+        progressModes.setAccessibilityLabel(local ? "下载状态筛选" : "收听进度筛选")
+        progressModes.selectedSegment = local ? (localFilter < 4 ? Int(localFilter):-1) : Int(catalogOptions & 3)
+        if local { localStatus.selectItem(at:Int(localFilter)) }
         if !demo {
             search.entryHint = contributor != nil ? "在此人的作品中搜索" : local ? "搜索本机书名、作者、演播或系列" :
                 (catalog && searchMode == 256 ? "搜索作者" :
@@ -1901,10 +1894,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         finder.needsDisplay = true
         sizeCatalog()
     }
-    @objc private func changeLocalView(_ sender: NSPopUpButton) {
-        guard currentSection == 3, !demo, !transitioning, sender.indexOfSelectedItem >= 0 else { return }
-        let selected = UInt32(sender.indexOfSelectedItem)
-        if sender === localOrder {
+    private func changeLocalView(_ selected: UInt32, sorting: Bool) {
+        guard currentSection == 3, !demo, !transitioning, !search.isComposing else { return }
+        if sorting {
             load(0, order: 64 | (selected == 4 ? 128 : selected << 4))
         } else {
             localFilter = selected
@@ -1930,29 +1922,36 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func sizeCatalog() {
-        guard let featuredHeight, let progressTop, let progressLeft, let localTop,
+        guard let featuredHeight, let progressTop, let progressLeft,
               !demo, [2,3].contains(currentSection) else { return }
         let width = window.contentLayoutRect.width - (railCompact ? 76:200) - 45
-        let wrap = !progressModes.isHidden && width < 732
-        let wrapLocal = !localOptions.isHidden && !searchModes.isHidden && width < 560
-        let orderWidth: CGFloat = sortControl.isHidden ? 0:max(128,sortControl.fittingSize.width)
-        let offset = floor((width - 247 + 225 - orderWidth) * 0.5)
-        progressLeft.constant = wrap ? 0:max(234,offset)
+        let local = currentSection == 3
+        let noScope = searchModes.isHidden && personBack.isHidden
+        let first: CGFloat = noScope ? 0:225
+        let orderWidth: CGFloat = local ? max(210,localOptions.fittingSize.width) :
+            (sortControl.isHidden ? 0:max(128,sortControl.fittingSize.width))
+        let barWidth: CGFloat = max(local ? 236:247,progressModes.fittingSize.width)
+        let wrap = !progressModes.isHidden && width < first + barWidth + orderWidth + 34
+        let offset = floor((width - barWidth + first - orderWidth) * 0.5)
+        progressLeft.constant = wrap || noScope ? 0:max(first+9,offset)
         progressTop.constant = wrap ? 59:18
-        localTop.constant = wrapLocal ? 59:18
         let visible = !searchModes.isHidden || !personBack.isHidden || !localOptions.isHidden
-        featuredHeight.constant = visible ? (wrap || wrapLocal ? 82:41):0
+        featuredHeight.constant = visible ? (wrap ? 82:41):0
     }
 
     @objc private func filterCatalog() {
         let selected = progressModes.selectedSegment
-        guard !transitioning, !search.isComposing, currentSection == 2, searchMode == 0,
+        let local = currentSection == 3
+        guard !transitioning, !search.isComposing, local || (currentSection == 2 && searchMode == 0),
               (0...3).contains(selected) else {
-            progressModes.selectedSegment = Int(catalogOptions & 3)
+            progressModes.selectedSegment = local ? (localFilter < 4 ? Int(localFilter):-1) : Int(catalogOptions & 3)
             return
         }
-        catalogOptions = UInt32(selected)
-        load(0)
+        if local { changeLocalView(UInt32(selected),sorting:false) }
+        else {
+            catalogOptions = UInt32(selected)
+            load(0)
+        }
     }
 
     @objc private func changeSection() {
@@ -2316,6 +2315,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if section == 3 {
                     localStatus.selectItem(at: Int(localFilter))
                     localOrder.selectItem(at: Int(page.order))
+                    sizeCatalog()
                 }
                 if section == 3 && page.books.isEmpty && index > 0 { load(index - 1); return }
                 let retained = preserve && page.token != 0 && page.token == pageToken && page.grid == grid

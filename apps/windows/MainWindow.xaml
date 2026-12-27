@@ -402,21 +402,21 @@
                             <ToggleButton x:Name="CompletedBooks" Height="30" MinHeight="0" Padding="10,1" Style="{StaticResource ShelfChoice}" Content="已听完"/>
                         </StackPanel>
                     </Grid>
-                    <StackPanel x:Name="LocalOptions" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="状态" VerticalAlignment="Center" Opacity="0.76"/>
-                        <ComboBox x:Name="LocalFilter" MinWidth="124" SelectedIndex="0" AutomationProperties.Name="下载状态筛选">
-                            <ComboBoxItem Content="全部下载"/><ComboBoxItem Content="可离线收听"/>
-                            <ComboBoxItem Content="下载任务"/><ComboBoxItem Content="需处理"/>
-                            <ComboBoxItem Content="3 天内到期"/>
-                            <ComboBoxItem Content="本机可接着听"/><ComboBoxItem Content="本机未开始"/>
-                            <ComboBoxItem Content="本机已播至结尾"/>
-                        </ComboBox>
-                        <TextBlock Text="排序" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.76"/>
-                        <ComboBox x:Name="LocalOrder" MinWidth="112" SelectedIndex="0" AutomationProperties.Name="本机下载排序">
-                            <ComboBoxItem Content="最近添加"/><ComboBoxItem Content="占用空间"/>
-                            <ComboBoxItem Content="许可到期"/><ComboBoxItem Content="书名"/>
-                            <ComboBoxItem Content="最近收听"/>
-                        </ComboBox>
+                    <StackPanel x:Name="LocalOptions" Grid.Column="2" HorizontalAlignment="Right" Visibility="Collapsed" Orientation="Horizontal" Spacing="7">
+                        <Button x:Name="LocalFilter" Style="{StaticResource SoftAction}" Padding="11,4" Height="34"
+                                AutomationProperties.Name="下载状态筛选">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <BitmapIcon UriSource="ms-appx:///Controls/filter.png" Width="14" Height="14"/>
+                                <TextBlock x:Name="LocalFilterText" FontSize="13" Text="更多筛选"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="LocalOrder" Style="{StaticResource SoftAction}" Padding="11,4" Height="34"
+                                AutomationProperties.Name="本机下载排序">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <BitmapIcon UriSource="ms-appx:///Controls/arrow-up-down.png" Width="14" Height="14"/>
+                                <TextBlock x:Name="LocalOrderText" FontSize="13" Text="最近添加"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                     <StackPanel x:Name="OrderBar" Grid.Column="2" HorizontalAlignment="Right" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
                         <Grid x:Name="SortStrip" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="书目排序">

@@ -160,7 +160,11 @@ final class ShelfChoices: NSControl {
                 item.selected = item.tag == selectedSegment
                 item.setAccessibilityValue(item.selected ? 1 : 0)
             }
-            if selectedSegment != oldValue { align(animate: true) }
+            if !buttons.indices.contains(selectedSegment) {
+                stop()
+                targetRect = .zero
+                needsDisplay = true
+            } else if selectedSegment != oldValue { align(animate: true) }
         }
     }
     override var isEnabled: Bool {

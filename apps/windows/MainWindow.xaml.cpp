@@ -461,7 +461,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     layoutRail(true);
     Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     filters_ = 0;
-    localFilter_ = 0;
+    localFilter_ = localOrder_ = 0;
     searchMode_=0;
     OrderBar().Visibility(Visibility::Collapsed);
     ScopeButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
@@ -1258,10 +1258,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (!retained) rows_ = result.rows;
     grid_ = !demo_ && result.grid;
     if (job.section == AUD_DOWNLOADS) {
-        showingLocal_ = true;
-        LocalFilter().SelectedIndex(static_cast<int>(localFilter_));
-        LocalOrder().SelectedIndex(static_cast<int>(result.catalogOrder));
-        showingLocal_ = false;
+        localOrder_=result.catalogOrder;
+        displayLocalMenus();
     }
     if (job.section==AUD_CATALOG && !people_ && job.query.find("://")==std::string::npos)
         showOrder(result.catalogOrder, result.recentSort, job.query.find_first_not_of(" \r\n\t")!=std::string::npos);
