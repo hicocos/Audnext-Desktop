@@ -269,8 +269,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         player.tools = { [weak self] action in
             guard let self else { return }
-            if self.mini.isVisible { self.showMain() }
-            self.libraryTools.show(self.window, action: action)
+            guard self.window.attachedSheet == nil else { return }
+            let small = self.mini.isVisible
+            if small { self.showMain() }
+            self.libraryTools.show(self.window, action: action, fromMini: small)
         }
         player.detailTools = { [weak self] action,key,at in
             guard let self else { return }
@@ -525,6 +527,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func appearanceOptions() {
+        if mini.isKeyWindow && player.active { player.tools("appearance"); return }
         guard window.isKeyWindow, window.attachedSheet == nil, !search.isComposing else { return }
         if !loginView.isHidden { materials.openOptions() }
         else if demo { shelfMaterial.openOptions() }
@@ -707,6 +710,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         playSelected.toolTip = "播放或续听选中的专辑 (⌘↩)"
         playSelected.isHidden = true
         let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, forward])
+        libraryTools.playerTool = { [weak self] route, returnToMini in
+            guard let self, player.active, loginView.isHidden, window.attachedSheet == nil else { return }
+            if returnToMini || route?.value == 4 { openMini() }
+            guard let route, route.value != 4, (1...3).contains(route.value),
+                  route.next == String(player.transportRate.token) else { return }
+            let action = ["speed","skip","timer"][Int(route.value-1)]
+            if mini.isVisible { small.shortcut(action) }
+            else if let panel, panel.follows {
+                guard action == "timer" || player.selectionRate.token == player.transportRate.token else { return }
+                panel.shortcut(action)
+            } else { dock.shortcut(action) }
+        }
         libraryTools.navigate = { [weak self] data in
             guard let self else { return }
             if data.navigate == "reauth" {
@@ -1505,9 +1520,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 16 where window.isKeyWindow:
             if let panel { panel.shortcut("back") }
             else if searchOrigin != nil { endSearch() }
-        case 14 where !demo && loginView.isHidden:
-            if mini.isKeyWindow { showMain() }
-            libraryTools.show(window, action: "tools")
+        case 14 where !demo && loginView.isHidden: player.tools("tools")
         case 0:
             if window.isKeyWindow, window.immersive, let panel { panel.shortcut("play") }
             else if player.active { player.toggle() }
@@ -2530,6 +2543,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard player.status.state == 3, !browser.isHidden else { exit(118) }
             await dock.previewChapters()
             guard player.status.state == 3, panel == nil, selectedBook == 0 else { exit(120) }
+            let playing = player.transportRate.token
+            openMini()
+            player.tools("tools")
+            await libraryTools.previewNow(playing)
+            for _ in 0..<150 where !mini.isVisible { try? await Task.sleep(nanoseconds:25_000_000) }
+            guard mini.isVisible, !window.isVisible, player.status.state == 3, player.transportRate.token == playing
+                else { exit(171) }
+            showMain()
             openAlbum()
         }
     }

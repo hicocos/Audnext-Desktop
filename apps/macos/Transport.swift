@@ -481,6 +481,7 @@ final class TransportView: NSView, GlassSource {
     private lazy var play = button("pause-fill", "暂停", #selector(toggle))
     private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
     private lazy var pin = button("pin-fill", "取消置顶", #selector(togglePin))
+    private lazy var settings = button("settings","收听设置 (⌘K)",#selector(openSettings))
     private lazy var timer = SleepButton(player, iconOnly: true)
     private lazy var level = VolumeButton(player)
     private lazy var previous = button("skip-back-fill", "上一章", #selector(previousChapter))
@@ -568,7 +569,7 @@ final class TransportView: NSView, GlassSource {
             if compact { v.wantsLayer = true }
             addSubview(v)
         }
-        if compact { addSubview(fold) }
+        if compact { addSubview(fold); addSubview(settings) }
         transportLight.install(on: self, keys: [previous,earlier,play,later,next])
     }
     required init?(coder: NSCoder) { return nil }
@@ -593,7 +594,7 @@ final class TransportView: NSView, GlassSource {
         let y: CGFloat = compact ? bounds.height - 37 : 58
         let side: CGFloat = compact ? 32 : w >= 860 ? 35 : 31
         let split = !compact && w < 985
-        let right: [DeskButton] = compact ? [full, fold, pin, directory, instant, love] : [directory, mini, instant, love]
+        let right: [DeskButton] = compact ? [full, fold, pin, settings, directory, instant, love] : [directory, mini, instant, love]
         var edge = w-pad-(compact ? 3 : 0)
         func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
@@ -871,7 +872,7 @@ final class TransportView: NSView, GlassSource {
         transportLight.clear()
         singleLine.toggle()
         fold.reflect(singleLine)
-        for key in [full, skip, effects, previous, next, speed, stop, timer, level] as [DeskButton] {
+        for key in [full, settings, skip, effects, previous, next, speed, stop, timer, level] as [DeskButton] {
             key.isHidden = singleLine
         }
         name.font = .systemFont(ofSize: singleLine ? 15 : 18, weight: .semibold)
@@ -952,6 +953,7 @@ final class TransportView: NSView, GlassSource {
         super.viewDidUnhide()
         needsDisplay = true
     }
+    @objc private func openSettings() { player.tools("tools") }
     @objc private func openMini() { chapterPopup.dismiss(); player.showMini() }
     @objc private func expand() { player.showFull() }
     @objc func togglePin() {

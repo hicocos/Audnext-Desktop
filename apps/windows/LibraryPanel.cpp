@@ -70,8 +70,8 @@ void MainWindow::filterTools(bool scroll, bool selecting) {
 }
 
 void MainWindow::appendCategory(PanelEntry const& row) {
-    static constexpr const wchar_t* icons[] = {L"volume",L"bookmark",L"download",L"history",L"user-round",L"sun",L"book-open"};
-    const bool standard=row.flags>=61 && row.flags<=67;
+    static constexpr const wchar_t* icons[] = {L"volume",L"bookmark",L"download",L"history",L"user-round",L"sun",L"book-open",L"headphones"};
+    const bool standard=row.flags>=61 && row.flags<=68;
     Button tab;
     StackPanel entry;
     entry.Orientation(Orientation::Horizontal);
@@ -220,7 +220,7 @@ void MainWindow::setupLibrary() {
         if (batchActive_) {
             stopBatch_=true;
             LibraryClose().Content(box_value(hstring(L"正在停止…")));
-        } else if (!busy_) closeLibrary();
+        } else if (!busy_) closeLibrary(true);
     });
     LibraryOverlay().KeyDown([this](auto&&, auto&& args) {
         if (composing_) return;
@@ -234,11 +234,44 @@ void MainWindow::setupLibrary() {
             if (batchActive_) {
                 stopBatch_=true;
                 LibraryClose().Content(box_value(hstring(L"正在停止…")));
-            } else closeLibrary();
+            } else closeLibrary(true);
         }
     });
 }
-void MainWindow::closeLibrary() {
+void MainWindow::openSettings(std::string action) {
+    if (busy_ || demo_ || LibraryOverlay().Visibility()==Visibility::Visible) return;
+    settingsFromMini_=compact_;
+    if (compact_) setCompact(false);
+    requestPanel(std::move(action));
+}
+
+// A shelf player may be playing A while the user reads the details of B.
+// Only use the detail controls when the displayed album follows A.
+void MainWindow::openPlayerTool(PanelData const& data) {
+    const bool album=!settingsFromMini_ && follows_ && AlbumView().Visibility()==Visibility::Visible;
+    if (!activePlayer() || !transportRate_.token || data.next!=std::to_string(transportRate_.token) ||
+        (album && data.value<3 && transportRate_.token!=selectionRate_.token)) {
+        LibraryNote().Visibility(Visibility::Visible);
+        LibraryNote().Text(L"播放内容已变化，请重新打开“我的收听”");
+        return;
+    }
+    closeLibrary(true);
+    if (data.value==4) { setCompact(true); return; }
+    if (compact_ && singleLine_) toggleMiniLine();
+    Root().UpdateLayout();
+    switch (data.value) {
+    case 1: openRates(!album); break;
+    case 2:
+        if (album) presentRule(rule_,0);
+        else readPlayingSkip();
+        break;
+    case 3: SleepOptions().ShowAt(album ? SleepButton():NowTimer()); break;
+    }
+}
+
+void MainWindow::closeLibrary(bool restoreMini) {
+    const bool goBack=restoreMini && settingsFromMini_;
+    settingsFromMini_=false;
     settingsSound_={};
     detachReadingScale();
     clearTransferView();
@@ -277,6 +310,7 @@ void MainWindow::closeLibrary() {
         BrowserView().Visibility()==Visibility::Visible) request(0,false,true);
     downloadsEdited_=false;
     recordsEdited_=false;
+    if (goBack && activePlayer()) setCompact(true);
 }
 void MainWindow::updateBadge(PanelData const& data) {
     ReadingLabel().Text(data.next.empty() ? L"我的收听" : L"我的收听 · 更新");
@@ -513,6 +547,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
     Workspace().IsHitTestVisible(false);
     TransportBar().IsHitTestVisible(false);
     LibraryOverlay().Visibility(Visibility::Visible);
+    if (settingsFromMini_ && !batchActive_) LibraryClose().Content(box_value(hstring(L"回到小窗")));
     LibraryBack().Visibility(data.previous.empty() ? Visibility::Collapsed : Visibility::Visible);
     if (!data.previous.empty()) {
         auto target = hstring(L"返回") + winrt::to_hstring(data.previous);

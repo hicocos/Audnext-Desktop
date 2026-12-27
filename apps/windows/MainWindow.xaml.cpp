@@ -1510,8 +1510,17 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (directoryMatches_.size()!=1 || directoryMatches_[0]!=1 || selectedBook()!=0 || audio_.state!=3)
             ExitProcess(119);
         NowDirectory().Hide();
-        inlineProbe_=InlineProbe::Done;
-        openAlbum();
+        setCompact(true);
+        openSettings("tools");
+    }
+    else if (name == L"nowtools") {
+        ToolFilter().Text(L"跳过片头");
+        filterTools(true);
+        if (toolGroups_.empty() || !toolGroups_.front().first ||
+            toolGroups_.front().first!=toolGroups_.front().commands.at(1).second) ExitProcess(169);
+        ToolFilter().Text(L"");
+        filterTools(true);
+        requestPanel("tools.now",std::to_string(transportRate_.token),{},4);
     }
     else if (name == L"catalog") openAlbum();
     else if (name == L"skip") {

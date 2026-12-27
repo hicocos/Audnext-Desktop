@@ -205,6 +205,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     var listeningChanged: (Shelf.ToolState) -> Void = { _ in }
     var styleChanged: (AudDisplay, AudTimerOptions) -> Void = { _,_ in }
     var navigate: (PanelData) -> Void = { _ in }
+    var playerTool: (PanelData?,Bool) -> Void = { _,_ in }
+    private var pendingTool: PanelData?
+    private var fromMini = false
     var failed: (Error) -> Void = { _ in }
 
     init(_ shelf: Shelf) {
@@ -290,7 +293,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         ])
     }
 
-    func show(_ parent: NSWindow, action: String, key: String = "", value: String = "", arg: Int64 = 0) {
+    func show(_ parent: NSWindow, action: String, key: String = "", value: String = "", arg: Int64 = 0,
+              fromMini: Bool = false) {
         guard sheet.sheetParent == nil, parent.attachedSheet == nil else { return }
         downloadsEdited = false
         recordsEdited = false
@@ -302,7 +306,17 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         sheet.appearance = parent.appearance
         sheet.setContentSize(NSSize(width: 672, height: h))
         backdrop.open(over: parent)
-        parent.beginSheet(sheet, completionHandler: nil)
+        self.fromMini = fromMini
+        pendingTool = nil
+        close.title = fromMini ? "回到小窗" : "完成"
+        // Wait for the native sheet to release the key window before
+        // showing another popover or restoring the floating player.
+        parent.beginSheet(sheet) { [weak self] result in
+            guard let self else { return }
+            let route = pendingTool
+            pendingTool = nil
+            if result == .OK && (fromMini || route != nil) { playerTool(route,fromMini) }
+        }
         request(action, key: key, value: value, arg: arg)
     }
 
@@ -338,6 +352,24 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         render(saved)
         await withCheckedContinuation { done in snapshot(sheet, "saved") { done.resume() } }
         dismiss()
+    }
+
+    func previewNow(_ token: UInt64) async {
+        guard CommandLine.arguments.contains("--offline-smoke") else { return }
+        for _ in 0..<150 where running { try? await Task.sleep(nanoseconds:25_000_000) }
+        guard token != 0, fromMini, sheet.sheetParent != nil,
+              let group = toolGroups.first, group.tab.selected, group.commands.count == 4,
+              group.commands.allSatisfy({ $0.command.action == "tools.now" && $0.command.key == String(token) }),
+              let mini = group.commands.first(where: { $0.command.arg == 4 }) else { exit(168) }
+        await withCheckedContinuation { done in snapshot(sheet,"nowtools") { done.resume() } }
+        filter.stringValue = "跳过片头"
+        filterTools(top:true)
+        let matches = toolGroups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden }
+        guard matches.count == 1, matches[0].command.arg == 2 else { exit(169) }
+        filter.stringValue = ""
+        filterTools(top:true)
+        if (try? await shelf.panel("tools.now",key:"0",arg:4)) != nil { exit(170) }
+        performCommand(mini)
     }
 
     func preview(_ parent: NSWindow) async throws {
@@ -542,7 +574,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         close.title = "完成"
     }
 
-    @objc func dismiss() {
+    @objc func dismiss() { endSheet(returning: false) }
+
+    private func endSheet(returning: Bool) {
         task?.cancel()
         endBatch()
         running = false
@@ -552,7 +586,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             accessTicket = 0
             Task { [shelf] in _ = try? await shelf.panel("access.cancel", arg: key) }
         }
-        parent.endSheet(sheet)
+        fromMini = false
+        parent.endSheet(sheet,returnCode: returning ? .OK : .cancel)
         backdrop.reset()
         filter.stringValue = ""
         selectedGroup = ""
@@ -571,7 +606,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             close.title = "正在停止…"
             return
         }
-        if !running || !changingPassword { dismiss() }
+        if !running || !changingPassword { endSheet(returning: true) }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { closeRequested(); return false }
 
@@ -656,6 +691,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 } else if data.navigate == "copy" {
                     NSPasteboard.general.clearContents()
                     note.stringValue = NSPasteboard.general.setString(data.note, forType: .string) ? "链接已复制" : "无法写入剪贴板"
+                } else if data.navigate == "player.tool" && action == "tools.now" {
+                    pendingTool = data
+                    endSheet(returning: true)
                 } else if !data.navigate.isEmpty {
                     dismiss()
                     navigate(data)
@@ -1083,8 +1121,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func appendCategory(_ item: PanelEntry) {
-        let symbols = ["volume","bookmark","download","history","user-round","sun","book-open"]
-        let standard = (61...67).contains(item.flags)
+        let symbols = ["volume","bookmark","download","history","user-round","sun","book-open","headphones"]
+        let standard = (61...68).contains(item.flags)
         let glyph = standard ? symbols[item.flags-61] : "bell"
         let tab = SettingsCategory(title: item.title, target: self, action: #selector(chooseCategory(_:)),
                                    kind: .rail, glyph: glyph, height: 41, size: 14)
@@ -1152,6 +1190,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func render(_ data: PanelData) {
         rootRequest = false
         if data.flags == 41 { accessTicket = data.value }
+        if fromMini && !batchActive { close.title = "回到小窗" }
         let parent = data.previous ?? ""
         back.isHidden = parent.isEmpty
         back.toolTip = "返回" + parent + "  (⌘[)"

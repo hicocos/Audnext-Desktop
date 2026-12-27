@@ -106,9 +106,9 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     }
     if (LibraryOverlay().Visibility()==Visibility::Visible) return false;
     const bool login = LoginView().Visibility()==Visibility::Visible;
-    if (key==static_cast<Key>(VK_OEM_COMMA) && !compact_) {
+    if (key==static_cast<Key>(VK_OEM_COMMA)) {
         if (login || demo_) MaterialMenu().as<Primitives::FlyoutBase>().ShowAt(login ? MaterialButton():ShelfMaterial());
-        else requestPanel("appearance");
+        else openSettings("appearance");
         return true;
     }
     if (key==Key::F1 && !compact_) {
@@ -150,8 +150,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         return true;
     case Key::K:
         if (demo_) return false;
-        if (compact_) setCompact(false);
-        requestPanel("tools");
+        openSettings("tools");
         return true;
     case Key::Number0:
     case Key::S:
@@ -568,12 +567,17 @@ void MainWindow::setupTransport() {
         AppWindow().Presenter().as<OverlappedPresenter>().IsAlwaysOnTop(pinned_);
     });
     FoldMini().Click([this](auto&&,auto&&) { toggleMiniLine(); });
+    MiniSettings().Click([this](auto&&,auto&&) { openSettings("tools"); });
     ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
     NowTitle().Tapped([this](auto&&,auto&&) { expandPlayer(); });
     NowFrame().Tapped([this](auto&&,auto&&) { expandPlayer(); });
     AppWindow().Closing([weak = get_weak()](auto&&,auto&& args) {
         if (auto self = weak.get(); self && self->activePlayer() && !self->compact_ && !self->leavingTest_) {
             args.Cancel(true);
+            if (self->LibraryOverlay().Visibility()==Visibility::Visible) {
+                if (self->busy_ || self->batchActive_) return;
+                self->closeLibrary();
+            }
             self->setCompact(true);
         }
     });

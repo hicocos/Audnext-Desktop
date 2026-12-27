@@ -20,6 +20,7 @@ mod library;
 mod membership;
 mod navigation;
 mod notebook;
+mod now_tools;
 mod panels;
 mod preferences;
 pub(crate) mod rates;

@@ -1734,6 +1734,10 @@
                                     </Flyout>
                                 </FlyoutBase.AttachedFlyout>
                             </Button>
+                            <Button x:Name="MiniSettings" Visibility="Collapsed" Style="{StaticResource IconAction}" Width="32" Height="32"
+                                    AutomationProperties.Name="收听设置" ToolTipService.ToolTip="收听设置 (Ctrl+K)">
+                                <BitmapIcon UriSource="ms-appx:///Controls/settings.png" Width="17" Height="17"/>
+                            </Button>
                             <ToggleButton x:Name="PinMini" Visibility="Collapsed" Padding="8" Width="35" Height="35" CornerRadius="18" BorderThickness="0"
                                           AutomationProperties.Name="窗口置顶" ToolTipService.ToolTip="窗口置顶">
                                 <BitmapIcon UriSource="ms-appx:///Controls/pin.png" Width="17" Height="17"/>

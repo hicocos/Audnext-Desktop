@@ -236,7 +236,10 @@ private:
     std::vector<Microsoft::UI::Xaml::Controls::Border> settingCards_;
     void materialChoices(Microsoft::UI::Xaml::Controls::StackPanel const& body, PanelEntry const& row);
     winrt::fire_and_forget performPanel(PanelCommand command);
-    void closeLibrary();
+    bool settingsFromMini_{};
+    void openSettings(std::string action);
+    void openPlayerTool(PanelData const& data);
+    void closeLibrary(bool restoreMini=false);
     void updateBadge(PanelData const& data);
     int badgeDelay_{};
     bool announcementFirst_{};

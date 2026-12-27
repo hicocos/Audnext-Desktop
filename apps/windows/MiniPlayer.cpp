@@ -62,6 +62,8 @@ void MainWindow::layoutMiniKeys() {
     DockRate().Visibility(full);
     NowLike().Visibility(!line && activePlayer() && heart_.token ? Visibility::Visible:Visibility::Collapsed);
     FoldMini().Visibility(compact_ ? Visibility::Visible:Visibility::Collapsed);
+    MiniSettings().Visibility(compact_ && !line ? Visibility::Visible:Visibility::Collapsed);
+    if (compact_ && !line) NowDetails().Margin({0,0,240,0});
     desk::tip(FoldMini(),line ? L"展开小窗 (Ctrl+Alt+C)":L"收为单行 (Ctrl+Alt+C)");
     FoldGlyph().CenterPoint({9,9,0});
     if (glassMoves() && compact_) {

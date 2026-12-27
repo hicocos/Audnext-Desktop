@@ -173,6 +173,7 @@ impl Reader {
             v if v == "export" || v.starts_with("export.") => self.export_panel(v, key, value),
             "layout" => self.set_layout(key, arg),
             "tools" => self.reader_tools(),
+            "tools.now" => self.open_now_tool(key, arg),
             v if v.starts_with("sync.") => self.sync_center(v, key, value, arg),
             v if v == "appearance" || v.starts_with("appearance.") => {
                 self.appearance_panel(v, key, arg)
@@ -355,10 +356,20 @@ impl Reader {
                 },
             );
         }
-        p.rows.push(group(61,"播放与声音","速度 倍速 片头 片尾 停止 睡前 快退 快进 回退 静音 变速 音量 耳机 扬声器 蓝牙 连播 HLS 转码 原音 完听 播放方式",vec![
-            Cmd::new("播放设置","playback"),Cmd::new("音效与快节奏","sound"),
-            Cmd::new("音频输出","output"),Cmd::new("本机字幕","subtitles")
-        ]));
+        if let Some(now) = self.now_tools() {
+            p.rows.insert(0, now);
+        }
+        p.rows.push(group(
+            61,
+            "播放与声音",
+            "睡前 快退 快进 回退 静音 音量 耳机 扬声器 蓝牙 连播 HLS 转码 原音 完听 播放方式",
+            vec![
+                Cmd::new("播放设置", "playback"),
+                Cmd::new("音效与快节奏", "sound"),
+                Cmd::new("音频输出", "output"),
+                Cmd::new("本机字幕", "subtitles"),
+            ],
+        ));
         let mut library = vec![
             Cmd::new("全部书签", "notebook"),
             Cmd::new("管理书单", "lists"),
@@ -458,6 +469,7 @@ impl Reader {
                 Cmd::new("关于与更新", "about"),
             ],
         ));
+        let has_player = p.rows.iter().any(|group| group.flags == 68);
         for group in &mut p.rows {
             for cmd in &mut group.actions {
                 let (icon, hint) = match cmd.action.as_str() {
@@ -538,10 +550,22 @@ impl Reader {
                 };
                 cmd.keywords = match cmd.action.as_str() {
                     "playback" => {
-                        "跳转 间隔 倍速 睡前 回听 快退 快进 回退 连播 HLS 转码 原音 完听 播放方式 断网 本机下载"
+                        "跳转 间隔 睡前 回听 快退 快进 回退 连播 HLS 转码 原音 完听 播放方式 断网 本机下载"
                     }
                     "sound" => "声音 人声 均衡 静音 加速 低音 预设 降噪 混响",
-                    "output" => "音量 扬声器 耳机 蓝牙 静音",
+                    "output" => "音量 扬声器 耳机 蓝牙 静音 输出设备 音频设备",
+                    "sync.center" => "同步 进度冲突 续播位置 同步中心 多设备 上传",
+                    "notebook" => "书签 笔记 导出 搜索 章节 跳转",
+                    "lists" => "书单 播放列表 自建书单",
+                    "tracks" | "tracks.albums" => "收藏音频 音频收藏 单集 音轨",
+                    "account" => "账号 头像 密码 邮箱 Telegram 绑定 安全",
+                    "inbox" => "通知 收件箱 消息 提醒",
+                    "feedback" => "反馈 求书 建议",
+                    "points" => "签到 奖励 活动 续期 兑换码 会员",
+                    "listen" => "统计 每日目标 同期对比 收听时长",
+                    "local.days" => "历史 日历 本地收听",
+                    "recent" if cmd.arg == 1 => "历史 完听 已听完",
+                    "recent" => "历史 记录 在听",
                     "subtitles" => "字幕 跟读 SRT LRC VTT",
                     "transfers" => "下载 计费 批量 离线许可 网络 流量",
                     "storage" => "空间 离线 封面 缓存 清理",
@@ -550,7 +574,10 @@ impl Reader {
                     }
                     "home.edit" => "快捷方式 排列",
                     "media.privacy" => "隐私 锁屏 收听信息",
-                    "about.help" => "快捷键 倍速 片头 片尾 迷你 小窗 定时",
+                    "about.help" if has_player => "快捷键 帮助 使用说明 操作指南",
+                    "about.help" => {
+                        "快捷键 倍速 变速 速度 片头片尾 跳过片头 跳过片尾 迷你 小窗 定时"
+                    }
                     "about" => "更新 正式版 日志 升级",
                     _ => "",
                 };

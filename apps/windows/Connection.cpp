@@ -287,6 +287,10 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         if (job.operation.starts_with("sound.")) restoreSoundPanel();
         if (readingScale_.host && job.operation=="appearance.font") previewReadingScale(readingScale_.original,false);
         if (job.operation == "network") lanGrant_ = 0;
+        if (settingsFromMini_ && LibraryOverlay().Visibility()!=Visibility::Visible) {
+            settingsFromMini_=false;
+            if (activePlayer()) setCompact(true);
+        }
         return;
     }
     if (job.operation.starts_with("home.") && currentSection()==AUD_HOME &&
@@ -343,6 +347,15 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(clipboard);
             LibraryNote().Text(L"链接已复制");
         } catch (hresult_error const&) { LibraryNote().Text(L"无法写入剪贴板"); }
+    } else if (p.navigate=="player.tool" && job.operation=="tools.now") {
+        openPlayerTool(p);
+        if (offlineSmoke_) {
+            if (!compact_ || !activePlayer() || audio_.state!=3 || settingsFromMini_ ||
+                LibraryOverlay().Visibility()==Visibility::Visible || p.next!=std::to_string(transportRate_.token)) ExitProcess(171);
+            setCompact(false);
+            inlineProbe_=InlineProbe::Done;
+            openAlbum();
+        }
     } else if (p.navigate == "close" || p.navigate == "captions.cleared") {
         closeLibrary();
         if (p.navigate == "captions.cleared") closeCaptions();
@@ -409,6 +422,14 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 const auto y=scale.slider.TransformToVisual(LibraryScroll()).TransformPoint({}).Y;
                 LibraryScroll().ScrollToVerticalOffset(std::max(0.,LibraryScroll().VerticalOffset()+y-offset));
             }
+        }
+        if (offlineSmoke_ && job.operation=="tools") {
+            if (!settingsFromMini_ || p.rows.empty() || p.rows.front().flags!=68 || p.rows.front().actions.size()!=4 ||
+                toolGroups_.empty() || toolGroups_.front().commands.size()!=4 || !activePlayer()) ExitProcess(168);
+            for (auto const& cmd:p.rows.front().actions)
+                if (cmd.action!="tools.now" || cmd.key!=std::to_string(transportRate_.token)) ExitProcess(168);
+            snapshot(L"nowtools");
+            return;
         }
         if (downloadSmoke_) {
             if (job.operation=="sound.select") {
