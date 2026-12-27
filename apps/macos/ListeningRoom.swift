@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class ListeningRoom: NSView {
     private let art = CoverArt()
+    func setJacket(_ scene: GlassScene?) { art.jacket = scene }
     private let title = NSTextField(labelWithString: "")
     private let credits = NSTextField(labelWithString: "")
     private let heading = DeskButton(title: "", target: nil, action: nil, kind: .inverse, glyph: "audio-lines")

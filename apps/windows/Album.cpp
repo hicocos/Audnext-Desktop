@@ -671,6 +671,7 @@ void MainWindow::openAlbum() {
 
 void MainWindow::resetAlbum() {
     dismissSound();
+    discardAlbumGlass();
     for (auto const& menu : {JumpOptions(),SkipOptions(),SleepOptions(),RemoveFlyout(),RemoveCaptionsFlyout()})
         if (menu.IsOpen()) menu.Hide();
     closeCaptions();
@@ -752,6 +753,7 @@ void MainWindow::sizeAlbum(double width, double height) {
 
 void MainWindow::displayAlbum(Result const& result) {
     closeCaptions();
+    discardAlbumGlass();
     album_ = result.album;
     showRule(result.rule);
     Bookmarks().Visibility(!album_.key.empty() ? Visibility::Visible : Visibility::Collapsed);
@@ -796,6 +798,7 @@ void MainWindow::displayAlbum(Result const& result) {
     displayDownload(result);
     renderStatus(follows_ ? audio_ : AudStatus{});
     renderTransport();
+    queueGlass();
     if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 9) {
         if (!follows_ || compact_ || audio_.state != 2) ExitProcess(74);
         leavingTest_ = true;

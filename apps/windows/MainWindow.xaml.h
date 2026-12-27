@@ -255,6 +255,7 @@ private:
     void setupGlass();
     void closeGlass();
     void updateGlassFrame();
+    void discardAlbumGlass();
     void playbackIcon(bool dock, int state);
     void tickPlaybackIcon(bool dock);
     bool glassLayout() const;

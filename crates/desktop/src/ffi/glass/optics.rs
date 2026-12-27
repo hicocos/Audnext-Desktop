@@ -26,7 +26,7 @@ fn smooth(t: f32) -> f32 {
 
 impl Level {
     #[inline]
-    fn sample(&self, u: f32, v: f32) -> Bgr {
+    pub(super) fn sample(&self, u: f32, v: f32) -> Bgr {
         let x = (self.width as f32 * u - 0.5).clamp(0., (self.width - 1) as f32);
         let y = (self.height as f32 * v - 0.5).clamp(0., (self.height - 1) as f32);
         let i = x as usize;
@@ -89,6 +89,9 @@ impl Finish {
             // Scrubbing and skip confirmations cross both pale paper and
             // dark artwork. Keep the reading plane deep under white text.
             11 => ([57., 39., 8.], 0.79, 20., 0.55, 0.09),
+            // A narrow clear bevel over the native jacket. The centre
+            // remains transparent, retaining every printed pixel.
+            12 => ([255.; 3], 0.02, 8., -1., 0.),
             _ => return None,
         };
         Some(Self {
@@ -164,13 +167,22 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         return None;
     }
     let radius = lens.radius.min(half);
-    let bevel = radius.min(half * 0.57).clamp(1., 17.);
+    let jacket = lens.role == 12;
+    let bevel = radius
+        .min(half * 0.57)
+        .clamp(1., if jacket { 9. } else { 17. });
     let depth = material.depth.min(half * 0.62);
     let dx = 1. / lens.scene_width;
     let dy = 1. / lens.scene_height;
     let mut pixels = vec![0; n];
     let tint = material.tint;
-    let strength = if material.dark { 0.48 } else { 0.96 };
+    let strength = if jacket {
+        0.56
+    } else if material.dark {
+        0.48
+    } else {
+        0.96
+    };
     let (sharp, soft) = if material.blur < 0. {
         (base, base)
     } else {
@@ -201,6 +213,9 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             let x = (i as f32 + 0.5) / lens.scale - w;
             let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
             let (d, nx, ny) = shoulder(x, y, w - lens.inset, h - lens.inset, radius);
+            if jacket && d >= bevel {
+                continue;
+            }
             // Most of a large panel is flat. It still refracts through
             // the centre magnification, but has no shoulder or edge lighting.
             if d >= bevel.max(2.) && d * lens.scale >= 0.5 {
@@ -208,7 +223,10 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 pack(px, mix(colour, [255.; 3], ambient * strength), 1.);
                 continue;
             }
-            let coverage = (d * lens.scale + 0.5).clamp(0., 1.);
+            let mut coverage = (d * lens.scale + 0.5).clamp(0., 1.);
+            if jacket {
+                coverage *= smooth((bevel - d) * 0.22);
+            }
             let shadow = if lens.inset > 0. && coverage < 1. {
                 let k = (1. + d / lens.inset).clamp(0., 1.);
                 let alpha = if material.dark { 0.39 } else { 0.18 };

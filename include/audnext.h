@@ -184,10 +184,13 @@ void aud_image_free(AudImage *image);
 
 // Immutable optical background. Independent of the reader and thread-safe.
 // Embedded scenes 0 day, 1 night, 2 sign-in, 3 featured. For 4 pass tightly
-// packed, opaque BGRA8 and dimensions. For 5 pass an album backdrop PNG.
+// packed, opaque BGRA8 and dimensions. For 5 pass a bounded cover or album backdrop PNG.
 // Input is copied during the call. Never sample text fields on the login page.
 typedef struct AudGlassScene AudGlassScene;
 AudGlassScene *aud_glass_scene(uint32_t source, const uint8_t *bytes, uint32_t size, uint32_t width, uint32_t height);
+// Borrow the existing tide wallpaper and current cover (up to 480 x 480).
+// Styles 0 day, 1 night and 2 listening room. Free the result with aud_glass_free.
+AudGlassScene *aud_glass_album(const AudGlassScene *tide, const AudGlassScene *cover, uint32_t style);
 void aud_glass_free(AudGlassScene *scene);
 // Top row first. The scene owns this image until aud_glass_free.
 const AudImage *aud_glass_pixels(const AudGlassScene *scene, uint32_t *width, uint32_t *height);
@@ -198,7 +201,7 @@ typedef struct AudGlassLens {
     float scene_width, scene_height; // displayed scene extent, in points
     float radius, inset; // points
     uint32_t role; // 0 control, 1 rail, 2 player, 3 sheet, 4 login, 5 selection,
-                   // 6 primary, 7 inverse, 8 album, 9 slider thumb, 10 field, 11 time readout
+                   // 6 primary, 7 inverse, 8 album, 9 slider thumb, 10 field, 11 time readout, 12 jacket edge
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null

@@ -23,7 +23,7 @@ using Media::ImageBrush;
 using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
-enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field, readout };
+enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field, readout, jacket };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -121,8 +121,9 @@ struct GlassState {
     std::array<Scene,4> sources;
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
-    Scene room;
-    std::vector<uint8_t> roomPng;
+    Scene cover,albumPlane;
+    Brush albumBrush{nullptr};
+    uint32_t albumMode{};
     Grid lightHost{nullptr};
     Border highlight{nullptr};
     Media::TranslateTransform lightOffset{nullptr};
@@ -182,7 +183,7 @@ void MainWindow::setupGlass() {
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
     for (FrameworkElement const& view: std::vector<FrameworkElement>{
         Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), SearchBox(), HomeShortcuts(), ContinuePanel(),
-        AlbumView(), AlbumToolPlate(), AlbumHeader(), DeckPlate(), TransportBar(), RoomField()}) {
+        AlbumView(), AlbumToolPlate(), AlbumHeader(), CoverFrame(), RoomFrame(), DeckPlate(), TransportBar(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
         view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
@@ -351,7 +352,7 @@ void MainWindow::setupGlass() {
             state.lightOffset.Y(origin.Y);
             state.highlight.Width(w);
             state.highlight.Height(h);
-            const auto r=std::min<double>(h/2,22);
+            const auto r=view==self->CoverFrame() ? 11.:view==self->RoomFrame() ? 16.:std::min<double>(h/2,22);
             state.highlight.CornerRadius({r,r,r,r});
             for (auto const& brush : {self->LightFill(),self->LightEdge()}) {
                 brush.Center({state.pointer.X,state.pointer.Y});
@@ -391,7 +392,34 @@ void MainWindow::closeGlass() {
     if (g.animations.value) g.ui.AnimationsEnabledChanged(g.animations);
     g.layers.clear();
     g.sources={};
-    g.room.reset();
+    g.cover.reset();
+    g.albumPlane.reset();
+    g.albumBrush=nullptr;
+}
+
+void MainWindow::discardAlbumGlass() {
+    if (!glass_) return;
+    auto& g=*glass_;
+    ++g.revision;
+    g.cover.reset();
+    g.albumPlane.reset();
+    g.albumBrush=nullptr;
+    // A window can change albums without a resize. Clear optical pixels
+    // immediately, even while the next cover is still being decoded.
+    CoverGlass().Background(nullptr);
+    RoomGlass().Background(nullptr);
+    RoomField().Opacity(1);
+    if (usesGlass()) {
+        AlbumView().Background(nullptr);
+        AlbumGlass().Background(nullptr);
+        DeckPlate().Background(nullptr);
+        AlbumToolPlate().Background(nullptr);
+    }
+    std::erase_if(g.layers,[this](auto const& layer) {
+        return layer.spec.role==jacket || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
+               layer.target==DeckPlate() || layer.target==ChapterQuery() || layer.target==ReadAlong() ||
+               layer.target==FocusButton() || layer.target==ToggleAudio();
+    });
 }
 
 bool MainWindow::glassLayout() const {
@@ -511,6 +539,7 @@ void MainWindow::clearReflection() {
         g.litUnloaded={};
         g.lit.Scale({1,1,1});
         if (g.direction) g.lit.Translation({0,0,0});
+        if (g.lit==CoverFrame()) positionCover(CoverFrame(),false);
     }
     g.lit=nullptr;
     g.press={};
@@ -528,6 +557,7 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
         auto node=args.OriginalSource().try_as<DependencyObject>();
         FrameworkElement view{nullptr};
         while (node && node!=g.lightHost) {
+            if (node==CoverFrame() || node==RoomFrame()) { view=node.as<FrameworkElement>(); break; }
             if (auto button=node.try_as<Primitives::ButtonBase>()) {
                 if (button.IsEnabled()) view=button;
                 break;
@@ -567,13 +597,15 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
         g.pointer=pos;
         if (view==NowRewind() || view==RewindAudio() || view==NowPrevious() || view==PreviousChapter()) g.direction=-1;
         if (view==NowForward() || view==ForwardAudio() || view==NowNext() || view==NextChapter()) g.direction=1;
+        if (view==CoverFrame()) positionCover(CoverFrame(),true);
         const auto width=view.ActualWidth(), height=view.ActualHeight();
         const auto reach=std::clamp(width*0.61,40.,185.);
         LightFill().RadiusX(reach);
         LightFill().RadiusY(reach);
         LightEdge().RadiusX(std::min(reach,1.45*height));
         LightEdge().RadiusY(std::min(reach,1.45*height));
-        const bool dark=view.ActualTheme()==ElementTheme::Dark || view==NowToggle() || view==ToggleAudio();
+        const bool dark=view.ActualTheme()==ElementTheme::Dark || view==NowToggle() || view==ToggleAudio() ||
+            view==RoomFrame() || view==CoverFrame();
         LightFill().GradientStops().GetAt(0).Color({static_cast<uint8_t>(dark ? 31:61),255,255,255});
     }
     g.goal=pos;
@@ -630,6 +662,8 @@ void MainWindow::updateMaterial() {
             }
         }
         hideReadout();
+        positionCover(CoverFrame(),false);
+        positionCover(RoomFrame(),false);
         refreshTracks(true);
         refreshSwitches();
     }
@@ -653,8 +687,7 @@ void MainWindow::updateMaterial() {
     if (!clear) {
         g.redraw.Stop();
         g.sources={};
-        g.room.reset();
-        g.roomPng.clear();
+        discardAlbumGlass();
         for (auto& wallpaper:g.wallpapers) wallpaper=nullptr;
         for (auto& entry:g.layers) {
             if (auto button=entry.target.try_as<Button>()) button.ClearValue(Control::BackgroundProperty());
@@ -804,7 +837,7 @@ void MainWindow::placeReadout(bool dock,double anchor,double top,int direction) 
     // Sample the same immutable wallpaper as the deck. A Retina-style
     // scale is unnecessary for the soft patch. Text stays at native DPI.
     const auto owner=dock ? Root().as<FrameworkElement>():AlbumView().as<FrameworkElement>();
-    auto scene=usesGlass() ? (room_ && !dock && g.room ? g.room :
+    auto scene=usesGlass() ? (!dock && g.albumPlane ? g.albumPlane :
         g.sources[owner.ActualTheme()==ElementTheme::Dark ? 1:0]) : Scene{};
     auto& patch=face.patch;
     if (scene) {
@@ -948,12 +981,13 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         const bool focus=album && room_;
         const bool feature=books && visible(ContinuePanel());
         const uint32_t day=Root().ActualTheme()==ElementTheme::Dark ? 1u:0u;
-        const auto tone=album && AlbumView().ActualTheme()==ElementTheme::Dark ? 1u:day;
+        const auto tone=album && (focus || AlbumView().ActualTheme()==ElementTheme::Dark) ? 1u:day;
+        const auto mode=focus ? 2u:tone;
         const auto index=login ? 2u:day;
         auto scenes=g.sources;
-        auto room=g.room;
-        const auto png=focus ? album_.backdrop:std::vector<uint8_t>{};
-        if (g.roomPng!=png) room.reset();
+        auto cover=album ? g.cover:Scene{};
+        auto stageImage=album && g.albumMode==mode ? g.albumPlane:Scene{};
+        const auto png=album && !cover ? album_.artwork:std::vector<uint8_t>{};
         std::array<bool,4> needed{};
         needed[index]=true;
         if (album) needed[tone]=true;
@@ -962,13 +996,17 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         for (uint32_t i=0;i<needed.size();++i) {
             if (needed[i] && !scenes[i]) scenes[i]=Scene(aud_glass_scene(i,nullptr,0,0,0),aud_glass_free);
         }
-        if (!png.empty() && !room)
-            room=Scene(aud_glass_scene(5,png.data(),static_cast<uint32_t>(png.size()),0,0),aud_glass_free);
+        if (!png.empty() && !cover)
+            cover=Scene(aud_glass_scene(5,png.data(),static_cast<uint32_t>(png.size()),0,0),aud_glass_free);
+        if (cover && !stageImage)
+            stageImage=Scene(aud_glass_album(scenes[tone].get(),cover.get(),mode),aud_glass_free);
         co_await ui;
         if (!usesGlass() || ticket!=g.revision || !scenes[index]) co_return;
         g.sources=scenes;
-        g.room=room;
-        g.roomPng=png;
+        g.cover=cover;
+        if (g.albumPlane!=stageImage) g.albumBrush=nullptr;
+        g.albumPlane=stageImage;
+        g.albumMode=mode;
         auto wallpaper=[&](uint32_t id) {
             if (!g.wallpapers[id]) g.wallpapers[id]=sceneBrush(scenes[id],id!=2);
             return g.wallpapers[id];
@@ -1025,7 +1063,22 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
             }
             if (album) {
-                const auto stage=plane(AlbumView(),room ? room:scenes[tone]);
+                const auto stage=plane(AlbumView(),stageImage ? stageImage:scenes[tone]);
+                const auto edge=focus ? RoomGlass():CoverGlass();
+                if (cover && visible(edge) && (focus || visible(AlbumBody()))) {
+                    // Match the aspect-fill crop of the native Image, so
+                    // the refracted strip lines up with the printed cover.
+                    auto art=plane(edge,cover);
+                    uint32_t w{},h{};
+                    if (aud_glass_pixels(cover.get(),&w,&h) && w && h) {
+                        const auto zoom=std::max(art.width/w,art.height/h);
+                        art.left+=(art.width-zoom*w)/2;
+                        art.top+=(art.height-zoom*h)/2;
+                        art.width=zoom*w;
+                        art.height=zoom*h;
+                        add(edge,art,jacket,focus ? 15.f:11.f);
+                    }
+                }
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
                     add(ChapterQuery(),stage,field,18);
@@ -1053,7 +1106,11 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             ClassicCoast().Visibility(Visibility::Collapsed);
         } else {
             PaperScene().Background(wallpaper(day));
-            if (album) AlbumView().Background(wallpaper(tone));
+            if (album) {
+                if (stageImage && !g.albumBrush) g.albumBrush=sceneBrush(stageImage);
+                AlbumView().Background(g.albumBrush ? g.albumBrush:wallpaper(tone));
+                RoomField().Opacity(focus && g.albumBrush ? 0.:1.);
+            }
             LoginScene().Background(nullptr);
             LoginPlate().Background(nullptr);
         }
@@ -1067,6 +1124,9 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             g.sources[i].reset();
         }
         for (auto const& old:g.layers) {
+            if (old.spec.role==jacket && std::none_of(layers.begin(),layers.end(),[&](auto const& layer) {
+                    return layer.target==old.target;
+                })) paint(old.target,nullptr);
             if (old.spec.role==selection && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){
                     return layer.target==old.target;
                 })) old.target.as<Control>().ClearValue(Control::BackgroundProperty());

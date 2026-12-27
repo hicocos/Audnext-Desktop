@@ -7,6 +7,7 @@ func timestamp(_ ms: Int64) -> String {
 
 private final class AlbumBackdrop: NSView {
     var rgb: UInt32 = 0x228d93
+    weak var artwork: CoverArt?
     private let lens = GlassLens()
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
@@ -18,6 +19,18 @@ private final class AlbumBackdrop: NSView {
             card.fill()
         }
         NSGradient(colors: [shade.withAlphaComponent(0.18),shade.withAlphaComponent(0.02)])?.draw(in: card, angle: 95)
+        if Glass.clear, let artwork, !artwork.frame.isEmpty {
+            NSGraphicsContext.saveGraphicsState()
+            card.addClip()
+            let shadow = NSShadow()
+            shadow.shadowColor = shade.blended(withFraction: 0.5, of: .black)?.withAlphaComponent(0.39)
+            shadow.shadowBlurRadius = min(22,artwork.frame.height*0.09)
+            shadow.shadowOffset = NSSize(width: 0,height: -7)
+            shadow.set()
+            shade.setFill()
+            NSBezierPath(roundedRect: artwork.frame.insetBy(dx: 1,dy: 1),xRadius: 10,yRadius: 10).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 }
 
@@ -57,11 +70,52 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private lazy var room = ListeningRoom(album,artwork: artwork.image)
     private lazy var roomArt = album.backdrop.flatMap { NSImage(data: $0) }
     private lazy var roomGlass = GlassScene(album: album.backdrop)
+    private var colourTask: Task<Void,Never>?
+    private var paletteMode: UInt32?
+    private var colourField: GlassScene?
     private let consoleLens = GlassLens()
     private let toolsLens = GlassLens()
     var glassPlane: GlassPlane? {
-        if Glass.clear, focusing, let roomGlass { return GlassPlane(scene: roomGlass, frame: bounds) }
-        return Glass.wallpaper(self)
+        guard Glass.clear, !closing else {
+            if paletteMode != nil { discardColour() }
+            return nil
+        }
+        let style: UInt32 = focusing ? 2 : Glass.dark(self) ? 1 : 0
+        guard let tide = Glass.scene(style == 0 ? 0 : 1) else { return nil }
+        if paletteMode != style {
+            colourTask?.cancel()
+            colourField = nil
+            paletteMode = style
+            if let png = album.artwork {
+                let existing = artwork.jacket
+                colourTask = Task { [weak self] in
+                    let result = await Task.detached(priority: .userInitiated) { () -> (GlassScene?,GlassScene?) in
+                        guard let cover = existing ?? GlassScene(album: png) else { return (nil,nil) }
+                        return (cover,tide.coloured(by: cover, style: style))
+                    }.value
+                    guard let self, !Task.isCancelled, !closing, Glass.clear, paletteMode == style else { return }
+                    colourTask = nil
+                    artwork.jacket = result.0
+                    room.setJacket(result.0)
+                    colourField = result.1
+                    backdrop.needsDisplay = true
+                    needsDisplay = true
+                }
+            }
+        }
+        let scene = colourField ?? (focusing ? roomGlass : nil) ?? tide
+        return GlassPlane(scene: scene, frame: bounds)
+    }
+
+    private func discardColour() {
+        colourTask?.cancel()
+        colourTask = nil
+        paletteMode = nil
+        colourField = nil
+        artwork.jacket = nil
+        room.setJacket(nil)
+        toolsLens.clear()
+        consoleLens.clear()
     }
     private var returnToEditor = false
     private var focusing: Bool { !room.isHidden }
@@ -86,6 +140,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                 toolsLens.draw(self, rect: tools, as: .control, radius: tools.height/2)
             }
         } else if focusing {
+            if paletteMode != nil { discardColour() }
             Palette.color(0x102632).setFill()
             bounds.fill()
             if !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
@@ -93,6 +148,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                               respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
             }
         } else {
+            if paletteMode != nil { discardColour() }
             Palette.paper.setFill()
             bounds.fill()
         }
@@ -273,6 +329,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         credits.stringValue = album.credits.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "  ·  ")
         credits.toolTip = album.credits
         backdrop.rgb = album.tint
+        backdrop.artwork = artwork
         let summary = bookSummary
         summary.stringValue = album.summary.isEmpty ? "暂无简介" : album.summary
         summary.isSelectable = true
@@ -872,6 +929,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func cancelTasks() {
+        discardColour()
         (window as? ReaderWindow)?.immersive = false
         slider.clearPreview()
         controller.sound.dismiss()

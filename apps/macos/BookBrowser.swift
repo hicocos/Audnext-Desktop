@@ -190,6 +190,40 @@ final class CoverArt: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }
     var corner: CGFloat = 10
     var border = false
+    private var tracking: NSTrackingArea?
+    private var lighting: GlassFeedback?
+    private var edge: GlassLens?
+    var jacket: GlassScene? {
+        didSet {
+            guard jacket !== oldValue else { return }
+            edge?.clear()
+            edge = jacket == nil ? nil : GlassLens()
+            lighting?.stop()
+            lighting = jacket == nil ? nil : GlassFeedback()
+            updateTrackingAreas()
+            needsDisplay = true
+        }
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking {
+            removeTrackingArea(tracking)
+            self.tracking = nil
+        }
+        guard jacket != nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect,.activeInKeyWindow,.mouseEnteredAndExited,.mouseMoved],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { lighting?.track(self,event: event) }
+    override func mouseMoved(with event: NSEvent) { lighting?.track(self,event: event) }
+    override func mouseExited(with event: NSEvent) { lighting?.track(self,event: nil) }
+    override func viewDidHide() {
+        super.viewDidHide()
+        lighting?.stop()
+        edge?.clear()
+    }
     override func draw(_ dirtyRect: NSRect) {
         let frame = NSBezierPath(roundedRect: bounds, xRadius: corner, yRadius: corner)
         frame.addClip()
@@ -198,8 +232,12 @@ final class CoverArt: NSView {
         if let image, image.size.width > 0, image.size.height > 0, !image.isTemplate {
             let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
             let w = image.size.width * scale, h = image.size.height * scale
-            image.draw(in: NSRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h),
-                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            let visible = NSRect(x: bounds.midX-w/2, y: bounds.midY-h/2, width: w, height: h)
+            image.draw(in: visible, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            if Glass.clear, let jacket, let edge {
+                edge.draw(self, as: .jacket, radius: corner, source: GlassPlane(scene: jacket, frame: visible))
+                lighting?.shine(frame, radius: corner, dark: true)
+            }
         } else if let icon = Artwork.icon("book-open", 28) {
             Artwork.draw(icon, rect: NSRect(x: bounds.midX-14, y: bounds.midY-14, width: 28, height: 28), color: Palette.mint)
         }

@@ -1,6 +1,7 @@
 //! The same glass is drawn behind AppKit and WinUI controls. A scene is a
 //! read-only background, never the control itself. Prepare its blur pyramid
 //! once, then sample in scene coordinates for every lens on that surface.
+mod album;
 mod motion;
 mod optics;
 mod switch;
@@ -110,7 +111,16 @@ impl Scene {
             .into_raw();
         for p in pixels.chunks_exact_mut(4) {
             p.swap(0, 2);
-            p[3] = 255;
+            // Fully transparent artwork can contain unrelated RGB values.
+            // Composite against a neutral backing before sampling its hue.
+            if p[3] != 255 {
+                let alpha = u16::from(p[3]);
+                for channel in &mut p[..3] {
+                    *channel =
+                        ((alpha * u16::from(*channel) + (255 - alpha) * 156 + 127) / 255) as u8;
+                }
+                p[3] = 255;
+            }
         }
         Some(Self::new(Level::new(w as usize, h as usize, pixels)))
     }
@@ -278,6 +288,9 @@ mod tests {
             role: 9,
             dark: 0,
         };
+        let jacket = optics::render(&scene, Lens { role: 12, ..spec }).unwrap();
+        assert_eq!(jacket.0[(32 * 96 + 48) * 4 + 3], 0);
+        assert!(jacket.0[(32 * 96 + 6) * 4 + 3] > 200);
         let clear = optics::render(&scene, spec).unwrap();
         let frost = optics::render(&scene, Lens { role: 3, ..spec }).unwrap();
         let at = |image: &Image, x: usize, y: usize| image.0[(y * 96 + x) * 4];

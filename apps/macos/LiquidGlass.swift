@@ -5,7 +5,7 @@ import QuartzCore
 /// colour for the current view, including a dark player over a light library.
 @MainActor
 enum Glass {
-    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field, readout }
+    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field, readout, jacket }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
     // display preference. Regular windows always honor the system setting.
@@ -221,6 +221,10 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image, spec.width, spec.height)
     }
 
+    func coloured(by cover: GlassScene, style: UInt32) -> GlassScene? {
+        GlassScene(aud_glass_album(storage.raw, cover.storage.raw, style))
+    }
+
     func render(_ spec: AudGlassLens) -> CGImage? {
         guard let pixels = aud_glass_render(storage.raw, spec) else { return nil }
         defer { aud_image_free(pixels) }
@@ -281,7 +285,7 @@ final class GlassLens {
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail
             case .album, .player, .rail: color = Palette.paper
-            case .thumb, .sheet, .login, .readout: return false
+            case .thumb, .sheet, .login, .readout, .jacket: return false
             }
             let edge = inset + 0.5
             guard frame.width > 2*edge, frame.height > 2*edge else { return false }
