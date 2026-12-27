@@ -462,6 +462,43 @@ impl Reader {
                 Cmd::new("关于与更新", "about"),
             ],
         ));
+        for group in &mut p.rows {
+            for cmd in &mut group.actions {
+                let (icon, hint) = match cmd.action.as_str() {
+                    "playback" => ("headphones", "快进与快退、恢复播放和自动连播"),
+                    "sound" => ("equalizer", "选择音效预设，调整人声与节奏"),
+                    "output" => ("volume", "扬声器、耳机和其他播放设备"),
+                    "subtitles" => ("book-open", "管理保存在这台电脑上的字幕"),
+                    "notebook" => ("bookmark", "搜索书签、编辑备注和导出笔记"),
+                    "lists" => ("playlist", "创建、整理或播放书单"),
+                    "tracks" => ("audio-lines", "按收藏时间找回喜欢的单集"),
+                    "tracks.albums" => ("library", "按所属专辑浏览收藏的音频"),
+                    "discover" => ("compass", "看看还有哪些书值得听"),
+                    "sync.center" => ("rotate-cw", "核对收听进度，处理不同设备的位置冲突"),
+                    "transfers" => ("download", "暂停、继续、重试和更新离线许可"),
+                    "storage" => ("hard-drive", "查看空间占用，整理封面缓存"),
+                    "export" => ("notebook", "将个人记录保存为本地文件"),
+                    "local.days" => ("history", "在这台电脑上的收听记录"),
+                    "recent" if cmd.arg == 1 => ("book-open", "查看已经听完的专辑"),
+                    "recent" => ("headphones", "从站点收听记录中找回上一本"),
+                    "listen" => ("clock", "查看这个时段的收听统计"),
+                    "account" => ("user-round", "个人资料、头像与安全设置"),
+                    "points" => ("star", "查看当前积分和会员权益"),
+                    "account.devices" => ("sliders", "查看登录设备与占用名额"),
+                    "inbox" => ("bell", "查看站内消息和未读提醒"),
+                    "inbox.announcement" => ("compass", "查看站点最近的公告"),
+                    "feedback" => ("square-pen", "向当前站点提交反馈"),
+                    "appearance" => ("sun", "主题、文字与封面大小"),
+                    "home.edit" => ("home", "选择常用入口并调整排列顺序"),
+                    "media.privacy" => ("audio-lines", "切换系统媒体面板中显示的内容"),
+                    "about.help" => ("book-open", "查看操作指南与快捷键"),
+                    "about" => ("settings", "当前版本、更新记录和发布页"),
+                    _ => continue,
+                };
+                cmd.icon = icon;
+                cmd.hint = hint;
+            }
+        }
         Ok(p)
     }
 

@@ -23,6 +23,7 @@
                     <SolidColorBrush x:Key="DeskSoft" Color="#D9F3EC"/>
                     <SolidColorBrush x:Key="DeskHover" Color="#E7EFF1"/>
                     <SolidColorBrush x:Key="DeskPrimary" Color="#08786B"/>
+                    <SolidColorBrush x:Key="DeskDanger" Color="#AD3C45"/>
                     <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#08786B"/>
                     <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#08685D"/>
                     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#06564E"/>
@@ -53,6 +54,7 @@
                     <SolidColorBrush x:Key="DeskSoft" Color="#15453F"/>
                     <SolidColorBrush x:Key="DeskHover" Color="#2C3D47"/>
                     <SolidColorBrush x:Key="DeskPrimary" Color="#08786B"/>
+                    <SolidColorBrush x:Key="DeskDanger" Color="#FFA1A6"/>
                     <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#08786B"/>
                     <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#096F62"/>
                     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#08594F"/>
@@ -83,6 +85,7 @@
                     <SolidColorBrush x:Key="DeskSoft" Color="{ThemeResource SystemColorWindowColor}"/>
                     <SolidColorBrush x:Key="DeskHover" Color="{ThemeResource SystemColorWindowColor}"/>
                     <SolidColorBrush x:Key="DeskPrimary" Color="{ThemeResource SystemColorHighlightColor}"/>
+                    <SolidColorBrush x:Key="DeskDanger" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
                     <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
                     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{ThemeResource SystemColorHighlightColor}"/>
@@ -135,6 +138,33 @@
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Padding" Value="16,7"/>
                 <Setter Property="CornerRadius" Value="10"/>
+            </Style>
+            <Style x:Key="PanelMenu" TargetType="Button" BasedOn="{StaticResource NavAction}">
+                <Setter Property="Height" Value="Auto"/>
+                <Setter Property="MinHeight" Value="62"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="14,10"/>
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="Background" Value="{ThemeResource DeskRail}"/>
+            </Style>
+            <Style x:Key="PanelCard" TargetType="Border">
+                <Setter Property="CornerRadius" Value="13"/>
+                <Setter Property="Padding" Value="17,15"/>
+                <Setter Property="Background" Value="{ThemeResource DeskRail}"/>
+            </Style>
+            <Style x:Key="PanelHighlight" TargetType="Border" BasedOn="{StaticResource PanelCard}">
+                <Setter Property="Background" Value="{ThemeResource DeskSoft}"/>
+            </Style>
+            <Style x:Key="PanelChoice" TargetType="Button" BasedOn="{StaticResource SoftAction}">
+                <Setter Property="Background" Value="{ThemeResource DeskPaper}"/>
+            </Style>
+            <Style x:Key="PanelSelected" TargetType="Button" BasedOn="{StaticResource SoftAction}">
+                <Setter Property="Background" Value="{ThemeResource DeskSoft}"/>
+                <Setter Property="Foreground" Value="{ThemeResource DeskAccent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
+            <Style x:Key="PanelRemove" TargetType="Button" BasedOn="{StaticResource Quiet}">
+                <Setter Property="Foreground" Value="{ThemeResource DeskDanger}"/>
             </Style>
             <Style x:Key="PlayDisc" TargetType="Button" BasedOn="{StaticResource CallToAction}">
                 <Setter Property="CornerRadius" Value="24"/>

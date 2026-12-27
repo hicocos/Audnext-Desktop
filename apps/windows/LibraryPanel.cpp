@@ -3,6 +3,7 @@
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.UI.Text.h>
 #include "MainWindow.xaml.h"
+#include "Interface.h"
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -15,25 +16,143 @@ std::string normalized(std::string text) {
     return text;
 }
 }
-void MainWindow::filterTools(bool scroll) {
+void MainWindow::filterTools(bool scroll, bool selecting) {
     if (toolGroups_.empty() || ToolFilter().Visibility()!=Visibility::Visible) return;
     const auto text=normalized(winrt::to_string(ToolFilter().Text()));
-    bool any=false;
-    for (auto const& group:toolGroups_) {
-        bool visible=true;
+    const bool searching=text.find_first_not_of(" \r\n\t")!=std::string::npos;
+    const bool all=searching && !selecting;
+    if (!searching && std::none_of(toolGroups_.begin(),toolGroups_.end(),
+        [this](auto const& group){return group.id==selectedGroup_;})) selectedGroup_=toolGroups_.front().id;
+    int matches=0;
+    auto matchesText=[&](std::string const& words) {
         size_t start=0;
         while ((start=text.find_first_not_of(" \r\n\t",start))!=std::string::npos) {
             const auto next=text.find_first_of(" \r\n\t",start);
-            if (group.words.find(text.substr(start,next-start))==std::string::npos) { visible=false; break; }
+            if (words.find(text.substr(start,next-start))==std::string::npos) return false;
             if (next==std::string::npos) break;
             start=next;
         }
-        group.card.Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
-        any|=visible;
+        return true;
+    };
+    for (auto& group:toolGroups_) {
+        const bool visible=matchesText(group.words);
+        const bool chosen=visible && !all && group.id==selectedGroup_;
+        const bool direct=searching && std::any_of(group.commands.begin(),group.commands.end(),
+            [&](auto const& entry) {return matchesText(entry.first);});
+        group.first=nullptr;
+        for (auto const& [words,button] : group.commands) {
+            const bool show=!direct || matchesText(words);
+            button.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+            if (!group.first && show) group.first=button;
+        }
+        group.tab.Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
+        group.tab.Style(desk::style(chosen ? L"NavSelected" : L"NavAction"));
+        group.card.Visibility(visible && (chosen || all) ? Visibility::Visible : Visibility::Collapsed);
+        if (visible) ++matches;
     }
-    LibraryNote().Text(!any ? L"未找到匹配的功能，试试“下载”“字幕”或“同步”。" :
-                       text.empty() ? L"" : L"按 Enter 或 ↓ 移到第一个匹配的功能。");
+    LibraryNote().Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
+    LibraryNote().Text(!matches ? hstring(L"未找到匹配的功能，试试“下载”“字幕”或“同步”。") :
+        hstring(L"找到 "+std::to_wstring(matches)+L" 个分类，按 Enter 或 ↓ 移到第一个功能"));
     if (scroll) LibraryScroll().ScrollToVerticalOffset(0);
+}
+
+void MainWindow::appendCategory(PanelEntry const& row) {
+    static constexpr const wchar_t* icons[] = {L"volume",L"bookmark",L"download",L"history",L"user-round",L"sun",L"book-open"};
+    const bool standard=row.flags>=61 && row.flags<=67;
+    Button tab;
+    StackPanel entry;
+    entry.Orientation(Orientation::Horizontal);
+    entry.Spacing(10);
+    entry.Children().Append(desk::icon(standard ? icons[row.flags-61] : L"bell"));
+    TextBlock title;
+    title.Text(winrt::to_hstring(row.title));
+    title.TextTrimming(TextTrimming::CharacterEllipsis);
+    title.MaxWidth(111);
+    title.VerticalAlignment(VerticalAlignment::Center);
+    entry.Children().Append(title);
+    tab.Content(entry);
+    desk::tip(tab,title.Text());
+    tab.Click([weak=get_weak(),id=row.title](auto&&,auto&&) {
+        if (auto self=weak.get(); self && !self->busy_) {
+            self->selectedGroup_=id;
+            self->filterTools(true,true);
+        }
+    });
+    Categories().Children().Append(tab);
+    Border card;
+    StackPanel body;
+    body.Spacing(9);
+    TextBlock name;
+    name.Text(title.Text());
+    name.FontWeight({600});
+    name.FontSize(readingSize(19));
+    name.Margin({0,6,0,4});
+    body.Children().Append(name);
+    for (auto const& value : {row.info,row.detail}) {
+        if (value.empty()) continue;
+        TextBlock detail;
+        detail.Style(desk::style(L"Note"));
+        detail.TextWrapping(TextWrapping::Wrap);
+        detail.Text(winrt::to_hstring(value));
+        body.Children().Append(detail);
+    }
+    std::string words=row.title+" "+(standard?row.key:"")+" "+row.info+" "+row.detail;
+    ToolGroup group{std::string{},card,nullptr,tab,row.title,{}};
+    for (auto const& cmd:row.actions) {
+        words+=" "+cmd.label+" "+cmd.hint;
+        Button button;
+        button.Style(desk::style(L"PanelMenu"));
+        Grid line;
+        ColumnDefinition a,b,c;
+        a.Width({36,GridUnitType::Pixel});
+        c.Width({20,GridUnitType::Pixel});
+        line.ColumnDefinitions().Append(a);
+        line.ColumnDefinitions().Append(b);
+        line.ColumnDefinitions().Append(c);
+        line.ColumnSpacing(13);
+        Border plate;
+        plate.Background(desk::color(0x23C8AB,33));
+        plate.CornerRadius({10,10,10,10});
+        plate.Height(36);
+        auto glyph=desk::icon(cmd.icon.empty() ? hstring(L"settings") : winrt::to_hstring(cmd.icon));
+        glyph.Foreground(desk::color(0x129986));
+        plate.Child(glyph);
+        plate.VerticalAlignment(VerticalAlignment::Center);
+        line.Children().Append(plate);
+        StackPanel copy;
+        copy.VerticalAlignment(VerticalAlignment::Center);
+        copy.Spacing(2);
+        Grid::SetColumn(copy,1);
+        TextBlock caption;
+        caption.FontSize(readingSize(15));
+        caption.FontWeight({600});
+        caption.Text(winrt::to_hstring(cmd.label));
+        caption.TextWrapping(TextWrapping::Wrap);
+        copy.Children().Append(caption);
+        if (!cmd.hint.empty()) {
+            TextBlock info;
+            info.Style(desk::style(L"Note"));
+            info.Text(winrt::to_hstring(cmd.hint));
+            info.TextWrapping(TextWrapping::Wrap);
+            copy.Children().Append(info);
+        }
+        line.Children().Append(copy);
+        auto arrow=desk::icon(L"chevron-right",15);
+        arrow.Opacity(0.68);
+        Grid::SetColumn(arrow,2);
+        line.Children().Append(arrow);
+        button.Content(line);
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(button,caption.Text());
+        button.Click([weak=get_weak(),cmd](auto&&,auto&&){
+            if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
+        });
+        body.Children().Append(button);
+        group.commands.emplace_back(normalized(cmd.label+" "+cmd.hint),button);
+    }
+    card.Child(body);
+    group.words=normalized(std::move(words));
+    toolGroups_.push_back(std::move(group));
+    LibraryRows().Children().Append(card);
 }
 
 void MainWindow::setupLibrary() {
@@ -72,6 +191,11 @@ void MainWindow::setupLibrary() {
     LibraryOverlay().KeyDown([this](auto&&, auto&& args) {
         if (args.Key() == Windows::System::VirtualKey::Escape && (!busy_ || batchActive_)) {
             args.Handled(true);
+            if (ToolFilter().Visibility()==Visibility::Visible && !ToolFilter().Text().empty()) {
+                ToolFilter().Text(L"");
+                ToolFilter().Focus(FocusState::Keyboard);
+                return;
+            }
             if (batchActive_) {
                 stopBatch_=true;
                 LibraryClose().Content(box_value(hstring(L"正在停止…")));
@@ -91,6 +215,10 @@ void MainWindow::closeLibrary() {
         enqueue(std::move(cancel));
     }
     toolGroups_.clear();
+    selectedGroup_.clear();
+    Categories().Children().Clear();
+    CategoryRail().Visibility(Visibility::Collapsed);
+    LibraryNote().Visibility(Visibility::Visible);
     ToolFilter().Visibility(Visibility::Collapsed);
     ToolFilter().Text(L"");
     LibraryOverlay().Visibility(Visibility::Collapsed);
@@ -128,12 +256,15 @@ void MainWindow::renderLibrary(PanelData const& data) {
     }
     toolGroups_.clear();
     const bool tools=data.flags==61;
+    Categories().Children().Clear();
+    CategoryRail().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
+    LibraryNote().Visibility(Visibility::Visible);
     ToolFilter().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
     ToolFilter().Width(Root().ActualWidth()<660 ? 165 : 248);
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
     LibraryRows().Children().Clear();
-    auto appendActions = [this](StackPanel const& target, auto const& commands, double available = 535.0) {
+    auto appendActions = [this](StackPanel const& target, auto const& commands, double available = 535.0, bool card = false) {
         const double width=Root().ActualWidth();
         available=(std::max)(160.0,(std::min)(available+65.0,width>0 ? width-165.0 : 570.0));
         Button first{nullptr};
@@ -142,13 +273,30 @@ void MainWindow::renderLibrary(PanelData const& data) {
         for (auto const& cmd : commands) {
             Button b;
             if (!first) first=b;
-            b.Content(box_value(winrt::to_hstring(cmd.label)));
+            auto style = cmd.tone=="remove" ? L"PanelRemove" : cmd.tone=="selected" ? L"PanelSelected" :
+                cmd.tone=="primary" ? L"CallToAction" : card ? L"PanelChoice" : L"SoftAction";
+            b.Style(desk::style(style));
+            b.Padding({11,5,11,5});
             b.MaxWidth(available);
-            if (winrt::to_hstring(cmd.label).size()>18) ToolTipService::SetToolTip(b,box_value(winrt::to_hstring(cmd.label)));
+            auto title=winrt::to_hstring(cmd.label);
+            StackPanel body;
+            body.Orientation(Orientation::Horizontal);
+            body.Spacing(6);
+            if (!cmd.icon.empty()) body.Children().Append(desk::icon(winrt::to_hstring(cmd.icon),15));
+            TextBlock label;
+            label.Text(title);
+            label.FontSize(14);
+            label.MaxWidth(available-(cmd.icon.empty()?26:47));
+            label.TextTrimming(TextTrimming::CharacterEllipsis);
+            body.Children().Append(label);
+            b.Content(body);
+            if (!cmd.confirm.empty()) desk::tip(b,winrt::to_hstring(cmd.confirm));
+            else if (title.size()>16) desk::tip(b,title);
+            Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(b,title);
             b.Click([weak=get_weak(), cmd](auto&&,auto&&) {
                 if (auto self=weak.get()) self->performPanel(cmd);
             });
-            auto w = 34.0 + 14.0 * winrt::to_hstring(cmd.label).size();
+            auto w = 38.0 + 14.0 * title.size() + (cmd.icon.empty()?0:21);
             if (!line || used + w > available) {
                 line = StackPanel();
                 line.Orientation(Orientation::Horizontal);
@@ -237,10 +385,9 @@ void MainWindow::renderLibrary(PanelData const& data) {
             LibraryRows().Children().Append(calendar);
             continue;
         }
+        if (tools) { appendCategory(row); continue; }
         Border card;
-        card.CornerRadius({10,10,10,10});
-        card.Padding({16,13,16,13});
-        card.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{18,110,130,170}));
+        card.Style(desk::style(row.flags==1 ? L"PanelHighlight" : L"PanelCard"));
         StackPanel content;
         content.Spacing(8);
         auto text = [&](std::string const& value, double size, double opacity) {
@@ -250,33 +397,14 @@ void MainWindow::renderLibrary(PanelData const& data) {
             field.TextWrapping(TextWrapping::Wrap);
             field.IsTextSelectionEnabled(true);
             field.FontSize(readingSize(size));
+            if (size>=16) field.FontWeight({600});
             field.Opacity(opacity);
             content.Children().Append(field);
         };
-        if (tools && row.flags>=61 && row.flags<=67) {
-            static constexpr const wchar_t* glyphs[]={L"\xE767",L"\xE8F1",L"\xE896",L"\xE81C",L"\xE77B",L"\xE790",L"\xE897"};
-            StackPanel heading;
-            heading.Orientation(Orientation::Horizontal);
-            heading.Spacing(10);
-            FontIcon icon;
-            icon.Glyph(glyphs[row.flags-61]);
-            icon.FontSize(17);
-            TextBlock label;
-            label.Text(winrt::to_hstring(row.title));
-            label.FontSize(readingSize(16));
-            label.FontWeight({600});
-            heading.Children().Append(icon);
-            heading.Children().Append(label);
-            content.Children().Append(heading);
-        } else text(row.title,17,1);
-        text(row.info,13,0.75);
-        text(row.detail,15,1);
-        auto first=appendActions(content,row.actions);
-        if (tools) {
-            std::string words=row.title+" "+row.key+" "+row.info;
-            for (auto const& cmd:row.actions) words+=" "+cmd.label;
-            toolGroups_.push_back({normalized(std::move(words)),card,first});
-        }
+        text(row.title,16,1);
+        text(row.info,13,0.77);
+        text(row.detail,14,1);
+        appendActions(content,row.actions,535.0,true);
         card.Child(content);
         LibraryRows().Children().Append(card);
     }

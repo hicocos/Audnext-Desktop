@@ -1206,6 +1206,9 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (std::count_if(toolGroups_.begin(),toolGroups_.end(),[](auto const& group) {
             return group.card.Visibility()==Visibility::Visible;
         })!=1) ExitProcess(99);
+        snapshot(L"toolsearch");
+    }
+    else if (name == L"toolsearch") {
         ToolFilter().Text(L"");
         filterTools(true);
         requestPanel("account");

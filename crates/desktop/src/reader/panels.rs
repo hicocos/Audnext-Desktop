@@ -30,6 +30,11 @@ pub(super) struct Entry {
 #[derive(Default, Serialize)]
 pub(super) struct Command {
     pub label: String,
+    // Presentation is additive. It must never decide whether a command is
+    // allowed, requires a prompt or needs confirmation.
+    pub icon: &'static str,
+    pub tone: &'static str,
+    pub hint: &'static str,
     pub action: String,
     pub key: String,
     pub arg: i64,
@@ -39,8 +44,49 @@ pub(super) struct Command {
 }
 impl Command {
     pub fn new(label: &str, action: &str) -> Self {
+        let tone = match action {
+            _ if label.starts_with('✓') => "selected",
+            "records.remove"
+            | "marks.delete"
+            | "list.delete"
+            | "inbox.delete"
+            | "list.remove"
+            | "avatar.remove"
+            | "account.revoke"
+            | "account.others"
+            | "transfers.remove"
+            | "subtitles.clear"
+            | "subtitles.remove"
+            | "storage.clear"
+            | "tracks.remove"
+            | "home.remove"
+            | "home.clear"
+            | "account.email.clear" => "remove",
+            "exact" | "order.start" | "bedtime.play" | "chapter.play" | "transfers.resume" => {
+                "primary"
+            }
+            _ => "",
+        };
+        let icon = match action {
+            _ if label.starts_with("刷新") => "rotate-cw",
+            _ if label == "下一页" || label == "右移" => "chevron-right",
+            _ if label == "上一页" || label == "左移" => "chevron-left",
+            _ if label == "搜索" => "search",
+            "exact" | "order.start" | "bedtime.play" | "chapter.play" => "play-fill",
+            "transfers.resume" | "list.download" => "download",
+            "transfers.pause" => "pause-fill",
+            "transfers.renew" | "sync.run" => "rotate-cw",
+            "discover.open" => "book-open",
+            "marks.edit" | "list.rename" => "square-pen",
+            "marks.add" => "bookmark",
+            "marks.search" | "list.find" | "discover.search" => "search",
+            "cue.repeat" | "chapter.loop" => "repeat",
+            _ => "",
+        };
         Self {
             label: label.into(),
+            icon,
+            tone,
             action: action.into(),
             ..Self::default()
         }

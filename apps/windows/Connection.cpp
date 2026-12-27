@@ -173,8 +173,10 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
             for (auto const& item : object.GetNamedArray(L"actions")) {
                 auto command = item.GetObject();
                 auto text = [&](wchar_t const* name) { return winrt::to_string(command.GetNamedString(name)); };
+                auto field = [&](wchar_t const* name) { return command.HasKey(name) ? text(name) : std::string{}; };
                 list.push_back({text(L"label"), text(L"action"), text(L"key"), text(L"confirm"),
-                    text(L"prompt"), text(L"value"), static_cast<int64_t>(command.GetNamedNumber(L"arg"))});
+                    text(L"prompt"), text(L"value"), static_cast<int64_t>(command.GetNamedNumber(L"arg")),
+                    field(L"icon"), field(L"tone"),field(L"hint")});
             }
             return list;
         };
@@ -257,6 +259,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();
     if (!result.error.empty()) {
         if (downloadSmoke_) ExitProcess(92);
+        message.Visibility(Visibility::Visible);
         message.Text(winrt::to_hstring(result.error));
         if (job.operation == "network") lanGrant_ = 0;
         return;

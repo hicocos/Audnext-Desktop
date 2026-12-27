@@ -30,6 +30,7 @@ enum Palette {
     static let primaryHover = color(0x065F56)
     static let nightInk = color(0x103C48)
     static let mint = color(0x97EBD7)
+    static let danger = pair(0xAD3C45,0xFFA1A6)
 }
 
 @MainActor
@@ -66,7 +67,7 @@ enum Artwork {
 /// native target/action path. Only its presentation is customized.
 @MainActor
 class DeskButton: NSButton {
-    enum Kind { case plain, soft, primary, light, glass, link, rail, round, main, inverse, heading, caption }
+    enum Kind { case plain, soft, primary, light, glass, link, rail, round, main, inverse, heading, caption, danger, quietOnCard }
     var kind: Kind = .plain { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     var glyph: String? { didSet { if glyph != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
@@ -141,6 +142,8 @@ class DeskButton: NSButton {
         case .inverse: bg = .white.withAlphaComponent(hot ? 0.22 : 0); ink = .white
         case .soft: bg = hot ? Palette.hover : Palette.chip
         case .link: ink = Palette.accent
+        case .danger: ink = Palette.danger
+        case .quietOnCard: bg = hot ? Palette.hover : Palette.paper; ink = Palette.ink
         case .heading: bg = .clear; ink = hot ? Palette.accent : Palette.ink
         case .caption: bg = .clear; ink = hot ? Palette.accent : Palette.secondary
         case .rail: ink = selected ? Palette.accent : Palette.ink

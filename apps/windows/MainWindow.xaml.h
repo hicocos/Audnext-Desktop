@@ -50,7 +50,11 @@ private:
         int64_t target{-1};
         std::vector<Chapter> chapters;
     };
-    struct PanelCommand {std::string label,action,key,confirm,prompt,value; int64_t arg{};};
+    struct PanelCommand {
+        std::string label,action,key,confirm,prompt,value;
+        int64_t arg{};
+        std::string icon,tone,hint;
+    };
     struct PanelEntry { std::string key, title, info, detail; int64_t at{}; int flags{}; std::vector<PanelCommand> actions; };
     struct PanelData { std::vector<uint8_t> picture; std::string title, note, next, previous; int flags{}; int64_t value{}, offset{}; std::vector<PanelEntry> rows; std::vector<PanelCommand> actions; std::string navigate; };
     struct Cue { std::string text; int64_t start{},end{}; uint32_t index{}; };
@@ -117,9 +121,14 @@ private:
         std::string words;
         Microsoft::UI::Xaml::Controls::Border card{nullptr};
         Microsoft::UI::Xaml::Controls::Button first{nullptr};
+        Microsoft::UI::Xaml::Controls::Button tab{nullptr};
+        std::string id;
+        std::vector<std::pair<std::string, Microsoft::UI::Xaml::Controls::Button>> commands;
     };
     std::vector<ToolGroup> toolGroups_;
-    void filterTools(bool scroll);
+    std::string selectedGroup_;
+    void filterTools(bool scroll, bool selecting = false);
+    void appendCategory(PanelEntry const& row);
     winrt::fire_and_forget performPanel(PanelCommand command);
     void closeLibrary();
     void updateBadge(PanelData const& data);
