@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "Interface.h"
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <cmath>
 
 namespace winrt::Audnext::implementation {
@@ -36,10 +37,9 @@ void MainWindow::showTimerOptions(AudTimerOptions options) {
     SleepContent().RequestedTheme(tone);
     Root().RequestedTheme(compact_ && options.night ? ElementTheme::Dark :
         style_.theme==2 ? ElementTheme::Dark : style_.theme==1 ? ElementTheme::Light : ElementTheme::Default);
-    PlayerNight().IsChecked(options.night==1);
-    const auto n=options.minutes;
-    QuickLast().Visibility(n==15 || n==30 || n==60 ? Visibility::Collapsed : Visibility::Visible);
-    QuickLast().Text(hstring(L"沿用上次 " + std::to_wstring(n) + L" 分钟"));
+    settingTimer_=true;
+    PlayerNight().IsOn(options.night==1);
+    settingTimer_=false;
 }
 
 void MainWindow::showSleep(AudSleep s) {
@@ -47,7 +47,7 @@ void MainWindow::showSleep(AudSleep s) {
     auto label = sleepLabel();
     SleepLabel().Text(label.empty() ? hstring(L"定时关闭") : label);
     auto hint = hstring(L"按实际时间倒计时，暂停时也计时。");
-    if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? L" · 到时播完本章" : L"");
+    if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? (queue_.track ? L" · 到时播完本集":L" · 到时播完本章") : L"");
     else if (s.mode == 2 && s.end_ms < 0) hint = label + L" · 按队列顺序播放后暂停";
     else if (s.mode == 2) hint = label + L" · 在 " + clockLabel(s.end_ms / 1000) + L" 暂停";
     else if (s.mode == 3) hint = L"定时结束，已暂停";
@@ -60,18 +60,13 @@ void MainWindow::showSleep(AudSleep s) {
     SleepButton().Background(indicator);
     auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
     auto canExtend = s.mode == 1 || (s.mode == 2 && (queue_.track ? queue_.can_extend != 0 : s.end_ms < audio_.duration));
-    QuickChapter().Text(queue_.track ? L"本集结束" : L"本章结束");
+    AfterCurrent().Content(box_value(hstring(queue_.track ? L"本集结束" : L"本章结束")));
     ExtendSleep().Content(winrt::box_value(s.mode==1 ? hstring(L"+5 分") : extra));
     const auto extended=s.mode==1 ? Visibility::Visible : Visibility::Collapsed;
     ExtendTen().Visibility(extended);
     ExtendFifteen().Visibility(extended);
-    QuickExtraTen().Visibility(extended);
-    QuickExtraFifteen().Visibility(extended);
     ExtendSleep().IsEnabled(canExtend);
-    QuickExtend().Text(extra);
-    QuickExtend().IsEnabled(canExtend);
     CancelSleep().IsEnabled(s.mode == 1 || s.mode == 2);
-    QuickCancel().IsEnabled(CancelSleep().IsEnabled());
 }
 
 void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
@@ -80,7 +75,7 @@ void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
     job.action = Action::SleepTimer;
     job.command = mode;
     job.index = value;
-    job.save = quick ? sleep_.finish_chapter == 1 : FinishChapter().IsChecked().Value();
+    job.save = quick ? sleep_.finish_chapter == 1 : FinishChapter().IsOn();
     int index = FadeAudio().SelectedIndex();
     job.at = (quick || index < 0 || static_cast<size_t>(index) >= std::size(fades)) ? sleep_.fade_seconds : fades[index];
     busy_ = true;
@@ -138,20 +133,38 @@ void MainWindow::presentRule(AudSkip rule, uint64_t transportToken) {
 
 void MainWindow::sampleSkip() {
     sampleDuration_=sampleIntro_=sampleOutro_=0;
+    samplePosition_=-1;
+    sampleEpisode_=false;
+    const auto& chapters=skipToken_ ? playing_.chapters:album_.chapters;
     if (activePlayer() && (skipToken_ || (follows_ && playing_.key==album_.key))) {
-        const auto& chapters=skipToken_ ? playing_.chapters:album_.chapters;
-        auto at=(std::min)(audio_.position,transportEnd()-1);
-        auto next=std::upper_bound(chapters.begin(),chapters.end(),at,
-            [](int64_t pos,Chapter const& chapter){ return pos<chapter.offset; });
-        if (next!=chapters.begin() && at<(next-1)->end) {
-            auto const& chapter=*(next-1);
-            sampleDuration_=chapter.end-chapter.offset;
-            sampleIntro_=(at-chapter.offset)/1000;
-            sampleOutro_=(chapter.end-at+999)/1000;
-            SkipSample().Text(L"打开时的章节进度   "+clockLabel(sampleIntro_)+L" / "+clockLabel(sampleDuration_/1000));
+        auto at=std::clamp(audio_.position,transportStart(),std::max(transportStart(),transportEnd()-1));
+        if (queue_.track && repeat_.upper>repeat_.lower) {
+            // Selected audio files are complete episodes, even if a book
+            // chapter crosses a file boundary.
+            sampleEpisode_=true;
+            sampleDuration_=repeat_.upper-repeat_.lower;
+            samplePosition_=at-repeat_.lower;
+        } else {
+            auto next=std::upper_bound(chapters.begin(),chapters.end(),at,
+                [](int64_t pos,Chapter const& chapter){ return pos<chapter.offset; });
+            if (next!=chapters.begin() && at<(next-1)->end) {
+                const auto& chapter=*(next-1);
+                sampleDuration_=chapter.end-chapter.offset;
+                samplePosition_=at-chapter.offset;
+            }
         }
     }
-    SkipSample().Visibility(sampleDuration_>0 ? Visibility::Visible : Visibility::Collapsed);
+    if (samplePosition_>=0) {
+        sampleIntro_=samplePosition_/1000;
+        sampleOutro_=(sampleDuration_-samplePosition_+999)/1000;
+        SkipSample().Text(L"打开时 "+clockLabel(sampleIntro_)+L" / "+clockLabel(sampleDuration_/1000));
+    } else if (!chapters.empty()) {
+        sampleDuration_=chapters.front().end-chapters.front().offset;
+        SkipSample().Text(L"原长 "+clockLabel(sampleDuration_/1000));
+    }
+    IntroTitle().Text(sampleEpisode_ ? L"每集片头":L"每章片头");
+    OutroTitle().Text(sampleEpisode_ ? L"每集片尾":L"每章片尾");
+    SkipPreview().Visibility(sampleDuration_>0 ? Visibility::Visible : Visibility::Collapsed);
     const auto fill=[](auto const& button, int64_t value, std::wstring prefix) {
         const bool show=value>=1 && value<=180;
         button.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
@@ -164,10 +177,30 @@ void MainWindow::sampleSkip() {
 }
 
 void MainWindow::guideSkip() {
-    auto a=IntroSeconds().Value(), b=OutroSeconds().Value();
-    if (!whole(a,0,180) || !whole(b,0,180)) SkipGuide().Text(L"请输入 0 至 180 的整数秒。");
-    else if (sampleDuration_>0 && (a+b)*1000>=sampleDuration_)
-        SkipGuide().Text(L"片头片尾合计不短于本章，本章将完整播放。");
+    const auto a=IntroSeconds().Value(), b=OutroSeconds().Value();
+    const bool valid=whole(a,0,180) && whole(b,0,180);
+    const hstring unit(sampleEpisode_ ? L"本集":samplePosition_>=0 ? L"本章":L"首章");
+    auto span=valid ? aud_skip_window(sampleDuration_,static_cast<uint32_t>(a),static_cast<uint32_t>(b)) :
+                      AudSkipWindow{0,0,-1};
+    if (sampleDuration_>0) {
+        const auto width=SkipContent().Width()-SkipContent().Padding().Left-SkipContent().Padding().Right;
+        SkipRegion().Visibility(span.state<0 ? Visibility::Collapsed:Visibility::Visible);
+        SkipPin().Visibility(span.state>=0 && samplePosition_>=0 ? Visibility::Visible:Visibility::Collapsed);
+        if (span.state<0) SkipLength().Text(L"等待输入");
+        else {
+            const auto amount=span.end-span.start;
+            SkipLength().Text(unit+L"可听 "+(amount<1000 ? hstring(L"不足 1 秒"):clockLabel(amount/1000)));
+            SkipRegion().Margin({width*span.start/sampleDuration_,0,width*(sampleDuration_-span.end)/sampleDuration_,0});
+            if (samplePosition_>=0) {
+                const auto x=std::clamp(width*samplePosition_/sampleDuration_-2.5,0.,width-5);
+                SkipPin().Margin({x,0,0,0});
+            }
+        }
+    }
+    if (!valid) SkipGuide().Text(L"请输入 0 至 180 的整数秒。");
+    else if (span.state==2) SkipGuide().Text(L"片头片尾合计不短于"+unit+L"，将完整播放。");
+    else if (span.state==1) SkipGuide().Text(unit+L"播放 "+clockLabel(span.start/1000)+L" – "+
+        clockLabel(span.end/1000)+L"。0 秒表示关闭。");
     else SkipGuide().Text(L"每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。");
 }
 
@@ -266,13 +299,17 @@ void MainWindow::setupListeningTools() {
     bindSkip(OutroSeconds(),OutroSlider(),OutroLess(),OutroMore(),false);
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
     ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });
-    PlayerNight().Click([this](auto&&,auto&&) {
-        rememberDisplay(2,PlayerNight().IsChecked().Value() ? 1u : 0u);
+    NowTimer().Click([this](auto&&,auto&&) {
+        if (!busy_ && activePlayer()) SleepOptions().ShowAt(NowTimer());
+    });
+    PlayerNight().Toggled([this](auto&&,auto&&) {
+        if (!settingTimer_ && SleepOptions().IsOpen()) rememberDisplay(2,PlayerNight().IsOn() ? 1u : 0u);
     });
     SleepOptions().Opening([this](auto&&,auto&&) {
         SleepMinutes().Value(timerOptions_.minutes);
         CountInput().Value(timerOptions_.chapters);
-        PlayerNight().IsChecked(timerOptions_.night==1);
+        settingTimer_=true;
+        PlayerNight().IsOn(timerOptions_.night==1);
         auto unit = queue_.track ? L"集" : L"章";
         auto items = SleepChapters().Items();
         const uint32_t values[]{1,2,3,5,10};
@@ -280,18 +317,20 @@ void MainWindow::setupListeningTools() {
             auto text = i ? L"听完 " + std::to_wstring(values[i]) + L" " + unit : std::wstring(L"本")+unit+L"结束";
             items.GetAt(i).as<Microsoft::UI::Xaml::Controls::ComboBoxItem>().Content(winrt::box_value(hstring(text)));
         }
-        FinishChapter().Content(winrt::box_value(hstring(queue_.track ? L"到时播完本集再停" : L"到时播完本章再停")));
+        FinishLabel().Text(queue_.track ? L"到时播完本集再停" : L"到时播完本章再停");
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(FinishChapter(),FinishLabel().Text());
         ApplyChapters().Content(winrt::box_value(hstring(queue_.track ? L"按集定时" : L"按章定时")));
-        FinishChapter().IsChecked(sleep_.finish_chapter == 1);
+        FinishChapter().IsOn(sleep_.finish_chapter == 1);
         ApplyCount().Content(winrt::box_value(hstring(queue_.track ? L"自定义集数" : L"自定义章数")));
-        settingTimer_ = true;
         auto at = std::find(std::begin(fades),std::end(fades),sleep_.fade_seconds);
         FadeAudio().SelectedIndex(at == std::end(fades) ? 0 : static_cast<int32_t>(at-std::begin(fades)));
         settingTimer_ = false;
         SleepError().Visibility(Visibility::Collapsed);
         showSleep(sleep_);
     });
-    FinishChapter().Click([this](auto&&,auto&&) { schedule(5); });
+    FinishChapter().Toggled([this](auto&&,auto&&) {
+        if (!settingTimer_ && SleepOptions().IsOpen()) schedule(5);
+    });
     FadeAudio().SelectionChanged([this](auto&&,auto&&) {
         if (!settingTimer_ && SleepOptions().IsOpen()) schedule(5);
     });
@@ -303,6 +342,7 @@ void MainWindow::setupListeningTools() {
             SleepError().Visibility(Visibility::Visible);
         }
     });
+    AfterCurrent().Click([this](auto&&,auto&&) { schedule(2,1); });
     After15().Click([this](auto&&,auto&&) { schedule(1, 900); });
     After30().Click([this](auto&&,auto&&) { schedule(1, 1800); });
     After60().Click([this](auto&&,auto&&) { schedule(1, 3600); });
@@ -326,15 +366,6 @@ void MainWindow::setupListeningTools() {
     auto fifteen=[this](auto&&,auto&&) { schedule(3,900,true); };
     ExtendTen().Click(ten);
     ExtendFifteen().Click(fifteen);
-    QuickExtraTen().Click(ten);
-    QuickExtraFifteen().Click(fifteen);
-    QuickLast().Click([this](auto&&,auto&&) { schedule(1,timerOptions_.minutes*60,true); });
     CancelSleep().Click(cancel);
-    Quick15().Click([this](auto&&,auto&&) { schedule(1, 900, true); });
-    Quick30().Click([this](auto&&,auto&&) { schedule(1, 1800, true); });
-    Quick60().Click([this](auto&&,auto&&) { schedule(1, 3600, true); });
-    QuickChapter().Click([this](auto&&,auto&&) { schedule(2, 1, true); });
-    QuickExtend().Click(extend);
-    QuickCancel().Click(cancel);
 }
 }

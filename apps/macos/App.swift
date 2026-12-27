@@ -489,14 +489,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             ("快退", "\u{f702}"), ("快进", "\u{f703}"), ("上一章或上一集", "\u{f700}"), ("下一章或下一集", "\u{f701}"),
             ("音量与输出设备", "v"), ("片段复听", "r"), ("迷你播放器", "m"),
             ("减速 0.05 倍", "1"), ("加速 0.05 倍", "2"), ("在播放处加书签", "b"), ("查找设置和功能", "k"),
-            ("专注收听", "i"), ("返回目录或书架", "[")
+            ("专注收听", "i"), ("返回目录或书架", "["),
+            ("播放倍速…", "0"), ("片头片尾…", "s"), ("音效与快节奏…", "e"), ("定时关闭…", "t")
         ]
         for (index,pair) in actions.enumerated() {
-            if index == 4 || index == 8 { playback.addItem(.separator()) }
+            if index == 4 || index == 8 || index == 17 { playback.addItem(.separator()) }
             let item = playback.addItem(withTitle: pair.0, action: #selector(playbackShortcut(_:)), keyEquivalent: pair.1)
             item.tag = index
             item.target = self
-            item.keyEquivalentModifierMask = index < 4 || index >= 14 ? [.command] : [.command, .option]
+            item.keyEquivalentModifierMask = index < 4 || (14...16).contains(index) ? [.command] : [.command, .option]
         }
         let windowMenu = NSMenu(title: "窗口")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windowMenu
@@ -1492,6 +1493,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 3 where window.isKeyWindow && !demo && loginView.isHidden:
             if let panel { panel.shortcut("marks") }
             else { libraryTools.show(window, action: "notebook") }
+        case 17...20 where !demo && loginView.isHidden:
+            let action = ["speed","skip","sound","timer"][item.tag-17]
+            if mini.isKeyWindow { small.shortcut(action) }
+            else if let panel, action != "timer" || panel.follows { panel.shortcut(action) }
+            else if player.active { dock.shortcut(action) }
         case 13: player.addInstant()
         case 4: player.skipSeconds(-1)
         case 5: player.skipSeconds(1)
@@ -2448,6 +2454,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard player.sleep.mode == 1, player.sleep.seconds > 1740 else { exit(85) }
             await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
             if verifyOffline {
+                await small.previewTimer()
                 await small.previewSkip()
                 let playing = player.album?.token
                 await small.previewSound()

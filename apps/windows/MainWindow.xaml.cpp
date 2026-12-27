@@ -975,8 +975,12 @@ void MainWindow::display(Request const& job, Result const& result) {
         ApplySkip().IsEnabled(true);
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (job.action == Action::SleepTimer) {
-            if (job.command != 5) SleepOptions().Hide();
-            if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
+            if (!result.error.empty()) {
+                SleepError().Text(winrt::to_hstring(result.error));
+                SleepError().Visibility(Visibility::Visible);
+                PlayerStatus().Text(winrt::to_hstring(result.error));
+            } else if (job.command != 5) SleepOptions().Hide();
+            else SleepError().Visibility(Visibility::Collapsed);
         } else {
             if (!job.proof || (job.proof==selectionRate_.token && result.rule.state>=0)) showRule(result.rule);
             if (SkipOptions().IsOpen() && job.proof==skipToken_) {
@@ -992,7 +996,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             if (job.action == Action::Skip) {
                 if (rule_.state != (offlineSmoke_ ? 1 : 0) || rule_.intro != 1 || rule_.outro != 1)
                     ExitProcess(82);
-                FinishChapter().IsChecked(true);
+                FinishChapter().IsOn(true);
                 FadeAudio().SelectedIndex(1);
                 schedule(1, 1800);
             } else {
@@ -1277,7 +1281,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                         (!covers_[i].Source() || !ContinueCover().Source())) ExitProcess(130);
             }
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
-            if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
+            if (name == L"timer" || name == L"minitimer") co_await bitmap.RenderAsync(SleepContent());
             else if (name == L"skip" || name == L"miniskip") co_await bitmap.RenderAsync(SkipContent());
             else if (name == L"rate") co_await bitmap.RenderAsync(RateContent());
             else if (name == L"minisound") co_await bitmap.RenderAsync(SoundContent());
@@ -1479,7 +1483,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (offlineSmoke_) SearchBox().Text(L"林舟");
         remote(Windows::Media::SystemMediaTransportControlsButton::Pause);
     }
-    else if (name == L"mini" && offlineSmoke_) readPlayingSkip();
+    else if (name == L"mini" && offlineSmoke_) {
+        if (!shortcut(Windows::System::VirtualKey::T)) ExitProcess(132);
+        snapshot(L"minitimer");
+    }
+    else if (name == L"minitimer") {
+        if (!compact_ || !activePlayer() || !SleepOptions().IsOpen() || !FinishChapter().IsOn()) ExitProcess(132);
+        SleepOptions().Hide();
+        readPlayingSkip();
+    }
     else if (name == L"miniskip") {
         SkipOptions().Hide();
         openSound(true);

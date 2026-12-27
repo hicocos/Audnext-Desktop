@@ -39,7 +39,7 @@ fn help(offline: bool) -> Panel {
             topic(
                 "正在收听",
                 &format!(
-                    "{alt}← / →  快退或快进    {alt}↑ / ↓  上一章或下一章\n{alt}V  音量与设备    {alt}R  片段复听    {alt}M  迷你播放器\n{key}I  专注收听    Esc  退出专注或字幕    {back}  返回\n{alt}1 / 2  减速或加速 0.05 倍"
+                    "{alt}← / →  快退或快进    {alt}↑ / ↓  上一章或下一章\n{alt}V  音量与设备    {alt}R  片段复听    {alt}M  迷你播放器\n{key}I  专注收听    Esc  退出专注或字幕    {back}  返回\n{alt}0  播放倍速    {alt}1 / 2  减速或加速 0.05 倍\n{alt}S  片头片尾    {alt}E  音效与快节奏    {alt}T  定时关闭"
                 ),
             ),
             Entry {

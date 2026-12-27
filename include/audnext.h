@@ -342,6 +342,13 @@ typedef struct AudTimerOptions {
 AudTimerOptions aud_reader_timer_options(const AudReader *reader);
 // mode 0 cancel, 1 seconds (1..21600), 2 chapter count, 3 add seconds, 4 add one chapter, 5 update finish/fade without resetting time
 int32_t aud_reader_set_sleep(AudReader *reader, int32_t mode, uint32_t value, int32_t finish_chapter, uint32_t fade_seconds);
+// Pure preview for the active chapter or selected episode. Offsets are in
+// original media milliseconds, independent of speed. No player is modified.
+typedef struct AudSkipWindow {
+    int64_t start, end;
+    int32_t state; // -1 invalid, 0 full, 1 cuts apply, 2 too short (play in full)
+} AudSkipWindow;
+AudSkipWindow aud_skip_window(int64_t duration_ms, uint32_t intro, uint32_t outro);
 typedef struct AudSkip {
     int64_t revision;
     uint32_t intro;

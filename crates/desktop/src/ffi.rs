@@ -782,6 +782,15 @@ extern "C" fn aud_reader_download(client: Option<&mut Client>, action: i32) -> i
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_skip_window(
+    duration_ms: i64,
+    intro: u32,
+    outro: u32,
+) -> crate::audio::assist::SkipWindow {
+    crate::audio::assist::skip_window(duration_ms, intro, outro)
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_skip(client: Option<&mut Client>) -> crate::skip::Info {
     client
         .and_then(|c| c.call(|r| r.skip_info()))

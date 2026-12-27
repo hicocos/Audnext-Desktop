@@ -349,7 +349,8 @@ private:
     void presentRule(AudSkip value, uint64_t transportToken);
     uint64_t skipToken_{};
     AudSkip draftRule_{};
-    int64_t sampleDuration_{}, sampleIntro_{}, sampleOutro_{};
+    int64_t sampleDuration_{}, sampleIntro_{}, sampleOutro_{}, samplePosition_{-1};
+    bool sampleEpisode_{};
     void sampleSkip();
     void guideSkip();
     void showRule(AudSkip rule);

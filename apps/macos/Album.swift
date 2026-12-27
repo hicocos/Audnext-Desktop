@@ -434,11 +434,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         instant.toolTip = "在播放处加书签 (⌘⌥B)"
         mini.toolTip = "切换至浮动播放器，收听不会中断"
         skip.sample = { [weak self] in
-            guard let self, self.follows, self.controller.active, self.controller.album?.key == self.album.key else { return nil }
-            let at = self.controller.transportPosition
-            guard let index = self.album.chapterIndex(at: at), at < self.album.chapters[index].end else { return nil }
-            let chapter = self.album.chapters[index]
-            return (at-chapter.offset,chapter.end-chapter.offset)
+            guard let self, follows else { return nil }
+            return controller.skipSample(for:album)
         }
         syncButton.useCompactIcon(true)
         speed.bookTitle = album.title
@@ -814,6 +811,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         case "locate" where directory.locate.isEnabled: directory.locateCurrent()
         case "marks" where !marks.isHidden: bookmarks()
         case "volume": level.open()
+        case "speed" where speed.isEnabled: speed.open()
+        case "skip" where !skip.isHidden && skip.isEnabled: skip.open()
+        case "sound" where effects.isEnabled: chooseSound()
+        case "timer" where timer.isEnabled && follows: timer.open()
         case "repeat" where segment.isEnabled: segment.performClick(nil)
         default: NSSound.beep()
         }

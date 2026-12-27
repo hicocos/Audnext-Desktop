@@ -65,7 +65,8 @@ void MainWindow::setupShortcuts() {
     });
     ShelfMaterial().Click([this](auto&&,auto&&) { shortcut(static_cast<Key>(VK_OEM_COMMA)); });
     for (Key key : {static_cast<Key>(VK_OEM_COMMA),Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,
-                    Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
+                    Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2,
+                    Key::Number0,Key::S,Key::E,Key::T}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
         binding.Key(key);
         auto simple = key==static_cast<Key>(VK_OEM_COMMA) || key==Key::F || key==Key::K || key==Key::J || key==Key::L || key==Key::B || key==Key::P || key==Key::I;
@@ -131,6 +132,23 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (demo_) return false;
         if (compact_) setCompact(false);
         requestPanel("tools");
+        return true;
+    case Key::Number0:
+    case Key::S:
+    case Key::E:
+    case Key::T:
+        if (demo_ || (!album && !activePlayer())) return false;
+        if (key==Key::Number0) {
+            if (RateOptions().IsOpen()) RateOptions().Hide();
+            else openRates(!album);
+        } else if (key==Key::S) {
+            if (SkipOptions().IsOpen()) SkipOptions().Hide();
+            else if (album) presentRule(rule_,0);
+            else readPlayingSkip();
+        } else if (key==Key::E) openSound(!album);
+        else if (!activePlayer()) return false;
+        else if (SleepOptions().IsOpen()) SleepOptions().Hide();
+        else SleepOptions().ShowAt(album && follows_ ? SleepButton():NowTimer());
         return true;
     case Key::Number1:
     case Key::Number2:
@@ -381,6 +399,7 @@ void MainWindow::setCompact(bool value) {
     auto window = AppWindow();
     auto presenter = window.Presenter().as<OverlappedPresenter>();
     clearPreview();
+    SleepOptions().Hide();
     SkipOptions().Hide();
     RateOptions().Hide();
     dismissSound();
@@ -483,6 +502,7 @@ void MainWindow::acknowledgeSkip(int direction,int64_t before,int64_t after) {
 }
 
 void MainWindow::clearTransport() {
+    SleepOptions().Hide();
     dismissSound();
     if (skipToken_) SkipOptions().Hide();
     clearDirectory();
@@ -515,6 +535,7 @@ void MainWindow::clearTransport() {
 
 void MainWindow::renderTransport() {
     auto active = activePlayer();
+    if (!active && SleepOptions().IsOpen()) SleepOptions().Hide();
     updateBookActions();
     updateMediaKeys();
     if (!active && compact_) { setCompact(false); return; }

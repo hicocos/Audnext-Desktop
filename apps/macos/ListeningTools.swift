@@ -50,11 +50,23 @@ private func present(_ popup: NSPopover, from button: NSButton, views: [NSView])
     stack.spacing = 11
     stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
     stack.frame.size = NSSize(width: 328, height: stack.fittingSize.height)
-    content.view = GlassSheet.wrap(stack, from: button)
+    let height = (button.window?.screen?.visibleFrame.height ?? 800) - 88
+    let surface: NSView
+    if stack.frame.height > height {
+        // A short display still needs to expose the confirmation controls.
+        let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:328,height:max(190,height)))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = stack
+        scroll.contentView.scroll(to: NSPoint(x:0, y: stack.isFlipped ? 0 : stack.frame.height-scroll.contentSize.height))
+        surface = scroll
+    } else { surface = stack }
+    content.view = GlassSheet.wrap(surface, from: button)
     popup.animates = Glass.popoverMotion
     popup.behavior = .transient
     popup.contentViewController = content
-    popup.contentSize = stack.frame.size
+    popup.contentSize = surface.frame.size
     popup.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
 }
 
@@ -64,14 +76,14 @@ final class SleepButton: DeskButton {
     private let popup = NSPopover()
     private let compact: Bool
     private let minutes = NSTextField(string: "30")
-    private let finish = NSButton(checkboxWithTitle: "到时播完本章再停", target: nil, action: nil)
+    private let finish = GlassSwitch(frame: .zero)
     private let fade = NSPopUpButton(frame: .zero, pullsDown: false)
     private let amount = NSTextField(string: "4")
     private let note = label("")
     private let plan = NSPopUpButton(frame: .zero, pullsDown: false)
     private var errorNote: String?
     private lazy var extra = option("延长 5 分钟",self,#selector(extendTimer))
-    private lazy var night = NSButton(checkboxWithTitle: "夜间播放器", target: self, action: #selector(switchNight))
+    private let night = GlassSwitch(frame: .zero)
     private lazy var ten = option("+10 分",self,#selector(extendTen))
     private lazy var fifteen = option("+15 分",self,#selector(extendFifteen))
     private lazy var cancel = option("取消定时",self,#selector(cancelTimer),kind: .danger)
@@ -92,10 +104,14 @@ final class SleepButton: DeskButton {
         amount.widthAnchor.constraint(equalToConstant: 62).isActive = true
         amount.setAccessibilityLabel("自定义章节数")
         fade.setAccessibilityLabel("定时结束渐弱时长")
-        for toggle in [finish, fade] {
-            toggle.target = self
-            toggle.action = #selector(changeOptions)
-        }
+        finish.target = self
+        finish.action = #selector(changeOptions)
+        fade.target = self
+        fade.action = #selector(changeOptions)
+        night.target = self
+        night.action = #selector(switchNight)
+        night.setAccessibilityLabel("夜间播放器")
+        night.toolTip = "只让专辑、字幕和迷你播放器使用深色"
         plan.setAccessibilityLabel("按章定时")
         minutes.setAccessibilityLabel("自定义分钟数")
         for field in [amount,minutes] {
@@ -129,7 +145,7 @@ final class SleepButton: DeskButton {
         let text = sleepLabel(s, track: player.queue.track != 0)
         note.textColor = Palette.secondary
         switch s.mode {
-        case 1: note.stringValue = "剩余 \(text)" + (s.finish_chapter == 1 ? " · 到时播完本章" : "")
+        case 1: note.stringValue = "剩余 \(text)" + (s.finish_chapter == 1 ? (player.queue.track != 0 ? " · 到时播完本集":" · 到时播完本章") : "")
         case 2 where s.end_ms < 0: note.stringValue = "\(text) · 按队列顺序播放后暂停"
         case 2: note.stringValue = "\(text) · 在 \(timestamp(s.end_ms)) 暂停"
         case 3: note.stringValue = "定时结束，已暂停"
@@ -157,25 +173,35 @@ final class SleepButton: DeskButton {
         for (i,n) in [1,2,3,5,10].enumerated() {
             plan.item(at: i)?.title = i == 0 ? "本\(unit)结束" : "听完 \(n) \(unit)"
         }
-        finish.title = "到时播完本\(unit)再停"
+        let finishText = "到时播完本\(unit)再停"
+        finish.setAccessibilityLabel(finishText)
+        plan.setAccessibilityLabel("按\(unit)定时")
+        amount.setAccessibilityLabel("自定义\(unit)数")
         finish.state = s.finish_chapter == 1 ? .on : .off
         fade.selectItem(withTag: Int(s.fade_seconds))
         updateNote()
-        let presets = [15, 30, 60].map { n -> NSButton in
-            let b = option("\(n) 分钟",self,#selector(preset(_:)))
+        let presets = [15, 30, 60, 0].map { n -> NSButton in
+            let b = option(n > 0 ? "\(n) 分":"本\(unit)结束",self,#selector(preset(_:)))
             b.tag = n
-            b.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            b.inset = 6
+            b.widthAnchor.constraint(equalToConstant: n > 0 ? 61:82).isActive = true
             return b
         }
         let start = option("开始定时",self,#selector(custom),kind: .primary,icon: "timer")
         let chapters = option("按\(unit)定时",self,#selector(byChapter))
         let customCount = option("自定义\(unit)数",self,#selector(countChapters))
-        let heading = NSStackView(views: [label("定时关闭", heading: true), night])
-        heading.spacing = 74
+        let heading = NSStackView(views: [label("定时关闭", heading: true), NSView(), label("夜间播放器"), night.surface])
+        let caption = label(finishText)
+        caption.textColor = Palette.ink
+        let completion = NSStackView(views: [caption, NSView(), finish.surface])
+        for row in [heading,completion] {
+            row.alignment = .centerY
+            row.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        }
         let extensions = NSStackView(views: [extra, ten, fifteen, cancel])
         extensions.spacing = 4
         present(popup, from: self, views: [heading, note, NSStackView(views: presets),
-            NSStackView(views: [minutes, label("分钟"), start]), finish,
+            NSStackView(views: [minutes, label("分钟"), start]), completion,
             NSStackView(views: [label("结束时渐弱"),fade]),
             separator(), NSStackView(views: [plan, chapters]), NSStackView(views: [amount,label(unit),customCount]),
             extensions])
@@ -212,7 +238,10 @@ final class SleepButton: DeskButton {
             } catch { errorNote = (error as? ShelfError)?.message ?? "无法更新定时选项"; updateNote() }
         }
     }
-    @objc private func preset(_ sender: NSButton) { submit(1, UInt32(sender.tag) * 60) }
+    @objc private func preset(_ sender: NSButton) {
+        if sender.tag == 0 { submit(2,1) }
+        else { submit(1, UInt32(sender.tag) * 60) }
+    }
     @objc private func custom() {
         guard let value = UInt32(minutes.stringValue), (1...360).contains(value) else {
             minutes.selectText(nil)
@@ -252,6 +281,15 @@ final class SleepButton: DeskButton {
         }
     }
 
+    func previewMini() async {
+        open()
+        guard popup.isShown, compact, player.active, finish.state == .on else { exit(132) }
+        await withCheckedContinuation { done in
+            snapshot(popup.contentViewController?.view.window, "minitimer") { done.resume() }
+        }
+        dismiss()
+    }
+
     func checkTimer() async {
         guard isEnabled, player.active else { exit(80) }
         open()
@@ -271,8 +309,10 @@ final class SleepButton: DeskButton {
 
 @MainActor
 final class SkipButton: DeskButton, NSTextFieldDelegate {
-    var sample: () -> (elapsed: Int64, duration: Int64)? = { nil }
-    private var duration: Int64?
+    var sample: () -> SkipSample? = { nil }
+    private let first: SkipSample?
+    private var example: SkipSample?
+    private let rangeView = SkipPreview(frame: .zero)
     private let guidance = label("")
     private let tracks = [MixerSlider(),MixerSlider()]
     private var down: [DeskButton] = []
@@ -298,6 +338,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         self.shelf = shelf
         ruleTarget = playing.map { .playing($0.0) } ?? .selected(album.token)
         albumTitle = playing == nil ? "" : album.title
+        first = album.chapters.first.map { SkipSample(duration:$0.end-$0.offset,elapsed:nil,unit:"首章") }
         rule = playing?.1 ?? album.rule
         self.offline = offline
         super.init(title: "片头片尾", target: nil, action: nil, glyph: "skip-forward", height: 34)
@@ -408,10 +449,11 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         if popup.isShown { dismiss(); return }
         update()
         let clear = option("全部清零",self,#selector(resetRule),kind: .plain)
-        let point = sample()
-        duration = point?.duration
-        let a = (point?.elapsed ?? 0)/1000
-        let b = ((duration ?? 0)-(point?.elapsed ?? 0)+999)/1000
+        example = sample() ?? first
+        let a = (example?.elapsed ?? 0)/1000
+        let b: Int64
+        if let example, let anchor = example.elapsed { b = (example.duration-anchor+999)/1000 }
+        else { b = 0 }
         for (button,value,format) in [(setIntro,a,"用当前进度设片头 ·"),(setOutro,b,"用剩余时间设片尾 ·")] {
             button.tag = Int(value)
             button.title = "\(format) \(value) 秒"
@@ -429,15 +471,12 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             views.append(context)
         }
         views.append(note)
-        if let point {
-            let elapsed = label("打开时的章节进度   \(timestamp(point.elapsed)) / \(timestamp(point.duration))")
-            elapsed.textColor = Palette.accent
-            views.append(elapsed)
-        }
+        if example != nil { views.append(rangeView) }
         for i in tracks.indices {
             let field = i == 0 ? intro : outro
             let pick = i == 0 ? setIntro : setOutro
-            let heading = label(i == 0 ? "每章片头" : "每章片尾")
+            let scope = example?.unit == "本集" ? "每集" : "每章"
+            let heading = label(scope + (i == 0 ? "片头":"片尾"))
             heading.font = .systemFont(ofSize: 15,weight: .semibold)
             heading.textColor = Palette.ink
             let head = NSStackView(views: [heading,NSView(),down[i],field,label("秒"),up[i]])
@@ -468,17 +507,23 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             down[i].isEnabled = n > 0
             up[i].isEnabled = n < 180
         }
-        if let a, let b, (0...180).contains(a), (0...180).contains(b) {
-            if let duration, (a+b)*1000 >= duration {
-                guidance.textColor = .systemOrange
-                guidance.stringValue = "片头片尾合计不短于本章，本章将完整播放。"
-            } else {
-                guidance.textColor = Palette.secondary
-                guidance.stringValue = "每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。"
-            }
-        } else {
+        guard let a, let b, (0...180).contains(a), (0...180).contains(b) else {
+            if let example { rangeView.show(example,window:nil) }
             guidance.textColor = Palette.danger
             guidance.stringValue = "请输入 0 至 180 的整数秒。"
+            return
+        }
+        guidance.textColor = Palette.secondary
+        guidance.stringValue = "每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。"
+        guard let example else { return }
+        let span = aud_skip_window(example.duration,UInt32(a),UInt32(b))
+        rangeView.show(example,window:span.state < 0 ? nil:span)
+        if span.state == 2 {
+            guidance.textColor = Palette.danger
+            guidance.stringValue = "片头片尾合计不短于" + example.unit + "，将完整播放。"
+        } else if span.state == 1 {
+            guidance.stringValue = example.unit + "播放 " + SkipSample.clock(span.start) + " – " +
+                SkipSample.clock(span.end) + "。0 秒表示关闭。"
         }
     }
     func controlTextDidChange(_ notification: Notification) { showGuidance() }
@@ -505,7 +550,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     }
 
     func previewPlayingRule() async {
-        guard popup.isShown, rule.intro == 1, rule.outro == 1, duration != nil else { exit(124) }
+        guard popup.isShown, rule.intro == 1, rule.outro == 1, example?.elapsed != nil else { exit(124) }
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "miniskip") { done.resume() }
         }
@@ -515,6 +560,9 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     func checkRule() async {
         guard isEnabled, !isHidden else { exit(82) }
         open()
+        intro.stringValue = "180"
+        showGuidance()
+        guard guidance.stringValue.contains("完整播放"), example?.elapsed != nil else { exit(126) }
         intro.stringValue = "1"
         outro.stringValue = "1"
         showGuidance()
@@ -871,7 +919,7 @@ final class RateButton: DeskButton {
         showDraft(value.percent)
     }
 
-    @objc private func open() {
+    @objc func open() {
         if popup.isShown { dismiss(); return }
         refresh()
         guard editing.token != 0 else { return }

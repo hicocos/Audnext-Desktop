@@ -1022,7 +1022,9 @@ void MainWindow::checkPlayer(AudStatus value) {
         if (!SleepButton().IsEnabled() || SkipButton().Visibility() != Visibility::Visible) ExitProcess(80);
         playerStep_ = -1;
         frames_ = value.audible;
-        presentRule(rule_,0);
+        if (!shortcut(Windows::System::VirtualKey::S)) ExitProcess(126);
+        IntroSeconds().Value(180);
+        if (samplePosition_<0 || std::wstring_view(SkipGuide().Text()).find(L"完整播放")==std::wstring_view::npos) ExitProcess(126);
         IntroSeconds().Value(1);
         OutroSeconds().Value(1);
         snapshot(L"skip");

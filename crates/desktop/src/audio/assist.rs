@@ -22,6 +22,40 @@ pub(crate) struct Timer {
     fade: u32,
     pub(super) fired: bool,
 }
+/// Relative interval retained by normal playback. Explicit seeks still
+/// land exactly where requested, including inside the two skipped spans.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SkipWindow {
+    pub start: i64,
+    pub end: i64,
+    pub state: i32,
+}
+
+pub(crate) fn skip_window(duration: i64, intro: u32, outro: u32) -> SkipWindow {
+    if duration <= 0 || intro > 180 || outro > 180 {
+        return SkipWindow {
+            state: -1,
+            ..Default::default()
+        };
+    }
+    let start = i64::from(intro) * 1000;
+    let end = duration - i64::from(outro) * 1000;
+    if end <= start {
+        SkipWindow {
+            start: 0,
+            end: duration,
+            state: 2,
+        }
+    } else {
+        SkipWindow {
+            start,
+            end,
+            state: i32::from(intro != 0 || outro != 0),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Region {
     start: i64,
@@ -85,7 +119,15 @@ impl Schedule {
         self.regions.partition_point(|c| c.end <= at)
     }
     fn fits(&self, c: Region) -> bool {
-        i64::from(self.rule.intro_seconds + self.rule.outro_seconds) * 1000 < c.end - c.start
+        matches!(
+            skip_window(
+                c.end - c.start,
+                self.rule.intro_seconds,
+                self.rule.outro_seconds
+            )
+            .state,
+            0 | 1
+        )
     }
     fn intro(&self, at: i64) -> i64 {
         if let Some(&c) = self.regions.get(self.index(at))
@@ -518,6 +560,34 @@ mod tests {
             ),
             percent: 100,
             ..Flow::default()
+        }
+    }
+
+    #[test]
+    fn preview_matches_the_scheduled_cuts_and_selected_episode() {
+        let mut f = flow();
+        assert_eq!(skip_window(0, 0, 0).state, -1);
+        assert_eq!(skip_window(10_000, 181, 0).state, -1);
+        assert_eq!(skip_window(10_000, 0, u32::MAX).state, -1);
+        assert_eq!(skip_window(10_000, 0, 0).state, 0);
+        for duration in [1, 2999, 3000, 3001, 8000, 15_000] {
+            let preview = skip_window(duration, 1, 2);
+            f.schedule.focus(Some((1200, 1200 + duration)));
+            assert_eq!(f.schedule.intro(1200), 1200 + preview.start);
+            if duration <= 3000 {
+                assert_eq!(preview.state, 2);
+                assert_eq!(preview.end, duration);
+                assert!(f.schedule.cuts.is_empty());
+            } else {
+                assert_eq!(preview.state, 1);
+                assert_eq!(
+                    f.schedule.cuts,
+                    vec![
+                        (1200, 1200 + preview.start),
+                        (1200 + preview.end, 1200 + duration)
+                    ]
+                );
+            }
         }
     }
 

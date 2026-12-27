@@ -626,6 +626,7 @@ final class TransportView: NSView, GlassSource {
         player.sound.open(from: effects)
     }
 
+    func previewTimer() async { await timer.previewMini() }
     func previewSound() async { await player.sound.preview(from: effects) }
 
     @objc private func editSkip() {
@@ -642,13 +643,7 @@ final class TransportView: NSView, GlassSource {
                 return
             }
             let editor = SkipButton(player.shelf, album: album, offline: player.offline, playing: (token,info))
-            editor.sample = { [weak player] in
-                guard let player, player.album?.key == album.key else { return nil }
-                let at = player.transportPosition
-                guard let index = album.chapterIndex(at: at), at < album.chapters[index].end else { return nil }
-                let chapter = album.chapters[index]
-                return (at-chapter.offset, chapter.end-chapter.offset)
-            }
+            editor.sample = { [weak player] in player?.skipSample(for: album) }
             editor.saved = { [weak player] rule in player?.skipChanged(token,rule) }
             ruleEditor = editor
             editor.presentFrom(skip)
@@ -674,6 +669,17 @@ final class TransportView: NSView, GlassSource {
     }
 
     func volumePopup() { level.open() }
+
+    func shortcut(_ action: String) {
+        guard player.active, !isHiddenOrHasHiddenAncestor else { return }
+        switch action {
+        case "speed": speed.open()
+        case "skip": editSkip()
+        case "sound": editSound()
+        case "timer": timer.open()
+        default: break
+        }
+    }
     @objc func toggle() { player.toggle() }
     @objc private func rewind() { player.skipSeconds(-1) }
     @objc private func advance() { player.skipSeconds(1) }

@@ -248,13 +248,21 @@ void MainWindow::setupGlass() {
         glow.Background(LightFill());
         glow.BorderBrush(LightEdge());
         glow.BorderThickness({1.2,1.2,1.2,1.2});
+        // Keep the original scroll host. The glow stays above the
+        // viewport, while the frosted backdrop follows its content.
+        auto content=flyout.Content();
         flyout.Content(nullptr);
-        host.Children().Append(panel);
+        host.Children().Append(content);
         host.Children().Append(glow);
         flyout.Content(host);
         follow(host);
         auto target=winrt::make_weak(panel);
         auto surface=winrt::make_weak(host);
+        if (auto scroll=content.try_as<ScrollViewer>()) {
+            scroll.ViewChanged([weak,surface](auto&&,auto&&) {
+                if (auto self=weak.get(); self && self->glass_->lightHost==surface.get()) self->clearReflection();
+            });
+        }
         flyout.Opened([weak,target,surface,glow,offset](auto&&,auto&&) {
             if (auto self=weak.get()) {
                 self->clearReflection();
@@ -305,6 +313,8 @@ void MainWindow::setupGlass() {
     setupTabs();
     bindSwitch(RateSeparate(),RateSeparateFace());
     bindSwitch(SoundFast(),SoundFastFace());
+    bindSwitch(PlayerNight(),PlayerNightFace());
+    bindSwitch(FinishChapter(),FinishFace());
     g.readout.timer=ui.CreateTimer();
     g.readout.timer.Interval(16ms);
     g.readout.timer.Tick([weak](auto&&,auto&&) {
