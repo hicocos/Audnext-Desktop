@@ -88,7 +88,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private var panel: AlbumPanel? { didSet { updatePlayerTheme() } }
     private lazy var syncButton = SyncButton(shelf, global: true)
-    private var thumbnails: [String: NSImage] = [:]
+    private var thumbnails: [String: ShelfThumbnail] = [:]
     private var images: [String: Task<Void, Never>] = [:]
     private lazy var playSelected = DeskButton(title: "继续听", target: self, action: #selector(resumeSelection), kind: .primary, glyph: "play-fill", height: 34, size: 13)
     private lazy var details = DeskButton(title: "专辑详情", target: self, action: #selector(openAlbum), kind: .soft, glyph: nil, height: 34, size: 13)
@@ -1183,11 +1183,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         updateFeatureAction()
         let id = first.id
         if let saved = featureImages.first(where: { $0.id == id }),
-           let image = thumbnails[id] ?? NSImage(data:saved.png) {
+           let image = thumbnails[id]?.image ?? NSImage(data:saved.png) {
             featuredCard.setCover(image,bytes:saved.png,animate:false)
             return
         }
-        if let image = thumbnails[id] { featuredCard.artwork.image = image }
+        if let saved = thumbnails[id] {
+            featuredCard.setCover(saved.image,bytes:saved.bytes,animate:false)
+            return
+        }
         if step == 0 { requestImage(id); return }
         featureLoad = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 65_000_000)
@@ -1795,7 +1798,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         guard album.key.hasPrefix(id+"/"), !browser.isHidden, peopleMode == 0 else { return nil }
         if banner { return featured?.id == id ? featuredCard.artwork : nil }
-        guard let row = books.firstIndex(where: { $0.id == id }), let image = thumbnails[id] else { return nil }
+        guard let row = books.firstIndex(where: { $0.id == id }), let image = thumbnails[id]?.image else { return nil }
         if grid {
             guard let tile = wall.tile(row), tile.hasCover(image) else { return nil }
             return tile.coverView
@@ -1839,7 +1842,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if let cover = coverSource(for:album,id:id,banner:banner), CoverTransition.visible(cover,in:window) {
                     shelfCover = cover
                     shelfPicture = CoverTransition.picture(cover)
-                    source = cover.convert(cover.bounds,to:nil)
+                    source = cover.convert(CoverTransition.artwork(cover),to:nil)
                 }
                 panel = view
                 browser.isHidden = true
@@ -2350,7 +2353,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 guard let data, let cover = NSImage(data: data) else { return }
                 let rows = books.indices.filter { books[$0].id == id }
                 guard featured?.id == id || !rows.isEmpty else { return }
-                thumbnails[id] = cover
+                let item = ShelfThumbnail(image:cover,bytes:data)
+                thumbnails[id] = item
                 if featured?.id == id {
                     featureLoad?.cancel()
                     featureLoad = nil
@@ -2360,9 +2364,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     featuredCard.setCover(cover,bytes:data,animate:true)
                 }
                 for row in rows {
-                    if grid { wall.tile(row)?.show(cover) }
+                    if grid { wall.tile(row)?.show(item) }
                     else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
-                        v.art.image = cover
+                        v.art.display(item)
                     }
                 }
             } catch {
@@ -2455,11 +2459,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         bind(cell.actions, to: row)
         cell.art.isHidden = demo
         if peopleMode != 0 {
-            cell.art.image = NSImage(systemSymbolName: peopleMode == 256 ? "person.crop.circle" : "mic.circle", accessibilityDescription: nil)
+            cell.art.display(nil,symbol:NSImage(systemSymbolName: peopleMode == 256 ? "person.crop.circle" : "mic.circle", accessibilityDescription: nil))
         } else if !demo && !grid {
-            cell.art.image = thumbnails[book.id] ?? NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+            cell.art.display(thumbnails[book.id],symbol:NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil))
             requestCover(row)
-        }
+        } else { cell.art.display(nil) }
         return cell
     }
 

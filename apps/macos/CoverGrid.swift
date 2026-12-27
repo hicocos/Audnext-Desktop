@@ -57,7 +57,7 @@ private final class TileSurface: NSView {
             shape.lineWidth = 1.5
             shape.stroke()
         }
-        if Glass.clear, let artwork, artwork.alphaValue > 0, !artwork.frame.isEmpty {
+        if Glass.clear, let artwork, !artwork.isHidden, artwork.alphaValue > 0, !artwork.frame.isEmpty {
             let shadow = NSShadow()
             shadow.shadowOffset = NSSize(width: 0, height: -2)
             shadow.shadowBlurRadius = 6
@@ -78,7 +78,7 @@ final class CoverTile: NSCollectionViewItem {
     private let plate = NSView()
     private let spine = NSView()
     private let printTitle = NSTextField(wrappingLabelWithString: "")
-    private let picture = CoverArt()
+    private let picture = ShelfCover()
     let actions = BookActions()
     private let name = NSTextField(labelWithString: "")
     let subtitle = NSTextField(labelWithString: "")
@@ -120,8 +120,8 @@ final class CoverTile: NSCollectionViewItem {
             child.translatesAutoresizingMaskIntoConstraints = false
             surface.addSubview(child)
         }
-        actions.attach(to: surface, artwork: picture, tile: true)
-        surface.artwork = picture
+        actions.attach(to: surface, artwork: plate, tile: true)
+        surface.artwork = plate
         plateHeight = plate.heightAnchor.constraint(equalToConstant: ReadingStyle.height)
         let top = plate.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8)
         let gap = name.topAnchor.constraint(equalTo: plate.bottomAnchor, constant: 7)
@@ -141,10 +141,10 @@ final class CoverTile: NSCollectionViewItem {
             top,
             plate.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7),
             plateHeight,
-            picture.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
-            picture.trailingAnchor.constraint(equalTo: plate.trailingAnchor),
-            picture.topAnchor.constraint(equalTo: plate.topAnchor),
-            picture.bottomAnchor.constraint(equalTo: plate.bottomAnchor),
+            picture.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: -ShelfCover.margin),
+            picture.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: ShelfCover.margin),
+            picture.topAnchor.constraint(equalTo: plate.topAnchor, constant: -ShelfCover.margin),
+            picture.bottomAnchor.constraint(equalTo: plate.bottomAnchor, constant: ShelfCover.margin),
             spine.widthAnchor.constraint(equalToConstant: 8),
             spine.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
             spine.topAnchor.constraint(equalTo: plate.topAnchor),
@@ -167,7 +167,7 @@ final class CoverTile: NSCollectionViewItem {
         ])
     }
 
-    func display(_ book: Book, cover: NSImage?) {
+    func display(_ book: Book, cover: ShelfThumbnail?) {
         _ = view
         plateHeight.constant = ReadingStyle.height
         printTitle.preferredMaxLayoutWidth = ReadingStyle.width - 31
@@ -187,10 +187,10 @@ final class CoverTile: NSCollectionViewItem {
         surface.toolTip = book.title + "\n" + book.subtitle
         surface.setAccessibilityLabel(book.title + " " + book.subtitle)
     }
-    var coverView: CoverArt { picture }
+    var coverView: ShelfCover { picture }
     func hasCover(_ cover: NSImage) -> Bool { !picture.isHidden && picture.image === cover }
-    func show(_ cover: NSImage?) {
-        picture.image = cover
+    func show(_ cover: ShelfThumbnail?) {
+        picture.display(cover)
         picture.isHidden = cover == nil
         plate.isHidden = cover != nil
     }

@@ -203,7 +203,7 @@ final class BookActions: NSObject {
 final class BookCell: NSTableCellView {
     let actions = BookActions()
     let time = NSTextField(labelWithString: "")
-    let art = NSImageView()
+    let art = ShelfCover()
     let completion = DownloadMeter()
     let name = NSTextField(labelWithString: "")
     let detail = NSTextField(labelWithString: "")
@@ -211,10 +211,7 @@ final class BookCell: NSTableCellView {
     init(key: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         identifier = key
-        art.imageScaling = .scaleProportionallyUpOrDown
-        art.wantsLayer = true
-        art.layer?.cornerRadius = 6
-        art.layer?.masksToBounds = true
+        art.corner = 6
         name.font = .systemFont(ofSize: 15, weight: .semibold)
         detail.font = .systemFont(ofSize: 13)
         detail.textColor = Palette.secondary
@@ -235,7 +232,7 @@ final class BookCell: NSTableCellView {
     override func layout() {
         super.layout()
         let y = round(bounds.midY), right = bounds.width-12
-        art.frame = NSRect(x: 9,y: y-30,width: 48,height: 60)
+        art.frame = NSRect(x: 9,y: y-30,width: 48,height: 60).insetBy(dx:-ShelfCover.margin,dy:-ShelfCover.margin)
         actions.play.frame = NSRect(x: art.frame.midX-16,y: y-16,width: 32,height: 32)
         actions.more.frame = NSRect(x: right-34,y: y-17,width: 34,height: 34)
         let end = actions.more.isHidden ? right : actions.more.frame.minX-12

@@ -24,7 +24,7 @@ using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
-                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem };
+                       thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -63,6 +63,11 @@ struct Plane {
     Scene scene;
     float left{}, top{}, width{}, height{};
 };
+
+bool shelfArt(DependencyObject const& node) {
+    const auto border=node.try_as<Border>();
+    return border && unbox_value_or<hstring>(border.Tag(),hstring{})==L"audnext.cover";
+}
 
 bool visible(FrameworkElement const& view) {
     return view && view.IsLoaded() && view.ActualWidth()>1 && view.ActualHeight()>1 &&
@@ -525,7 +530,8 @@ void MainWindow::setupGlass() {
             state.lightOffset.Y(origin.Y);
             state.highlight.Width(w);
             state.highlight.Height(h);
-            const auto r=view==self->CoverFrame() ? 11.:view==self->RoomFrame() ? 16.:std::min<double>(h/2,22);
+            const auto r=view==self->CoverFrame() ? 11.:view==self->RoomFrame() ? 16.:
+                shelfArt(view) ? 8.:std::min<double>(h/2,22);
             state.highlight.CornerRadius({r,r,r,r});
             for (auto const& brush : {self->LightFill(),self->LightEdge()}) {
                 brush.Center({state.pointer.X,state.pointer.Y});
@@ -776,7 +782,7 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
         auto node=args.OriginalSource().try_as<DependencyObject>();
         FrameworkElement view{nullptr};
         while (node && node!=g.lightHost) {
-            if (node==CoverFrame() || node==RoomFrame()) { view=node.as<FrameworkElement>(); break; }
+            if (node==CoverFrame() || node==RoomFrame() || shelfArt(node)) { view=node.as<FrameworkElement>(); break; }
             if (auto button=node.try_as<Primitives::ButtonBase>()) {
                 if (button.IsEnabled()) view=button;
                 break;
@@ -825,7 +831,7 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
         LightEdge().RadiusX(std::min(reach,1.45*height));
         LightEdge().RadiusY(std::min(reach,1.45*height));
         const bool dark=view.ActualTheme()==ElementTheme::Dark || view==NowToggle() || view==ToggleAudio() ||
-            view==RoomFrame() || view==CoverFrame();
+            view==RoomFrame() || view==CoverFrame() || shelfArt(view);
         LightFill().GradientStops().GetAt(0).Color({static_cast<uint8_t>(dark ? 31:61),255,255,255});
     }
     g.goal=pos;
@@ -882,13 +888,13 @@ void MainWindow::updateMaterial() {
             if (face.state>=0) tickPlaybackIcon(dock);
         }
         refreshShelfDisc();
-        if (grid_) {
-            for (auto const& image:covers_) {
-                auto parent=Media::VisualTreeHelper::GetParent(image);
-                if (!parent) continue;
-                auto frame=Media::VisualTreeHelper::GetParent(parent).try_as<Border>();
-                if (frame) positionCover(frame,false);
-            }
+        for (size_t i=0;i<actions_.size();++i) {
+            auto& item=actions_[i];
+            if (grid_ && item.mount) positionCover(item.mount,item.hover);
+            if (!item.edge) continue;
+            item.edge.Tag(nullptr);
+            item.edge.Background(nullptr);
+            if (clear) paintSleeve(i);
         }
         hideReadout();
         positionCover(CoverFrame(),false);
@@ -1426,6 +1432,49 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         refreshGlassRows();
     } catch (hresult_error const&) {
         // A closed window or lost compositor must not interrupt playback.
+    }
+}
+
+void MainWindow::setSleeve(size_t row,std::vector<uint8_t> const& bytes) {
+    if (row>=actions_.size() || bytes.empty() || bytes.size()>32*1024*1024) return;
+    actions_[row].png=std::make_shared<const std::vector<uint8_t>>(bytes);
+}
+
+// Only visible thumbnails need pixels. The native decoder and the optical
+// sampler use the same response. A new page invalidates the mount, even if
+// its first item happens to have the same title or use the same row index.
+winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
+    auto lifetime=get_strong();
+    if (!usesGlass() || row>=actions_.size() || row>=covers_.size()) co_return;
+    try {
+        const auto cover=covers_[row];
+        const auto edge=actions_[row].edge;
+        const auto png=actions_[row].png;
+        if (!edge || !png || !cover.IsLoaded() || !cover.XamlRoot() || edge.Tag()) co_return;
+        const auto image=cover.Source().try_as<Media::Imaging::BitmapSource>();
+        if (!image || image.PixelWidth()<1) co_return;
+        const auto serial=serial_;
+        const auto ticket=++glass_->rowImage;
+        edge.Tag(box_value(ticket));
+        const auto scale=std::min(2.,cover.XamlRoot().RasterizationScale());
+        AudGlassLens spec{static_cast<uint32_t>(std::round((cover.Width()+14)*scale)),
+            static_cast<uint32_t>(std::round((cover.Height()+14)*scale)),static_cast<float>(scale),
+            0,0,0,0,8,7,sleeve,cover.ActualTheme()==ElementTheme::Dark ? 1u:0u};
+        winrt::apartment_context ui;
+        co_await winrt::resume_background();
+        Scene artwork(aud_glass_scene(5,png->data(),static_cast<uint32_t>(png->size()),0,0),aud_glass_free);
+        Pixels pixels(aud_glass_render(artwork.get(),spec),aud_image_free);
+        artwork.reset();
+        co_await ui;
+        if (unbox_value_or<uint64_t>(edge.Tag(),0)!=ticket) co_return;
+        if (!usesGlass() || serial!=serial_ || !cover.IsLoaded() || row>=actions_.size() ||
+            actions_[row].edge!=edge || actions_[row].png!=png || cover.Source()!=image) {
+            edge.Tag(nullptr);
+            co_return;
+        }
+        if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) edge.Background(brush);
+    } catch (hresult_error const&) {
+        // The original native image remains visible if the view was removed.
     }
 }
 

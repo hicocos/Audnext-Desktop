@@ -43,7 +43,8 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
 }
 
 void MainWindow::loadCover(uint32_t row, uint64_t serial) {
-    if (people_ || serial != serial_ || row >= rows_.size() || row >= covers_.size() || covers_[row].Source()) return;
+    if (people_ || serial != serial_ || row >= rows_.size() || row >= covers_.size()) return;
+    if (covers_[row].Source()) { paintSleeve(row); return; }
     Request job;
     job.action = Action::Thumbnail;
     job.serial = serial;
@@ -51,7 +52,9 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     job.item = rows_[row].id;
     for (auto const& cached:featureImages_) {
         if (cached.id!=job.item) continue;
+        setSleeve(row,cached.png);
         covers_[row].Source(cached.image);
+        paintSleeve(row);
         if (row<placeholders_.size()) placeholders_[row].Visibility(Visibility::Collapsed);
         return;
     }
@@ -310,6 +313,7 @@ void MainWindow::addRows(int selection) {
     const double coverWidth=static_cast<double>(style_.cover);
     const double coverHeight=std::round(coverWidth*152.0/124.0);
     auto old = std::move(covers_);
+    auto prior = std::move(actions_);
     covers_.clear();
     actions_.clear();
     actions_.reserve(rows_.size());
@@ -366,31 +370,64 @@ void MainWindow::addRows(int selection) {
             }
             // The image can still be decoding after its bytes arrive.
             // Retain the bookplate until WinUI can actually paint the cover.
-            cover.ImageOpened([placeholder=winrt::make_weak(blank)](auto&&,auto&&) {
+            cover.ImageOpened([weak=get_weak(),i,placeholder=winrt::make_weak(blank)](auto&& sender,auto&&) {
                 if (auto view=placeholder.get()) view.Visibility(Visibility::Collapsed);
+                if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender)
+                    self->paintSleeve(i);
             });
-            if (i<old.size() && old[i].Source() && (!grid_ || old[i].Width()>54)) {
-                cover.Source(old[i].Source());
-                blank.Visibility(Visibility::Collapsed);
-            }
             covers_.push_back(cover);
             placeholders_.push_back(blank);
             layers.Children().Append(blank);
             cover.Stretch(Microsoft::UI::Xaml::Media::Stretch::UniformToFill);
             layers.Children().Append(cover);
-            if (!people_) installActions(i, line, layers);
             frame.Child(layers);
-            if (grid_) {
-                positionCover(frame,false);
-                auto raise=[weak=get_weak(),border=winrt::make_weak(frame)](bool lifted) {
-                    if (auto self=weak.get()) {
-                        if (auto target=border.get()) self->positionCover(target,lifted);
-                    }
-                };
-                line.PointerEntered([raise](auto&&,auto&&){ raise(true); });
-                line.PointerExited([raise](auto&&,auto&&){ raise(false); });
+            if (people_) {
+                line.Children().Append(frame);
+            } else {
+                // One mount moves the shadow, bevel, artwork and controls
+                // together. Only the inner frame clips to the jacket.
+                Border mount,edge;
+                Grid stack;
+                mount.Width(cover.Width());
+                mount.Height(cover.Height());
+                edge.Margin({-7,-7,-7,-7});
+                edge.IsHitTestVisible(false);
+                frame.Tag(box_value(hstring(L"audnext.cover")));
+                stack.Children().Append(frame);
+                stack.Children().Append(edge);
+                installActions(i,line,stack);
+                auto& item=actions_.back();
+                item.mount=mount;
+                item.edge=edge;
+                item.book=row.id;
+                mount.Child(stack);
+                cover.RegisterPropertyChangedCallback(UIElement::OpacityProperty(),
+                    [weak=winrt::make_weak(edge)](auto const& obj,auto&&) {
+                        if (auto target=weak.get()) target.Opacity(obj.template as<UIElement>().Opacity());
+                    });
+                edge.Unloaded([](auto const& sender,auto&&){
+                    auto edge=sender.template as<Border>();
+                    edge.Tag(nullptr);
+                    edge.Background(nullptr);
+                });
+                if (i<old.size() && i<prior.size() && prior[i].book==row.id && old[i].Source() &&
+                    (!grid_ || old[i].Width()>54)) {
+                    item.png=std::move(prior[i].png);
+                    cover.Source(old[i].Source());
+                    blank.Visibility(Visibility::Collapsed);
+                }
+                if (grid_) {
+                    positionCover(mount,false);
+                    auto raise=[weak=get_weak(),border=winrt::make_weak(mount)](bool lifted) {
+                        if (auto self=weak.get()) {
+                            if (auto target=border.get()) self->positionCover(target,lifted);
+                        }
+                    };
+                    line.PointerEntered([raise](auto&&,auto&&){ raise(true); });
+                    line.PointerExited([raise](auto&&,auto&&){ raise(false); });
+                }
+                line.Children().Append(mount);
             }
-            line.Children().Append(frame);
         }
         StackPanel text;
         text.Spacing(grid_ ? 1 : 3);

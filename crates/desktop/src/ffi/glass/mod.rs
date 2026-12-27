@@ -320,6 +320,46 @@ mod tests {
     }
 
     #[test]
+    fn shelf_bevel_respects_aspect_fill_and_does_not_cover_the_print() {
+        let landscape = Scene::new(Level::new(
+            300,
+            100,
+            (0..30000)
+                .flat_map(|i| {
+                    if (100..200).contains(&(i % 300)) {
+                        [25, 52, 204, 255]
+                    } else {
+                        [204, 52, 25, 255]
+                    }
+                })
+                .collect(),
+        ));
+        let spec = Lens {
+            width: 124,
+            height: 148,
+            scale: 2.,
+            radius: 6.,
+            inset: 7.,
+            role: 19,
+            ..Lens::default()
+        };
+        let cover = optics::render(&landscape, spec).unwrap();
+        let at = |x: usize, y: usize| &cover.0[(y * 124 + x) * 4..][..4];
+        assert_eq!(at(62, 74), [0; 4]);
+        assert_eq!(at(0, 0), [0; 4]);
+        assert!(at(16, 74)[2] > at(16, 74)[0]);
+        assert!(at(16, 74)[3] > 200);
+        assert!(at(62, 139)[3] > at(62, 8)[3]);
+        assert!(
+            cover
+                .0
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+        );
+        assert!(optics::render(&landscape, Lens { width: 18, ..spec }).is_none());
+    }
+
+    #[test]
     fn transport_keeps_icons_and_text_legible_on_white_and_dark_artwork() {
         let linear = |v: u8| {
             let x = v as f32 / 255.;

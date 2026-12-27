@@ -496,8 +496,13 @@ private:
         Microsoft::UI::Xaml::Controls::BitmapIcon glyph;
         Microsoft::UI::Xaml::Controls::TextBlock time;
         Microsoft::UI::Xaml::Controls::MenuFlyoutItem command;
+        Microsoft::UI::Xaml::Controls::Border mount{nullptr}, edge{nullptr};
+        std::string book;
+        std::shared_ptr<const std::vector<uint8_t>> png;
         bool hover{};
     };
+    void setSleeve(size_t row, std::vector<uint8_t> const& bytes);
+    winrt::fire_and_forget paintSleeve(size_t row);
     std::vector<RowActions> actions_;
     std::string indicated_;
     bool indicatedPause_{};

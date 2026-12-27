@@ -91,7 +91,7 @@ impl Finish {
             11 => ([57., 39., 8.], 0.79, 20., 0.55, 0.09),
             // A narrow clear bevel over the native jacket. The centre
             // remains transparent, retaining every printed pixel.
-            12 => ([255.; 3], 0.02, 8., -1., 0.),
+            12 | 19 => ([255.; 3], 0.02, 8., -1., 0.),
             // The reading highlight glides beneath text. Its rim is
             // deliberately quieter than one around a clickable chip.
             13 => ([85., 91., 16.], 0.36, 21., 0.59, 0.036),
@@ -195,6 +195,32 @@ fn play_key(light: Bgr, x: f32, y: f32) -> Bgr {
 }
 
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
+    if lens.role == 19 {
+        return sleeve(scene, lens);
+    }
+    raster(&scene.base, &scene.soft, &scene.frost, lens)
+}
+
+/// A transparent overlay around a native aspect-filled thumbnail. Sample
+/// the jacket's own colours, leaving all central pixels entirely untouched.
+fn sleeve(scene: &Scene, mut lens: Lens) -> Option<Image> {
+    if !(0.25..=4.).contains(&lens.scale) || !(1.0..=16.).contains(&lens.inset) {
+        return None;
+    }
+    let total = [
+        lens.width as f32 / lens.scale,
+        lens.height as f32 / lens.scale,
+    ];
+    let [width, height] = total.map(|d| d - 2. * lens.inset);
+    if !(12.0..=512.).contains(&width) || !(12.0..=512.).contains(&height) {
+        return None;
+    }
+    let (sw, sh) = (scene.base.width as f32, scene.base.height as f32);
+    let scale = (width / sw).max(height / sh);
+    lens.scene_width = sw * scale;
+    lens.scene_height = sh * scale;
+    lens.left = (lens.scene_width - total[0]) * 0.5;
+    lens.top = (lens.scene_height - total[1]) * 0.5;
     raster(&scene.base, &scene.soft, &scene.frost, lens)
 }
 
@@ -224,7 +250,8 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         return None;
     }
     let radius = lens.radius.min(half);
-    let jacket = lens.role == 12;
+    let book = lens.role == 19;
+    let jacket = lens.role == 12 || book;
     let disc = lens.role == 15;
     let console = matches!(lens.role, 2 | 14 | 16..=18);
     let bevel = radius
@@ -241,6 +268,8 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         if material.dark { 0.29 } else { 0.61 }
     } else if lens.role == 13 {
         0.24
+    } else if book {
+        0.72
     } else if jacket {
         0.56
     } else if material.dark {
@@ -310,7 +339,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             if jacket {
                 coverage *= smooth((bevel - d) * 0.22);
             }
-            let shadow = if lens.inset > 0. && coverage < 1. {
+            let shadow = if lens.inset > 0. && coverage < 1. && (!book || d < 0.5) {
                 let k = (1. + d / lens.inset).clamp(0., 1.);
                 let alpha = if material.dark {
                     0.39
@@ -319,11 +348,24 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 } else {
                     0.18
                 };
-                k * k * k * alpha * (0.62 + 0.38 * ny)
+                if book {
+                    k * k * (0.24 + 0.15 * ny)
+                } else {
+                    k * k * k * alpha * (0.62 + 0.38 * ny)
+                }
             } else {
                 0.
             };
-            let shade = [56., 42., 9.];
+            let shade = if book && shadow > 0. {
+                let colour = frost.sample(sx, sy);
+                mix(
+                    [36., 22., 8.],
+                    colour,
+                    if material.dark { 0.22 } else { 0.53 },
+                )
+            } else {
+                [56., 42., 9.]
+            };
             if coverage == 0. {
                 pack(px, shade, shadow);
                 continue;
@@ -372,6 +414,15 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 + slope.powi(4) * (0.048 + 0.31 * side.abs().powi(3))
                 + rim * (0.23 + 0.62 * side.abs() + 0.10 * side);
             surface = mix(surface, [255.; 3], (strength * light).min(0.96));
+            if book {
+                // The bright return on the left is paired with a much
+                // thinner dark seam. Both fade before reaching the type.
+                let seam = (1. - (d - 2.3).abs() * 0.8).max(0.);
+                let pearl = (1. - (d - 3.9).abs()).max(0.);
+                let binding = (-nx).max(0.);
+                surface = mix(surface, [22., 11., 3.], 0.22 * binding * seam);
+                surface = mix(surface, [255.; 3], 0.21 * binding * pearl);
+            }
             if lens.role == 17 {
                 let rule = 1. - smooth((d * lens.scale - 0.18) / 1.05);
                 surface = mix(

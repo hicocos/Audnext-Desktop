@@ -41,14 +41,19 @@ final class CoverTransition: NSView {
     }
 
     static func picture(_ view: NSView) -> NSImage? {
-        (view as? CoverArt)?.image ?? (view as? NSImageView)?.image
+        (view as? CoverArt)?.image ?? (view as? ShelfCover)?.image ?? (view as? NSImageView)?.image
+    }
+
+    static func artwork(_ view: NSView) -> NSRect {
+        (view as? ShelfCover)?.artwork ?? view.bounds
     }
 
     static func visible(_ view: NSView, in window: NSWindow) -> Bool {
         guard Glass.moves, window.isVisible, view.window === window, !view.isHiddenOrHasHiddenAncestor,
               view.bounds.width > 8, view.bounds.height > 8, let image = picture(view), !image.isTemplate else { return false }
-        let visible = view.visibleRect
-        return visible.width >= view.bounds.width*0.88 && visible.height >= view.bounds.height*0.88
+        let frame = artwork(view)
+        let visible = view.visibleRect.intersection(frame)
+        return visible.width >= frame.width*0.88 && visible.height >= frame.height*0.88
     }
 
     func move(from origin: NSRect?, to cover: NSView, in host: NSView,
@@ -62,7 +67,7 @@ final class CoverTransition: NSView {
         self.content = content
         destination = cover
         extent = host.bounds.size
-        to = cover.convert(cover.bounds,to:host)
+        to = cover.convert(Self.artwork(cover),to:host)
         appearing = origin == nil
         from = origin ?? to.insetBy(dx: to.width*0.035,dy:to.height*0.035).offsetBy(dx:0,dy:7)
         frame = from
@@ -88,7 +93,7 @@ final class CoverTransition: NSView {
               let host = superview, host.bounds.size == extent else { stop(); return }
         // A reusable collection item may have scrolled or acquired a
         // different cover while this layer was in flight.
-        let rect = destination.convert(destination.bounds,to:host)
+        let rect = destination.convert(Self.artwork(destination),to:host)
         guard destination.window === window, Self.picture(destination) === card.image,
               abs(rect.midX-to.midX)<2, abs(rect.midY-to.midY)<2,
               abs(rect.width-to.width)<2, abs(rect.height-to.height)<2 else { stop(); return }
@@ -101,7 +106,7 @@ final class CoverTransition: NSView {
         let y = from.midY+(to.midY-from.midY)*ease + (host.isFlipped ? -1:1)*arc*6
         frame = NSRect(x:x-w/2,y:y-h/2,width:w,height:h)
         card.frame = bounds
-        let targetRadius = (destination as? CoverArt)?.corner ?? 6
+        let targetRadius = (destination as? CoverArt)?.corner ?? (destination as? ShelfCover)?.corner ?? 6
         let startRadius: CGFloat = returning ? 10 : (entering ? 10: min(16,from.width/10))
         card.corner = startRadius+(targetRadius-startRadius)*ease
         if let layer {

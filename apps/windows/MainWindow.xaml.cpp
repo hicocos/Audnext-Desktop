@@ -803,6 +803,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             }
             for (size_t i=0;i<covers_.size() && i<rows_.size();++i) {
                 if (rows_[i].id!=job.item || covers_[i].Source()) continue;
+                setSleeve(i,result.png);
                 if (feature && ContinueCover().Source()) covers_[i].Source(ContinueCover().Source());
                 else showImage(covers_[i],result.png);
             }

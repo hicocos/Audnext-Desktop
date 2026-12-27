@@ -207,6 +207,7 @@ typedef struct AudGlassLens {
                    // 6 primary, 7 inverse, 8 album, 9 slider thumb, 10 field, 11 time readout,
                    // 12 jacket edge, 13 current line, 14 transport group, 15 play key,
                    // 16 travelling control highlight, 17 selected item, 18 hovered item
+                   // 19 shelf cover with inset for shadow, aspect-fill crop computed from scene
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
