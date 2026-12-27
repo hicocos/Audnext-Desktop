@@ -40,7 +40,9 @@ use crate::{
     vault::Vault,
 };
 use audnext_site::media::Cover;
-use audnext_site::{Books, DEVICE_CONFLICT, LoginStore, Result, Section, Session, Site};
+use audnext_site::{
+    Books, Contributor, DEVICE_CONFLICT, LoginStore, Result, Section, Session, Site,
+};
 use ring::digest::{SHA256, digest};
 use std::sync::Arc;
 use std::{
@@ -143,13 +145,19 @@ impl DeviceFile {
     }
 }
 
+#[derive(Clone)]
+enum Thumbnail {
+    Jacket(Cover),
+    Portrait(Uuid),
+}
+
 #[derive(Default)]
 struct Pages {
     index: usize,
     scope: Option<(Section, String)>,
     cursors: Vec<String>,
     visible: Vec<(Uuid, bool)>,
-    items: Vec<(Uuid, Option<Cover>)>,
+    items: Vec<(Uuid, Option<Thumbnail>)>,
     first_row: Vec<Uuid>,
     playable: Vec<Uuid>,
     link: Option<audnext_site::share::BookLink>,
@@ -186,7 +194,14 @@ impl Pages {
         self.items = books
             .items
             .iter()
-            .map(|b| (b.id, b.cover.clone()))
+            .map(|b| {
+                (
+                    b.id,
+                    b.portrait
+                        .map(Thumbnail::Portrait)
+                        .or_else(|| b.cover.clone().map(Thumbnail::Jacket)),
+                )
+            })
             .collect();
         self.playable = books
             .items
@@ -353,6 +368,7 @@ impl Reader {
             .is_err_and(|e| audnext_site::download::denied(e))
         {
             self.browse.clear_pages();
+            self.browse.forget_paths();
             if result
                 .as_ref()
                 .is_err_and(|e| *e != audnext_site::sync::MISSING)
@@ -579,6 +595,17 @@ impl Reader {
         index: usize,
         options: u32,
     ) -> Result<Books> {
+        self.load_page(section, query, index, options, None)
+    }
+
+    fn load_page(
+        &mut self,
+        section: Section,
+        query: &str,
+        index: usize,
+        options: u32,
+        contributor: Option<Contributor>,
+    ) -> Result<Books> {
         self.discard_expired();
         self.edition = None;
         self.selected = None;
@@ -590,9 +617,11 @@ impl Reader {
         let query = query.trim();
         self.pages.visible.clear();
         if index == 0 {
+            self.browse.leave_page(&mut self.pages);
             self.pages = Pages::default();
         }
         if section == Section::Downloads {
+            self.browse.contributor = None;
             let filter = options & 7;
             let order = if options & 64 != 0 && index == 0 {
                 let order = if options & 128 != 0 {
@@ -622,6 +651,7 @@ impl Reader {
             return Err("离线模式只能查看本机下载");
         }
         if query.contains("://") {
+            self.browse.contributor = None;
             self.browse.options = 0;
             if section != Section::Catalog || index != 0 {
                 return Err(INVALID_PAGE);
@@ -641,6 +671,7 @@ impl Reader {
                     link,
                     audnext_site::Book {
                         home_group: Default::default(),
+                        portrait: None,
                         duration_ms: a.duration_ms.and_then(|ms| ms.try_into().ok()),
                         id: a.item_id,
                         title: a.title,
@@ -662,14 +693,20 @@ impl Reader {
             self.pages.link = Some(link);
             return Ok(books);
         }
-        let page = self.fetch(section, query, index, options);
-        if section == Section::Catalog
+        let page = self.fetch(section, query, index, options, contributor);
+        if (section == Section::Catalog || options & search::RETURN != 0)
             && index > 0
             && (matches!(page, Err(audnext_site::BAD_QUERY))
                 || page.as_ref().is_ok_and(|v| v.items.is_empty()))
         {
             // The anchor may have been removed or changed on the site.
-            return self.page(section, query, 0, (options & !64) | 8);
+            return self.load_page(
+                section,
+                query,
+                0,
+                (options & !(64 | search::RETURN)) | 8,
+                contributor,
+            );
         }
         let books = match page {
             Ok(page) => page,
@@ -983,7 +1020,12 @@ impl Reader {
             .and_then(|(_, cover)| cover.as_ref())
             .ok_or("暂无封面")?;
         let side = if self.grid_layout() { 240 } else { 120 };
-        self.online_cover(id, &cover.clone(), side)
+        match cover.clone() {
+            Thumbnail::Jacket(c) => self.online_cover(id, &c, side),
+            Thumbnail::Portrait(person) => {
+                album::png(self.online(async |s| s.portrait(person).await)?, side)
+            }
+        }
     }
 
     pub fn start(&mut self, at: i64, probe: bool) -> Result<()> {

@@ -19,7 +19,7 @@ pub(super) fn over(out: &mut [u8], ink: Bgr, amount: f32) {
     }
 }
 
-fn smooth(t: f32) -> f32 {
+pub(super) fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
@@ -194,6 +194,21 @@ impl Finish {
             // A small clear lens over the bundled material sample. The
             // waveform stays sharp even where the rim bends its strokes.
             35 => (paper, 0.046, 14., -1., 0.30),
+            // Keep the directory controls shallow. The history sheet may
+            // overlay text and artwork so sample only softened levels there.
+            36 => (paper, if dark { 0.25 } else { 0.37 }, 17., 0.28, 0.07),
+            37 => (paper, if dark { 0.61 } else { 0.64 }, 35., 1., 0.03),
+            38 => (
+                if dark {
+                    [99., 109., 6.]
+                } else {
+                    [217., 249., 150.]
+                },
+                if dark { 0.67 } else { 0.75 },
+                19.,
+                0.32,
+                0.11,
+            ),
             _ => return None,
         };
         Some(Self {
@@ -224,7 +239,7 @@ pub(super) fn shoulder(x: f32, y: f32, width: f32, height: f32, r: f32) -> (f32,
 
 // Snell's law with air outside and n = 1.48 inside. The surface profile
 // transitions continuously from a flat centre to a circular edge.
-fn offset(sine: f32, depth: f32) -> f32 {
+pub(super) fn offset(sine: f32, depth: f32) -> f32 {
     let cosine = (1. - sine * sine).sqrt();
     let transmitted = sine / 1.48;
     let through = (1. - transmitted * transmitted).sqrt();
@@ -346,7 +361,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     }
     // A sheet or a popover can cross text in a small window. Its edge
     // rays must come from blurred pixels even where the slope is steep.
-    if matches!(lens.role, 3 | 21) {
+    if matches!(lens.role, 3 | 21 | 37) {
         return raster(&scene.soft, &scene.soft, &scene.frost, lens);
     }
     if matches!(lens.role, 22 | 32..=34) {
@@ -510,7 +525,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let disc = lens.role == 15;
     let console = matches!(
         lens.role,
-        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=35
+        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=38
     );
     let max_bevel = match lens.role {
         33 => 4.5,
@@ -568,7 +583,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
         let saturated = mix([luma; 3], light, 1.19);
         let wash = mix(saturated, tint, amount);
-        if !matches!(lens.role, 3 | 21 | 22 | 26 | 30..=34) {
+        if !matches!(lens.role, 3 | 21 | 22 | 26 | 30..=34 | 36..=38) {
             return wash;
         }
         // A pale sky and a dark jacket must both support the same label.
@@ -589,6 +604,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         match lens.role {
             3 => 1.,
             21 => 0.63,
+            37 => 0.75,
             _ => 0.,
         }
     };
@@ -694,7 +710,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 let mut edge = base.sample(u, v);
                 edge[2] = base.sample(u + rx * 0.043, v + ry * 0.043)[2];
                 edge[0] = base.sample(u - rx * 0.043, v - ry * 0.043)[0];
-                let clear = if matches!(lens.role, 3 | 21) {
+                let clear = if matches!(lens.role, 3 | 21 | 37) {
                     0.29
                 } else {
                     0.77
@@ -739,7 +755,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 surface = mix(surface, [22., 11., 3.], 0.22 * binding * seam);
                 surface = mix(surface, [255.; 3], 0.21 * binding * pearl);
             }
-            if matches!(lens.role, 17 | 22 | 34) {
+            if matches!(lens.role, 17 | 22 | 34 | 38) {
                 let rule = 1. - smooth((d * lens.scale - 0.18) / 1.05);
                 surface = mix(
                     surface,

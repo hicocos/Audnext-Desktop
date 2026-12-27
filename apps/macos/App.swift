@@ -2257,7 +2257,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         if verifyOffline && checkedEmptySearch && query.isEmpty {
                             guard selectedBook == 0, searchOrigin == nil else { exit(115) }
                         }
-                        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+                        selectFirstSearchResult()
                         if verifyOffline && search.stringValue.isEmpty {
                             search.stringValue = checkedEmptySearch ? "森林" : "未收录的示例"
                             controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
@@ -2660,7 +2660,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             changeSection()
         case 2:
             guard first.favorite == false else { exit(EXIT_FAILURE) }
-            table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            selectFirstSearchResult()
             setFavorite()
         case 3:
             guard first.favorite == true else { exit(EXIT_FAILURE) }
@@ -2674,7 +2674,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             previous()
         case 6:
             guard !back.isEnabled, first.title == "森林来信" else { exit(EXIT_FAILURE) }
-            table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            selectFirstSearchResult()
             openAlbum()
         default: exit(EXIT_FAILURE)
         }

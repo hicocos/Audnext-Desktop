@@ -2,12 +2,15 @@
 mod captions;
 mod glass;
 mod jacket;
+mod matches;
 use crate::{Shelf, reader::Reader};
 use audnext_site::{Result, Section};
 use std::ffi::{CStr, CString, c_char};
 use std::ptr::{null, null_mut};
 
 struct Row {
+    matches: [Vec<matches::TextMatch>; 2],
+    portrait: bool,
     group: u32,
     duration_ms: i64,
     id: u32,
@@ -58,10 +61,13 @@ unsafe extern "C" fn aud_search(
     let Ok(books) = shelf.search(query, offset, limit) else {
         return null_mut();
     };
+    let terms = matches::Terms::new(query);
     let rows: Option<Vec<_>> = books
         .into_iter()
         .map(|book| {
             Some(Row {
+                matches: [terms.find(&book.title), terms.find(&book.author)],
+                portrait: false,
                 group: 0,
                 duration_ms: 0,
                 id: book.id,
@@ -345,54 +351,99 @@ unsafe extern "C" fn aud_reader_browse(
                 4 => Section::Home,
                 _ => return Err("未知的书架栏目"),
             };
-            let books = r.page(section, unsafe { input(query)? }, index as usize, options)?;
-            let rows = books
-                .items
-                .into_iter()
-                .map(|b| {
-                    Ok(Row {
-                        group: b.home_group as u32,
-                        duration_ms: b
-                            .duration_ms
-                            .and_then(|ms| i64::try_from(ms).ok())
-                            .unwrap_or(0),
-                        id: 0,
-                        title: CString::new(b.title).map_err(|_| "书名无效")?,
-                        author: CString::new(b.subtitle).map_err(|_| "书目信息无效")?,
-                        item_id: Some(CString::new(b.id.to_string()).map_err(|_| "书目编号无效")?),
-                        favorite: b.favorite,
-                        resume: b.resume,
-                        quick_play: b.quick_play
-                            && (section == Section::Downloads || r.web_playback),
-                    })
-                })
-                .collect::<Result<_>>()?;
-            Ok(Page(
-                rows,
-                books.next.is_some(),
-                text(r.library_name()),
-                if section == Section::Catalog {
-                    text(
-                        &books
-                            .numbers
-                            .map(|(n, t)| format!("第 {n} / {t} 页"))
-                            .unwrap_or_default(),
-                    )
-                } else {
-                    text(r.library_counts())
-                },
-                r.has_recent_sort(),
-                r.grid_layout(),
-                CatalogMeta {
-                    token: r.page_token(),
-                    people: r.people_scope(),
-                    index: r.loaded_index(),
-                    order: r.catalog_order(),
-                },
-            ))
+            let query = unsafe { input(query)? };
+            let books = r.page(section, query, index as usize, options)?;
+            book_page(r, section, query, books)
         })
     });
     page.map_or(null_mut(), |p| Box::into_raw(Box::new(p)))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_works(
+    client: Option<&mut Client>,
+    mode: u32,
+    person: *const c_char,
+    query: *const c_char,
+    index: u32,
+    options: u32,
+) -> *mut Page {
+    let page = client.and_then(|c| {
+        c.call(|r| {
+            let query = unsafe { input(query)? };
+            let books = r.works(
+                mode,
+                unsafe { input(person)? },
+                query,
+                index as usize,
+                options,
+            )?;
+            book_page(r, Section::Catalog, query, books)
+        })
+    });
+    page.map_or(null_mut(), |p| Box::into_raw(Box::new(p)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_portrait(p: Option<&Page>, index: u32) -> i32 {
+    i32::from(
+        p.and_then(|p| p.0.get(index as usize))
+            .is_some_and(|b| b.portrait),
+    )
+}
+
+fn book_page(
+    r: &Reader,
+    section: Section,
+    query: &str,
+    books: audnext_site::Books,
+) -> Result<Page> {
+    let terms = matches::Terms::new(query);
+    let rows = books
+        .items
+        .into_iter()
+        .map(|b| {
+            Ok(Row {
+                matches: [terms.find(&b.title), terms.find(&b.subtitle)],
+                portrait: b.portrait.is_some(),
+                group: b.home_group as u32,
+                duration_ms: b
+                    .duration_ms
+                    .and_then(|ms| i64::try_from(ms).ok())
+                    .unwrap_or(0),
+                id: 0,
+                title: CString::new(b.title).map_err(|_| "书名无效")?,
+                author: CString::new(b.subtitle).map_err(|_| "书目信息无效")?,
+                item_id: Some(CString::new(b.id.to_string()).map_err(|_| "书目编号无效")?),
+                favorite: b.favorite,
+                resume: b.resume,
+                quick_play: b.quick_play && (section == Section::Downloads || r.web_playback),
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(Page(
+        rows,
+        books.next.is_some(),
+        text(r.library_name()),
+        if section == Section::Catalog {
+            text(
+                &books
+                    .numbers
+                    .map(|(n, t)| format!("第 {n} / {t} 页"))
+                    .unwrap_or_default(),
+            )
+        } else {
+            text(r.library_counts())
+        },
+        r.has_recent_sort(),
+        r.grid_layout(),
+        CatalogMeta {
+            token: r.page_token(),
+            people: r.people_scope(),
+            index: r.loaded_index(),
+            order: r.catalog_order(),
+        },
+    ))
 }
 
 #[unsafe(no_mangle)]

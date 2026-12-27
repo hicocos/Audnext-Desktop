@@ -18,6 +18,12 @@ uint32_t aud_page_len(const AudPage *page);
 uint32_t aud_page_id(const AudPage *page, uint32_t index);
 const char *aud_page_title(const AudPage *page, uint32_t index);
 const char *aud_page_author(const AudPage *page, uint32_t index);
+// UTF-16 offsets into the original title (field 0) or subtitle (field 1).
+// Read marks from index 0 until length is 0. No markup is parsed or returned.
+typedef struct AudTextMatch { uint32_t start, length; } AudTextMatch;
+AudTextMatch aud_page_match(const AudPage *page, uint32_t row, uint32_t field, uint32_t index);
+// For people only. Request the authenticated portrait via the thumbnail queue.
+int32_t aud_page_portrait(const AudPage *page, uint32_t index);
 void aud_page_free(AudPage *page);
 
 // Local UI preferences, independent of reader handles and cloud preferences.
@@ -94,19 +100,26 @@ const char *aud_reader_download_text(const AudReader *reader); // copy before ne
 // 5 is available only when the current detail was authorized online.
 int32_t aud_reader_can_stream(const AudReader *reader);
 int32_t aud_reader_download(AudReader *reader, int32_t action);
-// Zero-based page index. Search in catalog or downloads. Page 0 resets cursor history.
+// Zero-based page index. Search in catalog or downloads. Page 0 starts a new cursor trail.
 // 4 = home. Options: bits 0-1 all / not started / in progress / completed,
 // 4 title order, 8 bypass first-page cache, 16 newest first (when supported).
 // 32 use saved order, 64 save explicit order on catalog page zero (0 relevance).
 // For other callers omitting both flags preserves explicit ordering.
 // 256 authors or 512 narrators instead of books. 1024 records an intentional
 // search submission in the local history when the owner has enabled it.
+// AUD_RETURN_PAGE asks to restore an earlier shelf or directory cursor on
+// Back. A changed sort, missing trail or invalid anchor restarts at page 0.
+#define AUD_RETURN_PAGE 2048u
 // Downloads only: low 3 bits = all, ready, tasks, issues, expires in 3 days,
 // resumable, unstarted, played to the end. The last three use local positions.
 // On page zero, 64 saves (options >> 4) & 3 as the local order returned by
 // aud_page_order: 0 newest, 1 largest, 2 earliest expiry, 3 natural title.
 // Pass 64 | 128 to save order 4 (recently played).
 AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options);
+// Open or refine one visible contributor's books. Mode must be 256 for
+// authors or 512 for narrators. Pass the same UUID on subsequent pages,
+// including after returning from an album. Options use the book filters.
+AudPage *aud_reader_works(AudReader *reader, uint32_t mode, const char *person, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
 // Snapshot metadata remains valid until this page is freed.
 const char *aud_page_library(const AudPage *page);
@@ -226,6 +239,7 @@ typedef struct AudGlassLens {
                    // 30 mini window, 31 floating control group
                    // 32 settings rail, 33 inset row, 34 moving category lens
                    // 35 material sample loupe (use with sources 7 and 8)
+                   // 36 browse controls, 37 search palette, 38 scope selection
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
@@ -233,6 +247,12 @@ typedef struct AudGlassLens {
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
 // Normalized edge illumination from aud_reader_status_levels, no clock or state.
 double aud_glass_light_level(uint64_t history);
+// A native editor over a moving refractive background. All inputs normalized
+// to 0..1. Wave = 0 or 1 at rest. The scene never contains any editable text.
+typedef struct AudFinderLight { float focus, pointer, hover, wave; } AudFinderLight;
+AudImage *aud_glass_finder(const AudGlassScene *scene, AudGlassLens field, AudFinderLight light);
+// 144 x 144 premultiplied BGRA, underneath the native initial of a contributor.
+AudImage *aud_glass_portrait(uint32_t seed);
 // A 120 x 120 premultiplied BGRA plate underneath a native symbol.
 // 0 lagoon, 1 iris, 2 blue, 3 orange, 4 rose, 5 leaf, 6 slate.
 // Owned, free with aud_image_free. Unsupported palettes return null.

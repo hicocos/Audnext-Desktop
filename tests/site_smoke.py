@@ -280,11 +280,21 @@ class Fixture(BaseHTTPRequestHandler):
             assert self.command == "DELETE" and state.saved
             state.saved = False
             return self.reply(204)
+        if path == "discovery/avatars/" + OTHER:
+            assert not query and self.command == "GET"
+            data = media.png(3)
+            self.send_response(200)
+            self.send_header("Content-Type","image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "discovery/entities":
             assert query["kind"] in (["authors"], ["narrators"])
             assert query["limit"] == ["24"] and query["include_total"] == ["true"]
             assert query["library_id"] == [OTHER] and query["q"] == ["林"]
-            return self.reply(200, {"items":[{"entity_id": ITEM, "name": "林舟", "item_count": 4}],
+            portrait = {"avatar_id": OTHER, "url": None if query["kind"] == ["authors"] else "https://external.invalid/a"}
+            return self.reply(200, {"items":[{"entity_id": ITEM, "name": "林舟", "item_count": 4, "avatar": portrait}],
                                     "next_cursor": None, "current_page": 1, "total_pages": 1})
         if path == "me/continue" and query.get("limit") == ["24"]:
             assert query == {"limit": ["24"], "preview": ["true"], "include_total": ["true"]}
@@ -318,8 +328,18 @@ class Fixture(BaseHTTPRequestHandler):
             state.shelves += 1
         else:
             assert path == "items" and query["has_audio"] == ["true"]
-            if "author_id" in query:
+            if "library_id" in query and "author_id" not in query and "q" not in query:
+                assert query["library_id"] == [OTHER] and query["sort"] == ["title"]
+                if "cursor" in query:
+                    assert query["cursor"] == [CURSOR]
+                    title, uid, saved = "书库第二页", OTHER, True
+                else:
+                    title, uid, saved, following = "书库第一页", ITEM, False, CURSOR
+            elif "author_id" in query:
                 assert query["library_id"] == [OTHER] and query["author_id"] == [ITEM]
+                if "sort" in query:
+                    assert query["availability"] == ["available"] and query["sort"] == ["title"]
+                    assert query["listening"] == ["not_started"]
                 if "cursor" in query:
                     assert query["cursor"] == [CURSOR]
                     title, uid, saved = "第二本作品", OTHER, True
@@ -345,7 +365,7 @@ class Fixture(BaseHTTPRequestHandler):
                 "card": {"authors": ["林舟"], "narrators": ["闻溪"], "favorite": saved,
                          "has_audio": True, "completed": False, "progress_ms": None}}
         paging = {} if path != "items" else {
-            "total_pages": 2 if "q" in query or "author_id" in query else 1, "current_page": 2 if "cursor" in query else 1}
+            "total_pages": 2 if "q" in query or "library_id" in query else 1, "current_page": 2 if "cursor" in query else 1}
         self.reply(200, {"items": [{"item": book} if path == "me/shelf" else book],
                          "next_cursor": following, **paging})
 
@@ -457,16 +477,38 @@ def smoke_library(library, origin):
                     assert "已变化" in error(reader).decode()
                 assert json.loads(visit(reader, b"panel.back", b"", b"", 0, 0))["offset"] == 80
                 token = method("page_token", c.c_uint64, ptr)
+                grid = method("page_grid", num, ptr)
+                portrait = method("page_portrait", num, ptr, num)
+                works_page = method("reader_works", ptr, ptr, num, text, text, num, num)
+                for index in (0,1):
+                    p = browse(reader, 2, b"", index, 32)
+                    assert p and grid(p)
+                    free_page(p)
                 first = browse(reader, 2, "林".encode(), 0, 256)
-                assert not shortcut(first, 0)
+                assert not shortcut(first, 0) and not grid(first) and portrait(first,0)
+                image = method("reader_thumbnail", ptr, ptr, text)(reader, ITEM.encode())
+                assert image
+                method("image_free", None, ptr)(image)
+                assert not works_page(reader,256,OTHER.encode(),b"",0,5)
+                assert not works_page(reader,512,ITEM.encode(),b"",0,5)
                 assert first and method("page_people", num, ptr)(first) == 256 and title(first,0).decode() == "林舟"
                 assert not json.loads(panel(reader, b"search.history", b"", b"", 0))["rows"][0]["actions"]
                 repeated = browse(reader, 2, "林".encode(), 0, 256 | 1024)
                 assert repeated and token(first) and token(first) == token(repeated)
                 free_page(repeated)
+                for index in (0,1):
+                    child = works_page(reader,256,ITEM.encode(),b"",index,5)
+                    assert child and grid(child) and title(child,0).decode() == ["第一本作品","第二本作品"][index]
+                    assert method("page_people",num,ptr)(child) == 0
+                    free_page(child)
+                assert not works_page(reader,256,OTHER.encode(),b"",0,5)
                 changed = browse(reader, 2, "林".encode(), 0, 512)
-                assert changed and token(first) != token(changed)
+                assert changed and token(first) != token(changed) and not portrait(changed,0)
                 free_page(changed)
+                restored = browse(reader, 2, b"", 1, 2048 | 32)
+                assert restored and title(restored,0).decode() == "书库第二页"
+                free_page(restored)
+                assert not works_page(reader,256,ITEM.encode(),b"",0,5)
                 free_page(first)
                 commands = json.loads(panel(reader, b"search.history", b"", b"", 0))["rows"][0]["actions"]
                 choice = json.loads(panel(reader, b"search.choose", commands[0]["key"].encode(), b"", 0))

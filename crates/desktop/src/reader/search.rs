@@ -10,6 +10,7 @@ const AUTHORS: u32 = 256;
 const NARRATORS: u32 = 512;
 pub(super) const PEOPLE: u32 = AUTHORS | NARRATORS;
 pub(super) const SUBMIT: u32 = 1024;
+pub(super) const RETURN: u32 = 2048;
 const LOCAL: u32 = 3;
 const HISTORY: &str = "browse.searches";
 const STALE: &str = "搜索记录已变更，请重新打开";
@@ -98,6 +99,37 @@ impl History {
 }
 
 impl Reader {
+    pub fn works(
+        &mut self,
+        mode: u32,
+        id: &str,
+        query: &str,
+        index: usize,
+        options: u32,
+    ) -> Result<Books> {
+        self.discard_expired();
+        let id = library::id(id)?;
+        let creator = match mode {
+            AUTHORS => Contributor::Author(id),
+            NARRATORS => Contributor::Narrator(id),
+            _ => return Err(INVALID_PAGE),
+        };
+        if self.offline || options & (PEOPLE | RETURN) != 0 || query.contains("://") {
+            return Err(INVALID_PAGE);
+        }
+        if self.browse.contributor != Some(creator) {
+            if index != 0
+                || self.people_scope() != mode
+                || !matches!(self.pages.scope, Some((Section::Catalog, _)))
+                || !self.pages.items.iter().any(|row| row.0 == id)
+            {
+                return Err(INVALID_PAGE);
+            }
+            self.remember_query();
+        }
+        self.load_page(Section::Catalog, query, index, options, Some(creator))
+    }
+
     fn search_history(&self) -> Result<History> {
         let raw = self.preference(HISTORY)?;
         if raw.is_empty() {
@@ -119,6 +151,11 @@ impl Reader {
         }
     }
     pub(super) fn remember_query(&self) {
+        // Inside a person's works a term is a refinement, not a standalone
+        // search. Replaying it without its contributor would change meaning.
+        if self.browse.contributor.is_some() {
+            return;
+        }
         let Some((section, term)) = &self.pages.scope else {
             return;
         };

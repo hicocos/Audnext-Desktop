@@ -12,6 +12,13 @@ pub enum Section {
     Home,
 }
 
+/// A directory selection identifies a specific contributor, even with namesakes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Contributor {
+    Author(Uuid),
+    Narrator(Uuid),
+}
+
 /// Only the library home feed is grouped. Other pages keep their own order.
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -26,6 +33,7 @@ pub enum HomeGroup {
 #[derive(Clone)]
 pub struct Book {
     pub home_group: HomeGroup,
+    pub portrait: Option<Uuid>,
     pub duration_ms: Option<u64>,
     pub id: Uuid,
     pub title: String,
@@ -137,6 +145,7 @@ impl From<Item> for Book {
         }
         Self {
             home_group: HomeGroup::Other,
+            portrait: None,
             duration_ms: item.duration_ms,
             id: item.item_id,
             title: item.title,
@@ -167,6 +176,7 @@ impl From<Recent> for Book {
     fn from(item: Recent) -> Self {
         Self {
             home_group: HomeGroup::Other,
+            portrait: None,
             duration_ms: item.preview.as_ref().and_then(|p| p.duration_ms),
             id: item.item_id,
             title: item.title,
@@ -273,10 +283,23 @@ impl Session {
         limit: usize,
         options: u32,
     ) -> Result<Books> {
+        self.filtered_by(section, search, cursor, limit, options, None)
+            .await
+    }
+
+    pub async fn filtered_by(
+        &mut self,
+        section: Section,
+        search: &str,
+        cursor: Option<&str>,
+        limit: usize,
+        options: u32,
+        contributor: Option<Contributor>,
+    ) -> Result<Books> {
         let search = search.trim();
         if !(1..=100).contains(&limit)
             || search.chars().count() > 128
-            || (!search.is_empty() && section != Section::Catalog)
+            || ((!search.is_empty() || contributor.is_some()) && section != Section::Catalog)
         {
             return Err("请在书库搜索，最多输入 128 个字符");
         }
@@ -308,6 +331,19 @@ impl Session {
             }
             Section::Catalog => {
                 query.extend([("cards", "true"), ("has_audio", "true")]);
+                let person;
+                if let Some(creator) = contributor {
+                    let (field, id) = match creator {
+                        Contributor::Author(id) => ("author_id", id),
+                        Contributor::Narrator(id) => ("narrator_id", id),
+                    };
+                    if id.is_nil() {
+                        return Err(BAD_QUERY);
+                    }
+                    person = id.to_string();
+                    // Match the available-only entity counts from discovery.
+                    query.extend([(field, person.as_str()), ("availability", "available")]);
+                }
                 query.push((
                     "sort",
                     if options & 16 != 0 && self.site.rules.recent_item_sort {
@@ -546,6 +582,7 @@ impl Session {
                 }
                 items.push(Book {
                     home_group: group,
+                    portrait: None,
                     duration_ms: entry.duration_ms,
                     id: entry.item_id,
                     title: entry.title,
@@ -581,6 +618,19 @@ pub struct Entity {
     pub entity_id: Uuid,
     pub name: String,
     pub item_count: u32,
+    #[serde(default, rename = "avatar", deserialize_with = "portrait")]
+    pub portrait: Option<Uuid>,
+}
+
+// Only the same-site, authenticated image resource is eligible. A missing,
+// malformed or externally hosted image leaves the native monogram in place.
+fn portrait<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Uuid>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value["url"]
+        .is_null()
+        .then(|| value["avatar_id"].as_str()?.parse::<Uuid>().ok())
+        .flatten()
+        .filter(|id| !id.is_nil()))
 }
 
 impl Session {

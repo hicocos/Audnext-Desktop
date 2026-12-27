@@ -15,6 +15,7 @@ static NEXT_PAGE: AtomicU64 = AtomicU64::new(1);
 struct Key {
     section: Section,
     options: u32,
+    contributor: Option<Contributor>,
     query: String,
     cursor: Option<String>,
 }
@@ -23,6 +24,7 @@ impl Key {
         Self {
             section,
             options: 0,
+            contributor: None,
             query: String::new(),
             cursor: None,
         }
@@ -34,9 +36,20 @@ struct Cached {
     books: Books,
     token: u64,
 }
+
+/// An explicit Back may restore the original shelf and then a directory
+/// nested in a search. Save only opaque cursors, never old result rows.
+struct Trail {
+    section: Section,
+    query: String,
+    filter: u32,
+    cursors: Vec<String>,
+}
 #[derive(Default)]
 pub(super) struct Browse {
     pages: VecDeque<Cached>,
+    trails: VecDeque<Trail>,
+    pub contributor: Option<Contributor>,
     pub options: u32,
     pub selected: Option<audnext_site::Library>,
     pub counts: String,
@@ -45,6 +58,66 @@ pub(super) struct Browse {
     pub token: u64,
 }
 impl Browse {
+    pub fn leave_page(&mut self, page: &mut Pages) {
+        let Some((section, query)) = page.scope.take() else {
+            return;
+        };
+        if page.index == 0
+            || page.cursors.is_empty()
+            || self.contributor.is_some()
+            || section == Section::Downloads
+            || page.link.is_some()
+            || (!query.is_empty() && self.options & search::PEOPLE == 0)
+        {
+            return;
+        }
+        let filter = self.options;
+        self.trails
+            .retain(|p| p.section != section || p.filter != filter || p.query != query);
+        self.trails.push_front(Trail {
+            section,
+            query,
+            filter,
+            cursors: std::mem::take(&mut page.cursors),
+        });
+        self.trails.truncate(3);
+    }
+    fn restore(
+        &mut self,
+        page: &mut Pages,
+        section: Section,
+        query: &str,
+        filter: u32,
+        index: usize,
+    ) -> bool {
+        if self.contributor.is_none()
+            && self.options == filter
+            && page.cursor(section, query, index).is_ok()
+        {
+            return true;
+        }
+        let Some(i) = self.trails.iter().position(|p| {
+            p.section == section
+                && p.filter == filter
+                && p.query == query
+                && index <= p.cursors.len()
+        }) else {
+            return false;
+        };
+        let trail = self.trails.remove(i).unwrap();
+        *page = Pages {
+            scope: Some((section, trail.query)),
+            cursors: trail.cursors,
+            ..Default::default()
+        };
+        self.contributor = None;
+        self.options = filter;
+        true
+    }
+    pub fn forget_paths(&mut self) {
+        self.trails.clear();
+        self.contributor = None;
+    }
     pub fn completion_revision(&self, item: Uuid) -> Option<i64> {
         self.pages
             .iter()
@@ -151,6 +224,7 @@ impl Reader {
         query: &str,
         index: usize,
         options: u32,
+        contributor: Option<Contributor>,
     ) -> Result<Books> {
         let filter = if section == Section::Catalog {
             if options & super::search::PEOPLE != 0 {
@@ -168,14 +242,27 @@ impl Reader {
             0
         };
         let fresh = options & 8 != 0;
-        if index > 0 && self.browse.options != filter {
-            return Err(INVALID_PAGE);
+        if index > 0 {
+            if options & search::RETURN != 0
+                && contributor.is_none()
+                && !self
+                    .browse
+                    .restore(&mut self.pages, section, query, filter, index)
+            {
+                // The browsing order may have changed while searching.
+                return Err(audnext_site::BAD_QUERY);
+            }
+            if self.browse.options != filter || self.browse.contributor != contributor {
+                return Err(INVALID_PAGE);
+            }
         }
+        self.browse.contributor = contributor;
         self.browse.options = filter;
         let cursor = self.pages.cursor(section, query, index)?.map(str::to_owned);
         let key = Key {
             section,
             options: filter,
+            contributor,
             query: query.to_owned(),
             cursor,
         };
@@ -258,6 +345,7 @@ impl Reader {
                         .into_iter()
                         .map(|e| audnext_site::Book {
                             home_group: Default::default(),
+                            portrait: e.portrait,
                             duration_ms: None,
                             id: e.entity_id,
                             title: e.name,
@@ -280,8 +368,15 @@ impl Reader {
                 } else {
                     PAGE_SIZE
                 };
-                s.filtered(section, query, key.cursor.as_deref(), limit, filter)
-                    .await
+                s.filtered_by(
+                    section,
+                    query,
+                    key.cursor.as_deref(),
+                    limit,
+                    filter,
+                    contributor,
+                )
+                .await
             })
         };
         if let Ok(books) = &result {
@@ -305,24 +400,50 @@ impl Reader {
             Section::Home => 4,
         })
     }
-    pub fn grid_layout(&self) -> bool {
-        if self.browse.options & super::search::PEOPLE != 0 && self.layout_section() == Ok(2) {
-            return false;
+    fn layout_key(&self, section: usize) -> String {
+        if section == 2 {
+            let searching = self.pages.link.is_some()
+                || self
+                    .pages
+                    .scope
+                    .as_ref()
+                    .is_some_and(|(_, query)| !query.is_empty());
+            return if searching {
+                "grid.results"
+            } else {
+                "grid.catalog"
+            }
+            .into();
         }
+        format!("grid.{section}")
+    }
+    pub fn grid_layout(&self) -> bool {
         let Ok(section) = self.layout_section() else {
             return false;
         };
-        match self.preference(&format!("grid.{section}")) {
-            Ok(v) if v == "1" => true,
-            Ok(v) if v == "0" => false,
-            _ => section == 4,
+        if section == 2 && self.people_scope() != 0 {
+            return false;
         }
+        let key = self.layout_key(section);
+        // Before 0.4 search and browse shared a setting. Use a prior
+        // explicit choice until this particular view is changed.
+        let choice = |key: &str| match self.preference(key).ok()?.as_str() {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        };
+        choice(&key)
+            .or_else(|| if section == 2 { choice("grid.2") } else { None })
+            .unwrap_or(section == 4 || key == "grid.catalog")
     }
     pub(super) fn set_layout(&mut self, key: &str, section: i64) -> Result<panels::Panel> {
-        if self.layout_section()? as i64 != section || !matches!(key, "0" | "1") {
+        if self.layout_section()? as i64 != section
+            || !matches!(key, "0" | "1")
+            || (section == 2 && self.people_scope() != 0)
+        {
             return Err(INVALID_PAGE);
         }
-        self.prefer(&format!("grid.{section}"), key)?;
+        self.prefer(&self.layout_key(section as usize), key)?;
         self.thumbnails.reset();
         Ok(panels::Panel {
             navigate: "layout".into(),
@@ -377,6 +498,7 @@ impl Reader {
         self.navigation = Default::default();
         self.pages = Pages::default();
         self.browse.clear_pages();
+        self.browse.forget_paths();
         self.browse.counts.clear();
         self.discovery = Default::default();
         self.browse.selected = selected;

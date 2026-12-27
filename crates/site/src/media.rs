@@ -206,6 +206,19 @@ impl Session {
         Ok(detail)
     }
 
+    pub async fn portrait(&mut self, id: Uuid) -> Result<Vec<u8>> {
+        if id.is_nil() {
+            return Err(INVALID_RESPONSE);
+        }
+        let resource = format!("discovery/avatars/{id}");
+        let response = self
+            .authorized(Method::GET, &resource, StatusCode::OK, |request| {
+                request.timeout(Duration::from_secs(5))
+            })
+            .await?;
+        bytes(response, 2 * 1024 * 1024).await
+    }
+
     pub async fn artwork(
         &mut self,
         cover: &Cover,

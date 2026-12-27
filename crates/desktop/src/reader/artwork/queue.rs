@@ -10,7 +10,7 @@ use std::{
 use tokio::sync::{mpsc, oneshot};
 
 struct Work {
-    cover: Cover,
+    cover: Thumbnail,
     side: u32,
     cached: Option<Hit>,
     visible: Arc<AtomicBool>,
@@ -71,7 +71,13 @@ impl Worker {
                         continue;
                     }
                     let tag = job.cached.as_ref().map(|hit| hit.tag.as_str());
-                    account.artwork(&job.cover, job.side, tag).await
+                    match &job.cover {
+                        Thumbnail::Jacket(cover) => account.artwork(cover, job.side, tag).await,
+                        Thumbnail::Portrait(id) => account
+                            .portrait(*id)
+                            .await
+                            .map(|data| Artwork::Fresh { data, etag: None }),
+                    }
                 };
                 if job.answer.is_closed() {
                     continue;
@@ -87,7 +93,11 @@ impl Worker {
                         tokio::task::spawn_blocking(move || album::png(data, side))
                             .await
                             .unwrap_or(Err(UNAVAILABLE))
-                            .map(|png| Picture::Decoded(png, etag))
+                            .map(|png| match job.cover {
+                                Thumbnail::Jacket(_) => Picture::Decoded(png, etag),
+                                // Portraits are transient and never share a cover cache key.
+                                Thumbnail::Portrait(_) => Picture::Local(png),
+                            })
                     }
                     Err(error) => Err(error),
                 };
@@ -154,11 +164,14 @@ impl Reader {
             let _ = tx.send(Ok(Picture::Local(bytes)));
         } else {
             let cover = cover.as_ref().ok_or("暂无封面")?.clone();
-            resource = format!("{}/{}", cover.media_version_id, cover.resource_id);
-            let cached = self
-                .artwork
-                .as_ref()
-                .and_then(|cache| cache.lookup(&item.to_string(), side, &resource));
+            let cached = if let Thumbnail::Jacket(c) = &cover {
+                resource = format!("{}/{}", c.media_version_id, c.resource_id);
+                self.artwork
+                    .as_ref()
+                    .and_then(|cache| cache.lookup(&item.to_string(), side, &resource))
+            } else {
+                None
+            };
             let session = self.session.as_ref().ok_or(SIGN_IN)?;
             let worker = self
                 .thumbnails
@@ -237,9 +250,10 @@ impl Reader {
             Err(error) => {
                 if audnext_site::download::denied(error) && error != audnext_site::sync::MISSING {
                     self.browse.clear_pages();
+                    self.browse.forget_paths();
                     self.thumbnails.reset();
                 }
-                if !audnext_site::download::unavailable(error) {
+                if !resource.is_empty() && !audnext_site::download::unavailable(error) {
                     self.remove_artwork(item);
                 }
                 Err(error)
