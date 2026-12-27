@@ -401,6 +401,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             key.action = #selector(toggle)
         }
         room.art.addGestureRecognizer(NSClickGestureRecognizer(target:self,action:#selector(toggle)))
+        scroll.chapterLight = GlassFeedback()
         scroll.prepareVerticalList()
         chapters.style = .plain
         chapters.backgroundColor = .clear
@@ -1158,6 +1159,19 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                         try await controller.setNight(true)
                         guard window.appearance?.name == .darkAqua else { exit(96) }
                         await withCheckedContinuation { done in snapshot(window, "nightplayer") { done.resume() } }
+                        let row = chapters.selectedRow == 0 ? 1:0
+                        if let cell = chapters.view(atColumn:0,row:row,makeIfNecessary:false) as? ChapterRowCell {
+                            let at = cell.convert(NSPoint(x:cell.bounds.width*0.68,y:cell.bounds.height*0.28),to:nil)
+                            if let hover = NSEvent.mouseEvent(with:.mouseMoved,location:at,modifierFlags:[],
+                                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                                context:nil,eventNumber:0,clickCount:0,pressure:0) {
+                                cell.mouseEntered(with:hover)
+                                scroll.mouseMoved(with:hover)
+                                await withCheckedContinuation { done in snapshot(window,"chapterhover") { done.resume() } }
+                                cell.mouseExited(with:hover)
+                                scroll.mouseExited(with:hover)
+                            }
+                        }
                         let visible = directory.visible
                         showInfo()
                         guard inNotes, !notes.isHidden else { exit(118) }

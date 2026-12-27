@@ -287,6 +287,7 @@ private:
     void refreshGlassRows(bool reset=false);
     void stepGlassRows();
     void previewCoverHover(bool active);
+    void previewChapterHover(bool active);
     winrt::fire_and_forget paintRow(Microsoft::UI::Xaml::Controls::Border target,bool album,bool hover,
                                     Windows::Foundation::Rect rect);
     bool glassMoves() const;

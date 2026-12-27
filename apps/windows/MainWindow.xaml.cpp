@@ -1481,6 +1481,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         saveSkip();
     }
     else if (name == L"nightplayer") {
+        previewChapterHover(true);
+        snapshot(L"chapterhover");
+    }
+    else if (name == L"chapterhover") {
+        previewChapterHover(false);
         albumPage(true);
         if (!readingNotes_ || AlbumNotes().Visibility()!=Visibility::Visible) ExitProcess(118);
         snapshot(L"synopsis");

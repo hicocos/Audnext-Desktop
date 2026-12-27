@@ -22,7 +22,7 @@ def save_previews(folder, output):
         "minitimer", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "turn", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound",
         "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts",
-        "sync", "notebook", "nightplayer", "synopsis", "chapterlocator", "series", "narrow", "seek",
+        "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "focus",
         "focusenter", "focusreturn", "focusroll", "focusscrub", "focusbrowse", "focuslocator",
         "focuscompact", "focuschapters", "toolsearch", "empty", "quick", "saved", "classic", "opaque",

@@ -600,13 +600,18 @@ void MainWindow::stepRoom() {
         row.button.Height(height);
         row.button.Padding({pad,2,pad,2+foot});
         auto size=m.plan.body+(m.plan.headline-m.plan.body)*line.weight;
-        const auto available=m.width-2*pad;
-        const auto preferred=row.advance*size;
-        if (row.index==m.focus && preferred>available && preferred<available*1.15)
-            size=std::floor((available-2.)/row.advance);
-        const bool longLine=row.index==m.focus && preferred>2*available;
-        if (longLine && size>16.) size=std::max(16.,std::min(size,(height-foot-4)/3.85));
-        row.text.MaxLines(longLine ? 3:2);
+        const auto available=std::max(1.,m.width-2*pad);
+        const bool chosen=row.index==m.focus;
+        if (chosen && row.advance*size>2*available && size>16.)
+            size=std::max(16.,std::min(size,(height-foot-4)/3.85));
+        // Recheck after fitting the height. A 150% Chinese subtitle may
+        // otherwise leave just one character and punctuation on line three.
+        const auto lines=row.advance*size>2*available ? 2.:1.;
+        if (row.advance*size>lines*available && row.advance>0.) {
+            const auto fit=(available-2.)/std::ceil(row.advance/lines);
+            if (fit>=std::max(14.,size*0.87)) size=std::min(size,fit);
+        }
+        row.text.MaxLines(chosen ? 3:2);
         row.text.FontSize(size);
         row.text.FontWeight({static_cast<uint16_t>(line.weight>0.5 ? 700:500)});
         row.text.Opacity(row.index==roomCurrent_ ? std::max(0.83,line.opacity):line.opacity);

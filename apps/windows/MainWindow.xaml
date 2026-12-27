@@ -1014,7 +1014,20 @@
                                 </Button.Flyout>
                             </Button>
                         </Grid>
-                        <Canvas Grid.Row="1" x:Name="ChapterRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                        <Canvas Grid.Row="1" x:Name="ChapterRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                            <Border x:Name="ChapterGlint" Canvas.ZIndex="2" Visibility="Collapsed" CornerRadius="15" BorderThickness="1.4">
+                                <Border.Background>
+                                    <RadialGradientBrush x:Name="ChapterShine" MappingMode="Absolute" RadiusX="185" RadiusY="150">
+                                        <GradientStop Color="#28FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+                                    </RadialGradientBrush>
+                                </Border.Background>
+                                <Border.BorderBrush>
+                                    <RadialGradientBrush x:Name="ChapterEdge" MappingMode="Absolute" RadiusX="96" RadiusY="74">
+                                        <GradientStop Color="#EBFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+                                    </RadialGradientBrush>
+                                </Border.BorderBrush>
+                            </Border>
+                        </Canvas>
                         <ListView x:Name="Chapters" Grid.Row="1" SelectionMode="Single" Background="Transparent" Padding="0,5,0,0"
                                   BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DeskRule}" AutomationProperties.Name="章节目录"/>
                         <TextBlock Grid.Row="1" x:Name="NoChapter" HorizontalAlignment="Center" Visibility="Collapsed" Style="{StaticResource Note}"/>

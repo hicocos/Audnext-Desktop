@@ -244,16 +244,19 @@ private final class ReadingLine: DeskButton {
         // NSTextView truncation and paragraph truncation are different.
         // Measure with wrapping, then truncate only the last visible line.
         var measured = measure(size)
-        // Keep a single orphan glyph or punctuation mark with the line.
-        if chosen && measured > size*1.8 {
-            let single = ceil(text.size(withAttributes:attributes).width)
-            if single>width && single<width*1.15 {
-                measured = measure(floor(size*(width-2)/single))
-            }
-        }
+        var applied = size
         if measured > height, chosen, size > 16 {
-            let compact = max(16,min(size,height/3.95))
-            measured = measure(compact)
+            applied = max(16,min(size,height/3.95))
+            measured = measure(applied)
+        }
+        // Keep short tails together, including punctuation in nearby lines.
+        if measured > applied*1.8 {
+            let single = text.size(withAttributes:attributes).width
+            let lines: CGFloat = single > 2*width ? 2:1
+            if single > lines*width {
+                let fit = (width-2)/ceil(single/(applied*lines))
+                if fit >= max(14,applied*0.87) { measured = measure(min(applied,fit)) }
+            }
         }
         let h = min(measured,height)
         let y = round((bounds.height-h+(isFlipped ? -foot:foot))/2)

@@ -746,6 +746,11 @@ final class GlassSpring {
     private var destination: CGFloat = 0
     private(set) var value: CGFloat = 0
     var settled: (() -> Void)?
+    // Changing the origin of a moving layer must preserve its velocity.
+    func rebase(by delta: CGFloat) {
+        value += delta
+        destination += delta
+    }
     func set(_ target: CGFloat, in view: NSView, animate: Bool = true, curve: UInt32 = AUD_SPRING_CONTROL) {
         destination = target
         self.curve = curve

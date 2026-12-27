@@ -77,6 +77,8 @@ struct RowSurface {
     weak_ref<FrameworkElement> pointer;
     weak_ref<ScrollViewer> scroller;
     ItemLight choice,hover;
+    Border gleam{nullptr};
+    Windows::Foundation::Point goal{},shine{};
     bool needs{},slide{},scrolling{};
     int wait{};
     motion::Clock::time_point last{};
@@ -84,6 +86,7 @@ struct RowSurface {
     void clear() {
         choice.reset();
         hover.reset();
+        if (gleam) gleam.Visibility(Visibility::Collapsed);
         pointer=weak_ref<FrameworkElement>{};
         last={};
         wait=0;
@@ -171,13 +174,16 @@ void MainWindow::setupGlassRows() {
                     }
                     node=Media::VisualTreeHelper::GetParent(node);
                 }
-                if (hit==state.pointer.get()) return;
+                if (hit && state.gleam && self->glassMoves())
+                    state.goal=args.GetCurrentPoint(state.canvas).Position();
+                else if (hit==state.pointer.get()) return;
                 state.pointer=hit ? winrt::make_weak(hit):weak_ref<FrameworkElement>{};
                 update();
             })),true);
     };
     bind(0,BookList(),BookRowGlass());
     bind(1,BookGrid(),GridRowGlass());
+    rows.panes[2].gleam=ChapterGlint();
     bind(2,Chapters(),ChapterRowGlass());
     bind(3,CaptionLines(),CaptionRowGlass());
 }
@@ -198,6 +204,19 @@ void MainWindow::previewCoverHover(bool active) {
         if (stack.Children().Size())
             reflectAt(stack.Children().GetAt(0).as<FrameworkElement>(),{24,104},false,false);
     } else clearReflection();
+}
+
+void MainWindow::previewChapterHover(bool active) {
+    if (!offlineSmoke_ || !glassRows_ || chapterLabels_.size()!=2) return;
+    auto& pane=glassRows_->panes[2];
+    const auto index=Chapters().SelectedIndex()==0 ? 1:0;
+    auto cell=Chapters().ContainerFromIndex(index).try_as<FrameworkElement>();
+    if (!cell) return;
+    chapterHover(index,active);
+    const auto area=pane.locate(cell,false);
+    pane.pointer=active ? winrt::make_weak(cell):weak_ref<FrameworkElement>{};
+    pane.goal={area.X+area.Width*0.68f,area.Y+area.Height*0.28f};
+    glassRows_->enqueue(2);
 }
 
 void MainWindow::refreshGlassRows(bool reset) {
@@ -269,7 +288,35 @@ void MainWindow::stepGlassRows() {
             const bool animate=glassMoves() && !pane.scrolling;
             const auto dt=motion::elapsed(pane.last);
             pane.needs=pane.choice.move(selected,pane.slide,animate,dt);
-            pane.needs|=pane.hover.move(hover,false,animate,dt);
+            pane.needs|=pane.hover.move(hover,pane.gleam!=nullptr,animate,dt);
+            // One small light rides the sampled row, whichever of the two
+            // surfaces owns it. Pointer motion never re-renders the lens.
+            if (auto gleam=pane.gleam) {
+                auto& light=pointer==element ? pane.choice:pane.hover;
+                if (!animate || !pointer || (pointer==element ? selected: hover).Width<=8 ||
+                    light.bounds.Width<=8 || light.bounds.Height<=8) {
+                    gleam.Visibility(Visibility::Collapsed);
+                } else {
+                    if (gleam.Visibility()!=Visibility::Visible) {
+                        pane.shine=pane.goal;
+                        gleam.Visibility(Visibility::Visible);
+                    }
+                    const auto k=static_cast<float>(1-std::exp(-33*dt));
+                    pane.shine.X+=(pane.goal.X-pane.shine.X)*k;
+                    pane.shine.Y+=(pane.goal.Y-pane.shine.Y)*k;
+                    pane.needs|=std::hypot(pane.goal.X-pane.shine.X,pane.goal.Y-pane.shine.Y)>0.15f;
+                    const auto x=light.bounds.X+static_cast<float>(light.x.value)+2;
+                    const auto y=light.bounds.Y+static_cast<float>(light.y.value)+2;
+                    gleam.Translation({x,y,0});
+                    gleam.Width(light.bounds.Width-4);
+                    gleam.Height(light.bounds.Height-4);
+                    gleam.Opacity(std::clamp(light.alpha.value,0.,1.));
+                    for (auto const& brush:{ChapterShine(),ChapterEdge()}) {
+                        brush.Center({pane.shine.X-x,pane.shine.Y-y});
+                        brush.GradientOrigin(brush.Center());
+                    }
+                }
+            }
             if (index>=0 && !element && pane.wait++<3) pane.needs=true;
             for (auto light:{&pane.choice,&pane.hover}) {
                 if (light->dirty && light->bounds.Width>0) {
