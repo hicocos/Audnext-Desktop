@@ -338,7 +338,12 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     scrubAt_=time;
     auto next=std::upper_bound(book.chapters.begin(),book.chapters.end(),time,
         [](int64_t p, Chapter const& c){ return p<c.offset; });
-    auto clock=displayTime(time-start);
+    const bool shortClip=end-start<60000;
+    auto decimal=[](int64_t t) { return L"."+std::to_wstring(1000+t%1000).substr(1); };
+    auto previewTime=[&](int64_t t) {
+        return shortClip ? displayTime(t).substr(3)+decimal(t):displayTime(t);
+    };
+    auto clock=previewTime(time-start);
     auto name=winrt::to_hstring(book.title);
     auto detail=clock;
     auto offset=start, limit=end;
@@ -347,12 +352,12 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
         offset=(std::max)(chapter.offset,start);
         limit=(std::min)(chapter.end,end);
         name=hstring(std::to_wstring(next-book.chapters.begin())+L"   ")+winrt::to_hstring(chapter.name);
-        detail+=L"   ·   本章 "+displayTime(time-offset);
+        detail+=L" · 本章 "+previewTime(time-offset);
     }
     const bool local=span.scope!=SeekScope::Book;
     if (local) {
         const auto cuts=aud_skip_window(end-start,toolIndicators_.intro,toolIndicators_.outro);
-        detail=std::wstring(span.label())+L" "+clock+L" / "+displayTime(end-start);
+        detail=std::wstring(span.label())+L" "+clock+L" / "+previewTime(end-start);
         if (cuts.state==1 && (time-start<cuts.start || time-start>=cuts.end))
             detail=(time-start<cuts.start ? L"片头 ":L"片尾 ")+clock+L" · 可手动收听";
     }
@@ -369,13 +374,13 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     if (fine_.held) {
         const auto diff=time-fine_.origin;
         const auto ms=std::abs(diff);
-        auto decimal=[](int64_t t) { return L"."+std::to_wstring(1000+t%1000).substr(1); };
         const auto precise=std::to_wstring(ms/1000)+decimal(ms)+L" 秒";
         SeekDelta().Text(diff==0 ? L"当前位置":(diff<0 ? L"−":L"+")+precise);
-        detail=L"精调  "+clock+decimal(time-start)+L"    Esc 取消";
+        detail=L"精调  "+displayTime(time-start)+decimal(time-start)+L"    Esc 取消";
         showRuler(end-start,time-start,fine_.origin-start);
     } else {
-        if (!seconds) amount=L"不足 1 秒";
+        if (shortClip && std::abs(delta)%1000) amount=std::to_wstring(seconds)+decimal(std::abs(delta))+L" 秒";
+        else if (!seconds) amount=L"不足 1 秒";
         SeekDelta().Text(delta==0 ? L"当前位置":(delta<0 ? L"−":L"+")+amount);
     }
     SeekRuler().Visibility(fine_.held ? Visibility::Visible:Visibility::Collapsed);
@@ -390,7 +395,7 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
                 closest=at;
         }
     }
-    if (closest>=0) name=hstring(L"书签 "+displayTime(closest-start)+L" · ")+name;
+    if (closest>=0) name=hstring(L"书签 "+previewTime(closest-start)+L" · ")+name;
     SeekBookmark().Visibility(closest>=0 ? Visibility::Visible:Visibility::Collapsed);
     SeekAudio().Visibility(closest<0 ? Visibility::Visible:Visibility::Collapsed);
     SeekHeading().Text(name);

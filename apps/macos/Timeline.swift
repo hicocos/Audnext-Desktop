@@ -236,6 +236,11 @@ final class Timeline: NSSlider {
         let label: String
         var duration: Int64 { max(1, end-start) }
         func absolute(_ local: Int64) -> Int64 { start + min(max(0,local), duration-1) }
+        func previewTime(_ ms: Int64) -> String {
+            guard duration < 60_000 else { return timestamp(ms) }
+            let value = max(0,ms)
+            return String(format:"%02lld:%02lld.%03lld",value/60_000,value/1_000%60,value%1_000)
+        }
     }
     private(set) var span = Span(start:0,end:1,label:"")
     fileprivate var keep: Range<Float>?

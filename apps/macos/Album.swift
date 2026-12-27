@@ -870,7 +870,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         if let previewPosition {
             let index = album.chapterIndex(at:span.absolute(previewPosition))
             let label = span.label.isEmpty ? (index.map { "第 \($0+1) 章  ·  " } ?? "") : span.label + "  ·  "
-            elapsed.title = label + "定位到 " + timestamp(previewPosition)
+            elapsed.title = label + "定位到 " + span.previewTime(span.absolute(previewPosition)-span.start)
             return
         }
         let chapter = album.chapters.indices.contains(row) ? album.chapters[row] : nil

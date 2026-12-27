@@ -117,22 +117,22 @@ final class SeekHint: GlassReadout {
     func set(_ album: Album, at time: Int64, span: Timeline.Span, cut: String, pin: Int64?, delta: Int64, fine: Int64?) {
         let offset = span.start, end = span.end
         name = album.title
-        detail = timestamp(max(0,time-offset))
+        detail = span.previewTime(time-offset)
         fraction = CGFloat(time-offset) / CGFloat(max(1,end-offset))
         if span.label != "本集", let i = album.chapterIndex(at: time), time < album.chapters[i].end {
             let chapter = album.chapters[i]
             let start = max(offset, chapter.offset)
             name = "\(i+1)   \(chapter.name)"
-            detail += "   ·   本章 " + timestamp(max(0,time-start))
+            detail += " · 本章 " + span.previewTime(time-start)
             fraction = CGFloat(time-start) / CGFloat(max(1,min(end,chapter.end)-start))
         }
         if !span.label.isEmpty {
-            let clock = timestamp(time-offset)
-            detail = cut.isEmpty ? "\(span.label) \(clock) / \(timestamp(end-offset))" : "\(cut) \(clock) · 可手动收听"
+            let clock = span.previewTime(time-offset)
+            detail = cut.isEmpty ? "\(span.label) \(clock) / \(span.previewTime(end-offset))" : "\(cut) \(clock) · 可手动收听"
         }
         nearBookmark = pin != nil
         if let pin {
-            name = "书签 \(timestamp(pin-offset)) · " + name
+            name = "书签 \(span.previewTime(pin-offset)) · " + name
         }
         ruler = nil
         if let fine {
@@ -141,6 +141,8 @@ final class SeekHint: GlassReadout {
             change = shift == 0 ? "当前位置" : (shift < 0 ? "−" : "+") +
                 String(format:"%.3f 秒",Double(abs(shift))/1000)
             detail = "精调  " + timestamp(time-offset) + String(format:".%03lld",(time-offset)%1000) + "    Esc 取消"
+        } else if span.duration < 60_000, abs(delta)%1_000 != 0 {
+            change = (delta < 0 ? "−" : "+") + String(format:"%.3f 秒",Double(abs(delta))/1_000)
         } else {
             let seconds = abs(delta) / 1000
             let amount = seconds < 60 ? "\(seconds) 秒" : timestamp(abs(delta))

@@ -639,7 +639,7 @@ final class TransportView: NSView, GlassSource {
     }
     private func displayTime() {
         let label = position.span.label
-        let text = preview.map { (label.isEmpty ? "" : label + " · ") + "定位到 " + timestamp($0) } ?? timeText
+        let text = preview.map { (label.isEmpty ? "" : label + " · ") + "定位到 " + position.span.previewTime(position.span.absolute($0)-position.span.start) } ?? timeText
         if clock.title != text {
             clock.title = text
             clock.setAccessibilityValue(text)

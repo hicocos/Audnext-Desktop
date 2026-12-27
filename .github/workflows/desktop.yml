@@ -83,4 +83,6 @@ jobs:
           path: |
             build/windows/
             !build/windows/**/*.pdb
+            !build/windows/**/*.lib
+            !build/windows/**/*.exp
           retention-days: 7
