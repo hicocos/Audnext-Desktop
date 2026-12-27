@@ -57,7 +57,7 @@ final class EntryField: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         let focused = editing || field.currentEditor() != nil
-        let radius: CGFloat = searching ? 17.5 : Glass.clear ? 15 : 9
+        let radius: CGFloat = searching ? 17.5 : Glass.enabled ? 15 : 9
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
         if Glass.clear {
             if !searching || !lens.draw(self, as: .field, radius: radius) {

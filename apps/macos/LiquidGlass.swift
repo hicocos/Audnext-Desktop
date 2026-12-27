@@ -18,13 +18,14 @@ enum Glass {
         return true
     }()
     static var classic: Bool { flags & AUD_MATERIAL_CLASSIC != 0 }
+    static var enabled: Bool { !classic && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
     static var clear: Bool {
-        !classic && flags & AUD_MATERIAL_OPAQUE == 0 &&
-            (preview || !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) &&
-            !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        enabled && flags & AUD_MATERIAL_OPAQUE == 0 &&
+            (preview || !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
     }
+    static var solid: Bool { enabled && !clear }
     static var moves: Bool {
-        clear && flags & AUD_MATERIAL_STILL == 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        enabled && flags & AUD_MATERIAL_STILL == 0 && (preview || !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     static func dark(_ view: NSView) -> Bool {
         view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -164,8 +165,30 @@ final class GlassLens {
     @discardableResult
     func draw(_ view: NSView, rect: NSRect? = nil, as role: Glass.Role, radius: CGFloat,
               inset: CGFloat = 0, source: GlassPlane? = nil) -> Bool {
-        guard Glass.clear else { clear(); return false }
         let frame = rect ?? view.bounds
+        guard Glass.clear else {
+            clear()
+            guard Glass.enabled else { return false }
+            let color: NSColor
+            switch role {
+            case .selection: color = Palette.soft
+            case .primary: color = Palette.primary
+            case .inverse: color = Palette.nightInk
+            case .control, .field: color = Palette.rail
+            case .album, .player, .rail: color = Palette.paper
+            case .thumb, .sheet, .login: return false
+            }
+            let edge = inset + 0.5
+            guard frame.width > 2*edge, frame.height > 2*edge else { return false }
+            let path = NSBezierPath(roundedRect: frame.insetBy(dx: edge, dy: edge), xRadius: radius, yRadius: radius)
+            color.setFill()
+            path.fill()
+            if role != .primary && role != .inverse {
+                Palette.line.setStroke()
+                path.stroke()
+            }
+            return true
+        }
         var plane = source
         var owner = view
         while plane == nil {
@@ -322,7 +345,7 @@ final class GlassFeedback {
     }
 
     func shine(_ path: NSBezierPath, radius: CGFloat, dark: Bool) {
-        guard intensity > 0.001, Glass.moves,
+        guard intensity > 0.001, Glass.clear, Glass.moves,
               let g = NSGraphicsContext.current?.cgContext else { return }
         let reach = min(185, max(40, path.bounds.width * 0.61))
         let alpha: CGFloat = (dark ? 0.12 : 0.32) * min(1, intensity)

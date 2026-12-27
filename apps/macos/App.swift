@@ -2038,7 +2038,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         rotateFeature(featuredCard.next)
                         switchFeed()
                         guard listening.count == 3, featureIndex == 1, books.count == 2, seriesPage else { exit(103) }
+                        // Drive the native reflection, without moving the system pointer.
+                        let button = featuredCard.more
+                        let hover = NSEvent.mouseEvent(with: .mouseMoved, location: button.convert(NSPoint(x: 17, y: 5), to: nil),
+                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                            context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+                        if let hover { button.mouseEntered(with: hover) }
                         await withCheckedContinuation { done in snapshot(window, "series") { done.resume() } }
+                        if let hover { button.mouseExited(with: hover) }
                         rotateFeature(featuredCard.previous)
                         switchFeed()
                         guard featureIndex == 0, books.count == 5 else { exit(103) }

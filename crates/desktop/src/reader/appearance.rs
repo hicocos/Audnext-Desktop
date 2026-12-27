@@ -247,7 +247,7 @@ impl Reader {
         let mut panel = Panel {
             title: "外观与阅读".into(),
             note: if message.is_empty() {
-                format!("{}  ·  按账号保存在本机", v.summary())
+                format!("{}  ·  界面材质仅保存在本机", v.summary())
             } else {
                 message
             },

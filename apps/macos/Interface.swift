@@ -16,6 +16,7 @@ enum Palette {
         }
     }
 
+    static let canvas = pair(0xEBF3F6, 0x0B151F)
     static let paper = pair(0xFFFFFF, 0x151C22)
     static let rail = pair(0xF4F7F8, 0x10171D)
     static let chip = pair(0xF0F4F6, 0x23303A)
@@ -88,7 +89,7 @@ class DeskButton: NSButton {
     var selectionBehind = false
     private var glassRadius: CGFloat {
         if kind == .round || kind == .main { return bounds.height / 2 }
-        if Glass.clear, bounds.height < 54 { return min(bounds.width, bounds.height) * 0.5 }
+        if Glass.enabled, bounds.height < 54 { return min(bounds.width, bounds.height) * 0.5 }
         return min(bounds.height / 2, radius)
     }
     init(title: String, target: AnyObject?, action: Selector?, kind: Kind = .plain, glyph: String? = nil,
@@ -184,7 +185,7 @@ class DeskButton: NSButton {
         let alpha: CGFloat = isEnabled ? 1 : 0.42
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
-        if Glass.clear, isEnabled, kind != .caption, kind != .heading {
+        if Glass.enabled, isEnabled, kind != .caption, kind != .heading {
             feedback.transform(in: bounds)
         }
         let active = selected && !selectionBehind
@@ -193,6 +194,8 @@ class DeskButton: NSButton {
         let dark = Glass.dark(self)
         let visible = isEnabled && glass && (role.map { lens.draw(self, as: $0, radius: glassRadius) } ?? false)
         if !visible {
+            if Glass.solid, selectionBehind && selected { bg = .clear }
+            if Glass.solid, kind == .glass { bg = Palette.nightInk }
             if glass {
                 if selectionBehind && selected { bg = .clear }
                 else if kind == .soft || kind == .quietOnCard {

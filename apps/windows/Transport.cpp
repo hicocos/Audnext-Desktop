@@ -338,7 +338,7 @@ void MainWindow::layoutTransport() {
     DockWindow().Margin(stacked ? Thickness{0,0,0,0} : Thickness{1,0,0,0});
     for (auto control : {NowStop(),NowVolume(),NowTimer(),NowLike(),NowMark(),NowMini(),NowDirectoryButton()})
         control.Width(tight ? 28 : 35);
-    if (usesGlass()) {
+    if (glassLayout()) {
         TransportGrid().Padding(stacked ? Thickness{22,16,22,16} : tight ? Thickness{19,7,19,15} : Thickness{26,7,26,15});
         if (!stacked) NowSeek().Margin(Thickness{0,-2,0,0});
     } else {
@@ -370,6 +370,7 @@ void MainWindow::setCompact(bool value) {
         y = (std::clamp)(y, area.Y, area.Y + area.Height - h);
         Workspace().Visibility(Visibility::Collapsed);
         Grid::SetRow(TransportBar(), 0);
+        Grid::SetRow(SolidPlayer(), 0);
         layoutTransport();
         NowMini().Visibility(Visibility::Collapsed);
         PinMini().Visibility(Visibility::Visible);
@@ -391,6 +392,7 @@ void MainWindow::setCompact(bool value) {
         if (maximized_) presenter.Maximize();
         Workspace().Visibility(Visibility::Visible);
         Grid::SetRow(TransportBar(), 1);
+        Grid::SetRow(SolidPlayer(), 1);
         layoutTransport();
         NowMini().Visibility(Visibility::Visible);
         PinMini().Visibility(Visibility::Collapsed);

@@ -169,6 +169,9 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
+            <Border x:Name="SolidRail" Margin="8" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                    CornerRadius="26" Visibility="Collapsed" Background="{ThemeResource DeskPaper}"
+                    BorderBrush="{ThemeResource DeskLine}" BorderThickness="1"/>
             <Border x:Name="Sidebar" Width="200" Background="{ThemeResource DeskRail}" Padding="14,16,14,12">
                 <Grid RowSpacing="12">
                     <Grid.RowDefinitions>
@@ -1088,6 +1091,9 @@
             </Grid>
         </Grid>
         </Grid>
+        <Border x:Name="SolidPlayer" Grid.Row="1" Margin="8,7" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                Visibility="Collapsed" CornerRadius="26" Background="{ThemeResource DeskPaper}"
+                BorderBrush="{ThemeResource DeskLine}" BorderThickness="1"/>
         <Border x:Name="TransportBar" Grid.Row="1" Visibility="Collapsed" Background="{ThemeResource DeskPaper}"
                 BorderBrush="{ThemeResource DeskRule}" BorderThickness="0,1,0,0">
             <Grid x:Name="TransportGrid" VerticalAlignment="Center">

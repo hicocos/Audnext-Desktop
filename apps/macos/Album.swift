@@ -11,7 +11,7 @@ private final class AlbumBackdrop: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         let shade = Palette.color(Int(rgb))
-        let radius: CGFloat = Glass.clear ? 26 : 19
+        let radius: CGFloat = Glass.enabled ? 26 : 19
         let card = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         if !lens.draw(self, as: .album, radius: radius) {
             Palette.rail.setFill()
@@ -74,8 +74,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private var narrowLayout: Bool?
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        if let source = glassPlane {
-            source.draw()
+        if Glass.enabled {
+            if let source = glassPlane { source.draw() }
+            else { Palette.canvas.setFill(); bounds.fill() }
             let pad: CGFloat = bounds.width < 902 ? 8 : 13
             let start = slider.frame.minY - 9
             let rect = NSRect(x: pad, y: start, width: bounds.width - 2*pad, height: bounds.height-start)
@@ -148,7 +149,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let short = h < 600
         let pad: CGFloat = narrow ? 18 : 27
         let top: CGFloat = short ? 50 : 63
-        let footer: CGFloat = Glass.clear ? (short ? 96 : 111) : (short ? 94 : 109)
+        let footer: CGFloat = Glass.enabled ? (short ? 96 : 111) : (short ? 94 : 109)
         let contentHeight = max(1, h - top - footer - 9)
         let side = round(max(200, min(w * 0.323, 368)))
         if narrowLayout != narrow {
@@ -195,7 +196,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         captions.frame = NSRect(x: pad, y: top, width: w-2*pad, height: contentHeight)
         room.frame = captions.frame
         layoutPlayback(w, h, pad, footer)
-        if Glass.clear { needsDisplay = true }
+        if Glass.enabled { needsDisplay = true }
     }
 
     private func layoutBookInfo(_ side: CGFloat, _ height: CGFloat) {
@@ -230,12 +231,12 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     private func layoutPlayback(_ w: CGFloat, _ h: CGFloat, _ pad: CGFloat, _ footer: CGFloat) {
-        let y = round(h - footer * (Glass.clear ? 0.45 : 0.42))
+        let y = round(h - footer * (Glass.enabled ? 0.45 : 0.42))
         let narrow = w < 902
         let gap: CGFloat = narrow ? 40 : 49
         let side: CGFloat = narrow ? 32 : 36
-        let trackPad = Glass.clear ? pad + 5 : pad - 5
-        slider.frame = NSRect(x: trackPad, y: h-footer + (Glass.clear ? 5 : 0), width: w-2*trackPad, height: 23)
+        let trackPad = Glass.enabled ? pad + 5 : pad - 5
+        slider.frame = NSRect(x: trackPad, y: h-footer + (Glass.enabled ? 5 : 0), width: w-2*trackPad, height: 23)
         for (index, button) in [previousChapter,rewind,play,advance,nextChapter].enumerated() {
             let width: CGFloat = button === play ? 48 : 36
             button.frame = NSRect(x: round(w/2)+CGFloat(index-2)*gap-width/2, y: y-width/2, width: width, height: width)

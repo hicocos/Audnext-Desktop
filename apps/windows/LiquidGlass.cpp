@@ -84,7 +84,7 @@ struct GlassState {
     Timer selectionTimer{nullptr};
     double navY{}, navGoal{}, navSpeed{};
     Button selected{nullptr};
-    bool clear{}, moving{}, started{}, closed{}, preview{}, contrast{};
+    bool enabled{}, clear{}, moving{}, started{}, closed{}, preview{}, contrast{};
     ElementTheme theme=ElementTheme::Default;
     ElementTheme playerTheme=ElementTheme::Default;
     Media::SolidColorBrush paper(bool dark) const {
@@ -163,7 +163,10 @@ void MainWindow::setupGlass() {
     g.redraw.IsRepeating(false);
     g.redraw.Interval(30ms);
     g.redraw.Tick([weak](auto&&,auto&&) {
-        if (auto self=weak.get(); self && self->usesGlass()) self->drawGlass();
+        if (auto self=weak.get(); self && self->glassLayout()) {
+            if (self->usesGlass()) self->drawGlass();
+            else self->moveGlassSelection(false);
+        }
     });
     auto changed=[weak,ui](auto&&,auto&&) {
         ui.TryEnqueue([weak] {
@@ -193,6 +196,10 @@ void MainWindow::setupGlass() {
         view.SizeChanged(layout);
         view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
     }
+    TransportBar().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
+        if (auto self=weak.get(); self && self->glassLayout() && !self->usesGlass())
+            self->SolidPlayer().Visibility(self->TransportBar().Visibility());
+    });
     AlbumHeader().RegisterPropertyChangedCallback(UIElement::OpacityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get()) self->AlbumGlass().Opacity(self->AlbumHeader().Opacity());
     });
@@ -339,6 +346,10 @@ void MainWindow::closeGlass() {
     g.room.reset();
 }
 
+bool MainWindow::glassLayout() const {
+    return glass_ && glass_->enabled && !glass_->closed;
+}
+
 bool MainWindow::usesGlass() const {
     return glass_ && glass_->clear && !glass_->closed;
 }
@@ -362,7 +373,7 @@ void MainWindow::positionCover(Border const& cover, bool hover) {
 }
 
 void MainWindow::queueGlass() {
-    if (!usesGlass()) return;
+    if (!glassLayout()) return;
     ++glass_->revision;
     glass_->redraw.Start();
 }
@@ -400,16 +411,23 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
         if (pos.X<0 || pos.Y<0 || pos.X>view.ActualWidth() || pos.Y>view.ActualHeight()) {
             clearReflection(); return;
         }
-        if (view!=g.lit) {
-            clearReflection();
-            g.lit=view;
-            g.pointer=pos;
-        }
-        g.goal=pos;
-        g.outside=mode==2 && point.PointerDeviceType()!=Microsoft::UI::Input::PointerDeviceType::Mouse;
-        g.pressure=mode==1 || (mode==0 && point.IsInContact()) ? 1:0;
-        if (!g.motion.IsRunning()) g.motion.Start();
+        reflectAt(view,pos,mode==1 || (mode==0 && point.IsInContact()),
+                  mode==2 && point.PointerDeviceType()!=Microsoft::UI::Input::PointerDeviceType::Mouse);
     } catch (hresult_error const&) { clearReflection(); }
+}
+
+void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,bool leave) {
+    if (!usesGlass() || !glass_->moving || !visible(view)) return;
+    auto& g=*glass_;
+    if (view!=g.lit) {
+        clearReflection();
+        g.lit=view;
+        g.pointer=pos;
+    }
+    g.goal=pos;
+    g.outside=leave;
+    g.pressure=pressed ? 1:0;
+    if (!g.motion.IsRunning()) g.motion.Start();
 }
 
 void MainWindow::updateMaterial() {
@@ -418,8 +436,10 @@ void MainWindow::updateMaterial() {
     const auto flags=aud_material_flags();
     const bool classic=(flags&AUD_MATERIAL_CLASSIC)!=0;
     const bool contrast=g.accessibility.HighContrast();
-    const bool clear=!classic && !(flags&AUD_MATERIAL_OPAQUE) && !contrast && (g.preview || g.ui.AdvancedEffectsEnabled());
-    const bool motion=clear && !(flags&AUD_MATERIAL_STILL) && g.ui.AnimationsEnabled();
+    const bool enabled=!classic && !contrast;
+    const bool clear=enabled && !(flags&AUD_MATERIAL_OPAQUE) && (g.preview || g.ui.AdvancedEffectsEnabled());
+    const bool solid=enabled && !clear;
+    const bool motion=enabled && !(flags&AUD_MATERIAL_STILL) && (g.preview || g.ui.AnimationsEnabled());
     UseLiquid().IsChecked(!classic);
     UseClassic().IsChecked(classic);
     ReduceTransparency().IsChecked((flags&AUD_MATERIAL_OPAQUE)!=0);
@@ -428,11 +448,12 @@ void MainWindow::updateMaterial() {
     MaterialRule().Visibility(toggles);
     ReduceTransparency().Visibility(toggles);
     ReduceMotion().Visibility(toggles);
-    const bool change=g.clear!=clear || g.moving!=motion || g.contrast!=contrast ||
+    const bool change=g.enabled!=enabled || g.clear!=clear || g.moving!=motion || g.contrast!=contrast ||
         g.theme!=Root().ActualTheme() || g.playerTheme!=AlbumView().ActualTheme();
     g.theme=Root().ActualTheme();
     g.playerTheme=AlbumView().ActualTheme();
     g.contrast=contrast;
+    g.enabled=enabled;
     g.moving=motion;
     if (change) {
         g.clear=clear;
@@ -447,7 +468,7 @@ void MainWindow::updateMaterial() {
         for (auto const& slider:{SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()})
             styleSlider(g,slider);
     }
-    if (!motion) clearReflection();
+    if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }
     g.started=true;
     g.clear=clear;
@@ -456,6 +477,7 @@ void MainWindow::updateMaterial() {
     ++g.popup;
     const auto dark=Root().ActualTheme()==ElementTheme::Dark;
     const auto paper=g.paper(dark);
+    const auto pageFill=desk::color(dark ? 0x0B151F:0xEBF3F6);
     const auto playerPaper=g.paper(AlbumView().ActualTheme()==ElementTheme::Dark);
     const auto chip=contrast ? paper:desk::color(dark ? 0x23303A:0xF0F4F6);
     const auto railFill=contrast ? paper:desk::color(dark ? 0x10171D:0xF4F7F8);
@@ -484,18 +506,28 @@ void MainWindow::updateMaterial() {
     }
     if (!clear) ClassicCoast().Visibility(Visibility::Visible);
     LoginForm().Margin(clear ? Thickness{36,34,36,34}:Thickness{18,22,18,22});
-    Sidebar().Background(clear ? transparent:railFill);
+    if (solid) PaperScene().Background(pageFill);
+    SolidRail().Visibility(solid ? Visibility::Visible:Visibility::Collapsed);
+    SolidPlayer().Visibility(solid ? TransportBar().Visibility():Visibility::Collapsed);
+    Sidebar().Background(enabled ? transparent:railFill);
     SearchBox().Background(clear ? transparent:chip);
     if (!clear) ChapterQuery().Background(railFill);
-    AlbumView().Background(clear ? transparent:playerPaper);
+    AlbumView().Background(clear ? transparent:solid ?
+        desk::color(AlbumView().ActualTheme()==ElementTheme::Dark ? 0x0B151F:0xEBF3F6):playerPaper);
+    for (auto const& surface : {AlbumGlass(),DeckPlate(),AlbumToolPlate()}) {
+        surface.BorderThickness(solid ? Thickness{1,1,1,1}:Thickness{});
+        surface.BorderBrush(solid ? edge:transparent);
+        surface.CornerRadius(solid ? CornerRadius{24,24,24,24}:CornerRadius{});
+        if (solid) surface.Background(playerPaper);
+    }
     CaptionPanel().Background(clear ? transparent:playerPaper);
-    TransportBar().Background(clear ? transparent:paper);
-    TransportBar().BorderThickness(clear ? Thickness{}:Thickness{0,1,0,0});
+    TransportBar().Background(enabled ? transparent:paper);
+    TransportBar().BorderThickness(enabled ? Thickness{}:Thickness{0,1,0,0});
     LibraryPlate().Background(paper);
     for (Control const& input: std::vector<Control>{SiteBox(),AccountBox(),PasswordInput()}) {
         input.Background(clear ? desk::color(dark ? 0:0xFFFFFF,dark ? 54:159):railFill);
         input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
-        input.CornerRadius(clear ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
+        input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
          DetailButton(),FavoriteButton(),After15(),After30(),After60(),ApplyChapters(),ApplyCount(),
@@ -511,8 +543,8 @@ void MainWindow::updateMaterial() {
         button.Style(preset);
     ScopeButton().Background(clear ? desk::color(0xFFFFFF,dark?24:164):paper);
     ScopeButton().BorderBrush(clear ? desk::color(0xFFFFFF,dark?45:190):edge);
-    SignIn().CornerRadius(clear ? CornerRadius{22,22,22,22}:CornerRadius{10,10,10,10});
-    AlbumHeader().CornerRadius(clear ? CornerRadius{26,26,26,26}:CornerRadius{19,19,19,19});
+    SignIn().CornerRadius(enabled ? CornerRadius{22,22,22,22}:CornerRadius{10,10,10,10});
+    AlbumHeader().CornerRadius(enabled ? CornerRadius{26,26,26,26}:CornerRadius{19,19,19,19});
     if (visible(TransportBar())) layoutTransport();
     if (visible(LibraryOverlay())) glassPopup(LibraryPlate());
     queueGlass();
@@ -521,7 +553,7 @@ void MainWindow::updateMaterial() {
 void MainWindow::moveGlassSelection(bool animate) {
     if (!glass_ || !glass_->selectionTimer) return;
     auto& state=*glass_;
-    const bool enabled=usesGlass() && visible(Sections()) && visible(BrowserView()) && !compact_;
+    const bool enabled=glassLayout() && visible(Sections()) && visible(BrowserView()) && !compact_;
     if (!enabled) {
         state.selectionTimer.Stop();
         state.selected=nullptr;
@@ -553,7 +585,7 @@ void MainWindow::moveGlassSelection(bool animate) {
 
 void MainWindow::paintGlassSelection() {
     auto& g=*glass_;
-    if (!usesGlass() || !visible(g.selected) || !visible(Sections()) ||
+    if (!glassLayout() || !visible(g.selected) || !visible(Sections()) ||
         BrowserView().Visibility()!=Visibility::Visible || compact_) {
         g.selectionTimer.Stop();
         NavLens().Visibility(Visibility::Collapsed);
@@ -575,6 +607,10 @@ void MainWindow::paintGlassSelection() {
     NavLens().Height(h+stretch*2);
     NavLens().Visibility(Visibility::Visible);
     Canvas::SetTop(NavLens(),y);
+    if (!usesGlass()) {
+        NavLens().Background(desk::color(Root().ActualTheme()==ElementTheme::Dark ? 0x15453F:0xD9F3EC));
+        return;
+    }
     auto scene=g.sources[Root().ActualTheme()==ElementTheme::Dark ? 1:0];
     if (scene) {
         auto point=Sections().TransformToVisual(Root()).TransformPoint({0,static_cast<float>(y)});

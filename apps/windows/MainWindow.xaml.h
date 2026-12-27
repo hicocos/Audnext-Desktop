@@ -238,6 +238,7 @@ private:
     std::shared_ptr<GlassState> glass_;
     void setupGlass();
     void closeGlass();
+    bool glassLayout() const;
     bool usesGlass() const;
     void positionCover(Microsoft::UI::Xaml::Controls::Border const& cover, bool hover);
     void updateMaterial();
@@ -246,6 +247,8 @@ private:
     winrt::fire_and_forget glassPopup(Microsoft::UI::Xaml::FrameworkElement target);
     void glassPointer(Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& args, int mode);
     void clearReflection();
+    void reflectAt(Microsoft::UI::Xaml::FrameworkElement const& target, Windows::Foundation::Point position,
+                   bool pressed, bool leave);
     void moveGlassSelection(bool animate);
     void paintGlassSelection();
     AudDisplay style_{0,100,124,0,1};

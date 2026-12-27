@@ -1210,7 +1210,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             co_await ui;
             // The synthetic home has four real covers and one title plate.
             // A slower hosted runner can still be decoding the last image.
-            if (name == L"home" && placeholders_.size() == 5) {
+            if ((name == L"home" || name == L"narrow") && placeholders_.size() == 5) {
                 for (int attempt = 0; attempt < 16; ++attempt) {
                     if (placeholders_.size()!=5 || std::count_if(placeholders_.begin(), placeholders_.end(),
                         [](auto const& view) { return view.Visibility()==Visibility::Collapsed; })>=4) break;
@@ -1258,9 +1258,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         changeFeature(1);
         switchFeed(true,true);
         if (listening_.size()!=3 || featureIndex_!=1 || rows_.size()!=2 || !seriesPage_) ExitProcess(103);
+        // A synthetic hover has no input injection and never presses
+        // the button. The regular spring and light render into the PNG.
+        reflectAt(ContinueDetail(),{17,5},false,false);
         snapshot(L"series");
     }
     else if (name == L"series") {
+        clearReflection();
         changeFeature(-1);
         switchFeed(false,true);
         if (featureIndex_!=0 || rows_.size()!=5) ExitProcess(103);

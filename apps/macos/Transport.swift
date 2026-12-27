@@ -467,8 +467,8 @@ final class TransportView: NSView, GlassSource {
         } else {
             cover.frame = NSRect(x: pad, y: y-33, width: 53, height: 66)
             full.isHidden = true
-            let x: CGFloat = Glass.clear ? 23 : 5
-            position.frame = NSRect(x: x, y: Glass.clear ? 7 : 0, width: w-2*x, height: 19)
+            let x: CGFloat = Glass.enabled ? 23 : 5
+            position.frame = NSRect(x: x, y: Glass.enabled ? 7 : 0, width: w-2*x, height: 19)
         }
         let start = cover.frame.maxX + (compact ? 15 : 13)
         let end = compact ? w-pad : center-2*gap-27
@@ -478,7 +478,8 @@ final class TransportView: NSView, GlassSource {
         clock.frame = NSRect(x: start, y: cover.frame.maxY-18, width: lines, height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
-        if Glass.clear {
+        if Glass.enabled {
+            if Glass.solid { Palette.canvas.setFill(); bounds.fill() }
             glassPlane?.draw()
             if lens.draw(self, rect: bounds.insetBy(dx: compact ? 0 : 4, dy: 0),
                          as: .player, radius: compact ? 23 : 27, inset: compact ? 6 : 7) {

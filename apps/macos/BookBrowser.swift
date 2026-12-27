@@ -73,10 +73,14 @@ final class SectionPicker: NSControl {
         needsDisplay = true
     }
     override func draw(_ dirtyRect: NSRect) {
-        guard Glass.clear, !targetFrame.isEmpty else { return }
-        let distance = position.value - targetFrame.midY
+        guard Glass.enabled, let button = entries.first(where: { $0.tag == selectedSegment }) else { return }
+        // The stack can move its entries after the parent's layout pass,
+        // especially when hiding the group heading in a collapsed sidebar.
+        let current = button.convert(button.bounds, to: self)
+        guard !current.isEmpty else { return }
+        let distance = targetFrame.isEmpty ? 0 : position.value - targetFrame.midY
         let stretch = min(4, abs(distance) * 0.09)
-        let frame = targetFrame.offsetBy(dx: 0, dy: distance).insetBy(dx: stretch*0.28, dy: -stretch)
+        let frame = current.offsetBy(dx: 0, dy: distance).insetBy(dx: stretch*0.28, dy: -stretch)
         if !highlight.draw(self, rect: frame, as: .selection, radius: frame.height/2) {
             Palette.soft.setFill()
             NSBezierPath(roundedRect: frame, xRadius: frame.height/2, yRadius: frame.height/2).fill()
@@ -85,6 +89,7 @@ final class SectionPicker: NSControl {
     func resizeRail(compact: Bool, dense: Bool) {
         for width in widths { width.constant = compact ? 46 : 170 }
         caption.isHidden = compact
+        needsDisplay = true
         for b in entries {
             b.iconOnly = compact
             b.leading = !compact

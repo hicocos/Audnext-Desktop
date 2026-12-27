@@ -69,7 +69,7 @@ final class LibraryBackground: NSView, GlassSource {
             plane.draw()
             return
         }
-        Palette.paper.setFill()
+        (Glass.solid && !login ? Palette.canvas : Palette.paper).setFill()
         bounds.fill()
     }
 }
@@ -88,7 +88,7 @@ final class PaintedView: NSView {
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
-        if Glass.clear && classicOnly { return }
+        if Glass.enabled && classicOnly { return }
         if let role = opticalRole,
            lens.draw(self, as: role, radius: rounding, inset: opticalInset) { return }
         surface.setFill()
