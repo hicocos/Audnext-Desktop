@@ -102,7 +102,7 @@ final class MediaKeys {
             MPNowPlayingInfoPropertyPlaybackRate: s.state == 2 ? Double(player.speed) / 100 : 0.0
         ]
         if player.mediaPublic, let book = player.album {
-            data[MPMediaItemPropertyTitle] = book.chapters.last(where: { $0.offset <= at })?.name ?? book.title
+            data[MPMediaItemPropertyTitle] = book.chapterIndex(at: at).map { book.chapters[$0].name } ?? book.title
             data[MPMediaItemPropertyAlbumTitle] = book.title
             data[MPMediaItemPropertyArtist] = book.credits.replacingOccurrences(of: "\n", with: " · ")
             if let artwork { data[MPMediaItemPropertyArtwork] = artwork }

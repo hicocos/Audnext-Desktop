@@ -438,8 +438,9 @@ void MainWindow::sizeHome() {
     const auto height = BrowserView().ActualHeight();
     const auto width = BrowserView().ActualWidth() -
         (Sidebar().Visibility() == Visibility::Visible ? Sidebar().Width() : 0);
-    const bool compact = height > 0 && height < 615;
-    const bool tight = (height > 0 && height < 505) || (width > 0 && width < 575);
+    const auto extra=(std::max)(0.0,(static_cast<double>(style_.cover)-124)*1.23+readingSize(40)-40);
+    const bool compact=height>0 && height<615+extra;
+    const bool tight=(height>0 && height<566+extra) || (width>0 && width<575);
     const auto hero = tight ? 126.0 : compact ? 154.0 : 192.0;
     ContinuePanel().Height(hero);
     BayScene().Width((std::min)(hero * 2.69565, (std::max)(width * 0.63, 230.0)));

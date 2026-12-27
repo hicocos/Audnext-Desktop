@@ -244,6 +244,18 @@ struct Album: Sendable {
     let download: DownloadSnapshot
     let current: Bool
     let rule: AudSkip
+
+    /// The core supplies chapters ordered by their absolute start offsets.
+    /// Scrubbing long recordings must not scan the whole directory on each move.
+    func chapterIndex(at position: Int64) -> Int? {
+        var low = 0, high = chapters.count
+        while low < high {
+            let i = low + (high - low) / 2
+            if chapters[i].offset <= position { low = i + 1 }
+            else { high = i }
+        }
+        return low == 0 ? nil : low - 1
+    }
 }
 
 extension Shelf {

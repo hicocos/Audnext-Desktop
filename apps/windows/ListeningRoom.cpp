@@ -90,6 +90,8 @@ void MainWindow::hideRoom() {
     RoomImage().Source(nullptr);
     RoomTitle().Text(L"");
     RoomCredits().Text(L"");
+    ToolTipService::SetToolTip(RoomTitle(),nullptr);
+    ToolTipService::SetToolTip(RoomCredits(),nullptr);
     for (auto& row : roomLines_) {
         row.time=-1;
         row.text.Text(L"");

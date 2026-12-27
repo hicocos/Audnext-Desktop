@@ -171,19 +171,48 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     return true;
 }
 
+void MainWindow::clearPreview() {
+    previewAlbum_=previewBar_=false;
+    SeekHint().Visibility(Visibility::Collapsed);
+    SeekHeading().Text(L"");
+    SeekPosition().Text(L"");
+}
+
 void MainWindow::scrubPreview(bool dock, int64_t position) {
-    const auto& chapters = dock ? playing_.chapters : album_.chapters;
-    auto at = std::upper_bound(chapters.begin(),chapters.end(),position,
-        [](int64_t p, Chapter const& c){ return p < c.offset; });
-    auto stamp = hstring(L"定位到 " + displayTime(position - (dock ? transportStart() : 0)));
-    if (dock) NowTime().Text(stamp);
-    else {
-        if (at != chapters.begin()) {
-            const auto index = at - chapters.begin();
-            stamp = hstring(L"第 " + std::to_wstring(index) + L" 章  ·  ") + stamp;
-        }
-        Elapsed().Text(stamp);
+    const auto& book=dock ? playing_ : album_;
+    const auto start=dock ? transportStart() : int64_t{0};
+    const auto end=dock ? transportEnd() : book.duration;
+    const auto slider=dock ? NowSeek() : SeekBar();
+    if (end<=start || slider.ActualWidth()<=20 || !slider.IsLoaded()) return;
+    scrubKey_=book.key;
+    scrubFrom_=start;
+    scrubTo_=end;
+    auto time=(std::clamp)(position,start,end-1);
+    auto next=std::upper_bound(book.chapters.begin(),book.chapters.end(),time,
+        [](int64_t p, Chapter const& c){ return p<c.offset; });
+    auto clock=displayTime(time-start);
+    auto name=winrt::to_hstring(book.title);
+    auto detail=clock;
+    auto offset=start, limit=end;
+    if (next!=book.chapters.begin() && time<(next-1)->end) {
+        const auto& chapter=*(next-1);
+        offset=(std::max)(chapter.offset,start);
+        limit=(std::min)(chapter.end,end);
+        name=hstring(std::to_wstring(next-book.chapters.begin())+L"   ")+winrt::to_hstring(chapter.name);
+        detail+=L"   ·   本章 "+displayTime(time-offset);
     }
+    if (dock) NowTime().Text(L"定位到 "+clock);
+    else Elapsed().Text(L"定位到 "+clock);
+    const auto fraction=static_cast<double>(time-start)/(end-start);
+    Windows::Foundation::Point origin{static_cast<float>(10.0+fraction*(slider.ActualWidth()-20.0)),0};
+    const auto point=slider.TransformToVisual(Root()).TransformPoint(origin);
+    const auto width=SeekHint().Width();
+    SeekPlacement().X((std::clamp)(point.X-width/2,10.0,(std::max)(10.0,Root().ActualWidth()-width-10)));
+    SeekPlacement().Y((std::max)(6.0,point.Y-SeekHint().Height()-4));
+    SeekHeading().Text(name);
+    SeekPosition().Text(detail);
+    SeekProgress().Width((width-30)*static_cast<double>(time-offset)/(limit-offset));
+    SeekHint().Visibility(Visibility::Visible);
 }
 
 void MainWindow::setupTimeline(Slider const& slider, bool dock) {
@@ -196,6 +225,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
     slider.PointerCanceled([this,dock](auto&&,auto&&) {
         seekPressed_ = false;
         if (scrubbingBar_ == dock) scrub_.Stop();
+        clearPreview();
     });
     slider.PointerMoved([this,dock](auto&& object, auto&& args) {
         if (busy_ || moving_ || seekPressed_ || scrub_.IsRunning()) return;
@@ -211,7 +241,9 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
     slider.PointerExited([this,dock](auto&&,auto&&) {
         if (dock) previewBar_ = false;
         else previewAlbum_ = false;
-        if (busy_ || scrub_.IsRunning()) return;
+        if (scrub_.IsRunning()) return;
+        clearPreview();
+        if (busy_) return;
         if (dock) renderTransport();
         else if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
     });
@@ -302,6 +334,7 @@ void MainWindow::setCompact(bool value) {
     if (value == compact_ || (value && !activePlayer())) return;
     auto window = AppWindow();
     auto presenter = window.Presenter().as<OverlappedPresenter>();
+    clearPreview();
     compact_ = value;
     showTimerOptions(timerOptions_);
     if (value) {
@@ -389,7 +422,8 @@ void MainWindow::clearTransport() {
     updateHeart();
     releaseMediaKeys();
     playing_ = {};
-    previewBar_ = seekPressed_ = false;
+    clearPreview();
+    seekPressed_=false;
     tintedKey_.clear();
     updateBookActions();
     markUntil_=0;
@@ -408,6 +442,8 @@ void MainWindow::renderTransport() {
     updateMediaKeys();
     if (!active && compact_) { setCompact(false); return; }
     auto show = active && (compact_ || !follows_ || AlbumView().Visibility() != Visibility::Visible);
+    if (previewBar_ && (!show || playing_.key!=scrubKey_ || transportStart()!=scrubFrom_ || transportEnd()!=scrubTo_))
+        clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     if (active && !timer_.IsRunning()) timer_.Start();
     else if (!active) timer_.Stop();

@@ -218,6 +218,7 @@ private:
     void changeFeature(int step);
     void switchFeed(bool series, bool refresh);
     void sizeHome();
+    double coverCellWidth();
     void sizeCovers();
     void layoutRail(bool force = false);
     std::optional<bool> railNarrow_, railDense_;
@@ -275,6 +276,7 @@ private:
     void layoutTransport();
     void setupTimeline(Microsoft::UI::Xaml::Controls::Slider const& slider, bool dock);
     void scrubPreview(bool dock, int64_t position);
+    void clearPreview();
     bool seekPressed_{};
     bool previewBar_{};
     bool previewAlbum_{};

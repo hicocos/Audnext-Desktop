@@ -1347,6 +1347,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         exitRoom(true);
         if (room_ || CaptionPanel().Visibility()!=Visibility::Visible || audio_.state!=3) ExitProcess(113);
         closeCaptions();
+        previewAlbum_=true;
+        scrubPreview(false,12000);
+        snapshot(L"seek");
+    }
+    else if (name == L"seek") {
+        if (audio_.state!=3 || audio_.audible!=frames_) ExitProcess(117);
+        clearPreview();
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
     }

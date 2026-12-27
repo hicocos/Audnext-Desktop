@@ -92,6 +92,7 @@ void MainWindow::setRepeat(bool cancel) {
         job.index = passes[index];
     }
     scrub_.Stop();
+    clearPreview();
     busy_ = true;
     enqueue(std::move(job));
 }

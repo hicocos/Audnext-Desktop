@@ -323,6 +323,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         slider.preview = { [weak self] value in
             guard let self else { return }
             previewPosition = value
+            if let value { slider.showHint(self.album, value: value) }
             renderTime(chapter: selected)
         }
         slider.onSeek = { [weak self] value in self?.go(value) }
@@ -347,8 +348,8 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         skip.sample = { [weak self] in
             guard let self, self.follows, self.controller.active, self.controller.album?.key == self.album.key else { return nil }
             let at = self.controller.transportPosition
-            guard let chapter = self.album.chapters.last(where: { $0.offset <= at }),
-                  at < chapter.end else { return nil }
+            guard let index = self.album.chapterIndex(at: at), at < self.album.chapters[index].end else { return nil }
+            let chapter = self.album.chapters[index]
             return (at-chapter.offset,chapter.end-chapter.offset)
         }
         syncButton.useCompactIcon(true)
@@ -573,7 +574,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if active && focusing && !captions.presented { captions.start(anchor,editor: false) }
         if active && captions.presented { captions.update(anchor,detectTrack:true) }
         if focusing { refreshRoom() }
-        let row = album.chapters.lastIndex(where: { $0.offset <= anchor }) ?? -1
+        let row = album.chapterIndex(at: anchor) ?? -1
         renderTime(chapter: row)
         let sound = active ? row : -1
         if sound != playingRow {
@@ -696,7 +697,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         setCaptionMode(true)
         captions.start(current)
     }
-    func clearCaptions() { captions.end(); setCaptionMode(false) }
+    func clearCaptions() {
+        if focusing { leaveFocus(editor: false) }
+        else { captions.end(); setCaptionMode(false) }
+    }
     func shortcut(_ action: String) {
         if action == "focus" { toggleFocus(); return }
         if action == "back" { cancelOperation(nil); return }
@@ -732,7 +736,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
     private func renderTime(chapter row: Int) {
         if let previewPosition {
-            let index = album.chapters.lastIndex(where: { $0.offset <= previewPosition })
+            let index = album.chapterIndex(at: previewPosition)
             elapsed.title = (index.map { "第 \($0+1) 章  ·  " } ?? "") + "定位到 " + timestamp(previewPosition)
             return
         }
@@ -829,6 +833,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func cancelTasks() {
+        slider.clearPreview()
         captions.end()
         room.end()
         skip.reset()
@@ -890,6 +895,10 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
                     cancelOperation(nil)
                     guard !focusing, !captions.isHidden, controller.status.state == 3 else { exit(113) }
                     clearCaptions()
+                    slider.showPreview(12_000)
+                    await withCheckedContinuation { done in snapshot(window,"seek") { done.resume() } }
+                    slider.clearPreview()
+                    guard controller.status.state == 3, controller.status.audible == testFrames else { exit(117) }
                     await speed.preview()
                     await level.preview()
                     await segment.preview()

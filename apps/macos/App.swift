@@ -1011,9 +1011,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func sizeHome() {
         guard let featuredHeight, featured != nil else { return }
         let height = window.contentLayoutRect.height - (dock.isHidden ? 0 : TransportView.height)
-        let small = height < 505 || window.contentLayoutRect.width < 800
-        featuredHeight.constant = small ? 126 : height < 615 ? 154 : 192
-        if !homeButtons.isHidden { homeHeight.constant = small ? 44 : height < 615 ? 48 : 62 }
+        let room = height - max(0, ReadingStyle.tile.height - 222)
+        let small = room < 567 || window.contentLayoutRect.width < 800
+        featuredHeight.constant = small ? 126 : room < 625 ? 154 : 192
+        if !homeButtons.isHidden {
+            let short = small || room < 625
+            homeHeight.constant = short ? 51 : 62
+            if let row = homeButtons.arrangedSubviews.first as? NSStackView {
+                for case let button as DeskButton in row.arrangedSubviews {
+                    let height: CGFloat = short ? 36 : 42
+                    if height != button.controlHeight { button.controlHeight = height }
+                }
+            }
+        }
         featuredCard.needsLayout = true
         featuredCard.needsDisplay = true
     }
@@ -1052,6 +1062,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         edit.toolTip = "编辑首页快捷入口"
         edit.setAccessibilityLabel("编辑首页快捷入口")
         homeButtons.addArrangedSubview(edit)
+        sizeHome()
     }
     @objc private func editShortcuts() {
         if !transitioning { libraryTools.show(window, action: "home.edit") }

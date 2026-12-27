@@ -381,8 +381,12 @@ final class TransportView: NSView {
         clock.action = #selector(switchTime)
         clock.toolTip = "切换全书、本章和预计剩余时间"
         position.preview = { [weak self] target in
-            self?.preview = target
-            self?.displayTime()
+            guard let self else { return }
+            preview = target
+            if let target, let book = self.player.album {
+                position.showHint(book,value: target,offset: self.player.transportStart)
+            }
+            displayTime()
         }
         position.onSeek = { [weak self] target in self?.seek(target) }
         play.kind = .main
@@ -487,7 +491,7 @@ final class TransportView: NSView {
         let start = player.transportStart
         let end = player.transportEnd
         let pos = player.transportPosition
-        let row = album.chapters.lastIndex(where: { $0.offset <= pos })
+        let row = album.chapterIndex(at: pos)
         let current = row.map { album.chapters[$0] }
         let track = current?.name ?? ""
         let episode = player.queue.track != 0

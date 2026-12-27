@@ -222,21 +222,29 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
 
 // Keep the cover width chosen in Appearance. Distribute the leftover
 // space between columns instead of leaving it all after the last book.
+double MainWindow::coverCellWidth() {
+    const double base=style_.cover+18.0;
+    const auto available=BookGrid().ActualWidth()-12;
+    const auto columns=(std::max)(1.0,std::floor(available/base));
+    return (std::max)(base,std::floor(available/columns))-4;
+}
+
 void MainWindow::sizeCovers() {
     if (!grid_) return;
-    auto available=BookGrid().ActualWidth()-12;
-    auto root=BookGrid().ItemsPanelRoot();
-    if (!root || available<1) return;
-    if (auto panel=root.try_as<ItemsWrapGrid>()) {
-        const double base=style_.cover+18.0;
-        const double columns=(std::max)(1.0,std::floor(available/base));
-        const double stride=(std::max)(base,std::floor(available/columns));
-        if (panel.ItemWidth()!=stride) panel.ItemWidth(stride);
+    const auto width=coverCellWidth();
+    // An explicit ItemsWrapGrid.ItemWidth can outlive its data source and
+    // clip larger artwork when the cover preference changes. Size each
+    // native container instead and let the panel remeasure the first item.
+    for (auto const& item : BookGrid().Items()) {
+        auto cell=item.as<GridViewItem>();
+        if (cell.Width()==width) break;
+        cell.Width(width);
     }
 }
 
 void MainWindow::addRows(int selection) {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
+    const double cellWidth=grid_ ? coverCellWidth() : 0;
     const double coverWidth=static_cast<double>(style_.cover);
     const double coverHeight=std::round(coverWidth*152.0/124.0);
     auto old = std::move(covers_);
@@ -345,6 +353,8 @@ void MainWindow::addRows(int selection) {
         ToolTipService::SetToolTip(line,box_value(name+L"\n"+info));
         if (grid_) {
             GridViewItem cell;
+            cell.Margin({2,0,2,5});
+            cell.Width(cellWidth);
             cell.HorizontalContentAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Center);
             cell.Content(line);
             items.Append(cell);
@@ -362,7 +372,7 @@ void MainWindow::addRows(int selection) {
             list.ScrollIntoView(items.GetAt(list.SelectedIndex()<0 ? 0 : list.SelectedIndex()));
         }
     };
-    if (grid_) { sizeCovers(); fill(BookGrid()); }
+    if (grid_) fill(BookGrid());
     else fill(BookList());
     updateBookActions(true);
 }
@@ -606,13 +616,12 @@ void MainWindow::setupPlayback() {
                 return;
             }
             self->seekPressed_ = false;
+            self->clearPreview();
             if (self->scrubbingBar_) {
-                self->previewBar_ = false;
                 if (self->playing_.key == self->scrubKey_ && self->transportStart() == self->scrubFrom_ &&
                     self->transportEnd() == self->scrubTo_)
                     self->seekNow(static_cast<int64_t>(self->NowSeek().Value()));
             } else {
-                self->previewAlbum_ = false;
                 if (self->album_.key == self->scrubKey_ && self->AlbumView().Visibility()==Visibility::Visible)
                     self->jump(static_cast<int64_t>(self->SeekBar().Value()));
             }
@@ -649,6 +658,7 @@ void MainWindow::openAlbum() {
 void MainWindow::resetAlbum() {
     closeCaptions();
     scrub_.Stop();
+    clearPreview();
     AlbumView().Visibility(Visibility::Collapsed);
     Artwork().Source(nullptr);
     AlbumTitle().Text(L"");
@@ -721,7 +731,7 @@ void MainWindow::displayAlbum(Result const& result) {
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
     AlbumTitle().Text(winrt::to_hstring(album_.title));
-    previewAlbum_ = false;
+    clearPreview();
     auto tint=album_.tint;
     auto stop=[tint](double offset,uint8_t alpha){
         Microsoft::UI::Xaml::Media::GradientStop point;
@@ -799,6 +809,7 @@ void MainWindow::audio(Action action, int32_t command, int64_t at) {
         return;
     }
     scrub_.Stop();
+    clearPreview();
     busy_ = true;
     enqueue(std::move(job));
 }
