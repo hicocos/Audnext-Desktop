@@ -480,6 +480,7 @@ void MainWindow::renderTransport() {
     if (previewBar_ && (!show || playing_.key!=scrubKey_ || transportStart()!=scrubFrom_ || transportEnd()!=scrubTo_))
         clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+    playbackIcon(true,show ? audio_.state:-1);
     NowSkip().IsEnabled(show && transportRate_.token!=0);
     if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();
     updateDirectory(show && !compact_);

@@ -601,7 +601,7 @@ final class TransportView: NSView, GlassSource {
         position.update(value: pos-start, duration: end-start, key: "\(album.key):\(start):\(end)")
         displayTime()
         let action = s.state == 3 ? "继续播放" : "暂停"
-        play.glyph = s.state == 3 ? "play-fill" : "pause-fill"
+        play.showPlayback(s.state)
         if play.toolTip != action {
             play.toolTip = action
             play.setAccessibilityLabel(action)

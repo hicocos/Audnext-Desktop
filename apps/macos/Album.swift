@@ -583,7 +583,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
         let start = download.local ? "本机播放" : (download.state == 4 ? "在线播放" : "播放")
         play.title = state == 3 ? "继续" : (active ? "暂停" : (state == 4 ? "重新播放" : start))
-        play.glyph = active && state != 3 ? "pause-fill" : "play-fill"
+        play.showPlayback(state)
         play.setAccessibilityLabel(play.title)
         play.toolTip = play.title + " (空格)"
         let oldHidden = [mini.isHidden,love.isHidden,queue.isHidden]

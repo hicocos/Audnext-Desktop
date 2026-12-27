@@ -77,6 +77,14 @@ AudGlassLens geometry(FrameworkElement const& view, Point origin, Plane const& p
 }
 }
 
+struct PlayFace {
+    Media::Imaging::WriteableBitmap bitmap{nullptr};
+    std::chrono::steady_clock::time_point began{};
+    int state{-1};
+    float from{}, mix{};
+    bool running{};
+};
+
 struct GlassState {
     Windows::UI::ViewManagement::UISettings ui{};
     Windows::UI::ViewManagement::AccessibilitySettings accessibility{};
@@ -84,6 +92,9 @@ struct GlassState {
     Timer redraw{nullptr};
     Timer motion{nullptr};
     Timer selectionTimer{nullptr};
+    Timer playback{nullptr};
+    std::array<PlayFace,2> faces;
+    HWND host{};
     double navY{}, navGoal{}, navSpeed{};
     Button selected{nullptr};
     bool enabled{}, clear{}, moving{}, started{}, closed{}, preview{}, contrast{};
@@ -290,6 +301,17 @@ void MainWindow::setupGlass() {
         }),true);
         slider.AddHandler(UIElement::PointerReleasedEvent(),box_value<Input::PointerEventHandler>(rest),true);
     }
+    if (auto native=get_strong().try_as<::IWindowNative>()) native->get_WindowHandle(&g.host);
+    g.playback=ui.CreateTimer();
+    g.playback.Interval(16ms);
+    g.playback.Tick([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) {
+            auto& state=*self->glass_;
+            if (state.faces[0].running) self->tickPlaybackIcon(false);
+            if (state.faces[1].running) self->tickPlaybackIcon(true);
+            if (!state.faces[0].running && !state.faces[1].running) state.playback.Stop();
+        }
+    });
     g.selectionTimer=ui.CreateTimer();
     g.selectionTimer.Interval(16ms);
     g.selectionTimer.Tick([weak](auto&&,auto&&) {
@@ -343,6 +365,7 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    g.playback.Stop();
     g.selectionTimer.Stop();
     g.redraw.Stop();
     clearReflection();
@@ -389,6 +412,56 @@ void MainWindow::updateGlassFrame() {
     DwmSetWindowAttribute(window,DWMWA_USE_IMMERSIVE_DARK_MODE,&immersive,sizeof(immersive));
     DwmSetWindowAttribute(window,DWMWA_CAPTION_COLOR,&color,sizeof(color));
     DwmSetWindowAttribute(window,DWMWA_TEXT_COLOR,&text,sizeof(text));
+}
+
+// Keep one small foreground bitmap per disc. Layout, the frosted base and
+// the hit target never change when playback is acknowledged.
+void MainWindow::playbackIcon(bool dock,int state) {
+    if (!glass_ || glass_->closed) return;
+    auto& face=glass_->faces[dock];
+    if (face.state==state) {
+        if (state==1 && glass_->moving && !face.running) tickPlaybackIcon(dock);
+        return;
+    }
+    const bool animate=face.state>=0 && state>=0 && glass_->moving;
+    face.from=face.mix;
+    face.began=std::chrono::steady_clock::now() - (animate ? 0ms:480ms);
+    face.state=state;
+    tickPlaybackIcon(dock);
+}
+
+void MainWindow::tickPlaybackIcon(bool dock) {
+    auto& g=*glass_;
+    auto& face=g.faces[dock];
+    auto image=dock ? NowPlayMotion():AlbumPlayMotion();
+    auto symbol=dock ? NowToggleGlyph():AlbumPlayGlyph();
+    auto fallback=[&] {
+        face.running=false;
+        image.Visibility(Visibility::Collapsed);
+        symbol.Visibility(Visibility::Visible);
+    };
+    if (!glassLayout() || face.state<0) { fallback(); return; }
+    try {
+        auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now()-face.began).count();
+        bool shown=dock ? TransportBar().Visibility()==Visibility::Visible :
+                          !compact_ && AlbumView().Visibility()==Visibility::Visible;
+        face.running=g.moving && shown && (!g.host || !IsIconic(g.host)) && (elapsed<480 || face.state==1);
+        const auto ms=face.running ? static_cast<int32_t>(std::min<int64_t>(elapsed,2'000'000'000)):-1;
+        Pixels pixels(aud_glass_play(face.state,face.from,ms,&face.mix),aud_image_free);
+        if (!pixels) { fallback(); return; }
+        if (!face.bitmap) {
+            face.bitmap=Media::Imaging::WriteableBitmap(96,96);
+            image.Source(face.bitmap);
+        }
+        auto buffer=face.bitmap.PixelBuffer();
+        if (aud_image_size(pixels.get())!=buffer.Length()) { fallback(); return; }
+        std::memcpy(buffer.data(),aud_image_bytes(pixels.get()),buffer.Length());
+        face.bitmap.Invalidate();
+        image.Visibility(Visibility::Visible);
+        symbol.Visibility(Visibility::Collapsed);
+        if (face.running && !g.playback.IsRunning()) g.playback.Start();
+    } catch (hresult_error const&) { fallback(); }
 }
 
 void MainWindow::positionCover(Border const& cover, bool hover) {
@@ -501,6 +574,12 @@ void MainWindow::updateMaterial() {
     g.moving=motion;
     if (change) {
         g.clear=clear;
+        for (bool dock:{false,true}) {
+            auto& face=g.faces[dock];
+            face.running=motion && face.state==1;
+            face.began=std::chrono::steady_clock::now()-480ms;
+            if (face.state>=0) tickPlaybackIcon(dock);
+        }
         if (grid_) {
             for (auto const& image:covers_) {
                 auto parent=Media::VisualTreeHelper::GetParent(image);

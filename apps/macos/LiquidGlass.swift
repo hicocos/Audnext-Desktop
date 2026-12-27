@@ -199,6 +199,12 @@ final class GlassScene: @unchecked Sendable {
                            .union(.byteOrder32Little),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+    static func playIcon(_ state: Int32, from: Float, elapsed: Int32, mix: inout Float) -> CGImage? {
+        guard let image = aud_glass_play(state, from, elapsed, &mix) else { return nil }
+        defer { aud_image_free(image) }
+        return Self.image(image, 96, 96)
+    }
+
     static func thumb(_ dark: Bool) -> CGImage? {
         guard let image = aud_glass_thumb(dark ? 1 : 0) else { return nil }
         defer { aud_image_free(image) }

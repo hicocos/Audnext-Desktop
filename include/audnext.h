@@ -206,6 +206,12 @@ typedef struct AudGlassLens {
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
 AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
+// White play/pause foreground with a brief glint and a separate buffering
+// arc. Returns an owned 96 x 96 premultiplied BGRA image. Pass the previous
+// visible mix (0 play ... 1 pause) to reverse without jumping. elapsed_ms < 0
+// settles immediately. After 480 ms only state 1 (buffering) needs ticks.
+AudImage *aud_glass_play(int32_t state, float from, int32_t elapsed_ms, float *current);
+
 typedef struct AudStatus {
     int32_t state; // -1 error, 0 stopped, 1 loading, 2 playing, 3 paused, 4 ended
     int64_t position;

@@ -982,7 +982,11 @@
                         </Grid>
                     </Button>
                     <Button x:Name="ToggleAudio" Style="{StaticResource PlayDisc}" AutomationProperties.Name="播放" ToolTipService.ToolTip="播放">
-                        <BitmapIcon x:Name="AlbumPlayGlyph" UriSource="ms-appx:///Controls/play-fill.png" Width="22" Height="22"/>
+                        <Grid Width="48" Height="48" IsHitTestVisible="False">
+                            <BitmapIcon x:Name="AlbumPlayGlyph" UriSource="ms-appx:///Controls/play-fill.png" Width="22" Height="22"/>
+                            <Image x:Name="AlbumPlayMotion" Visibility="Collapsed" Stretch="Fill"
+                                   AutomationProperties.AccessibilityView="Raw"/>
+                        </Grid>
                     </Button>
                     <Button x:Name="ForwardAudio" Style="{StaticResource IconAction}" AutomationProperties.Name="快进 15 秒" ToolTipService.ToolTip="快进 15 秒">
                         <Grid Width="24" Height="24">
@@ -1161,7 +1165,11 @@
                         </Grid>
                     </Button>
                     <Button x:Name="NowToggle" Style="{StaticResource PlayDisc}" AutomationProperties.Name="暂停" ToolTipService.ToolTip="暂停">
-                        <BitmapIcon x:Name="NowToggleGlyph" UriSource="ms-appx:///Controls/pause-fill.png" Width="21" Height="21"/>
+                        <Grid Width="48" Height="48" IsHitTestVisible="False">
+                            <BitmapIcon x:Name="NowToggleGlyph" UriSource="ms-appx:///Controls/pause-fill.png" Width="21" Height="21"/>
+                            <Image x:Name="NowPlayMotion" Visibility="Collapsed" Stretch="Fill"
+                                   AutomationProperties.AccessibilityView="Raw"/>
+                        </Grid>
                     </Button>
                     <Button x:Name="NowForward" Style="{StaticResource IconAction}" AutomationProperties.Name="快进 15 秒" ToolTipService.ToolTip="快进 15 秒">
                         <Grid Width="24" Height="24">

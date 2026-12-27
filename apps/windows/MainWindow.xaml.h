@@ -239,6 +239,8 @@ private:
     void setupGlass();
     void closeGlass();
     void updateGlassFrame();
+    void playbackIcon(bool dock, int state);
+    void tickPlaybackIcon(bool dock);
     bool glassLayout() const;
     bool usesGlass() const;
     void positionCover(Microsoft::UI::Xaml::Controls::Border const& cover, bool hover);

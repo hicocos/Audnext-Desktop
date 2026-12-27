@@ -675,6 +675,7 @@ void MainWindow::resetAlbum() {
     scrub_.Stop();
     clearPreview();
     AlbumView().Visibility(Visibility::Collapsed);
+    playbackIcon(false,-1);
     Artwork().Source(nullptr);
     AlbumTitle().Text(L"");
     Credits().Text(L"");
@@ -850,6 +851,7 @@ void MainWindow::renderStatus(AudStatus status) {
     StopAudio().IsEnabled(active);
     AddInstant().IsEnabled(active);
     ToggleAudio().IsEnabled(allowed);
+    playbackIcon(false,allowed ? status.state:-1);
     refreshChapterAction();
     SharedPoint().IsEnabled(allowed && album_.target>=0);
     JumpTime().IsEnabled(allowed && album_.duration > 0);

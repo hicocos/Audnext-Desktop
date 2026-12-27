@@ -86,6 +86,13 @@ class DeskButton: NSButton {
     private var tracking: NSTrackingArea?
     private let feedback = GlassFeedback()
     private let lens = GlassLens()
+    private var playback: GlassPlayback?
+    func showPlayback(_ state: Int32) {
+        let symbol = state == 1 || state == 2 ? "pause-fill" : "play-fill"
+        if glyph != symbol { glyph = symbol }
+        if playback == nil { playback = GlassPlayback() }
+        playback?.receive(state, in: self)
+    }
     var opticalRole: Glass.Role?
     var selectionBehind = false
     private var glassRadius: CGFloat {
@@ -148,13 +155,14 @@ class DeskButton: NSButton {
     }
     override func viewDidHide() {
         super.viewDidHide()
+        playback?.suspend()
         feedback.stop()
         lens.clear()
         hovering = false
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { feedback.stop(); lens.clear(); hovering = false }
+        if window == nil { playback?.suspend(); feedback.stop(); lens.clear(); hovering = false }
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -236,6 +244,10 @@ class DeskButton: NSButton {
         if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast && kind != .link {
             ink.withAlphaComponent(0.7).setStroke()
             outline.stroke()
+        }
+        if let playback {
+            if isEnabled, playback.paint(self) { return }
+            playback.suspend()
         }
         let label = iconOnly || imagePosition == .imageOnly ? "" : title
         let paragraph = NSMutableParagraphStyle()
