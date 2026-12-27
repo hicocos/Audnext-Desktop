@@ -72,6 +72,7 @@ final class PlaybackController {
     private(set) var mediaPublic = false
     private(set) var sleep = AudSleep()
     private(set) var session = UUID()
+    private var displayWrite = [Int32:UUID]()
     var playerThemeChanged: () -> Void = {}
     var timerOptions = AudTimerOptions(minutes: 30, chapters: 4, night: 0) {
         didSet { if oldValue.night != timerOptions.night { playerThemeChanged() } }
@@ -110,6 +111,7 @@ final class PlaybackController {
     func reset(keepPreferences: Bool = false) {
         sound.dismiss()
         session = UUID()
+        displayWrite.removeAll()
         listening = Shelf.ToolState()
         mediaKeys.clear()
         mediaPublic = false
@@ -143,11 +145,23 @@ final class PlaybackController {
     func rememberDisplay(_ kind: Int32, _ value: Int) {
         if kind == 1 { ReadingStyle.current.caption = UInt32(value) }
         if kind == 0 { ReadingStyle.current.clock = UInt32(value) }
-        let request = session
+        // Coalesce repeat taps on the same preference before hopping
+        // to the serial reader. Ignore old receipts after a profile change.
+        let ticket = UUID()
+        displayWrite[kind] = ticket
         Task { [weak self, shelf] in
-            guard let self, request == session else { return }
+            guard let self, displayWrite[kind] == ticket else { return }
+            defer {
+                if displayWrite[kind] == ticket { displayWrite[kind] = nil }
+            }
             do { try await shelf.rememberDisplay(kind, UInt32(value)) }
-            catch { if request == session { likeError(error) } }
+            catch {
+                guard displayWrite[kind] == ticket else { return }
+                if kind >= 3, let key = album?.key, (error as? ShelfError)?.signedOut != true {
+                    lastMark = (key, ProcessInfo.processInfo.systemUptime + 3, "小窗偏好未保存")
+                    display(status)
+                } else { likeError(error) }
+            }
         }
     }
 
@@ -486,7 +500,7 @@ final class TransportView: NSView, GlassSource {
     private lazy var play = button("pause-fill", "暂停", #selector(toggle))
     private lazy var love = button("heart", "收藏当前音频", #selector(toggleHeart))
     private lazy var pin = button("pin-fill", "取消置顶", #selector(togglePin))
-    private lazy var settings = button("settings","收听设置 (⌘K)",#selector(openSettings))
+    private lazy var settings = MiniToolButton(target:self,action:#selector(openSettings))
     private lazy var timer = SleepButton(player, iconOnly: true)
     private lazy var level = VolumeButton(player)
     private lazy var previous = button("skip-back-fill", "上一章", #selector(previousChapter))
@@ -904,11 +918,10 @@ final class TransportView: NSView, GlassSource {
         guard singleLine != value else { return }
         singleLine = value
         fold.reflect(singleLine)
-        settings.glyph = singleLine ? "sliders":"settings"
-        settings.toolTip = singleLine ? "播放工具":"收听设置 (⌘K)"
-        settings.setAccessibilityLabel(settings.toolTip)
+        settings.attach(singleLine ? level:nil)
         speed.foldedAnchor = singleLine ? settings:nil
         level.foldedAnchor = singleLine ? settings:nil
+        level.refresh()
         timer.foldedAnchor = singleLine ? settings:nil
         for key in [full, skip, effects, previous, next, speed, stop, timer, level] as [DeskButton] {
             key.isHidden = singleLine

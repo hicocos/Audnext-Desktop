@@ -70,6 +70,7 @@ void MainWindow::layoutMiniKeys() {
         const auto glyph=desk::symbol(line ? L"sliders":L"settings");
         if (MiniSettingsGlyph().UriSource().AbsoluteUri()!=glyph.AbsoluteUri()) MiniSettingsGlyph().UriSource(glyph);
         desk::tip(MiniSettings(),line ? L"播放工具":L"收听设置 (Ctrl+K)");
+        miniVolumeHint();
     }
     if (compact_ && !line) NowDetails().Margin({0,0,240,0});
     desk::tip(FoldMini(),line ? L"展开小窗 (Ctrl+Alt+C)":L"收为单行 (Ctrl+Alt+C)");

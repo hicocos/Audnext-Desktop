@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Input.h>
 
 namespace winrt::Audnext::implementation {
@@ -29,6 +30,7 @@ void MainWindow::showMixer(AudVolume v, AudRepeat r) {
     auto icon = v.disconnected ? L"\uE7BA" : mute ? L"\uE74F" : v.percent > 60 ? L"\uE767" : L"\uE993";
     VolumeGlyph().Glyph(icon);
     NowVolumeGlyph().Glyph(icon);
+    if (compact_ && singleLine_) miniVolumeHint();
     auto info = v.disconnected ? std::wstring(L"输出设备已断开，播放已暂停") :
         L"音量 " + std::to_wstring(v.percent) + L"%" + (mute ? L"  ·  已静音" : L"");
     auto hint = box_value(hstring(info + L"  ·  滚轮调节，右键静音"));
@@ -54,6 +56,27 @@ void MainWindow::setVolume(uint32_t percent, bool muted) {
     enqueue(std::move(job));
 }
 
+// The folded key opens the tool panel on click. Its other gestures
+// share the pending value and debounced write of the volume control.
+void MainWindow::miniVolumeHint() {
+    const bool folded=compact_ && singleLine_;
+    const bool preview=folded && NowVolumePreviewText().Visibility()==Visibility::Visible;
+    const bool muted=volume_.muted || !volume_.percent;
+    MiniSettingsGlyph().Visibility(preview ? Visibility::Collapsed:Visibility::Visible);
+    MiniVolumeText().Visibility(preview ? Visibility::Visible:Visibility::Collapsed);
+    MiniMuted().Visibility(folded && muted && !preview ? Visibility::Visible:Visibility::Collapsed);
+    if (preview && MiniVolumeText().Text()!=NowVolumePreviewText().Text())
+        MiniVolumeText().Text(NowVolumePreviewText().Text());
+    hstring status;
+    if (folded) {
+        status=preview ? MiniVolumeText().Text():muted ? hstring(L"已静音"):winrt::to_hstring(volume_.percent)+L"%";
+        auto hint=L"播放工具 · 音量 "+status+L" · 滚轮调音量，右键静音";
+        if (unbox_value_or<hstring>(ToolTipService::GetToolTip(MiniSettings()),hstring{})!=hint)
+            ToolTipService::SetToolTip(MiniSettings(),box_value(hint));
+    }
+    Automation::AutomationProperties::SetItemStatus(MiniSettings(),status);
+}
+
 void MainWindow::previewVolume(int percent) {
     volumePreview_.Stop();
     for (auto const& glyph : {VolumeGlyph(),NowVolumeGlyph()})
@@ -62,6 +85,7 @@ void MainWindow::previewVolume(int percent) {
         label.Visibility(percent<0 ? Visibility::Collapsed : Visibility::Visible);
         label.Text(percent<0 ? hstring{} : hstring(std::to_wstring(percent)+L"%"));
     }
+    miniVolumeHint();
     if (percent>=0) volumePreview_.Start();
     else volumeWheel_=0;
 }
@@ -119,12 +143,15 @@ void MainWindow::setupMixer() {
     volumePreview_.Tick([weak=get_weak()](auto&&,auto&&) {
         if (auto self=weak.get()) self->previewVolume(-1);
     });
-    for (auto const& button : {VolumeButton(),NowVolume()}) {
-        button.RightTapped([this](auto&&,auto&& args){
+    for (auto const& button : {VolumeButton(),NowVolume(),MiniSettings()}) {
+        const bool tool=button==MiniSettings();
+        button.RightTapped([this,tool](auto&&,auto&& args){
+            if (tool && (!singleLine_ || !compact_ || !activePlayer())) return;
             args.Handled(true);
             toggleMute();
         });
-        button.PointerWheelChanged([this](auto&&,auto&& args){
+        button.PointerWheelChanged([this,tool](auto&&,auto&& args){
+            if (tool && (!singleLine_ || !compact_ || !activePlayer())) return;
             const auto props=args.GetCurrentPoint(Root()).Properties();
             if (props.IsHorizontalMouseWheel()) return;
             args.Handled(true);

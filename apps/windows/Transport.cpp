@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "Interface.h"
+#include <cmath>
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Windows.UI.Core.h>
 #include <microsoft.ui.xaml.window.h>
@@ -672,12 +673,21 @@ void MainWindow::setCompact(bool value) {
         auto point = window.Position();
         auto size = window.Size();
         normalBounds_ = {point.X, point.Y, size.Width, size.Height};
-        auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Primary).WorkArea();
-        double scale = Root().XamlRoot().RasterizationScale();
-        int w = (std::min)(area.Width, static_cast<int32_t>(552 * scale));
-        int h = (std::min)(area.Height, static_cast<int32_t>((singleLine_ ? 149:244) * scale));
-        auto x = hasPosition_ ? miniPosition_.X : area.X + area.Width - w - 18;
-        auto y = hasPosition_ ? miniPosition_.Y : area.Y + area.Height - h - 18;
+        // The settings sheet temporarily restores the main window. Keep
+        // the mini player's monitor and nearest edge if its layout changed
+        // while the sheet was open. Clamp if a monitor was disconnected.
+        const auto& last=miniBounds_;
+        const bool placed=last.Width>0 && last.Height>0;
+        const Windows::Graphics::PointInt32 center{last.X+last.Width/2,last.Y+last.Height/2};
+        const auto display=DisplayArea::GetFromWindowId(window.Id(),DisplayAreaFallback::Primary);
+        const auto target=placed ? DisplayArea::GetFromPoint(center,DisplayAreaFallback::Nearest):display;
+        const auto area=target.WorkArea();
+        double scale=Root().XamlRoot().RasterizationScale();
+        if (placed && display!=target && last.Width>=552) scale=last.Width/552.;
+        const int w=std::min(area.Width,static_cast<int32_t>(std::round(552*scale)));
+        const int h=std::min(area.Height,static_cast<int32_t>(std::round((singleLine_ ? 149:244)*scale)));
+        auto x=placed ? last.X:area.X+area.Width-w-18;
+        auto y=placed ? last.Y+(center.Y>=area.Y+area.Height/2 ? last.Height-h:0):area.Y+area.Height-h-18;
         x = (std::clamp)(x, area.X, area.X + area.Width - w);
         y = (std::clamp)(y, area.Y, area.Y + area.Height - h);
         Workspace().Visibility(Visibility::Collapsed);
@@ -697,8 +707,9 @@ void MainWindow::setCompact(bool value) {
         animateMini();
     } else {
         if (presenter.State() != OverlappedPresenterState::Minimized) {
-            miniPosition_ = window.Position();
-            hasPosition_ = true;
+            const auto point=window.Position();
+            const auto size=window.Size();
+            miniBounds_={point.X,point.Y,size.Width,size.Height};
         }
         presenter.IsAlwaysOnTop(false);
         presenter.IsResizable(true);

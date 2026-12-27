@@ -156,3 +156,69 @@ final class MiniTools: NSObject {
         dismiss()
     }
 }
+
+/// When folded, the tool key also receives the wheel and right-click
+/// gestures of the volume control it replaces. Keep the same mixer, so
+/// trackpad deltas and pending changes survive a layout switch.
+@MainActor
+final class MiniToolButton: DeskButton {
+    private weak var mixer: VolumeButton?
+    private var muted = false
+
+    init(target: AnyObject,action: Selector) {
+        super.init(title:"",target:target,action:action,kind:.round,height:32)
+        iconSize = 17
+        imagePosition = .noImage
+        font = .monospacedDigitSystemFont(ofSize:10,weight:.semibold)
+        attach(nil)
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func attach(_ button: VolumeButton?) {
+        mixer = button
+        title = ""
+        muted = false
+        glyph = button == nil ? "settings":"sliders"
+        toolTip = button == nil ? "收听设置 (⌘K)":"播放工具 · 滚轮调音量，右键静音"
+        setAccessibilityLabel(button == nil ? "收听设置":"播放工具")
+        setAccessibilityHelp(toolTip)
+        setAccessibilityValue(nil)
+        needsDisplay = true
+    }
+
+    func indicate(_ percent: UInt32?, current: UInt32, silent: Bool) {
+        guard mixer != nil else { return }
+        let value = percent.map { String($0) + "%" } ?? ""
+        if title != value {
+            let appeared = title.isEmpty
+            glyph = value.isEmpty ? "sliders" : nil
+            title = value
+            if appeared { MiniPlayer.reveal(self,offset:2,delay:0,scale:0.88) }
+        }
+        if muted != silent { muted = silent; needsDisplay = true }
+        let state = silent ? "已静音" : String(percent ?? current) + "%"
+        let hint = "播放工具 · 音量 " + state + " · 滚轮调音量，右键静音"
+        if toolTip != hint {
+            toolTip = hint
+            setAccessibilityValue(state)
+        }
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if mixer != nil, muted, title.isEmpty {
+            let marker = NSBezierPath(ovalIn:NSRect(x:bounds.width-10,y:3,width:7,height:7))
+            NSColor.systemOrange.setFill()
+            marker.fill()
+            Palette.paper.setStroke()
+            marker.stroke()
+        }
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard let mixer, isEnabled else { super.scrollWheel(with:event); return }
+        mixer.scrollWheel(with:event)
+    }
+    override func rightMouseDown(with event: NSEvent) {
+        guard let mixer, isEnabled else { super.rightMouseDown(with:event); return }
+        mixer.rightMouseDown(with:event)
+    }
+}

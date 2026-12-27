@@ -436,6 +436,7 @@ private:
     void showMixer(AudVolume v, AudRepeat r);
     void setVolume(uint32_t percent, bool muted);
     void previewVolume(int percent);
+    void miniVolumeHint();
     void toggleMute();
     void setRepeat(bool cancel);
     void selectInterval(int64_t start, int64_t end);
@@ -751,8 +752,7 @@ private:
     bool maximized_{};
     bool scrubbingBar_{};
     Windows::Graphics::RectInt32 normalBounds_{};
-    Windows::Graphics::PointInt32 miniPosition_{};
-    bool hasPosition_{};
+    Windows::Graphics::RectInt32 miniBounds_{};
     bool leavingTest_{};
     bool backgroundQuery_{};
     bool searchPending_{};

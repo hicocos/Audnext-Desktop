@@ -757,6 +757,8 @@ final class VolumeButton: DeskButton {
         setAccessibilityLabel(toolTip ?? "音量和输出设备")
         let volume = previewValue ?? value.percent
         let silent = previewValue == nil ? muted:volume == 0
+        (foldedAnchor as? MiniToolButton)?.indicate(previewEnd == nil ? nil : previewValue,
+                                                   current:volume, silent:silent)
         percent.display(volume, animate: popup.isShown)
         current.stringValue = value.disconnected == 1 ? "输出设备已断开，已暂停" :
             (silent ? "已静音":"仅调节 Audnext，不改变系统音量。")
