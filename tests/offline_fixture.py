@@ -24,7 +24,7 @@ def save_previews(folder, output):
         "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts",
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "focus",
-        "focusenter", "focusreturn", "focusroll", "focusscrub", "focusbrowse", "focuslocator",
+        "focusenter", "focusreturn", "focusroll", "focuspull", "focusscrub", "focusbrowse", "focuslocator",
         "focuscompact", "focuschapters", "toolsearch", "empty", "quick", "saved", "classic", "opaque",
     ):
         png = folder / (name + ".png")

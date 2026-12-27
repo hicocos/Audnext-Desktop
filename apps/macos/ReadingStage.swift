@@ -12,6 +12,12 @@ final class ReadingStage: NSView {
     }
     private let rows = (0..<7).map { _ in ReadingLine() }
     private let marker = ReadingMarker()
+    private let textLayer = TopAlignedList(frame:.zero)
+    private var pull: AudGlassPull?
+    private var pullAnchor = -1
+    private var beforePull: Int?
+    private var browsing: Int?
+    var inspect: (Int?) -> Void = { _ in }
     private let rail = CueRail(frame:.zero)
     var seek: (Int,Int64) -> Void = { _,_ in }
     private var plan = AudGlassLines()
@@ -32,10 +38,16 @@ final class ReadingStage: NSView {
         wantsLayer = true
         layer?.masksToBounds = true
         addSubview(marker)
+        addSubview(textLayer)
+        // Keep the time slider outside this recognizer's view. Only a
+        // completed click reaches a sentence button after a pan fails.
+        let pan = NSPanGestureRecognizer(target:self,action:#selector(panText(_:)))
+        pan.delaysPrimaryMouseButtonEvents = true
+        textLayer.addGestureRecognizer(pan)
         for row in rows {
             row.target = self
             row.action = #selector(activateReadingLine(_:))
-            addSubview(row)
+            textLayer.addSubview(row)
         }
         rail.commit = { [weak self] index,time in self?.seek(index,time) }
         rail.preview = { [weak self] time in self?.marker.previewClock = time }
@@ -48,8 +60,57 @@ final class ReadingStage: NSView {
         activate(line.index)
     }
 
+    @objc private func panText(_ recognizer: NSPanGestureRecognizer) {
+        let dy = recognizer.translation(in:self).y
+        switch recognizer.state {
+        case .began: beginPull(); movePull(dy)
+        case .changed: movePull(dy)
+        case .ended: movePull(dy); finishPull(true)
+        case .cancelled,.failed: finishPull(false)
+        default: break
+        }
+    }
+
+    func beginPull() {
+        guard count>1, focus>=0, !isHiddenOrHasHiddenAncestor, pullAnchor<0 else { return }
+        stop()
+        beforePull = browsing
+        pullAnchor = focus
+    }
+
+    private func present(_ pose: AudGlassPull) {
+        origin = AudGlassSpring(value:pose.origin,velocity:0)
+        emphasis = AudGlassSpring(value:pose.emphasis,velocity:0)
+        displayRows()
+    }
+
+    func movePull(_ dy: CGFloat) {
+        guard pullAnchor>=0 else { return }
+        let pose = aud_glass_pull(plan,Int32(clamping:count),Int32(clamping:pullAnchor),dy,Glass.moves ? 1:0)
+        if pose.index<0 { finishPull(false); return }
+        pull = pose
+        let next = Int(pose.index)
+        if browsing != next { inspect(next) }
+        else { present(pose) }
+    }
+
+    @discardableResult func finishPull(_ accept: Bool) -> Bool {
+        guard pullAnchor>=0 else { return false }
+        let index = pull.map { Int($0.index) } ?? pullAnchor
+        let result = accept && index != pullAnchor ? index:beforePull
+        pullAnchor = -1
+        pull = nil
+        beforePull = nil
+        inspect(result)
+        return true
+    }
+
     func reset() {
         stop()
+        pullAnchor = -1
+        pull = nil
+        beforePull = nil
+        browsing = nil
         marker.reset()
         rail.reset()
         focus = -1
@@ -62,23 +123,37 @@ final class ReadingStage: NSView {
     }
 
     func checkCueDrag() async { await rail.checkCueDrag() }
+    func checkPull() async {
+        guard CommandLine.arguments.contains("--offline-smoke"), let window, browsing == 3 else { exit(143) }
+        beginPull()
+        movePull(-1.72*plan.stride)
+        guard browsing == 5, pull?.index == 5 else { exit(143) }
+        await withCheckedContinuation { done in snapshot(window,"focuspull") { done.resume() } }
+        guard finishPull(false), browsing == 3 else { exit(143) }
+        beginPull()
+        movePull(-2.16*plan.stride)
+        guard finishPull(true), browsing == 5 else { exit(143) }
+    }
     func invalidateLight() { marker.needsDisplay = true }
 
     func place(in area: NSRect, count: Int, focus next: Int, current active: Int,
-               preview: Bool, progress: CGFloat, source: (Int) -> Line) {
+               browsing: Int?, progress: CGFloat, source: (Int) -> Line) {
         guard next >= 0, next < max(1,count) else { reset(); return }
         if self.count != count { reset() }
+        self.browsing = browsing
+        let preview = browsing != nil || active < 0
         let layout = aud_glass_lines(area.width,area.height,ReadingStyle.current.percent,
                                      Int32(clamping:count),Int32(clamping:next))
         guard layout.visible > 0 else { reset(); return }
         let first = Int(layout.first), n = Int(layout.visible)
         let h = layout.stride*CGFloat(n)+layout.extra
-        let glide = Glass.moves && !isHiddenOrHasHiddenAncestor && window?.isVisible == true &&
+        let glide = pull == nil && Glass.moves && !isHiddenOrHasHiddenAncestor && window?.isVisible == true &&
             focus >= 0 && plan.visible == layout.visible && plan.stride == layout.stride &&
             abs(Double(next)-emphasis.value) <= 5.25 && abs(Double(first)-origin.value) <= 5.25
         let unchanged = focus == next && current == active
         frame = NSRect(x:area.minX, y:round(area.midY-h/2), width:area.width, height:h)
         marker.frame = bounds
+        textLayer.frame = bounds
         current = active
         focus = next
         plan = layout
@@ -96,6 +171,7 @@ final class ReadingStage: NSView {
             rail.configure(index:chosen.index,start:chosen.start,end:chosen.end)
             rail.report(progress,animate:unchanged && glide)
         } else { rail.reset() }
+        if let pull { present(pull); return }
         if !glide {
             stop()
             origin = AudGlassSpring(value:Double(first),velocity:0)
@@ -159,7 +235,7 @@ final class ReadingStage: NSView {
         bindRows()
         let distance = max(abs(emphasis.value-Double(focus)),abs(origin.value-Double(plan.first)))
         marker.move(to:(emphasis.value-origin.value)*plan.stride,
-                    speed:(emphasis.velocity-origin.velocity)*plan.stride, remaining:distance)
+                    speed:(emphasis.velocity-origin.velocity)*plan.stride, remaining:pull == nil ? distance:1)
         if !rail.isHidden {
             rail.frame = marker.trackRect
             rail.alphaValue = marker.trackAlpha

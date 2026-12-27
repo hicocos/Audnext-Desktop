@@ -812,6 +812,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if focusing && room.cancelPull() { return }
         if focusing { leaveFocus(editor: returnToEditor) }
         else if captions.presented { clearCaptions() }
         else if inNotes { showDirectory() }
@@ -1199,7 +1200,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     try? await Task.sleep(nanoseconds:420_000_000)
                     room.browse(1)
                     await withCheckedContinuation { done in snapshot(window,"focusroll") { done.resume() } }
-                    room.browse(2)
+                    await room.checkPull()
                     await withCheckedContinuation { done in snapshot(window,"focusbrowse") { done.resume() } }
                     guard room.browsedLine == 5, controller.status.audible == testFrames else { exit(117) }
                     jumpTime()

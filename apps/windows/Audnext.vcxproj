@@ -89,6 +89,7 @@
     <ClCompile Include="Chapters.cpp" />
     <ClCompile Include="Captions.cpp" />
     <ClCompile Include="ListeningRoom.cpp" />
+    <ClCompile Include="RoomGestures.cpp" />
     <ClCompile Include="CoverTransition.cpp" />
     <ClCompile Include="Transport.cpp" />
     <ClCompile Include="NowChapters.cpp" />

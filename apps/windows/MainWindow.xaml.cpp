@@ -1553,7 +1553,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"focusroll") {
         if (roomManual_==2) browseRoom(1);
-        browseRoom(2);
+        checkRoomPull(true);
+        snapshot(L"focuspull");
+    }
+    else if (name == L"focuspull") {
+        checkRoomPull(false);
         snapshot(L"focusbrowse");
     }
     else if (name == L"focusbrowse") {

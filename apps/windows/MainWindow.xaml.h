@@ -634,9 +634,13 @@ private:
     void roomTrackPreview(float fraction);
     void configureRoomScrub(int64_t start,int64_t end);
     void setupRoomScrub();
+    void setupRoomPull();
+    void moveRoomPull(double dy);
+    bool finishRoomPull(bool accept,bool restore=true);
     bool finishRoomScrub(bool commit);
     void previewRoomScrub(int64_t at);
     void checkRoomScrub(bool begin);
+    void checkRoomPull(bool begin);
     bool roomScrubValid() const;
     void stepRoom();
     void resetRoomMotion();

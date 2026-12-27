@@ -95,6 +95,13 @@ final class ListeningRoom: NSView {
             addSubview(v)
         }
         reading.activate = { [weak self] index in self?.choose(index) }
+        reading.inspect = { [weak self] index in
+            guard let self, !isHidden else { return }
+            browsing = index
+            wheel = 0
+            refresh()
+            layoutSubtreeIfNeeded()
+        }
         reading.seek = { [weak self] index,at in
             guard let self, !isHidden, active, !preview, index==current, index>=0, index<count,
                   at>=startTime(index), at<endTime(index) else { return }
@@ -145,7 +152,7 @@ final class ListeningRoom: NSView {
         let headingX = change.isHidden ? start:change.frame.maxX+10
         heading.frame = NSRect(x:headingX,y:top,width:max(1,start+available-headingX),height:34)
         let viewport = NSRect(x:start,y:top+45,width:available,height:max(1,height-90))
-        reading.place(in:viewport,count:count,focus:focus,current:current,preview:preview,progress:progress) { i in
+        reading.place(in:viewport,count:count,focus:focus,current:current,browsing:browsing,progress:progress) { i in
             if count == 0 { return .init(index:0,title:album.title,start:0,end:album.duration) }
             let text = useText ? (file?.lines[i].text ?? ""):album.chapters[i].name
             return .init(index:i,title:text,start:startTime(i),end:endTime(i))
@@ -253,8 +260,11 @@ final class ListeningRoom: NSView {
         follow()
     }
     func checkCueDrag() async { await reading.checkCueDrag() }
+    func checkPull() async { await reading.checkPull() }
     func switchSource() { preferText.toggle(); follow() }
+    func cancelPull() -> Bool { reading.finishPull(false) }
     @objc func follow() {
+        reading.finishPull(false)
         wheel = 0
         browsing = nil
         refresh()
@@ -267,6 +277,7 @@ final class ListeningRoom: NSView {
 
     func browse(_ steps: Int) {
         guard count > 1, !isHidden else { return }
+        reading.finishPull(true)
         let value = min(count-1,max(0,focus+steps))
         guard value != focus else { return }
         browsing = value

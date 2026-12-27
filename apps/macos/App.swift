@@ -1506,7 +1506,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             if mini.isKeyWindow { showMain() }
             libraryTools.show(window, action: "tools")
         case 0:
-            if player.active { player.toggle() }
+            if window.isKeyWindow, window.immersive, let panel { panel.shortcut("play") }
+            else if player.active { player.toggle() }
             else { panel?.shortcut("play") }
         case 1 where window.isKeyWindow: panel?.shortcut("time")
         case 2 where window.isKeyWindow:

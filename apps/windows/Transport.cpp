@@ -88,7 +88,7 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
-    if (key==Key::Escape && room_ && finishRoomScrub(false)) return true;
+    if (key==Key::Escape && room_ && (finishRoomScrub(false) || finishRoomPull(false))) return true;
     if (key==Key::Escape && JumpOptions().IsOpen()) { JumpOptions().Hide(); return true; }
     if (key==Key::Escape && turn_.held) { finishTurn(false,true); return true; }
     if (key==Key::Escape && fine_.held) { finishFine(false); return true; }
@@ -169,6 +169,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::J:
         if (!album || !JumpTime().IsEnabled()) return false;
         if (room_) {
+            finishRoomScrub(false);
+            finishRoomPull(true);
             if (!JumpOptions().IsOpen()) JumpOptions().ShowAt(RoomJump());
             return true;
         }
@@ -182,7 +184,11 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         else if (activePlayer()) VolumeOptions().ShowAt(NowVolume());
         else return false;
         return true;
+    case Key::L:
+        if (album && room_) { followRoom(); return true; }
+        break;
     case Key::P:
+        if (album && room_) { toggleAlbumAudio(); return true; }
         if (activePlayer()) audio(Action::Control,audio_.state==3 ? 2 : 1);
         else if (album && playable()) audio(Action::Play,0,-1);
         else return false;
@@ -199,8 +205,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::L:
         if (!album && !compact_) { openDirectory(); break; }
         if (!album || !follows_) return false;
-        if (room_) followRoom();
-        else if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
+        if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
         else { if (readingNotes_) albumPage(false); showChapter(highlighted_,true); }
         break;
     case Key::R:
