@@ -1,8 +1,8 @@
 //! Diffuse the current cover into the tide illustration. The background,
 //! control lenses and moving readouts all sample this immutable colour field.
 //! Artwork stays local to the open player, with no process-wide artwork cache.
-use super::Scene;
 use super::optics::mix;
+use super::{Level, Scene};
 
 type Bgr = [f32; 3];
 
@@ -104,14 +104,93 @@ extern "C" fn aud_glass_album(
         .map_or(std::ptr::null_mut(), |scene| Box::into_raw(Box::new(scene)))
 }
 
+// Composite the full banner, including the quiet area under the title.
+// Both paging controls sample this plane at their real positions even in a
+// narrow window where the illustration is cropped at the sides.
+fn banner(bay: &Scene, jacket: Option<&Scene>, ratio: f32, dark: bool) -> Option<Scene> {
+    if !(1.0..=64.).contains(&ratio) {
+        return None;
+    }
+    let height = (2560. / ratio).min(336.).round() as usize;
+    let width = (height as f32 * ratio).round() as usize;
+    let mut pixels = vec![0; width * height * 4];
+    let aspect = bay.base.width as f32 / bay.base.height as f32;
+    let shown = (aspect / ratio).min(0.67);
+    let margin = 0.35f32.max(1. - shown);
+    let fade_width = (shown * 0.5).min(0.32);
+    let default = [72., 60., 16.];
+    let colour = |v| {
+        let Some(cover) = jacket else {
+            return default;
+        };
+        let tint = pigment(cover.frost.sample(0.48, v));
+        mix(default, tint.map(|c| 10. + 0.28 * c), 0.81)
+    };
+    let high = colour(0.25);
+    let low = colour(0.78);
+    let night = if dark { 0.84 } else { 1. };
+    for (j, line) in pixels.chunks_exact_mut(width * 4).enumerate() {
+        let v = (j as f32 + 0.5) / height as f32;
+        let tint = mix(high, low, v);
+        let bias = tint.map(|c| (c - luma(tint)) * 0.46);
+        for (i, pixel) in line.chunks_exact_mut(4).enumerate() {
+            let u = (i as f32 + 0.5) / width as f32;
+            let glow = falloff((u - 0.18) * 2.15, (v - 0.18) * 0.96);
+            let ink = tint.map(|c| c * (0.85 + 0.22 * glow) + 3.);
+            let x = 0.5 + (u - 1. + shown * 0.5) * ratio / aspect;
+            let mix_x = ((u - margin) / fade_width).clamp(0., 1.);
+            let blend = mix_x * mix_x * (3. - 2. * mix_x);
+            let sky = if blend > 0. {
+                let image = bay.base.sample(x, v);
+                let fade = (1. - luma(image) / 255.).max(0.);
+                std::array::from_fn(|k| image[k] + bias[k] * fade)
+            } else {
+                ink
+            };
+            let linear = mix(ink, sky, blend);
+            for k in 0..3 {
+                pixel[k] = (linear[k] * night + 0.5) as u8;
+            }
+            pixel[3] = 255;
+        }
+    }
+    Some(Scene::new(Level::new(width, height, pixels)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_banner(
+    bay: Option<&Scene>,
+    cover: Option<&Scene>,
+    ratio: f32,
+    dark: u32,
+) -> *mut Scene {
+    bay.and_then(|bay| banner(bay, cover, ratio, dark != 0))
+        .map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::glass::Level;
 
     fn solid(bgr: [u8; 3]) -> Scene {
         let data = [bgr[0], bgr[1], bgr[2], 255].repeat(96 * 72);
         Scene::new(Level::new(96, 72, data))
+    }
+
+    #[test]
+    fn banner_title_zone_remains_dark_and_the_crop_follows_the_viewport() {
+        let photo = solid([235, 236, 255]);
+        let cover = solid([22, 100, 244]);
+        assert!(banner(&photo, None, f32::INFINITY, false).is_none());
+        for ratio in [2.6, 4.0, 6.2, 12.0] {
+            let result = banner(&photo, Some(&cover), ratio, false).unwrap();
+            assert!((result.base.width as f32 / result.base.height as f32 - ratio).abs() < 0.01);
+            assert!(result.base.width <= 2560 && result.base.height <= 336);
+            assert!(luma(result.base.sample(0.28, 0.5)) < 86.);
+            let aspect = photo.base.width as f32 / photo.base.height as f32;
+            let centre = 1. - 0.5 * (aspect / ratio).min(0.67);
+            assert!(luma(result.base.sample(centre, 0.5)) > 211.);
+        }
     }
 
     #[test]

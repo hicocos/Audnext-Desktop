@@ -191,6 +191,9 @@ AudGlassScene *aud_glass_scene(uint32_t source, const uint8_t *bytes, uint32_t s
 // Borrow the existing tide wallpaper and current cover (up to 480 x 480).
 // Styles 0 day, 1 night and 2 listening room. Free the result with aud_glass_free.
 AudGlassScene *aud_glass_album(const AudGlassScene *tide, const AudGlassScene *cover, uint32_t style);
+// The home banner adapts to the viewport aspect ratio and optional current
+// cover. Both inputs are borrowed. Free the result with aud_glass_free.
+AudGlassScene *aud_glass_banner(const AudGlassScene *bay, const AudGlassScene *cover, float ratio, uint32_t dark);
 void aud_glass_free(AudGlassScene *scene);
 // Top row first. The scene owns this image until aud_glass_free.
 const AudImage *aud_glass_pixels(const AudGlassScene *scene, uint32_t *width, uint32_t *height);

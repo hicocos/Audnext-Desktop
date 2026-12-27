@@ -240,6 +240,21 @@ private:
     void openBook(std::string const& item, bool autoplay);
     void presentHome(Result const& data, std::optional<SearchOrigin> const& origin);
     void showHomeLinks(std::vector<PanelCommand> const& links);
+    struct FeatureCover {
+        std::string id;
+        std::vector<uint8_t> png;
+        Microsoft::UI::Xaml::Media::ImageSource image{nullptr};
+    };
+    std::deque<FeatureCover> featureImages_;
+    uint64_t featureVersion_{};
+    int featureWheel_{};
+    uint64_t featureWheelAt_{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer featureDelay_{nullptr};
+    void setupFeature();
+    void showBookplate();
+    void featureMotion(int step);
+    void showFeatureImage(std::vector<uint8_t> const& png);
+    void discardFeature();
     void loadFeatured();
     void setupShelf();
     std::shared_ptr<GlassState> glass_;

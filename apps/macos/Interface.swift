@@ -16,6 +16,12 @@ enum Palette {
         }
     }
 
+    static func bookplate(_ id: String) -> NSColor {
+        let hash = id.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
+        let palette = [0x1b6065, 0x524a7b, 0x30537c, 0x854b41, 0x355e55, 0x744763]
+        return color(palette[Int(hash) % palette.count])
+    }
+
     static let canvas = pair(0xEBF3F6, 0x0B151F)
     static let paper = pair(0xFFFFFF, 0x151C22)
     static let rail = pair(0xF4F7F8, 0x10171D)

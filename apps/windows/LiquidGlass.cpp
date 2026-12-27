@@ -122,6 +122,11 @@ struct GlassState {
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     Scene cover,albumPlane;
+    Scene featureCover,banner;
+    Brush bannerBrush{nullptr};
+    uint64_t featureVersion{};
+    float ratio{};
+    uint32_t bannerTheme{};
     Brush albumBrush{nullptr};
     uint32_t albumMode{};
     Grid lightHost{nullptr};
@@ -399,6 +404,9 @@ void MainWindow::closeGlass() {
     g.cover.reset();
     g.albumPlane.reset();
     g.albumBrush=nullptr;
+    g.featureCover.reset();
+    g.banner.reset();
+    g.bannerBrush=nullptr;
 }
 
 void MainWindow::discardAlbumGlass() {
@@ -694,6 +702,11 @@ void MainWindow::updateMaterial() {
     if (!clear) {
         g.redraw.Stop();
         g.sources={};
+        g.featureCover.reset();
+        g.banner.reset();
+        g.bannerBrush=nullptr;
+        BannerGlass().Background(nullptr);
+        ContinueBevel().Background(nullptr);
         discardAlbumGlass();
         for (auto& wallpaper:g.wallpapers) wallpaper=nullptr;
         for (auto& entry:g.layers) {
@@ -1001,7 +1014,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         const bool books=BrowserView().Visibility()==Visibility::Visible && !compact_;
         const bool album=AlbumView().Visibility()==Visibility::Visible && !compact_;
         const bool focus=album && room_;
-        const bool feature=books && visible(ContinuePanel());
+        const bool feature=books && featured_ && visible(ContinuePanel());
         const uint32_t day=Root().ActualTheme()==ElementTheme::Dark ? 1u:0u;
         const auto tone=album && (focus || AlbumView().ActualTheme()==ElementTheme::Dark) ? 1u:day;
         const auto mode=focus ? 2u:tone;
@@ -1010,6 +1023,15 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         auto cover=album ? g.cover:Scene{};
         auto stageImage=album && g.albumMode==mode ? g.albumPlane:Scene{};
         const auto png=album && !cover ? album_.artwork:std::vector<uint8_t>{};
+        const auto featureID=featureVersion_;
+        const auto ratio=feature ? static_cast<float>(std::round(100*ContinuePanel().ActualWidth()/ContinuePanel().ActualHeight())/100):0.f;
+        auto featureArt=feature && featureID==g.featureVersion ? g.featureCover:Scene{};
+        auto banner=feature && featureID==g.featureVersion && g.ratio==ratio && day==g.bannerTheme ? g.banner:Scene{};
+        std::vector<uint8_t> featureBytes;
+        if (feature && !featureArt) {
+            for (auto const& saved:featureImages_)
+                if (saved.id==featured_->id) { featureBytes=saved.png; break; }
+        }
         std::array<bool,4> needed{};
         needed[index]=true;
         if (album) needed[tone]=true;
@@ -1018,6 +1040,11 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         for (uint32_t i=0;i<needed.size();++i) {
             if (needed[i] && !scenes[i]) scenes[i]=Scene(aud_glass_scene(i,nullptr,0,0,0),aud_glass_free);
         }
+        if (feature && !banner && scenes[3]) {
+            if (!featureArt && !featureBytes.empty()) featureArt=Scene(aud_glass_scene(5,featureBytes.data(),
+                static_cast<uint32_t>(featureBytes.size()),0,0),aud_glass_free);
+            banner=Scene(aud_glass_banner(scenes[3].get(),featureArt.get(),ratio,day),aud_glass_free);
+        }
         if (!png.empty() && !cover)
             cover=Scene(aud_glass_scene(5,png.data(),static_cast<uint32_t>(png.size()),0,0),aud_glass_free);
         if (cover && !stageImage)
@@ -1025,6 +1052,12 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         co_await ui;
         if (!usesGlass() || ticket!=g.revision || !scenes[index]) co_return;
         g.sources=scenes;
+        if (g.banner!=banner) g.bannerBrush=nullptr;
+        g.featureVersion=featureID;
+        g.bannerTheme=day;
+        g.featureCover=featureArt;
+        g.banner=banner;
+        g.ratio=ratio;
         g.cover=cover;
         if (g.albumPlane!=stageImage) g.albumBrush=nullptr;
         g.albumPlane=stageImage;
@@ -1058,6 +1091,21 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
             }
         };
+        auto addJacket=[&](Border const& edge,Scene const& image,float radius) {
+            if (!image || !visible(edge)) return;
+            auto art=plane(edge,image);
+            uint32_t w{},h{};
+            if (aud_glass_pixels(image.get(),&w,&h) && w && h) {
+                // Match the native aspect-fill crop instead of squeezing
+                // a portrait or square cover into the frame.
+                const auto zoom=std::max(art.width/w,art.height/h);
+                art.left+=(art.width-zoom*w)/2;
+                art.top+=(art.height-zoom*h)/2;
+                art.width=zoom*w;
+                art.height=zoom*h;
+                add(edge,art,jacket,radius);
+            }
+        };
         if (login) {
             page=plane(LoginView(),scenes[index]);
             const float factor=std::max(page.width/3,page.height/2);
@@ -1086,32 +1134,17 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                         add(button,page,control,22);
                     }
                 }
-                if (feature) {
-                    auto photo=plane(BayScene(),scenes[3]);
-                    const auto oldWidth=photo.width;
-                    photo.width=photo.height*2.695652f;
-                    photo.left+=(oldWidth-photo.width)/2;
+                if (feature && banner) {
+                    auto photo=plane(ContinuePanel(),banner);
+                    addJacket(ContinueBevel(),featureArt,9);
                     add(FeatureSwitch(),photo,inverse,16);
                     add(ContinueDetail(),photo,inverse,18);
                 }
             }
             if (album) {
                 const auto stage=plane(AlbumView(),stageImage ? stageImage:scenes[tone]);
-                const auto edge=focus ? RoomGlass():CoverGlass();
-                if (cover && visible(edge) && (focus || visible(AlbumBody()))) {
-                    // Match the aspect-fill crop of the native Image, so
-                    // the refracted strip lines up with the printed cover.
-                    auto art=plane(edge,cover);
-                    uint32_t w{},h{};
-                    if (aud_glass_pixels(cover.get(),&w,&h) && w && h) {
-                        const auto zoom=std::max(art.width/w,art.height/h);
-                        art.left+=(art.width-zoom*w)/2;
-                        art.top+=(art.height-zoom*h)/2;
-                        art.width=zoom*w;
-                        art.height=zoom*h;
-                        add(edge,art,jacket,focus ? 15.f:11.f);
-                    }
-                }
+                if (focus) addJacket(RoomGlass(),cover,15);
+                else if (visible(AlbumBody())) addJacket(CoverGlass(),cover,11);
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
                     add(ChapterQuery(),stage,field,18);
@@ -1135,6 +1168,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         co_await ui;
         if (!usesGlass() || ticket!=g.revision) co_return;
         // Present the new backdrop and all its lenses in one UI turn.
+        if (feature && banner && !g.bannerBrush) g.bannerBrush=sceneBrush(banner);
+        BannerGlass().Background(g.bannerBrush);
         if (login) {
             LoginScene().Background(wallpaper(2));
             ClassicCoast().Visibility(Visibility::Collapsed);

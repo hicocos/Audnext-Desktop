@@ -174,11 +174,7 @@ final class CoverTile: NSCollectionViewItem {
         printTitle.font = .systemFont(ofSize: ReadingStyle.width < 124 ? 15 : 18, weight: .medium)
         name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
         subtitle.font = .systemFont(ofSize: ReadingStyle.text(12))
-        let hash = book.id.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
-        let palette = [0x1b6065, 0x524a7b, 0x30537c, 0x854b41, 0x355e55, 0x744763]
-        let rgb = palette[Int(hash) % palette.count]
-        plate.layer?.backgroundColor = NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
-            green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
+        plate.layer?.backgroundColor = Palette.bookplate(book.id).cgColor
         printTitle.stringValue = book.title
         name.stringValue = book.title
         updateProgress(book)
@@ -191,6 +187,7 @@ final class CoverTile: NSCollectionViewItem {
         surface.toolTip = book.title + "\n" + book.subtitle
         surface.setAccessibilityLabel(book.title + " " + book.subtitle)
     }
+    func hasCover(_ cover: NSImage) -> Bool { !picture.isHidden && picture.image === cover }
     func show(_ cover: NSImage?) {
         picture.image = cover
         picture.isHidden = cover == nil

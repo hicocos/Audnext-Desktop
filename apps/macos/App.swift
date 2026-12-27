@@ -154,6 +154,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var pageToken: UInt64 = 0
     private var sortKeys: [UInt32] = []
     private let featuredCard = ContinueCard(frame: .zero)
+    private var featureLoad: Task<Void,Never>?
+    private var featureImages: [(id: String, png: Data)] = []
     private var featuredHeight: NSLayoutConstraint!
     private var featured: Book?
     private let homeButtons = NSStackView()
@@ -1066,7 +1068,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !transitioning, retry.isEnabled, currentSection == 4, listening.count > 1 else { return }
         let step = sender === featuredCard.previous ? -1 : 1
         featureIndex = (featureIndex + step + listening.count) % listening.count
-        showFeatured(listening[featureIndex])
+        showFeatured(listening[featureIndex], step:step)
     }
 
     private func sizeHome() {
@@ -1157,28 +1159,32 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         featuredCard.detail.toolTip = nil
         featuredCard.play.setAccessibilityLabel("播放")
         featuredCard.counter.stringValue = ""
-        featuredCard.artwork.image = nil
+        featureLoad?.cancel()
+        featureLoad = nil
+        featureImages.removeAll()
+        featuredCard.reset()
     }
 
-    private func showFeatured(_ first: Book) {
-        if let previous = featured { images[previous.id]?.cancel() }
+    private func showFeatured(_ first: Book, step: Int = 0) {
+        featureLoad?.cancel()
+        featureLoad = nil
         featured = first
         sizeHome()
         featuredCard.isHidden = false
-        featuredCard.configure(first, at: featureIndex, count: listening.count)
+        featuredCard.configure(first, at: featureIndex, count: listening.count, step:step)
         updateFeatureAction()
         let id = first.id
-        if let image = thumbnails[id] { featuredCard.artwork.image = image; return }
-        featuredCard.artwork.image = Artwork.icon("book-open", 30)
-        images[id] = Task {
-            do {
-                guard let bytes = try await shelf.thumbnail(id), !Task.isCancelled, featured?.id == id else { return }
-                let image = NSImage(data: bytes)
-                thumbnails[id] = image
-                featuredCard.artwork.image = image
-            } catch {
-                if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }
-            }
+        if let saved = featureImages.first(where: { $0.id == id }),
+           let image = thumbnails[id] ?? NSImage(data:saved.png) {
+            featuredCard.setCover(image,bytes:saved.png,animate:false)
+            return
+        }
+        if let image = thumbnails[id] { featuredCard.artwork.image = image }
+        if step == 0 { requestImage(id); return }
+        featureLoad = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 65_000_000)
+            guard !Task.isCancelled, let self, featured?.id == id, featuredCard.artwork.jacket == nil else { return }
+            requestImage(id)
         }
     }
 
@@ -1768,6 +1774,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         transitioning = true
         transfers?.cancel()
         syncButton.reset()
+        featureLoad?.cancel()
         for task in images.values { task.cancel() }
         images.removeAll()
         layoutTask?.cancel()
@@ -1982,7 +1989,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if section == 2 && peopleMode == 0 && !query.contains("://") { showOrder(page, searching: !query.isEmpty) }
                 }
                 if retained {
-                    if let feature = featured, featuredCard.artwork.image?.isTemplate == true { showFeatured(feature) }
+                    if let feature = featured, featuredCard.artwork.image == nil { showFeatured(feature) }
                     for row in books.indices {
                         let visible = grid ? wall.tile(row) != nil :
                             table.view(atColumn: 0, row: row, makeIfNecessary: false) != nil
@@ -2053,7 +2060,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     }
                     if verifyDownload && (section == 0 || section == 4) {
                         guard grid, featured != nil, books.count == 5, wall.numberOfItems(inSection: 0) == 5 else { exit(91) }
+                        if let featured { await images[featured.id]?.value }
                         await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
+                        if let featured, let row = books.firstIndex(where: { $0.id == featured.id }),
+                           let tile = wall.tile(row) {
+                            guard let cover = featuredCard.artwork.image, tile.hasCover(cover) else { exit(130) }
+                        }
                         if ProcessInfo.processInfo.environment["AUDNEXT_TEST_TRANSPARENCY"] == "1" {
                             for (key, flag) in [("classic", AUD_MATERIAL_CLASSIC), ("opaque", AUD_MATERIAL_OPAQUE)] {
                                 guard aud_material_set(7, flag) == 1 else { exit(122) }
@@ -2251,18 +2263,36 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func requestCover(_ row: Int) {
         guard peopleMode == 0, !demo, !transitioning, books.indices.contains(row) else { return }
         let id = books[row].id
-        guard thumbnails[id] == nil && images[id] == nil else { return }
+        guard thumbnails[id] == nil else { return }
+        requestImage(id)
+    }
+
+    // The banner and a tile can represent the same book. A reader token
+    // is consumed once, so deliver the image to every live occurrence.
+    private func requestImage(_ id: String) {
+        guard images[id] == nil else { return }
         images[id] = Task {
             do {
                 defer { if !Task.isCancelled { images[id] = nil } }
                 let data = try await shelf.thumbnail(id)
                 try Task.checkCancellation()
-                guard let data, let cover = NSImage(data: data), books.indices.contains(row),
-                      books[row].id == id else { return }
+                guard let data, let cover = NSImage(data: data) else { return }
+                let rows = books.indices.filter { books[$0].id == id }
+                guard featured?.id == id || !rows.isEmpty else { return }
                 thumbnails[id] = cover
-                if grid { wall.tile(row)?.show(cover) }
-                else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
-                    v.art.image = cover
+                if featured?.id == id {
+                    featureLoad?.cancel()
+                    featureLoad = nil
+                    featureImages.removeAll { $0.id == id }
+                    if featureImages.count == 4 { featureImages.removeFirst() }
+                    featureImages.append((id,data))
+                    featuredCard.setCover(cover,bytes:data,animate:true)
+                }
+                for row in rows {
+                    if grid { wall.tile(row)?.show(cover) }
+                    else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
+                        v.art.image = cover
+                    }
                 }
             } catch {
                 if !Task.isCancelled && (error as? ShelfError)?.signedOut == true { handleError(error) }

@@ -116,6 +116,7 @@ void MainWindow::setupShelf() {
             break;
         }
     });
+    setupFeature();
     PreviousFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(-1); });
     NextFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(1); });
     OpenCatalog().Click([this](auto&&,auto&&) { if (!busy_) selectSection(AUD_CATALOG); });
@@ -174,10 +175,6 @@ void MainWindow::setupShelf() {
     ScopeButton().Click([this](auto&&,auto&&){requestPanel("library");});
     ListShortcut().Click([this](auto&&,auto&&){requestPanel("lists");});
     AudioFavorites().Click([this](auto&&,auto&&){requestPanel("tracks");});
-    ContinueCover().ImageOpened([weak=get_weak()](auto&&,auto&&) {
-        if (auto window=weak.get(); window && window->featured_)
-            window->ContinuePlaceholder().Visibility(Visibility::Collapsed);
-    });
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_ && featured_->quickPlay && ReloadButton().IsEnabled())openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
     SearchHistory().Click([this](auto&&,auto&&) {
@@ -521,10 +518,8 @@ void MainWindow::changeFeature(int step) {
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),box_value(ContinueTitle().Text()));
     ContinueProgress().Visibility(book.progress >= 0 ? Visibility::Visible : Visibility::Collapsed);
     ContinueProgress().Value((std::max)(0,book.progress));
-    ContinueCover().Source(nullptr);
-    ContinuePlaceholder().Visibility(Visibility::Visible);
     ContinuePanel().Visibility(Visibility::Visible);
-    loadFeatured();
+    featureMotion(step);
 }
 
 void MainWindow::switchFeed(bool series, bool refresh) {
@@ -553,6 +548,9 @@ void MainWindow::loadFeatured() {
     job.item=featured_->id;
     {
         std::lock_guard lock{mutex_};
+        if (std::any_of(coversPending_.begin(),coversPending_.end(),[&](auto const& old) {
+            return old.serial==serial_ && old.item==job.item;
+        })) return;
         coversPending_.push_front(std::move(job));
     }
     changed_.notify_one();

@@ -421,13 +421,15 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                             </Border>
+                            <Border x:Name="BannerGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                             <Grid x:Name="FeatureBody" ColumnSpacing="23" Margin="25,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Border Width="114" Height="144" CornerRadius="10" BorderThickness="1" BorderBrush="#36FFFFFF" Background="#15000000"
                                         x:Name="ContinueCoverFrame" VerticalAlignment="Center">
                                     <Grid>
-                                        <BitmapIcon x:Name="ContinuePlaceholder" UriSource="ms-appx:///Controls/book-open.png" Width="38" Height="38" Foreground="#A7E5D7" Opacity="0.78"/>
+                                        <Border x:Name="ContinuePlaceholder" AutomationProperties.AccessibilityView="Raw"/>
                                         <Image x:Name="ContinueCover" Stretch="UniformToFill"/>
+                                        <Border x:Name="ContinueBevel" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                                     </Grid>
                                 </Border>
                                 <StackPanel x:Name="FeatureText" Grid.Column="1" MaxWidth="338" HorizontalAlignment="Left" Spacing="6" VerticalAlignment="Center">

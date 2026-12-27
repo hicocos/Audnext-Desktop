@@ -48,10 +48,16 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     job.serial = serial;
     job.index = row;
     job.item = rows_[row].id;
+    for (auto const& cached:featureImages_) {
+        if (cached.id!=job.item) continue;
+        covers_[row].Source(cached.image);
+        if (row<placeholders_.size()) placeholders_[row].Visibility(Visibility::Collapsed);
+        return;
+    }
     {
         std::lock_guard lock{mutex_};
         if (std::any_of(coversPending_.begin(), coversPending_.end(), [&](auto const& old) {
-            return old.serial == serial && old.index == row && old.item == job.item;
+            return old.serial == serial && old.item == job.item;
         })) return;
         coversPending_.push_back(std::move(job));
     }
@@ -60,7 +66,7 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
 
 namespace {
 // A book without artwork gets a stable spine and title in both native clients.
-Grid bookplate(std::string const& id, hstring const& title, bool tile) {
+Grid bookplate(std::string const& id, hstring const& title, bool tile,double bannerWidth=0) {
     using Microsoft::UI::Xaml::Media::SolidColorBrush;
     const Windows::UI::Color palette[] {
         {255,27,96,101}, {255,82,74,123}, {255,48,83,124},
@@ -78,10 +84,10 @@ Grid bookplate(std::string const& id, hstring const& title, bool tile) {
     SolidColorBrush ink{Windows::UI::Color{242,255,255,255}};
     if (tile) {
         TextBlock label;
-        label.Margin({18,15,13,32});
+        label.Margin(bannerWidth>0 ? Microsoft::UI::Xaml::Thickness{13,10,8,23}:Microsoft::UI::Xaml::Thickness{18,15,13,32});
         label.Text(title);
         label.Foreground(ink);
-        label.FontSize(18);
+        label.FontSize(bannerWidth>0 ? (bannerWidth<90 ? 13:16):18);
         label.MaxLines(3);
         label.TextWrapping(Microsoft::UI::Xaml::TextWrapping::Wrap);
         label.TextTrimming(TextTrimming::CharacterEllipsis);
@@ -104,6 +110,12 @@ Grid bookplate(std::string const& id, hstring const& title, bool tile) {
 
 int MainWindow::selectedBook() {
     return grid_ ? BookGrid().SelectedIndex() : BookList().SelectedIndex();
+}
+
+void MainWindow::showBookplate() {
+    if (!featured_) return;
+    ContinuePlaceholder().Child(bookplate(featured_->id,winrt::to_hstring(featured_->title),true,ContinueCoverFrame().Width()));
+    ContinuePlaceholder().Visibility(Visibility::Visible);
 }
 
 bool MainWindow::isCurrent(std::string const& id) const {

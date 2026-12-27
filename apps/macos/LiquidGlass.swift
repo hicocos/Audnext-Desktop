@@ -87,9 +87,9 @@ enum Glass {
         scenes.setObject(scene, forKey: key, cost: scene.cost)
         return scene
     }
-    static func paint(_ image: CGImage, in rect: NSRect) {
+    static func paint(_ image: CGImage, in rect: NSRect, fraction: CGFloat = 1) {
         NSImage(cgImage: image, size: rect.size).draw(in: rect, from: .zero, operation: .sourceOver,
-            fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            fraction: fraction, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
     }
     static func card(_ view: NSView, selected: Bool = false, hot: Bool = false) {
         let path = NSBezierPath(roundedRect: view.bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
@@ -223,6 +223,10 @@ final class GlassScene: @unchecked Sendable {
 
     func coloured(by cover: GlassScene, style: UInt32) -> GlassScene? {
         GlassScene(aud_glass_album(storage.raw, cover.storage.raw, style))
+    }
+
+    func banner(cover: GlassScene?, ratio: Float, dark: Bool) -> GlassScene? {
+        GlassScene(aud_glass_banner(storage.raw, cover?.storage.raw, ratio, dark ? 1:0))
     }
 
     func render(_ spec: AudGlassLens) -> CGImage? {

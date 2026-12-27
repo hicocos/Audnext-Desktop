@@ -156,6 +156,7 @@ MainWindow::MainWindow() {
     });
 
     Closed([this](auto&&, auto&&) {
+        discardFeature();
         closeGlass();
         releaseMediaKeys();
         if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
@@ -466,6 +467,7 @@ void MainWindow::clearPage() {
     actions_.clear();
     covers_.clear();
     placeholders_.clear();
+    discardFeature();
     featured_.reset();
     listening_.clear();
     arrivals_.clear();
@@ -782,10 +784,19 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Thumbnail) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
-        else if (job.index == UINT32_MAX && featured_ && job.item == featured_->id && !result.png.empty()) {
-            showImage(ContinueCover(),result.png);
-        } else if (job.index < covers_.size() && job.index < rows_.size() && rows_[job.index].id==job.item && !result.png.empty()) {
-            showImage(covers_[job.index], result.png);
+        else if (!result.png.empty()) {
+            // The reader may return one shared request token for the
+            // banner and grid. Resolve the current rows by identity.
+            const bool feature=featured_ && job.item==featured_->id;
+            if (feature) {
+                featureDelay_.Stop();
+                showFeatureImage(result.png);
+            }
+            for (size_t i=0;i<covers_.size() && i<rows_.size();++i) {
+                if (rows_[i].id!=job.item || covers_[i].Source()) continue;
+                if (feature && ContinueCover().Source()) covers_[i].Source(ContinueCover().Source());
+                else showImage(covers_[i],result.png);
+            }
         }
         return;
     }
@@ -1259,6 +1270,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                     co_await winrt::resume_after(std::chrono::milliseconds(100));
                     co_await ui;
                 }
+            }
+            if (name==L"home" && featured_) {
+                for (size_t i=0;i<rows_.size() && i<covers_.size();++i)
+                    if (rows_[i].id==featured_->id && covers_[i].IsLoaded() &&
+                        (!covers_[i].Source() || !ContinueCover().Source())) ExitProcess(130);
             }
             Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap bitmap;
             if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());

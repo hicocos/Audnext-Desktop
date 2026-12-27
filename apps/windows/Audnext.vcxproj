@@ -96,6 +96,7 @@
     <ClCompile Include="Connection.cpp" />
     <ClCompile Include="Verification.cpp" />
     <ClCompile Include="Shelf.cpp" />
+    <ClCompile Include="ContinueCard.cpp" />
     <ClCompile Include="LibraryPanel.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>

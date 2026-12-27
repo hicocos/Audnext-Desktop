@@ -305,6 +305,7 @@ final class ShelfChoices: NSControl {
 /// Crop to the cover frame while keeping the printed art in proportion.
 final class CoverArt: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }
+    var placeholder: (title: String, ink: NSColor)?
     var corner: CGFloat = 10
     var border = false
     private var tracking: NSTrackingArea?
@@ -355,6 +356,21 @@ final class CoverArt: NSView {
                 edge.draw(self, as: .jacket, radius: corner, source: GlassPlane(scene: jacket, frame: visible))
                 lighting?.shine(frame, radius: corner, dark: true)
             }
+        } else if let placeholder {
+            placeholder.ink.setFill()
+            frame.fill()
+            NSColor.black.withAlphaComponent(0.16).setFill()
+            NSRect(x: 0,y: 0,width: 6,height: bounds.height).fill()
+            let text = NSMutableParagraphStyle()
+            text.lineBreakMode = .byTruncatingTail
+            let font = NSFont.systemFont(ofSize: bounds.width < 90 ? 13:16,weight:.semibold)
+            let rect = NSRect(x: 13,y: bounds.height-52,width: max(1,bounds.width-22),height: 41)
+            (placeholder.title as NSString).draw(with: rect,
+                options: [.usesLineFragmentOrigin,.truncatesLastVisibleLine],
+                attributes: [.font:font,.paragraphStyle:text,.foregroundColor:NSColor.white])
+            if let icon = Artwork.icon("library",16) {
+                Artwork.draw(icon,rect:NSRect(x:bounds.width-24,y:9,width:16,height:16),color:.white,opacity:0.80)
+            }
         } else if let icon = Artwork.icon("book-open", 28) {
             Artwork.draw(icon, rect: NSRect(x: bounds.midX-14, y: bounds.midY-14, width: 28, height: 28), color: Palette.mint)
         }
@@ -362,132 +378,6 @@ final class CoverArt: NSView {
             NSColor.white.withAlphaComponent(0.21).setStroke()
             frame.lineWidth = 2
             frame.stroke()
-        }
-    }
-}
-
-final class ContinueCard: NSView, GlassSource {
-    var glassPlane: GlassPlane? {
-        guard let scene = Glass.scene(3) else { return nil }
-        let width = bounds.height * 2.69565
-        let visible = min(width, bounds.width * 0.67)
-        return GlassPlane(scene: scene, frame: NSRect(x: bounds.width - (width + visible) * 0.5,
-                                                      y: 0, width: width, height: bounds.height))
-    }
-    let artwork = CoverArt()
-    let name = NSTextField(labelWithString: "")
-    let detail = NSTextField(labelWithString: "")
-    let heading = NSTextField(labelWithString: "接着听")
-    let progress = DownloadMeter()
-    let play = DeskButton(title: "继续收听", target: nil, action: nil, kind: .light, glyph: "play-fill", height: 35, size: 14)
-    let more = DeskButton(title: "查看专辑", target: nil, action: nil, kind: .glass, height: 35, size: 14)
-    let previous = DeskButton(title: "", target: nil, action: nil, kind: .inverse, glyph: "chevron-left", height: 29)
-    let next = DeskButton(title: "", target: nil, action: nil, kind: .inverse, glyph: "chevron-right", height: 29)
-    let counter = NSTextField(labelWithString: "")
-    private let pager = PaintedView(Palette.color(0x102C38).withAlphaComponent(0.68), radius: 15)
-    private let bay = Artwork.image("Bay")
-    private let signal = Artwork.icon("audio-lines", 16)
-    override var isFlipped: Bool { true }
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = 18
-        layer?.masksToBounds = true
-        artwork.border = true
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        heading.textColor = Palette.mint
-        name.textColor = .white
-        detail.textColor = Palette.color(0xDEF2F3)
-        counter.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        counter.textColor = .white
-        counter.alignment = .center
-        progress.luminous = true
-        play.iconSize = 13
-        for field in [name, detail] {
-            field.lineBreakMode = .byTruncatingTail
-        }
-        for button in [play, more, previous, next] { button.radius = 18 }
-        for button in [previous, next] {
-            button.iconSize = 13
-            let label = button === previous ? "上一本" : "下一本"
-            button.toolTip = label
-            button.setAccessibilityLabel(label)
-            pager.addSubview(button)
-        }
-        pager.opticalRole = .inverse
-        more.opticalRole = .inverse
-        pager.addSubview(counter)
-        for v: NSView in [artwork, heading, name, progress, detail, play, more, pager] { addSubview(v) }
-    }
-    required init?(coder: NSCoder) { return nil }
-
-    func configure(_ book: Book, at index: Int, count: Int) {
-        heading.stringValue = book.group == 3 ? "系列续听" : book.group == 2 ? "最近上架" : "接着听"
-        name.stringValue = book.title
-        name.toolTip = book.title
-        detail.stringValue = book.subtitle
-        detail.toolTip = book.subtitle
-        progress.isHidden = book.progress < 0
-        progress.fraction = CGFloat(max(0, book.progress)) / 10000
-        play.title = book.progress > 0 ? "继续收听" : "开始收听"
-        play.setAccessibilityLabel(play.title + " · " + book.title)
-        play.isHidden = !book.quickPlay
-        play.isEnabled = book.quickPlay
-        pager.isHidden = count < 2
-        counter.stringValue = "\(index + 1) / \(count)"
-        needsLayout = true
-        needsDisplay = true
-    }
-
-    override func layout() {
-        super.layout()
-        let w = bounds.width, h = bounds.height
-        let small = h < 145 || w < 550
-        let compact = h < 178
-        let inset: CGFloat = small ? 15 : 24
-        let artHeight: CGFloat = small ? 92 : compact ? 116 : 144
-        let artWidth = round(artHeight * 0.79)
-        artwork.frame = NSRect(x: inset, y: floor((h - artHeight) / 2), width: artWidth, height: artHeight)
-        let start = artwork.frame.maxX + (small ? 14 : 22)
-        let width = max(196, min(w * 0.565 - start, 436))
-        let top: CGFloat = small ? 11 : compact ? 13 : 19
-        heading.isHidden = small
-        heading.frame = NSRect(x: start + 21, y: top, width: width - 21, height: 19)
-        name.font = .systemFont(ofSize: min(ReadingStyle.text(small ? 20 : compact ? 22 : 26),
-                                            small ? 22 : compact ? 25 : 31), weight: .bold)
-        detail.font = .systemFont(ofSize: min(ReadingStyle.text(13), compact ? 14 : 16))
-        name.frame = NSRect(x: start - 1, y: top + (small ? 0 : compact ? 21 : 25), width: width, height: small ? 28 : compact ? 30 : 38)
-        detail.frame = NSRect(x: start, y: name.frame.maxY + (compact ? 0 : 2), width: width, height: 20)
-        progress.frame = NSRect(x: start + 2, y: detail.frame.maxY + (compact ? 5 : 9), width: min(width, 284), height: 4)
-        let actionHeight: CGFloat = compact ? 31 : 35
-        let y = h - (small ? 11 : compact ? 13 : 21) - actionHeight
-        play.frame = NSRect(x: start, y: y, width: 111, height: actionHeight)
-        more.frame = NSRect(x: play.isHidden ? start : start + 120, y: y, width: 86, height: actionHeight)
-        pager.frame = NSRect(x: w - 115, y: h - 43, width: 102, height: 30)
-        previous.frame = NSRect(x: 1, y: 0, width: 30, height: 30)
-        next.frame = NSRect(x: 71, y: 0, width: 30, height: 30)
-        counter.frame = NSRect(x: 31, y: 7, width: 40, height: 16)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSBezierPath(rect: bounds).addClip()
-        Palette.nightInk.setFill()
-        bounds.fill()
-        let w = min(bounds.height * 2.69565, bounds.width * 0.67)
-        let frame = NSRect(x: bounds.width - w, y: 0, width: w, height: bounds.height)
-        if let bay, !frame.isEmpty {
-            let ratio = min(bay.size.width, bay.size.height * w / bounds.height)
-            bay.draw(in: frame, from: NSRect(x: (bay.size.width - ratio) / 2, y: 0, width: ratio, height: bay.size.height),
-                     operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            let solid = NSRect(x: 0, y: 0, width: bounds.width * 0.35, height: bounds.height)
-            Palette.nightInk.setFill()
-            solid.fill()
-            NSGradient(starting: Palette.nightInk, ending: Palette.nightInk.withAlphaComponent(0))?
-                .draw(in: NSRect(x: solid.maxX, y: 0, width: bounds.width * 0.31, height: bounds.height), angle: 0)
-        }
-        if !heading.isHidden, let signal {
-            Artwork.draw(signal, rect: NSRect(x: heading.frame.minX - 21, y: heading.frame.minY,
-                                              width: 16, height: 16), color: Palette.mint)
         }
     }
 }
