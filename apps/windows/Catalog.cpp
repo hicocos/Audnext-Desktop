@@ -226,6 +226,34 @@ void MainWindow::layoutCatalog() {
     queueGlass();
 }
 
+void MainWindow::showDensityChoices() {
+    const bool active=!demo_ && currentSection()==AUD_CATALOG && !people_ && !rows_.empty();
+    DensityButton().IsEnabled(active);
+    if (!active) return;
+    MenuFlyout menu;
+    const auto current=grid_ ? style_.cover:0;
+    for (auto [width,name]:std::vector<std::pair<uint32_t,wchar_t const*>>{
+        {0,L"列表"},{100,L"紧凑封面"},{124,L"标准封面"},{156,L"大封面"}}) {
+        if (width==100) menu.Items().Append(MenuFlyoutSeparator{});
+        const bool checked=width==current;
+        MenuFlyoutItem item;
+        item.Text((checked ? hstring(L"✓  "):hstring{})+name);
+        item.IsEnabled(!checked);
+        if (checked) desk::tip(DensityButton(),hstring(L"列表和封面大小 · ")+name);
+        item.Click([weak=get_weak(),width](auto&&,auto&&) {
+            auto self=weak.get();
+            if (!self || self->busy_ || self->composing_ || self->demo_ || self->people_ ||
+                self->BrowserView().Visibility()!=Visibility::Visible ||
+                self->currentSection()!=AUD_CATALOG || !self->ReloadButton().IsEnabled()) return;
+            self->requestPanel("layout",width ? "cover."+std::to_string(width):"0",{},AUD_CATALOG);
+        });
+        menu.Items().Append(item);
+    }
+    DensityButton().Flyout(menu);
+    if (!usesGlass()) LayoutCapsule().Background(desk::color(Root().ActualTheme()==ElementTheme::Dark ? 0x23303A:0xF0F4F6));
+    queueGlass();
+}
+
 void MainWindow::openContributor(size_t row) {
     if (busy_ || !people_ || !ReloadButton().IsEnabled() || row>=rows_.size() || contributor_) return;
     auto const& r=rows_[row];

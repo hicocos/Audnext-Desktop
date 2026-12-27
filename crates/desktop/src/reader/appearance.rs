@@ -135,6 +135,32 @@ impl Reader {
         self.display = v;
         Ok(())
     }
+    /// A direct density choice also activates the grid in the current
+    /// catalog view. Save both preference rows in one SQLite statement.
+    pub(super) fn choose_grid(&mut self, key: &str, cover: u32) -> Result<()> {
+        let display = Display {
+            cover,
+            ..self.display
+        };
+        if !display.valid() {
+            return Err(INVALID);
+        }
+        let json = serde_json::to_string(&display).map_err(|_| STORAGE)?;
+        self.sync
+            .as_ref()
+            .ok_or(SIGN_IN)?
+            .database()
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO desktop_preferences(name,value) VALUES (?1,?2),(?3,'1')
+             ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                [KEY, &json, key],
+            )
+            .map_err(|_| STORAGE)?;
+        self.display = display;
+        Ok(())
+    }
     pub fn remember_display(&mut self, kind: i32, value: u32) -> Result<()> {
         self.discard_expired();
         if !self.active() {

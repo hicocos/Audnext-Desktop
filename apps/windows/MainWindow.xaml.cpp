@@ -541,6 +541,7 @@ void MainWindow::clearPage() {
     DetailButton().Visibility(Visibility::Collapsed);
     PlaySelected().Visibility(Visibility::Collapsed);
     LayoutButton().IsEnabled(false);
+    DensityButton().IsEnabled(false);
     BookList().ItemsSource(nullptr);
     BookGrid().ItemsSource(nullptr);
     Previous().IsEnabled(false);
@@ -866,7 +867,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (result.miniOptions && !result.signedOut && result.error.empty() && (!miniLoaded_ || job.action==Action::Panel))
         applyMiniOptions(*result.miniOptions);
     if (result.style.percent && !result.signedOut && !job.demo)
-        applyStyle(result.style,job.action==Action::Panel);
+        applyStyle(result.style,job.action==Action::Panel && job.operation!="layout");
     if (result.timerOptions.minutes && !result.signedOut && !job.demo) showTimerOptions(result.timerOptions);
     if (offlineSmoke_ && job.action != Action::Thumbnail) {
         wchar_t directory[MAX_PATH]{};
@@ -1704,7 +1705,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name==L"togrid") {
         if (!grid_ || selectedBook()!=1) ExitProcess(214);
-        request(1);
+        requestPanel("layout","cover.100",{},AUD_CATALOG);
+    }
+    else if (name==L"compactcovers") {
+        if (!grid_ || selectedBook()!=1 || style_.cover!=100) ExitProcess(215);
+        requestPanel("layout","cover.124",{},AUD_CATALOG);
     }
     else if (name==L"matches") commitTab(5,2);
     else if (name==L"filtered") {

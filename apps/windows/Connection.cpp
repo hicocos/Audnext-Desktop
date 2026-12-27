@@ -342,8 +342,11 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     } else if (p.navigate == "layout") {
         if (p.value == currentSection() && !demo_) {
             changeBookLayout(p.flags!=0);
-            if (downloadSmoke_ && catalogStep_==1 && currentSection()==AUD_CATALOG)
-                snapshot(grid_ ? L"togrid":L"tolist");
+            if (downloadSmoke_ && catalogStep_==1 && currentSection()==AUD_CATALOG) {
+                if (job.item=="cover.100") snapshot(L"compactcovers");
+                else if (job.item=="cover.124") request(1);
+                else snapshot(grid_ ? L"togrid":L"tolist");
+            }
         }
     } else if (p.navigate == "verify" && !p.actions.empty()) {
         busy_=true;

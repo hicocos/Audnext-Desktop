@@ -621,6 +621,7 @@ void MainWindow::addRows(int selection) {
     BookGrid().Visibility(grid_ ? Visibility::Visible : Visibility::Collapsed);
     BookList().Visibility(grid_ ? Visibility::Collapsed : Visibility::Visible);
     LayoutButton().IsEnabled(!demo_ && !rows_.empty());
+    showDensityChoices();
     LayoutGlyph().UriSource(desk::symbol(grid_ ? L"list" : L"grid"));
     ToolTipService::SetToolTip(LayoutButton(),box_value(hstring(grid_ ? L"切换到列表" : L"切换到封面网格")));
     for (uint32_t i = 0; i < rows_.size(); ++i) {

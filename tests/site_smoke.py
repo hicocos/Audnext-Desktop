@@ -487,7 +487,11 @@ def smoke_library(library, origin):
                     p = browse(reader, 2, b"", index, 32)
                     assert p and grid(p)
                     free_page(p)
+                assert not panel(reader, b"layout", b"cover.118", b"", 2)
+                assert json.loads(panel(reader, b"layout", b"cover.156", b"", 2))["flags"] == 1
+                assert panel(reader, b"layout", b"cover.124", b"", 2)
                 first = browse(reader, 2, "林".encode(), 0, 256)
+                assert not panel(reader, b"layout", b"cover.100", b"", 2)
                 assert not shortcut(first, 0) and not grid(first) and portrait(first,0)
                 image = method("reader_thumbnail", ptr, ptr, text)(reader, ITEM.encode())
                 assert image

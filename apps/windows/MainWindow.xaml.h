@@ -825,6 +825,7 @@ private:
     void stepCoverMove();
     void showCoverBand(double phase,AudGlassScene const* surface=nullptr);
     void changeBookLayout(bool grid);
+    void showDensityChoices();
     void stopCoverMove();
     void setupRoom();
     void wakeRoom();

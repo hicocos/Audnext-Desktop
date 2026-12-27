@@ -456,17 +456,23 @@ impl Reader {
             .unwrap_or(section == 4 || key == "grid.catalog")
     }
     pub(super) fn set_layout(&mut self, key: &str, section: i64) -> Result<panels::Panel> {
-        if self.layout_section()? as i64 != section
-            || !matches!(key, "0" | "1")
-            || (section == 2 && self.people_scope() != 0)
-        {
+        if self.layout_section()? as i64 != section || (section == 2 && self.people_scope() != 0) {
             return Err(INVALID_PAGE);
         }
-        self.prefer(&self.layout_key(section as usize), key)?;
+        let view = self.layout_key(section as usize);
+        if matches!(key, "0" | "1") {
+            self.prefer(&view, key)?;
+        } else if section == 2
+            && let Some(width) = key.strip_prefix("cover.")
+        {
+            self.choose_grid(&view, width.parse().map_err(|_| INVALID_PAGE)?)?;
+        } else {
+            return Err(INVALID_PAGE);
+        }
         self.thumbnails.reset();
         Ok(panels::Panel {
             navigate: "layout".into(),
-            flags: i32::from(key == "1"),
+            flags: i32::from(key != "0"),
             value: section,
             ..Default::default()
         })

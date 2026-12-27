@@ -158,7 +158,7 @@ void MainWindow::setupShelf() {
         sizeHome();
     });
     LayoutButton().Click([this](auto&&,auto&&) {
-        if (!demo_ && !busy_ && ReloadButton().IsEnabled())
+        if (!demo_ && !busy_ && !composing_ && ReloadButton().IsEnabled())
             requestPanel("layout",grid_ ? "0" : "1",{},currentSection());
     });
     BookGrid().SizeChanged([this](auto&&,auto&&){ sizeCovers(); });
@@ -458,6 +458,13 @@ void MainWindow::searchControls() {
     if (local) displayLocalMenus();
     selectTab(5,local ? (localFilter_<4 ? static_cast<int>(localFilter_):-1):static_cast<int>(filters_ & 3));
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);
+    const auto density=!demo_ && catalog && !persons ? Visibility::Visible : Visibility::Collapsed;
+    DensityButton().Visibility(density);
+    DensityLine().Visibility(density);
+    if (density==Visibility::Collapsed) {
+        LayoutCapsule().Background(nullptr);
+        DensityButton().Flyout(nullptr);
+    }
     if (!demo_) SearchBox().PlaceholderText(contributor_ ? L"在此人的作品中搜索" : local ? L"搜索本机书名、作者、演播或系列" :
         catalog && searchMode_==256 ? L"搜索作者" : catalog && searchMode_==512 ? L"搜索演播者" :
         L"搜书名、作者或粘贴书籍链接");

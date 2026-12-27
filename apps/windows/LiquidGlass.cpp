@@ -1464,6 +1464,7 @@ void MainWindow::updateMaterial() {
         FindFace().Background(chip);
     }
     FindPalette().Background(paper);
+    LayoutCapsule().Background(!clear && visible(DensityButton()) ? chip:transparent);
     FooterGlass().Background(!clear && solid ? paper:transparent);
     FooterGlass().CornerRadius({20,20,20,20});
     PlaySelected().CornerRadius(enabled ? CornerRadius{18,18,18,18}:CornerRadius{10,10,10,10});
@@ -1936,6 +1937,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 refreshFinder();
                 if (visible(FooterGlass())) add(FooterGlass(),page,selectionBar,20,6);
                 if (visible(PlaySelected())) add(PlaySelected(),page,primary,17);
+                if (visible(DensityButton())) add(LayoutCapsule(),page,browseTrack,17);
                 moveGlassSelection(false);
                 if (visible(HomeHeading())) add(FeedStrip(),page,control,17);
                 if (visible(CatalogBar())) {

@@ -350,10 +350,21 @@
                     </Grid>
                     <Button x:Name="TransferButton" Style="{StaticResource SoftAction}" Content="下载管理" Visibility="Collapsed" Grid.Column="2" VerticalAlignment="Center"
                             ToolTipService.ToolTip="暂停、续传、优先下载和更新离线许可"/>
-                    <Button Grid.Column="3" x:Name="LayoutButton" Style="{StaticResource IconAction}" Visibility="Collapsed"
-                            AutomationProperties.Name="切换列表和封面网格" VerticalAlignment="Center">
-                        <BitmapIcon x:Name="LayoutGlyph" UriSource="ms-appx:///Controls/grid.png" Width="17" Height="17"/>
-                    </Button>
+                    <Border Grid.Column="3" x:Name="LayoutCapsule" VerticalAlignment="Center" CornerRadius="17">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="LayoutButton" Style="{StaticResource IconAction}" Visibility="Collapsed"
+                                    AutomationProperties.Name="切换列表和封面网格">
+                                <BitmapIcon x:Name="LayoutGlyph" UriSource="ms-appx:///Controls/grid.png" Width="17" Height="17"/>
+                            </Button>
+                            <Border x:Name="DensityLine" Width="1" Height="15" Background="{ThemeResource DeskMuted}"
+                                    Opacity="0.24" Visibility="Collapsed" IsHitTestVisible="False"/>
+                            <Button x:Name="DensityButton" Visibility="Collapsed" Style="{StaticResource Quiet}" CornerRadius="13"
+                                    Padding="0" Width="26" Height="27" MinHeight="0" MinWidth="0" Margin="1,0,2,0"
+                                    AutomationProperties.Name="列表和封面大小" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE70D;" FontSize="11"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
                     <Button Grid.Column="4" x:Name="ShelfMaterial" Style="{StaticResource IconAction}"
                             AutomationProperties.Name="外观与阅读" ToolTipService.ToolTip="外观与阅读 (Ctrl+,)">
                         <BitmapIcon UriSource="ms-appx:///Controls/sun.png" Width="17" Height="17"/>

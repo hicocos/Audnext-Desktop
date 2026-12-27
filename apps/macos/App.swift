@@ -194,6 +194,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var layoutTask: Task<Void, Never>?
     private lazy var layoutButton = DeskButton(title: "", target: self, action: #selector(toggleLayout), kind: .round, glyph: "grid", height: 34, size: 13)
     private var selectedBook: Int { grid ? wall.selectedBook : table.selectedRow }
+    private lazy var viewChoice = CatalogLayoutButton(toggle:layoutButton)
     private let selectionBar = CatalogFooter(frame:.zero)
     private let status = NSTextField(labelWithString: "")
     private lazy var back = DeskButton(title: "上一页", target: self, action: #selector(previous), kind: .round, glyph: "chevron-left", height: 34, size: 13)
@@ -718,6 +719,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         coverScroll.isHidden = true
         layoutButton.imagePosition = .imageOnly
         layoutButton.setAccessibilityLabel("切换列表和封面网格")
+        viewChoice.choose = { [weak self] width in
+            self?.chooseLayout(width == 0 ? "0":"cover.\(width)")
+        }
         status.textColor = Palette.secondary
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -929,7 +933,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         shelfMaterial.action = #selector(appearanceOptions)
         shelfMaterial.setAccessibilityLabel("外观与阅读")
         shelfMaterial.toolTip = "外观与阅读 (⌘,)"
-        let controls = NSStackView(views: [recentSearches,syncButton,transferButton,layoutButton,shelfMaterial,bell])
+        let controls = NSStackView(views: [recentSearches,syncButton,transferButton,viewChoice,shelfMaterial,bell])
         controls.spacing = 5
         sortControl.target = self
         sortControl.action = #selector(orderBooks)
@@ -1882,6 +1886,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         favorite.inset = catalog ? 0 : 13
         let link = query.contains("://")
         if link { searchMode = 0 }
+        viewChoice.expanded = catalog && !demo && searchMode == 0
+        viewChoice.isHidden = demo || (catalog && searchMode != 0)
         recentSearches.isHidden = demo || contributor != nil
         personBack.isHidden = contributor == nil
         personBack.title = contributor?.name ?? ""
@@ -2206,7 +2212,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         favorite.isHidden = true
         books = []
         layoutTask?.cancel()
-        layoutButton.isEnabled = false
+        viewChoice.enabled = false
         wall.deselectAll(nil)
         wall.reloadData()
         table.deselectAll(nil)
@@ -2611,27 +2617,31 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
-    @objc private func toggleLayout() {
-        guard !demo, !transitioning, retry.isEnabled, layoutButton.isEnabled else { return }
-        layoutButton.isEnabled = false
+    @objc private func toggleLayout() { chooseLayout(grid ? "0":"1") }
+
+    private func chooseLayout(_ choice: String) {
+        guard !demo, !transitioning, !search.isComposing, retry.isEnabled, layoutButton.isEnabled,
+              !browser.isHidden, peopleMode == 0, panel == nil else { return }
+        history.dismiss()
+        viewChoice.enabled = false
         let section = currentSection
-        let next = !grid
         layoutTask = Task {
             do {
-                let answer = try await shelf.panel("layout", key: next ? "1" : "0", arg: Int64(section))
+                let answer = try await shelf.panel("layout", key:choice, arg:Int64(section))
+                let style = await shelf.displayStyle()
                 try Task.checkCancellation()
                 guard answer.navigate == "layout", currentSection == section, panel == nil else { return }
-                changeLayout(next)
+                changeLayout(answer.flags != 0,style:style)
             } catch {
                 guard !Task.isCancelled else { return }
-                layoutButton.isEnabled = true
+                viewChoice.enabled = true
                 if (error as? ShelfError)?.signedOut == true { handleError(error) }
                 else { status.stringValue = (error as? ShelfError)?.message ?? "无法切换视图" }
             }
         }
     }
 
-    private func changeLayout(_ next: Bool) {
+    private func changeLayout(_ next: Bool, style: AudDisplay) {
         let selection = selectedBook
         let anchor = (grid ? coverScroll:shelfScroll).anchor(in:books)
         let catalog = currentSection == 2
@@ -2643,6 +2653,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         // Keep an already authorized thumbnail while a larger version
         // arrives. The layout change invalidated any outstanding tickets.
         cancelImageRequests()
+        applyDisplay(style)
         if next && !catalog { for book in books { thumbnails.removeValue(forKey:book.id) } }
         displayBooks(asGrid:next,selected:selection)
         let scroll = grid ? coverScroll : shelfScroll
@@ -2657,8 +2668,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func displayBooks(asGrid: Bool, selected: Int) {
         grid = asGrid && !demo
-        layoutButton.isHidden = demo || peopleMode != 0
-        layoutButton.isEnabled = !books.isEmpty && peopleMode == 0
+        viewChoice.isHidden = demo || peopleMode != 0
+        viewChoice.enabled = !books.isEmpty && peopleMode == 0
+        viewChoice.update(grid:grid)
         layoutButton.toolTip = grid ? "切换到列表" : "切换到封面网格"
         layoutButton.glyph = grid ? "list" : "grid"
         shelfScroll.isHidden = grid
@@ -3028,6 +3040,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             await layoutTask?.value
             guard grid, selectedBook == 1 else { exit(213) }
             await capture("togrid")
+            chooseLayout("cover.100")
+            await layoutTask?.value
+            guard grid, selectedBook == 1, ReadingStyle.current.cover == 100 else { exit(214) }
+            await capture("compactcovers")
+            chooseLayout("cover.124")
+            await layoutTask?.value
             next()
         case 1:
             guard books.count == 6, pageIndex == 1, back.isEnabled else { exit(188) }
@@ -3171,7 +3189,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

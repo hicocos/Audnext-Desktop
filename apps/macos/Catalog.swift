@@ -433,3 +433,81 @@ final class CatalogMenu: DeskButton {
         onPick(UInt32(item.tag))
     }
 }
+
+/// One click still toggles the layout. The adjacent arrow selects the
+/// density directly, including when the current results are a list.
+@MainActor
+final class CatalogLayoutButton: NSView {
+    private let toggle: DeskButton
+    private let more = DeskButton(title:"",target:nil,action:nil,kind:.round,height:25)
+    private let lens = GlassLens()
+    private var grid = false
+    var choose: (Int) -> Void = { _ in }
+    var enabled = true {
+        didSet { toggle.isEnabled = enabled; more.isEnabled = enabled }
+    }
+    var expanded = false {
+        didSet {
+            guard expanded != oldValue else { return }
+            more.isHidden = !expanded
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    init(toggle: DeskButton) {
+        self.toggle = toggle
+        super.init(frame:.zero)
+        setContentHuggingPriority(.required,for:.horizontal)
+        setContentCompressionResistancePriority(.required,for:.horizontal)
+        more.image = NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil)
+        more.imagePosition = .imageOnly
+        more.iconSize = 11
+        more.target = self
+        more.action = #selector(open)
+        more.isHidden = true
+        more.setAccessibilityRole(.popUpButton)
+        more.setAccessibilityLabel("列表和封面大小")
+        addSubview(toggle)
+        addSubview(more)
+    }
+    required init?(coder: NSCoder) { return nil }
+    override var intrinsicContentSize: NSSize { NSSize(width:expanded ? 62:34,height:34) }
+    override func layout() {
+        super.layout()
+        toggle.frame = NSRect(x:0,y:0,width:34,height:34)
+        more.frame = NSRect(x:35,y:4,width:25,height:26)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard expanded else { lens.clear(); return }
+        if !lens.draw(self,as:.browseTrack,radius:17) {
+            Palette.chip.setFill()
+            NSBezierPath(roundedRect:bounds,xRadius:9,yRadius:9).fill()
+        }
+        Palette.secondary.withAlphaComponent(0.24).setFill()
+        NSRect(x:34,y:10,width:1,height:14).fill()
+    }
+    func update(grid: Bool) {
+        self.grid = grid
+        let current = grid ? [UInt32(100):"紧凑封面",124:"标准封面",156:"大封面"][ReadingStyle.current.cover] : nil
+        let text = current ?? "列表"
+        more.toolTip = "列表和封面大小 · " + text
+        more.setAccessibilityValue(text)
+    }
+    @objc private func open() {
+        guard enabled, expanded else { return }
+        let menu = NSMenu()
+        for (label,width) in [("列表",0),("紧凑封面",100),("标准封面",124),("大封面",156)] {
+            if width == 100 { menu.addItem(.separator()) }
+            let item = menu.addItem(withTitle:label,action:#selector(selectSize(_:)),keyEquivalent:"")
+            item.target = self
+            item.tag = width
+            item.state = width == (grid ? Int(ReadingStyle.current.cover):0) ? .on:.off
+        }
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:0),in:self)
+    }
+    @objc private func selectSize(_ sender: NSMenuItem) {
+        guard enabled, expanded, sender.tag != (grid ? Int(ReadingStyle.current.cover):0) else { return }
+        choose(sender.tag)
+    }
+}
