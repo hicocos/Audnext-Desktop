@@ -138,7 +138,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var seriesPage = false
     private let feedHeading = NSStackView()
     private let feedTitle = NSTextField(labelWithString: "最近上架")
-    private lazy var swapShelf = DeskButton(title: "系列续听", target: self, action: #selector(switchFeed), height: 31, size: 14)
+    private let feedTabs = ShelfChoices(["最近上架","系列续听"],size:14)
     private lazy var browseAll = DeskButton(title: "全部书库", target: self, action: #selector(allBooks), height: 31, size: 13)
     private var feedHeight: NSLayoutConstraint!
     private lazy var scopes = DeskButton(title: "全部书库", target: self, action: #selector(scopePicker), kind: .soft, glyph: "library", height: 35, size: 13)
@@ -815,7 +815,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         feedTitle.font = .systemFont(ofSize: 19, weight: .semibold)
         feedTitle.textColor = Palette.ink
         browseAll.title = "全部书库  ›"
-        for view: NSView in [feedTitle,swapShelf,NSView(),browseAll] { feedHeading.addArrangedSubview(view) }
+        feedTabs.setAccessibilityLabel("首页书目")
+        feedTabs.target = self
+        feedTabs.action = #selector(selectFeed)
+        for view: NSView in [feedTitle,feedTabs,NSView(),browseAll] { feedHeading.addArrangedSubview(view) }
         feedHeading.isHidden = true
         feedHeight = feedHeading.heightAnchor.constraint(equalToConstant: 0)
         featuredCard.next.target = self
@@ -1036,13 +1039,23 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     private func updateHomeShelf() {
         feedHeading.isHidden = false
-        feedHeight.constant = window.contentLayoutRect.height < 565 ? 31 : 35
+        feedHeight.constant = window.contentLayoutRect.height < 565 ? 33 : 36
         books = seriesPage ? seriesBooks : arrivals
         feedTitle.stringValue = seriesPage ? "系列续听" : (books.first?.group == 2 ? "最近上架" : "我的书架")
-        swapShelf.title = seriesPage ? "最近上架" : "系列续听"
-        swapShelf.isHidden = seriesBooks.isEmpty || arrivals.isEmpty
+        let only = seriesBooks.isEmpty || arrivals.isEmpty
+        feedTitle.isHidden = !only
+        feedTabs.isHidden = only
+        feedTabs.setLabels([arrivals.first?.group == 2 ? "最近上架" : "我的书架","系列续听"])
+        feedTabs.selectedSegment = seriesPage ? 1 : 0
     }
-    @objc private func switchFeed() {
+    @objc private func selectFeed() {
+        guard !transitioning, retry.isEnabled, currentSection == 4 else {
+            feedTabs.selectedSegment = seriesPage ? 1 : 0
+            return
+        }
+        if seriesPage != (feedTabs.selectedSegment == 1) { switchFeed() }
+    }
+    private func switchFeed() {
         guard !transitioning, retry.isEnabled, currentSection == 4,
               !seriesBooks.isEmpty, !arrivals.isEmpty else { return }
         seriesPage.toggle()
@@ -1062,7 +1075,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let room = height - max(0, ReadingStyle.tile.height - 222)
         let small = room < 567 || window.contentLayoutRect.width < 800
         featuredHeight.constant = small ? 126 : room < 625 ? 154 : 192
-        if !feedHeading.isHidden { feedHeight.constant = small ? 31 : 35 }
+        if !feedHeading.isHidden { feedHeight.constant = small ? 33 : 36 }
         if !homeButtons.isHidden {
             let short = small || room < 625
             homeHeight.constant = short ? 51 : 62

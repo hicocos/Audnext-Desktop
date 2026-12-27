@@ -366,12 +366,17 @@
                               VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
                               HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
                     <StackPanel Orientation="Horizontal" Spacing="18">
-                        <StackPanel x:Name="SearchModes" Orientation="Horizontal" Spacing="5">
-                            <ToggleButton x:Name="FindBooks" Style="{StaticResource ShelfChoice}" Content="书目"/>
-                            <ToggleButton x:Name="FindAuthors" Style="{StaticResource ShelfChoice}" Content="作者"/>
-                            <ToggleButton x:Name="FindNarrators" Style="{StaticResource ShelfChoice}" Content="演播者"/>
-                            <ToggleButton x:Name="FindLocal" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
-                        </StackPanel>
+                        <Grid x:Name="SearchModes" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="搜索范围">
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="SearchModesLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                            </Canvas>
+                            <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                                <ToggleButton x:Name="FindBooks" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书目"/>
+                                <ToggleButton x:Name="FindAuthors" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="作者"/>
+                                <ToggleButton x:Name="FindNarrators" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="演播者"/>
+                                <ToggleButton x:Name="FindLocal" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                            </StackPanel>
+                        </Grid>
                         <StackPanel x:Name="LocalOptions" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="状态" VerticalAlignment="Center" Opacity="0.76"/>
                             <ComboBox x:Name="LocalFilter" MinWidth="124" SelectedIndex="0" AutomationProperties.Name="下载状态筛选">
@@ -390,9 +395,16 @@
                         </StackPanel>
                         <StackPanel x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
                             <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>
-                            <ToggleButton x:Name="ByRelevance" Style="{StaticResource ShelfChoice}" Content="相关度" Visibility="Collapsed"/>
-                            <ToggleButton x:Name="ByTitle" Style="{StaticResource ShelfChoice}" Content="书名"/>
-                            <ToggleButton x:Name="ByRecent" Style="{StaticResource ShelfChoice}" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
+                            <Grid x:Name="SortStrip" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="书目排序">
+                                <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                    <Border x:Name="SortStripLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                                </Canvas>
+                                <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                                    <ToggleButton x:Name="ByRelevance" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="相关度" Visibility="Collapsed"/>
+                                    <ToggleButton x:Name="ByTitle" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书名"/>
+                                    <ToggleButton x:Name="ByRecent" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
+                                </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
@@ -465,10 +477,16 @@
                         </Button>
                     </Grid>
                     <Grid x:Name="HomeHeading" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <TextBlock x:Name="HomeShelfTitle" Text="最近上架" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <Button x:Name="SwapShelf" Style="{StaticResource Quiet}" Content="系列续听" FontSize="14" Padding="9,5"/>
-                        </StackPanel>
+                        <TextBlock x:Name="HomeShelfTitle" Text="最近上架" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Grid x:Name="FeedStrip" Height="34" CornerRadius="17" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.Name="首页书目">
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="FeedStripLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                            </Canvas>
+                            <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                                <ToggleButton x:Name="RecentFeed" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="最近上架" FontSize="14" MinWidth="94"/>
+                                <ToggleButton x:Name="SeriesFeed" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="系列续听" FontSize="14" MinWidth="94"/>
+                            </StackPanel>
+                        </Grid>
                         <Button x:Name="OpenCatalog" Style="{StaticResource Quiet}" Padding="6,5" HorizontalAlignment="Right" AutomationProperties.Name="查看全部书库">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Text="全部书库" FontSize="13"/>

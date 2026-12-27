@@ -119,7 +119,6 @@ void MainWindow::setupShelf() {
     PreviousFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(-1); });
     NextFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(1); });
     OpenCatalog().Click([this](auto&&,auto&&) { if (!busy_) selectSection(AUD_CATALOG); });
-    SwapShelf().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) switchFeed(!seriesPage_,true); });
     EditHome().Click([this](auto&&,auto&&) { if (!busy_) requestPanel("home.edit"); });
     SidebarToggle().Click([this](auto&&,auto&&) {
         if (busy_) return;
@@ -181,11 +180,6 @@ void MainWindow::setupShelf() {
     });
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_ && featured_->quickPlay && ReloadButton().IsEnabled())openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
-    auto find = [this](uint32_t mode) { changeSearch(mode, SearchBox().Text(), false); };
-    FindBooks().Click([find](auto&&,auto&&){find(0);});
-    FindAuthors().Click([find](auto&&,auto&&){find(256);});
-    FindNarrators().Click([find](auto&&,auto&&){find(512);});
-    FindLocal().Click([find](auto&&,auto&&){find(3);});
     SearchHistory().Click([this](auto&&,auto&&) {
         requestPanel("search.history",{},{},currentSection()==AUD_DOWNLOADS ? 1 : 0);
     });
@@ -231,12 +225,6 @@ void MainWindow::setupShelf() {
             apply(static_cast<uint32_t>(FilterProgress().SelectedIndex()));
     });
     ResetFilter().Click([apply](auto&&,auto&&){apply(0);});
-    auto choose = [this](uint32_t code) {
-        if (!busy_ && currentSection()==AUD_CATALOG) request(0,false,true,64u | code);
-    };
-    ByRelevance().Click([choose](auto&&,auto&&){choose(0);});
-    ByTitle().Click([choose](auto&&,auto&&){choose(4);});
-    ByRecent().Click([choose](auto&&,auto&&){choose(16);});
 }
 
 // A composition may include multiple changes and may also be cancelled.
@@ -373,10 +361,7 @@ void MainWindow::searchControls() {
     CatalogBar().Visibility(modes || (!demo_ && local) ? Visibility::Visible : Visibility::Collapsed);
     SearchModes().Visibility(modes ? Visibility::Visible : Visibility::Collapsed);
     LocalOptions().Visibility(!demo_ && local ? Visibility::Visible : Visibility::Collapsed);
-    FindBooks().IsChecked(catalog && searchMode_==0);
-    FindAuthors().IsChecked(catalog && searchMode_==256);
-    FindNarrators().IsChecked(catalog && searchMode_==512);
-    FindLocal().IsChecked(local);
+    selectTab(1,local ? 3:searchMode_==256 ? 1:searchMode_==512 ? 2:0);
     const bool persons=catalog && searchMode_!=0;
     if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
     FilterButton().Visibility(demo_ || !catalog || persons || link ? Visibility::Collapsed : Visibility::Visible);
@@ -389,11 +374,9 @@ void MainWindow::searchControls() {
 void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {
     ByRelevance().Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
     ByRecent().Visibility(recent ? Visibility::Visible : Visibility::Collapsed);
-    ByRelevance().IsChecked(order==0);
-    ByTitle().IsChecked(order==4);
-    ByRecent().IsChecked(order==16);
     OrderBar().Visibility(recent || searching ? Visibility::Visible : Visibility::Collapsed);
     OrderBar().IsHitTestVisible(true);
+    selectTab(2,order==0 ? 0:order==16 ? 2:1);
 }
 
 void MainWindow::openBook(std::string const& item, bool autoplay) {
@@ -550,8 +533,11 @@ void MainWindow::switchFeed(bool series, bool refresh) {
     rows_ = seriesPage_ ? series_ : arrivals_;
     HomeHeading().Visibility(Visibility::Visible);
     HomeShelfTitle().Text(seriesPage_ ? L"系列续听" : rows_.empty() || !rows_.front().group ? L"我的书架" : L"最近上架");
-    SwapShelf().Visibility(!arrivals_.empty() && !series_.empty() ? Visibility::Visible : Visibility::Collapsed);
-    SwapShelf().Content(winrt::box_value(hstring(seriesPage_ ? L"最近上架" : L"系列续听")));
+    const bool both=!arrivals_.empty() && !series_.empty();
+    HomeShelfTitle().Visibility(both ? Visibility::Collapsed:Visibility::Visible);
+    FeedStrip().Visibility(both ? Visibility::Visible:Visibility::Collapsed);
+    RecentFeed().Content(box_value(hstring(!arrivals_.empty() && !arrivals_.front().group ? L"我的书架":L"最近上架")));
+    selectTab(0,seriesPage_ ? 1:0,refresh);
     if (refresh) {
         covers_.clear();
         addRows();

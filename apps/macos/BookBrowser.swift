@@ -124,31 +124,54 @@ final class SectionPicker: NSControl {
 @MainActor
 final class ShelfChoices: NSControl {
     private final class Choice: DeskButton {
-        var move: (Int) -> Void = { _ in }
+        weak var owner: ShelfChoices?
         override func keyDown(with event: NSEvent) {
             if event.modifierFlags.intersection([.control,.command,.option,.shift]).isEmpty {
-                if event.keyCode == 123 { move(-1); return }
-                if event.keyCode == 124 { move(1); return }
+                if event.keyCode == 123 { owner?.move(from: tag, by: -1); return }
+                if event.keyCode == 124 { owner?.move(from: tag, by: 1); return }
             }
             super.keyDown(with: event)
         }
+        override func mouseDown(with event: NSEvent) {
+            guard isEnabled else { return }
+            let host = owner
+            host?.begin(at: event.locationInWindow)
+            super.mouseDown(with: event)
+            host?.finish()
+        }
     }
     private let bar = NSStackView()
+    private let track = GlassLens()
+    private let marker = GlassLens()
+    private let left = GlassSpring()
+    private let width = GlassSpring()
+    private var targetRect = NSRect.zero
     private var buttons: [Choice] = []
+    private var hold: Timer?
+    private var start: CGFloat = 0
+    private var sliding = false
+    private let pointSize: CGFloat
+
     var selectedSegment = -1 {
         didSet {
             for item in buttons {
                 item.selected = item.tag == selectedSegment
                 item.setAccessibilityValue(item.selected ? 1 : 0)
             }
+            if selectedSegment != oldValue { align(animate: true) }
         }
     }
     override var isEnabled: Bool {
-        didSet { buttons.forEach { $0.isEnabled = isEnabled } }
+        didSet {
+            buttons.forEach { $0.isEnabled = isEnabled }
+            if !isEnabled { stop() }
+        }
     }
-    init(_ labels: [String]) {
+    init(_ labels: [String], size: CGFloat = 13) {
+        pointSize = size
         super.init(frame: .zero)
-        bar.spacing = 5
+        bar.spacing = 2
+        bar.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 2)
         bar.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bar)
         NSLayoutConstraint.activate([
@@ -158,30 +181,124 @@ final class ShelfChoices: NSControl {
         setLabels(labels)
     }
     required init?(coder: NSCoder) { return nil }
+
     func setLabels(_ labels: [String]) {
         if buttons.map({ $0.title }) == labels { return }
+        stop()
+        targetRect = .zero
         for button in buttons { bar.removeArrangedSubview(button); button.removeFromSuperview() }
         buttons = labels.enumerated().map { index, label in
-            let item = Choice(title: label, target: self, action: #selector(pick(_:)), kind: .soft, height: 31)
+            let item = Choice(title: label, target: self, action: #selector(pick(_:)),
+                              kind: Glass.enabled ? .plain : .soft, height: 29, size: pointSize)
             item.tag = index
-            item.inset = 10
+            item.owner = self
+            item.inset = pointSize > 13 ? 15:11
             item.isEnabled = isEnabled
+            item.selectionBehind = true
             item.setAccessibilityRole(.radioButton)
-            item.move = { [weak self] delta in
-                guard let self, self.isEnabled, !self.buttons.isEmpty else { return }
-                let i = (index + delta + self.buttons.count) % self.buttons.count
-                let next = self.buttons[i]
-                self.window?.makeFirstResponder(next)
-                self.pick(next)
-            }
+            item.setAccessibilityValue(index == selectedSegment ? 1:0)
+            item.selected = index == selectedSegment
             bar.addArrangedSubview(item)
             return item
         }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let kind: DeskButton.Kind = Glass.enabled ? .plain : .soft
+        for item in buttons where item.kind != kind { item.kind = kind }
+        if !sliding { align(animate: false) }
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        stop()
+        track.clear()
+        marker.clear()
+        targetRect = .zero
+    }
+    private func align(animate: Bool) {
+        guard buttons.indices.contains(selectedSegment), !sliding else { return }
+        let item = buttons[selectedSegment]
+        let next = item.convert(item.bounds, to: self)
+        guard !next.isEmpty, next != targetRect || animate else { return }
+        let glide = animate && !targetRect.isEmpty && !isHiddenOrHasHiddenAncestor
+        targetRect = next
+        left.set(next.minX, in: self, animate: glide, curve: AUD_SPRING_NAV)
+        width.set(next.width, in: self, animate: glide, curve: AUD_SPRING_NAV)
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.enabled, !bounds.isEmpty else { return }
+        track.draw(self, as: .control, radius: bounds.height/2)
+        guard buttons.indices.contains(selectedSegment) else { return }
+        if targetRect.isEmpty { align(animate: false) }
+        guard !targetRect.isEmpty else { return }
+        let stretch = sliding ? 2.5 : min(4,abs(left.velocity)*0.006)
+        let rect = NSRect(x: left.value-stretch,y: targetRect.minY,width: width.value+2*stretch,
+                          height: targetRect.height).intersection(bounds)
+        guard rect.width >= 1 else { return }
+        if !marker.draw(self,rect:rect,as:.selection,radius:rect.height/2) {
+            Palette.soft.setFill()
+            NSBezierPath(roundedRect:rect,xRadius:rect.height/2,yRadius:rect.height/2).fill()
+        }
+        Palette.accent.withAlphaComponent(Glass.dark(self) ? 0.45:0.24).setStroke()
+        NSBezierPath(roundedRect:rect.insetBy(dx:0.5,dy:0.5),xRadius:rect.height/2,yRadius:rect.height/2).stroke()
+    }
+    private func move(from index: Int, by delta: Int) {
+        guard isEnabled, !buttons.isEmpty else { return }
+        let next = buttons[(index+delta+buttons.count)%buttons.count]
+        window?.makeFirstResponder(next)
+        pick(next)
     }
     @objc private func pick(_ sender: NSButton) {
-        guard isEnabled, selectedSegment != sender.tag else { return }
+        guard isEnabled, !sliding, selectedSegment != sender.tag else { return }
         selectedSegment = sender.tag
         sendAction(action, to: target)
+    }
+
+    // NSButton owns capture. Observe the cursor only during its tracking
+    // loop. Crossing a scope never starts a query until the user releases.
+    private func begin(at point: NSPoint) {
+        guard Glass.enabled, !targetRect.isEmpty else { return }
+        start = convert(point, from: nil).x
+        let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window else { timer.invalidate(); return }
+                self.preview(self.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            }
+        }
+        hold = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    private func preview(_ point: NSPoint) {
+        guard abs(point.x-start) > 4 || sliding else { return }
+        sliding = true
+        let item = buttons.first { $0.convert($0.bounds,to:self).contains(point) }
+        let w = item?.bounds.width ?? targetRect.width
+        let x = min(bounds.width-w-2,max(2,point.x-w/2))
+        if abs(x-left.value) > 0.1 || width.value != w {
+            left.set(x,in:self,animate:false)
+            width.set(w,in:self,animate:false)
+            needsDisplay = true
+        }
+    }
+    private func stop() {
+        hold?.invalidate()
+        hold = nil
+        sliding = false
+    }
+    private func finish() {
+        guard hold != nil else { return }
+        guard isEnabled, let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { stop(); return }
+        let point = convert(window.mouseLocationOutsideOfEventStream,from:nil)
+        preview(point)
+        let moved = sliding
+        stop()
+        if moved, let item = buttons.first(where: { $0.convert($0.bounds,to:self).contains(point) }),
+           item.tag != selectedSegment {
+            pick(item)
+        } else { align(animate:true) }
     }
 }
 

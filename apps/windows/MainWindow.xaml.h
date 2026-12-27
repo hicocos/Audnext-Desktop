@@ -5,6 +5,7 @@
 namespace winrt::Audnext::implementation {
 struct GlassState;
 struct GlassTracks;
+struct GlassTabs;
 struct GlassSwitch;
 struct RoomMotion;
 struct CoverTransition;
@@ -249,6 +250,14 @@ private:
                     Microsoft::UI::Xaml::Controls::Border const& face);
     void refreshSwitches();
     void drawSwitch(std::shared_ptr<GlassSwitch> const& face);
+    std::shared_ptr<GlassTabs> tabs_;
+    void setupTabs();
+    void refreshTabs();
+    void selectTab(size_t group,int index,bool animate=true);
+    void commitTab(size_t group,int index);
+    void drawTab(size_t group,bool layout=false);
+    Microsoft::UI::Xaml::Media::Brush tabBrush(Microsoft::UI::Xaml::Controls::Grid const& bar,
+                                               double x,double width);
     void setupTracks();
     void refreshTracks(bool reset=false);
     void drawTrack(size_t index);

@@ -138,7 +138,7 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
                 }
                 auto const& command=state.commands[i];
                 Primitives::ToggleButton button;
-                button.Style(desk::style(L"ShelfChoice"));
+                button.Style(desk::style(usesGlass() ? L"GlassPreset":L"ShelfChoice"));
                 button.HorizontalAlignment(HorizontalAlignment::Stretch);
                 button.Padding({6,2,6,2});
                 button.Height(32);

@@ -126,6 +126,44 @@
                 <Setter Property="Foreground" Value="{ThemeResource DeskInk}"/>
                 <Setter Property="FontSize" Value="14"/>
             </Style>
+            <!-- A single lens moves under the native focusable buttons. -->
+            <Style x:Key="SegmentTab" TargetType="ToggleButton" BasedOn="{StaticResource ShelfChoice}">
+                <Setter Property="CornerRadius" Value="15"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <ContentPresenter x:Name="Face" Content="{TemplateBinding Content}" Foreground="{ThemeResource DeskInk}"
+                                              Background="Transparent" CornerRadius="15" Padding="{TemplateBinding Padding}"
+                                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                              AutomationProperties.AccessibilityView="Raw">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters><Setter Target="Face.Background" Value="#24FFFFFF"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters><Setter Target="Face.Background" Value="#242B9B88"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters><Setter Target="Face.Opacity" Value="0.5"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters><Setter Target="Face.Foreground" Value="{ThemeResource DeskAccent}"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPointerOver">
+                                            <VisualState.Setters><Setter Target="Face.Foreground" Value="{ThemeResource DeskAccent}"/></VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPressed">
+                                            <VisualState.Setters><Setter Target="Face.Foreground" Value="{ThemeResource DeskAccent}"/></VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </ContentPresenter>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource DeskMuted}"/>
                 <Setter Property="Padding" Value="10,6"/>

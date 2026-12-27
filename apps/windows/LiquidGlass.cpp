@@ -297,6 +297,7 @@ void MainWindow::setupGlass() {
         }
     });
     setupTracks();
+    setupTabs();
     bindSwitch(RateSeparate(),RateSeparateFace());
     bindSwitch(SoundFast(),SoundFastFace());
     g.readout.timer=ui.CreateTimer();
@@ -379,6 +380,7 @@ void MainWindow::closeGlass() {
     refreshSwitches();
     refreshTracks(true);
     tracks_.reset();
+    tabs_.reset();
     g.playback.Stop();
     g.readout.timer.Stop();
     g.readout.linger.Stop();
@@ -743,8 +745,8 @@ void MainWindow::updateMaterial() {
     }
     auto preset=desk::style(clear ? L"GlassPreset":L"ShelfChoice");
     for (auto const& button:rateButtons_) button.Style(preset);
-    for (auto const& button:{FindBooks(),FindAuthors(),FindNarrators(),FindLocal(),ByRelevance(),ByTitle(),ByRecent()})
-        button.Style(preset);
+    for (auto const& button:sound_.buttons) button.Style(preset);
+    refreshTabs();
     ScopeButton().Background(clear ? desk::color(0xFFFFFF,dark?24:164):paper);
     ScopeButton().BorderBrush(clear ? desk::color(0xFFFFFF,dark?45:190):edge);
     for (auto const& button:{SleepButton(),SkipButton()})
@@ -898,6 +900,21 @@ void MainWindow::tickReadout() {
     SeekHint().Scale({0.91f+0.09f*p,0.8f+0.2f*p,1});
     SeekHint().Translation({(p-1)*face.direction*14,(1-p)*7,0});
     SeekHint().Opacity(std::min(1.f,p*1.3f));
+}
+
+Media::Brush MainWindow::tabBrush(Grid const& bar,double x,double width) {
+    const bool dark=bar.ActualTheme()==ElementTheme::Dark;
+    const auto scene=glass_->sources[dark ? 1:0];
+    if (usesGlass() && scene && visible(Root())) {
+        auto at=bar.TransformToVisual(Root()).TransformPoint({static_cast<float>(x),2});
+        const auto scale=static_cast<float>(std::min(2.,bar.XamlRoot().RasterizationScale()));
+        AudGlassLens spec{static_cast<uint32_t>(std::round(width*scale)),static_cast<uint32_t>(std::round(30*scale)),
+            scale,at.X,at.Y,static_cast<float>(Root().ActualWidth()),static_cast<float>(Root().ActualHeight()),
+            15,0,selection,dark ? 1u:0u};
+        Pixels pixels(aud_glass_render(scene.get(),spec),aud_image_free);
+        if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) return brush;
+    }
+    return desk::color(dark ? 0x15453F:0xD9F3EC);
 }
 
 void MainWindow::moveGlassSelection(bool animate) {
@@ -1056,6 +1073,12 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(Sidebar(),page,rail,26,8);
                 add(SearchBox(),page,field,18);
                 moveGlassSelection(false);
+                if (visible(HomeHeading())) add(FeedStrip(),page,control,17);
+                if (visible(CatalogBar())) {
+                    add(SearchModes(),page,control,17);
+                    if (visible(OrderBar())) add(SortStrip(),page,control,17);
+                }
+                for (size_t i=0;i<3;++i) drawTab(i);
                 if (visible(HomeShortcuts())) {
                     for (auto const& child : HomeButtons().Children()) {
                         auto button=child.as<Button>();
