@@ -69,6 +69,8 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     if (covers_[row].Source()) { paintSleeve(row); return; }
     Request job;
     job.action = Action::Thumbnail;
+    job.section = static_cast<uint32_t>(currentSection());
+    if (job.section==AUD_CATALOG) job.coverRank=coverRank(row);
     job.serial = serial;
     job.index = row;
     job.item = rows_[row].id;

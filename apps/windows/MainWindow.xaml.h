@@ -36,6 +36,7 @@ private:
     struct Request {
         std::string person, priorStatus;
         uint32_t personMode{};
+        uint8_t coverRank{2};
         std::optional<SearchOrigin> returning;
         Action action{Action::Page};
         uint64_t serial{};
@@ -770,6 +771,8 @@ private:
     std::vector<Microsoft::UI::Xaml::UIElement> placeholders_;
     Microsoft::UI::Xaml::Media::ImageBrush jacketPrint(std::string const& id);
     void loadCover(uint32_t row, uint64_t serial);
+    uint8_t coverRank(uint32_t row);
+    void prioritizeCovers();
     static void copyAlbum(Result& result, AudReader* reader, AudAlbum* album);
     static Result media(AudReader* reader, Request const& job);
     std::vector<Microsoft::UI::Xaml::Controls::Image> covers_;

@@ -62,6 +62,20 @@ MainWindow::MainWindow() {
                 })) continue;
             }
             bool transport = !transportPending_.empty();
+            if (!transport && !pending_ && coversPending_.front().section==AUD_CATALOG) {
+                // Keep at most three requests in the reader. It still performs
+                // only one authenticated GET at a time. Polling a finished
+                // cover no longer delays the next GET by a full timer period.
+                auto& queue=coversPending_;
+                auto active=std::count_if(queue.begin(),queue.end(),[](auto const& r){ return r.proof!=0; });
+                auto next=queue.end();
+                if (active<3) {
+                    for (auto it=queue.begin();it!=queue.end();++it)
+                        if (!it->proof && (next==queue.end() || it->coverRank<next->coverRank)) next=it;
+                }
+                if (next==queue.end()) next=std::find_if(queue.begin(),queue.end(),[](auto const& r){ return r.proof!=0; });
+                if (next!=queue.end() && next!=queue.begin()) std::rotate(queue.begin(),next,next+1);
+            }
             auto job = transport ? std::move(transportPending_.front()) :
                 pending_ ? std::move(*pending_) : std::move(coversPending_.front());
             if (transport) transportPending_.pop_front();
@@ -91,14 +105,28 @@ MainWindow::MainWindow() {
                 job.proof = aud_reader_request_thumbnail(reader.get(),job.item.c_str());
             auto result = execute(reader.get(), shelf.get(), job);
             if (job.action == Action::Panel && job.operation == "access.cancel") continue;
+            if (job.action==Action::Panel && result.panel.navigate=="layout") {
+                // The new grid density invalidates the reader's thumbnail
+                // tickets. A stale poll cannot stand in for the new image.
+                lock.lock();
+                std::erase_if(coversPending_,[&](auto const& queued){ return queued.serial==job.serial; });
+                lock.unlock();
+            }
             if (result.imagePending) {
                 // Yield to transport and navigation while the authorized GET
                 // is in flight. A newer page supersedes all its thumbnails.
                 lock.lock();
-                changed_.wait_for(lock, stop, std::chrono::milliseconds(32), [this] {
+                if (pending_) continue;
+                const bool catalog=job.section==AUD_CATALOG;
+                if (catalog) {
+                    coversPending_.push_back(std::move(job));
+                    const auto active=std::count_if(coversPending_.begin(),coversPending_.end(),
+                        [](auto const& r){ return r.proof!=0; });
+                    if (active<3 && static_cast<size_t>(active)<coversPending_.size()) continue;
+                } else coversPending_.push_front(std::move(job));
+                changed_.wait_for(lock, stop, std::chrono::milliseconds(catalog ? 12:32), [this] {
                     return !transportPending_.empty() || pending_.has_value();
                 });
-                if (!pending_) coversPending_.push_front(std::move(job));
                 continue;
             }
             if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel))
@@ -607,6 +635,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
 }
 
 void MainWindow::selectionChanged() {
+    prioritizeCovers();
     reflectSelection();
     auto i = selectedBook();
     const bool resume=!demo_ && !people_ && i>=0 && static_cast<size_t>(i)<rows_.size() &&

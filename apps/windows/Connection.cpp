@@ -342,8 +342,11 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     } else if (p.navigate == "layout") {
         if (p.value == currentSection() && !demo_) {
             int selection = selectedBook();
+            const auto before=originHere();
             grid_ = p.flags != 0;
             addRows(selection);
+            if (selection<0) restoreViewport(before);
+            if (currentSection()==AUD_CATALOG) revealResults(0);
         }
     } else if (p.navigate == "verify" && !p.actions.empty()) {
         busy_=true;

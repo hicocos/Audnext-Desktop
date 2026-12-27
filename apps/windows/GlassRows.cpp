@@ -150,6 +150,31 @@ struct GlassRows {
     }
 };
 
+uint8_t MainWindow::coverRank(uint32_t row) {
+    if (selectedBook()==static_cast<int>(row)) return 0;
+    auto list=grid_ ? BookGrid().as<ListViewBase>():BookList().as<ListViewBase>();
+    if (!list.IsLoaded() || row>=list.Items().Size()) return 2;
+    auto cell=list.ContainerFromIndex(row).try_as<FrameworkElement>();
+    if (!cell || !cell.IsLoaded()) return 2;
+    const auto y=cell.TransformToVisual(list).TransformPoint({}).Y;
+    return y<list.ActualHeight() && y+cell.ActualHeight()>0 ? 1:2;
+}
+
+void MainWindow::prioritizeCovers() {
+    if (currentSection()!=AUD_CATALOG || rows_.empty()) return;
+    {
+        std::lock_guard lock{mutex_};
+        if (coversPending_.empty()) return;
+    }
+    // Never inspect XAML from the worker or hold its mutex during layout.
+    std::vector<uint8_t> rank;
+    for (uint32_t row=0;row<rows_.size();++row) rank.push_back(coverRank(row));
+    std::lock_guard lock{mutex_};
+    for (auto& job:coversPending_) {
+        if (!job.proof && job.serial==serial_ && job.index<rank.size()) job.coverRank=rank[job.index];
+    }
+}
+
 // Store a position in the row rather than a pixel offset. The user may
 // resize the window or fold the rail while searching a different list.
 MainWindow::SearchOrigin MainWindow::originHere() {
@@ -193,6 +218,7 @@ void MainWindow::restoreViewport(SearchOrigin const& spot) {
         auto top=std::clamp(scroll.VerticalOffset()+y+spot.clipped*cell.ActualHeight(),0.,scroll.ScrollableHeight());
         if (std::abs(scroll.VerticalOffset()-top)>0.65)
             scroll.ChangeView(nullptr,box_value(top).as<Windows::Foundation::IReference<double>>(),nullptr,true);
+        self->prioritizeCovers();
     });
 }
 
@@ -341,9 +367,10 @@ void MainWindow::stepGlassRows() {
             if (!pane.scroller.get()) {
                 if (auto scroller=scrollOf(list)) {
                     pane.scroller=winrt::make_weak(scroller);
-                    scroller.ViewChanged([weak=get_weak(),i](auto&& sender,auto&&) {
+                    scroller.ViewChanged([weak=get_weak(),i](auto&& sender,auto&& e) {
                         if (auto self=weak.get();self && self->glassRows_ && self->usesGlass() &&
                             self->glassRows_->panes[i].scroller.get()==sender) {
+                            if (i<2 && !e.IsIntermediate()) self->prioritizeCovers();
                             self->clearReflection(self->glassRows_->panes[i].list);
                             self->glassRows_->enqueue(i,false,true);
                         }

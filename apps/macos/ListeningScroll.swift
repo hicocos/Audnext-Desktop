@@ -191,6 +191,11 @@ extension ListeningScroll {
         return nil
     }
 
+    func containsRow(_ row: Int) -> Bool {
+        guard let frame = rowFrame(row) else { return false }
+        return frame.intersects(documentVisibleRect)
+    }
+
     /// Retain only the first visible ID and the fraction clipped above it.
     /// Retaining a raw scroll offset fails when the number of columns changes.
     func anchor(in books: [Book]) -> SearchOrigin.Anchor? {

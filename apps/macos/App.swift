@@ -91,6 +91,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var syncButton = SyncButton(shelf, global: true)
     private var thumbnails: [String: ShelfThumbnail] = [:]
     private var images: [String: Task<Void, Never>] = [:]
+    private var queuedCovers = Set<Int>()
+    private var coverPump: Task<Void,Never>?
     private lazy var playSelected = DeskButton(title: "继续听", target: self, action: #selector(resumeSelection), kind: .primary, glyph: "play-fill", height: 34, size: 13)
     private lazy var details = DeskButton(title: "专辑详情", target: self, action: #selector(openAlbum), kind: .soft, glyph: nil, height: 34, size: 13)
     private let loginView = LibraryBackground()
@@ -1989,10 +1991,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         load(0, editing: true)
     }
 
-    private func cancelImages() {
-        hideFeatured()
+    private func cancelImageRequests() {
+        coverPump?.cancel()
+        coverPump = nil
+        queuedCovers.removeAll()
         for job in images.values { job.cancel() }
         images.removeAll()
+    }
+    private func cancelImages() {
+        hideFeatured()
+        cancelImageRequests()
         thumbnails.removeAll()
     }
 
@@ -2093,8 +2101,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         transfers?.cancel()
         syncButton.reset()
         featureLoad?.cancel()
-        for task in images.values { task.cancel() }
-        images.removeAll()
+        cancelImageRequests()
         layoutTask?.cancel()
         status.stringValue = "正在读取专辑…"
         for control: NSControl in [search, sections, retry, favorite, details, playSelected, back, forward, exitButton, table] {
@@ -2604,19 +2611,23 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         layoutButton.isEnabled = false
         let section = currentSection
         let selection = selectedBook
+        let anchor = (grid ? coverScroll:shelfScroll).anchor(in:books)
         let next = !grid
         layoutTask = Task {
             do {
                 let answer = try await shelf.panel("layout", key: next ? "1" : "0", arg: Int64(section))
                 try Task.checkCancellation()
                 guard answer.navigate == "layout", currentSection == section, panel == nil else { return }
-                if next {
-                    for book in books {
-                        images.removeValue(forKey: book.id)?.cancel()
-                        thumbnails.removeValue(forKey: book.id)
-                    }
-                }
+                // Either density invalidates outstanding reader tickets.
+                // Already decoded large covers are still useful in the list.
+                cancelImageRequests()
+                if next { for book in books { thumbnails.removeValue(forKey:book.id) } }
                 displayBooks(asGrid: next, selected: selection)
+                if selection < 0, let anchor {
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    (grid ? coverScroll:shelfScroll).restore(anchor,in:books)
+                }
+                if section == 2 { revealCatalog(grid ? coverScroll:shelfScroll) }
             } catch {
                 guard !Task.isCancelled else { return }
                 layoutButton.isEnabled = true
@@ -2671,8 +2682,39 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func requestCover(_ row: Int) {
         guard !demo, !transitioning, books.indices.contains(row), peopleMode == 0 || books[row].portrait else { return }
         let id = books[row].id
-        guard thumbnails[id] == nil else { return }
-        requestImage(id)
+        guard thumbnails[id] == nil, images[id] == nil else { return }
+        guard currentSection == 2 else { requestImage(id); return }
+        queuedCovers.insert(row)
+        if coverPump == nil, images.count < 3 {
+            // Let the list finish its layout and any Back restoration first.
+            coverPump = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                coverPump = nil
+                startVisibleCovers()
+            }
+        }
+    }
+
+    private func startVisibleCovers() {
+        guard currentSection == 2, !queuedCovers.isEmpty, images.count < 3 else { return }
+        let selected = selectedBook
+        let scroll = grid ? coverScroll:shelfScroll
+        var visible = Set<Int>()
+        for row in queuedCovers where books.indices.contains(row) && scroll.containsRow(row) {
+            visible.insert(row)
+        }
+        // Keep the reader queue short so a rapid scroll can reprioritize
+        // the next cover without disturbing a session refresh in progress.
+        func rank(_ row: Int) -> Int { row == selected ? 0 : visible.contains(row) ? 1:2 }
+        let order = queuedCovers.sorted {
+            rank($0) == rank($1) ? $0 < $1 : rank($0) < rank($1)
+        }
+        for row in order {
+            if images.count >= 3 { break }
+            queuedCovers.remove(row)
+            guard books.indices.contains(row), thumbnails[books[row].id] == nil else { continue }
+            requestImage(books[row].id)
+        }
     }
 
     // The banner and a tile can represent the same book. A reader token
@@ -2681,7 +2723,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard images[id] == nil else { return }
         images[id] = Task {
             do {
-                defer { if !Task.isCancelled { images[id] = nil } }
+                defer {
+                    if !Task.isCancelled {
+                        images[id] = nil
+                        startVisibleCovers()
+                    }
+                }
                 let data = try await shelf.thumbnail(id)
                 try Task.checkCancellation()
                 guard let data, let cover = NSImage(data: data) else { return }
@@ -2941,7 +2988,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             wall.selectItems(at:[IndexPath(item:1,section:0)],scrollPosition:.nearestVerticalEdge)
             updateSelection()
             window.contentView?.layoutSubtreeIfNeeded()
-            for book in books.prefix(10) { await images[book.id]?.value }
+            for _ in 0..<70 where books.prefix(10).contains(where:{ thumbnails[$0.id] == nil }) {
+                try? await Task.sleep(nanoseconds:25_000_000)
+            }
             await capture("catalog")
             let old = window.appearance
             window.appearance = NSAppearance(named:.darkAqua)
