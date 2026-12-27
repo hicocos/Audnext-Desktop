@@ -162,13 +162,17 @@ struct ShelfMark {
         elapsed = timestamp(position)
     }
 
+    private var percent: String? {
+        guard let fraction else { return nil }
+        return fraction < 0.01 ? "刚开始" : "\(Int(100*fraction))%"
+    }
     var line: String {
-        let percent = fraction.map { "\(Int(100*$0))%" } ?? elapsed
-        return percent + " · " + (chapter.isEmpty ? state : chapter)
+        (percent ?? elapsed) + " · " + (chapter.isEmpty ? state : chapter)
     }
     var summary: String {
         let heading = chapter.isEmpty ? state : chapter
-        return (fraction.map { "已听 \(Int(100*$0))%  ·  " } ?? "") + elapsed + "  ·  " + heading
+        let progress = percent.map { $0 == "刚开始" ? "刚开始  ·  " : "已听 \($0)  ·  " } ?? ""
+        return progress + elapsed + "  ·  " + heading
     }
 }
 

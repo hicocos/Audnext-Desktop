@@ -247,8 +247,10 @@ void MainWindow::updateShelfPositions(bool restore) {
         const hstring chapter=next==playing_.chapters.begin() || (next-1)->name.empty()
             ? hstring(state):winrt::to_hstring((next-1)->name);
         const auto percent=std::to_wstring(static_cast<int>(100*ratio))+L"%";
-        line=hstring(ratio>=0 ? percent:timestamp(at))+L" · "+chapter;
-        summary=hstring((ratio>=0 ? L"已听 "+percent+L"  ·  ":L"")+timestamp(at))+L"  ·  "+chapter;
+        const bool opening=ratio>=0 && ratio<0.01;
+        line=hstring(opening ? L"刚开始":ratio>=0 ? percent:timestamp(at))+L" · "+chapter;
+        const auto progress=opening ? std::wstring(L"刚开始  ·  "):ratio>=0 ? L"已听 "+percent+L"  ·  ":L"";
+        summary=hstring(progress+timestamp(at))+L"  ·  "+chapter;
     }
     if (featured_) {
         const bool active=isCurrent(featured_->id);
@@ -271,10 +273,11 @@ void MainWindow::updateShelfPositions(bool restore) {
         if (!active && !restore) continue;
         const auto text=active ? line:winrt::to_hstring(book.subtitle);
         if (view.detail.Text()!=text) view.detail.Text(text);
-        if (restore) {
-            view.detail.FontWeight({static_cast<uint16_t>(active ? 600:400)});
-            ToolTipService::SetToolTip(view.detail,box_value(winrt::to_hstring(book.subtitle)));
-        }
+        if (restore) view.detail.FontWeight({static_cast<uint16_t>(active ? 600:400)});
+        const auto meta=winrt::to_hstring(book.subtitle);
+        const auto hint=active ? (meta.empty() ? summary:meta+L"\n"+summary):meta;
+        if (unbox_value_or<hstring>(ToolTipService::GetToolTip(view.detail),hstring{})!=hint)
+            ToolTipService::SetToolTip(view.detail,box_value(hint));
         const double position=active && ratio>=0 ? 10000.*ratio:book.progress;
         const bool show=active ? position>=0:position>0 && position<10000;
         view.meter.Visibility(show ? Visibility::Visible:Visibility::Collapsed);
@@ -1109,6 +1112,7 @@ void MainWindow::renderStatus(AudStatus status) {
     ForwardAudio().IsEnabled(active);
     StopAudio().IsEnabled(active);
     AddInstant().IsEnabled(active);
+    updateBookmarkButton(false,active);
     ToggleAudio().IsEnabled(allowed);
     playbackIcon(false,allowed ? status.state:-1);
     refreshChapterAction();
@@ -1266,6 +1270,9 @@ void MainWindow::checkPlayer(AudStatus value) {
     } else if (playerStep_==-3 && value.state==3 && value.position==12000) {
         if (value.audible!=frames_) ExitProcess(128);
         playerStep_=-1;
+        MenuFlyout nearby;
+        bookmarkMenu(nearby);
+        if (nearby.Items().Size()!=4) ExitProcess(136);
         timeMode_=1;
         renderStatus(value);
         if (SeekBar().Minimum()!=8000 || SeekBar().Maximum()!=16000 || SeekBar().Value()!=12000 ||

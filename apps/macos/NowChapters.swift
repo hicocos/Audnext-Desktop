@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// The transport can belong to a different book from the open detail page.
 @MainActor
@@ -238,5 +239,82 @@ private final class ChapterChoice: DeskButton {
             withAttributes: [.font: NSFont.systemFont(ofSize: 14,weight: .medium),.foregroundColor: ink,.paragraphStyle: style])
         (time as NSString).draw(in: NSRect(x: bounds.width-77,y: 12,width: 73,height: 18),
             withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12,weight: .regular),.foregroundColor: Palette.secondary])
+    }
+}
+
+/// Secondary click opens a native menu without exposing the text of any
+/// note. Reading a book in another view must never replace this target.
+@MainActor
+final class BookmarkButton: DeskButton {
+    private weak var playback: PlaybackController?
+    private struct Choice {
+        let token: UUID
+        let start, end, at: Int64
+    }
+
+    func bind(_ player: PlaybackController) {
+        playback = player
+        let hint = "点击添加书签 (⌘⌥B)，右键回听附近的书签"
+        toolTip = hint
+        setAccessibilityHelp(hint)
+        setAccessibilityLabel("在播放处加书签")
+        wantsLayer = true
+    }
+
+    func reflect(_ active: Bool) {
+        let marked: Bool
+        if active, let player = playback {
+            let at = player.transportPosition
+            marked = player.pins.contains { $0 >= player.transportStart && $0 < player.transportEnd && abs($0-at) < 650 }
+        } else { marked = false }
+        guard selected != marked else { return }
+        selected = marked
+        glyph = marked ? "bookmark-fill" : "bookmark"
+        layer?.removeAnimation(forKey:"audnext.pin")
+        if marked, Glass.moves, window != nil, !isHiddenOrHasHiddenAncestor {
+            let bounce = CAKeyframeAnimation(keyPath:"transform.translation.y")
+            bounce.values = [0, -2.8, 0.65, 0]
+            bounce.keyTimes = [0,0.32,0.72,1]
+            bounce.duration = 0.27
+            bounce.calculationMode = .cubic
+            layer?.add(bounce, forKey:"audnext.pin")
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { nearby() }
+
+    func nearby() -> NSMenu? {
+        guard isEnabled, let player = playback, player.active, let book = player.album else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let start = player.transportStart, end = player.transportEnd
+        let pins = player.pins.filter { $0 >= start && $0 < end }
+        let current = player.transportPosition
+        let first = pins.firstIndex { $0 >= current } ?? pins.count
+        let lower = max(0,min(first-3,pins.count-6))
+        let label = pins.isEmpty ? "还没有书签，点击书签按钮添加" : "回听附近的书签"
+        menu.addItem(withTitle:label, action:nil, keyEquivalent:"").isEnabled = false
+        if !pins.isEmpty { menu.addItem(.separator()) }
+        for at in pins.dropFirst(lower).prefix(6) {
+            let chapter = book.chapterIndex(at:at).map { book.chapters[$0].name } ?? ""
+            let name = chapter.replacingOccurrences(of:"\n",with:" ")
+            let short = name.count > 20 ? String(name.prefix(19)) + "…" : name
+            let clock = timestamp(at-start) + String(format:".%03lld",(at-start)%1000)
+            let row = menu.addItem(withTitle:short.isEmpty ? clock : clock+"   "+short,
+                                   action:#selector(replay(_:)), keyEquivalent:"")
+            row.target = self
+            row.representedObject = Choice(token:book.token,start:start,end:end,at:at)
+            row.toolTip = name
+            if abs(current-at) < 650 { row.state = .on }
+        }
+        return menu
+    }
+
+    @objc private func replay(_ item: NSMenuItem) {
+        guard isEnabled, let player = playback, player.active, !isHiddenOrHasHiddenAncestor,
+              let choice = item.representedObject as? Choice, player.album?.token == choice.token,
+              player.transportStart == choice.start, player.transportEnd == choice.end,
+              player.pins.contains(choice.at) else { return }
+        player.seek(choice.at)
     }
 }

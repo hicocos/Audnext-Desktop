@@ -755,6 +755,7 @@ void MainWindow::renderTransport() {
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     playbackIcon(true,show ? audio_.state:-1);
     showLevels(true,show ? audio_.state:0);
+    updateBookmarkButton(true,show);
     updateBookActions();
     NowSkip().IsEnabled(show && transportRate_.token!=0);
     if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();

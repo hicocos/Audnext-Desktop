@@ -52,7 +52,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private lazy var love = DeskButton(title: "收藏当前音频", target: self, action: #selector(likeCurrent), kind: .plain, glyph: "heart")
     private lazy var effects = DeskButton(title: "音效", target: self, action: #selector(chooseSound), kind: .soft, glyph: "equalizer")
     private lazy var more = DeskButton(title: "更多", target: self, action: #selector(moreTools), kind: .plain, glyph: "more-horizontal")
-    private lazy var instant = DeskButton(title: "在播放处加书签", target: self, action: #selector(markNow), kind: .plain, glyph: "bookmark")
+    private lazy var instant = BookmarkButton(title: "在播放处加书签", target: self, action: #selector(markNow), kind: .plain, glyph: "bookmark")
     private lazy var marks = DeskButton(title: "书签", target: self, action: #selector(bookmarks), kind: .plain, glyph: "notebook")
     private lazy var queue = DeskButton(title: "队列", target: self, action: #selector(openQueue), kind: .plain, glyph: "playlist")
     private lazy var level = VolumeButton(controller)
@@ -459,7 +459,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             button.iconSize = 20
             button.pressDirection = button === rewind || button === previousChapter ? -1 : 1
         }
-        instant.toolTip = "在播放处加书签 (⌘⌥B)"
+        instant.bind(controller)
         mini.toolTip = "切换至浮动播放器，收听不会中断"
         skip.sample = { [weak self] in
             guard let self, follows else { return nil }
@@ -741,6 +741,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             if !download.local && !changingDownload { changeDownload(0) }
         }
         instant.isEnabled = active
+        instant.reflect(active)
         if active, let result = controller.markNotice { status.stringValue = result }
         if active && controller.volume.disconnected == 1 {
             status.stringValue = "设备已断开，播放已暂停。点击音量按钮重新选择输出。"
@@ -1064,6 +1065,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     }
                     guard controller.status.position == 12_000, controller.status.state == 3,
                           controller.status.audible == testFrames else { exit(128) }
+                    guard instant.nearby()?.items.count == 4 else { exit(136) }
                     controller.timeMode = 1
                     update(3,12_000)
                     await slider.previewChapter()

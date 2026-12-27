@@ -476,7 +476,7 @@ final class TransportView: NSView, GlassSource {
     private lazy var earlier = button(nil, "快退", #selector(rewind))
     private lazy var later = button(nil, "快进", #selector(advance))
     private lazy var stop = button("stop-fill", "停止播放", #selector(stopPlaying))
-    private lazy var instant = button("bookmark", "在播放处加书签 (⌘⌥B)", #selector(markNow))
+    private lazy var instant = BookmarkButton(title:"",target:self,action:#selector(markNow),kind:.round,glyph:"bookmark",height:35)
     private lazy var full = button("expand", "展开播放器", #selector(expand))
     private lazy var mini = button("picture-in-picture", "迷你播放器", #selector(openMini))
     private lazy var directory = button("playlist", "正在收听的目录 (⌘L)", #selector(openChapters))
@@ -513,6 +513,8 @@ final class TransportView: NSView, GlassSource {
             displayTime()
         }
         position.onSeek = { [weak self] target in self?.seek(target) }
+        instant.bind(player)
+        instant.iconSize = 18
         play.kind = .main
         play.keyEquivalent = compact ? " " : ""
         play.iconSize = 21
@@ -657,6 +659,7 @@ final class TransportView: NSView, GlassSource {
         guard let album = player.album else { return }
         let s = player.status
         bars.present(player,state:s.state)
+        instant.reflect(player.active)
         let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "")
         let pos = player.transportPosition
         let span = position.update(album,at:pos,player:player,active:player.active)
@@ -836,6 +839,7 @@ final class TransportView: NSView, GlassSource {
         speed.dismiss()
         timer.dismiss()
         level.dismiss()
+        instant.reflect(false)
         position.resetMedia()
         preview = nil
         timeText = ""

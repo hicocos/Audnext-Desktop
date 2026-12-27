@@ -17,7 +17,94 @@ hstring durationText(int64_t at) {
 }
 }
 
+// The secondary action is bound to the playing edition, even while
+// another album is on screen. Only timestamps and chapter titles appear.
+void MainWindow::bookmarkMenu(MenuFlyout const& menu) {
+    menu.Items().Clear();
+    const auto start=transportStart(),end=transportEnd();
+    const auto key=playing_.key;
+    const auto token=transportRate_.token;
+    std::vector<int64_t> pins;
+    if (activePlayer() && end>start) {
+        for (auto at:bookmarkTimes_) if (at>=start && at<end) pins.push_back(at);
+    }
+    MenuFlyoutItem heading;
+    heading.Text(pins.empty() ? L"还没有书签，点击书签按钮添加":L"回听附近的书签");
+    heading.IsEnabled(false);
+    menu.Items().Append(heading);
+    if (pins.empty()) return;
+    menu.Items().Append(MenuFlyoutSeparator{});
+    const auto count=static_cast<int>(pins.size());
+    const auto pivot=static_cast<int>(std::lower_bound(pins.begin(),pins.end(),audio_.position)-pins.begin());
+    const int begin=std::max(0,std::min(pivot-3,count-6));
+    for (int i=begin;i<std::min(count,begin+6);++i) {
+        const auto at=pins[i];
+        auto next=std::upper_bound(playing_.chapters.begin(),playing_.chapters.end(),at,
+            [](int64_t value,Chapter const& chapter){return value<chapter.offset;});
+        std::wstring title;
+        if (next!=playing_.chapters.begin()) {
+            title=winrt::to_hstring((next-1)->name).c_str();
+            std::replace(title.begin(),title.end(),L'\n',L' ');
+            if (title.size()>20) {
+                size_t limit=19;
+                if (title[limit-1]>=0xd800 && title[limit-1]<=0xdbff) --limit;
+                title.resize(limit);
+                title+=L"…";
+            }
+        }
+        const auto sub=std::to_wstring(1000+(at-start)%1000).substr(1);
+        MenuFlyoutItem item;
+        item.Text(durationText(at-start)+L"."+sub+L"   "+title);
+        if (std::abs(at-audio_.position)<650) item.Icon(SymbolIcon(Symbol::Accept));
+        item.Click([weak=get_weak(),key,token,start,end,at](auto&&,auto&&){
+            auto self=weak.get();
+            if (!self || self->busy_ || !self->activePlayer() || self->playing_.key!=key ||
+                self->transportRate_.token!=token || self->transportStart()!=start || self->transportEnd()!=end ||
+                !std::binary_search(self->bookmarkTimes_.begin(),self->bookmarkTimes_.end(),at)) return;
+            self->seekNow(at);
+        });
+        menu.Items().Append(item);
+    }
+}
+
+void MainWindow::updateBookmarkButton(bool dock,bool active) {
+    const auto button=dock ? NowMark():AddInstant();
+    const auto at=audio_.position;
+    const auto start=transportStart(),end=transportEnd();
+    const bool marked=active && std::any_of(bookmarkTimes_.begin(),bookmarkTimes_.end(),[&](int64_t pin){
+        return pin>=start && pin<end && std::abs(at-pin)<650;
+    });
+    const auto icon=button.Content().as<BitmapIcon>();
+    if (unbox_value_or<bool>(icon.Tag(),false)==marked) return;
+    icon.Tag(box_value(marked));
+    icon.UriSource(desk::symbol(marked ? L"bookmark-fill":L"bookmark"));
+    if (!marked || !glassMoves() || !icon.IsLoaded()) return;
+    // Move the symbol alone. The native button keeps its full hit area.
+    icon.ScaleTransition(nullptr);
+    icon.CenterPoint({9,9,0});
+    icon.Scale({1.23f,1.23f,1});
+    Vector3Transition settle;
+    settle.Duration(std::chrono::milliseconds(225));
+    icon.ScaleTransition(settle);
+    icon.Scale({1,1,1});
+}
+
+
 void MainWindow::setupDirectory() {
+    for (auto const& button:{AddInstant(),NowMark()}) {
+        MenuFlyout menu;
+        menu.Items().Append(MenuFlyoutItem{});
+        menu.Opening([weak=get_weak()](auto&& sender,auto&&) {
+            if (auto self=weak.get()) self->bookmarkMenu(sender.template as<MenuFlyout>());
+        });
+        menu.Closed([](auto&& sender,auto&&) {
+            const auto flyout=sender.template as<MenuFlyout>();
+            flyout.Items().Clear();
+            flyout.Items().Append(MenuFlyoutItem{});
+        });
+        button.ContextFlyout(menu);
+        desk::tip(button,L"点击添加书签 (Ctrl+Alt+B)，右键回听附近的书签");
+    }
     NowDirectoryButton().Click([this](auto&&,auto&&){ openDirectory(); });
     NowDirectory().Opened([this](auto&&,auto&&){ DirectorySearch().Focus(FocusState::Programmatic); });
     NowDirectory().Closed([this](auto&&,auto&&){ if (!NowDirectory().IsOpen()) clearDirectory(); });

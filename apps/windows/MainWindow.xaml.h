@@ -406,6 +406,8 @@ private:
     AudHeart heart_{};
     void updateHeart();
     void setupDirectory();
+    void bookmarkMenu(Microsoft::UI::Xaml::Controls::MenuFlyout const& menu);
+    void updateBookmarkButton(bool dock,bool active);
     void openDirectory();
     void clearDirectory();
     void filterDirectory();

@@ -137,6 +137,7 @@ final class BookActions: NSObject {
     private var live = ""
     private var duration = ""
     private var itemID = ""
+    private var credits = ""
     private var playable = false
     private var menuOpen = false
     private var directDetail = false
@@ -199,6 +200,11 @@ final class BookActions: NSObject {
         ])
     }
     func configure(_ book: Book, active: Bool, state: Int32, enabled: Bool = true) {
+        if !enabled || itemID != book.id {
+            options.cancelTrackingWithoutAnimation()
+            menuOpen = false
+        }
+        credits = book.subtitle
         if itemID != book.id {
             itemID = book.id
             inside = false
@@ -243,6 +249,7 @@ final class BookActions: NSObject {
     private func add(_ title: String, _ command: Command) {
         let item = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: "")
         item.target = self
+        item.representedObject = itemID
         item.tag = command.rawValue
         options.addItem(item)
     }
@@ -250,8 +257,9 @@ final class BookActions: NSObject {
         guard current else { return }
         if detail?.stringValue != mark.line {
             detail?.stringValue = mark.line
-            detail?.toolTip = mark.summary
         }
+        let hint = credits.isEmpty ? mark.summary : credits + "\n" + mark.summary
+        if detail?.toolTip != hint { detail?.toolTip = hint }
         let hidden = mark.fraction == nil
         if meter?.isHidden != hidden {
             meter?.isHidden = hidden
@@ -280,7 +288,8 @@ final class BookActions: NSObject {
     @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
     @objc private func start() { if playable { performAction(.play) } }
     @objc private func run(_ item: NSMenuItem) {
-        if let command = Command(rawValue: item.tag) { performAction(command) }
+        guard enabled, item.representedObject as? String == itemID else { return }
+        if let command = Command(rawValue:item.tag) { performAction(command) }
     }
     @objc private func showMenu() {
         guard enabled else { return }
