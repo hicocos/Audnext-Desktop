@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "Interface.h"
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <cmath>
 
 namespace winrt::Audnext::implementation {
@@ -21,6 +22,7 @@ void MainWindow::toggleMiniLine() {
     auto area=DisplayArea::GetFromWindowId(window.Id(),DisplayAreaFallback::Primary).WorkArea();
     auto scale=Root().XamlRoot().RasterizationScale();
     singleLine_=!singleLine_;
+    rememberDisplay(3,singleLine_ ? 1u:0u);
     const int height=std::min(area.Height,static_cast<int32_t>(std::round((singleLine_ ? 149.:244.)*scale)));
     const int width=std::min(area.Width,size.Width);
     const auto y=point.Y+(point.Y+size.Height/2>=area.Y+area.Height/2 ? size.Height-height:0);
@@ -129,5 +131,41 @@ void MainWindow::animateMini() {
     enter(DockRate(),direction*6,310ms);
     enter(DockSound(),direction*6,310ms);
     enter(DockTuning(),direction*6,310ms);
+}
+
+// Settings are read once when a profile opens, and again after an edit
+// in the settings pane. An older page response must not undo a recent tap.
+void MainWindow::applyMiniOptions(uint32_t options) {
+    miniLoaded_=true;
+    pinned_=(options&AUD_MINI_PIN)!=0;
+    singleLine_=(options&AUD_MINI_LINE)!=0;
+    miniLights_=(options&AUD_MINI_LIGHT)!=0;
+}
+
+void MainWindow::refreshMiniLayouts() {
+    if (miniLayouts_.size()!=2) return;
+    bool dark=LibraryPlate().ActualTheme()==ElementTheme::Dark;
+    for (size_t i=0;i<miniLayouts_.size();++i) {
+        auto& card=miniLayouts_[i];
+        const bool selected=(i==1)==singleLine_;
+        const auto color=dark ? 0x5FD9BC:0x08786B;
+        card.preview.RequestedTheme(timerOptions_.night ? ElementTheme::Dark:ElementTheme::Default);
+        if (selected) card.key.BorderBrush(desk::color(color));
+        else card.key.ClearValue(Control::BorderBrushProperty());
+        card.check.Glyph(selected ? L"\uE73E":L"\uEA3A");
+        card.check.Foreground(desk::color(color,selected ? 255:100));
+        Automation::AutomationProperties::SetItemStatus(card.key,selected ? L"已选中":L"");
+        card.check.ScaleTransition(nullptr);
+        card.check.CenterPoint({9,9,0});
+        const bool pulse=selected && glassMoves() && card.check.IsLoaded();
+        const auto size=pulse ? 0.55f:1.f;
+        card.check.Scale({size,size,1});
+        if (pulse) {
+            Vector3Transition lift;
+            lift.Duration(230ms);
+            card.check.ScaleTransition(lift);
+            card.check.Scale({1,1,1});
+        }
+    }
 }
 }

@@ -564,6 +564,7 @@ void MainWindow::setupTransport() {
     MiniButton().Click([this](auto&&,auto&&) { setCompact(true); });
     PinMini().Click([this](auto&&,auto&&) {
         pinned_ = PinMini().IsChecked().Value();
+        rememberDisplay(4,pinned_ ? 1u:0u);
         auto pin=PinMini().Content().as<BitmapIcon>();
         pin.UriSource(desk::symbol(pinned_ ? L"pin-fill":L"pin"));
         desk::tip(PinMini(),pinned_ ? L"取消置顶":L"窗口置顶");

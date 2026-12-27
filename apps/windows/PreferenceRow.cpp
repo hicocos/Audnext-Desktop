@@ -196,7 +196,8 @@ void MainWindow::changePreference(size_t ordinal,size_t index) {
 // permission change or a new bedtime shortcut takes the full render path.
 bool MainWindow::refreshPreferences(PanelData const& data,std::string const& action) {
     // A theme change also replaces the account save command.
-    if (action=="appearance.theme" || !preferenceFor(action) || settingRows_!=data.rows.size() ||
+    const bool layout=action=="mini.line" && miniLayouts_.size()==2;
+    if (action=="appearance.theme" || (!layout && !preferenceFor(action)) || settingRows_!=data.rows.size() ||
         LibraryTitle().Text()!=winrt::to_hstring(data.title)) return false;
     size_t n=0;
     for (auto const& row:data.rows) {
@@ -211,6 +212,7 @@ bool MainWindow::refreshPreferences(PanelData const& data,std::string const& act
         }
     }
     if (n!=settings_.size()) return false;
+    if (action.starts_with("mini.")) refreshMiniLayouts();
     LibraryNote().Text(winrt::to_hstring(data.note));
     n=0;
     for (auto const& row:data.rows) {

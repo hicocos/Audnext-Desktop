@@ -18,6 +18,7 @@ mod inbox;
 mod journal;
 mod library;
 mod membership;
+mod mini;
 mod navigation;
 mod notebook;
 mod now_tools;
@@ -251,6 +252,7 @@ pub(crate) struct Reader {
     timer_options: appearance::TimerOptions,
     prefs: preferences::Preferences,
     display: appearance::Display,
+    mini: u32,
     rates: rates::Rates,
     avatar: avatar::Avatar,
     offers: membership::Offers,
@@ -301,6 +303,7 @@ impl Reader {
             timer_options: Default::default(),
             prefs: Default::default(),
             display: Default::default(),
+            mini: mini::DEFAULT,
             rates: Default::default(),
             avatar: Default::default(),
             offers: Default::default(),
@@ -1132,6 +1135,7 @@ impl Reader {
     }
     fn load_preferences(&mut self) {
         self.load_display();
+        self.load_mini();
         if let Some(manager) = &self.downloads {
             manager.network.restrict(
                 !self
@@ -1375,6 +1379,7 @@ impl Reader {
             self.sequence = Default::default();
             self.prefs = Default::default();
             self.display = Default::default();
+            self.mini = mini::DEFAULT;
             self.rates = Default::default();
             self.avatar = Default::default();
             self.offers = Default::default();
@@ -1408,6 +1413,7 @@ impl Reader {
         self.sequence = Default::default();
         self.prefs = Default::default();
         self.display = Default::default();
+        self.mini = mini::DEFAULT;
         self.rates = Default::default();
         self.avatar = Default::default();
         self.offers = Default::default();

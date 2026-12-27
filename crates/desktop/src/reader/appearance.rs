@@ -142,6 +142,7 @@ impl Reader {
         }
         let mut v = self.display;
         match kind {
+            3..=5 => return self.remember_mini(kind, value),
             0 => v.clock = value,
             1 => v.caption = value,
             2 => {
@@ -315,6 +316,7 @@ impl Reader {
                 ..Default::default()
             });
         }
+        panel.actions.push(Cmd::new("迷你播放器", "mini"));
         panel.actions.push(
             Cmd::new("还原本机外观", "appearance.reset")
                 .confirm("恢复跟随系统、100% 字号和标准封面？界面材质和账号上的设置会保留。"),

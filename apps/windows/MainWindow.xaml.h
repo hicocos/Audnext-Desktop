@@ -155,6 +155,7 @@ private:
         bool canStream{};
         AudDelivery delivery{};
         AudDisplay style{};
+        std::optional<uint32_t> miniOptions;
         AudTimerOptions timerOptions{};
     };
 
@@ -721,6 +722,15 @@ private:
     unsigned timeMode_{};
     bool compact_{};
     bool singleLine_{};
+    bool miniLoaded_{},miniLights_{true};
+    struct MiniLayoutChoice {
+        Microsoft::UI::Xaml::Controls::Button key{nullptr};
+        Microsoft::UI::Xaml::Controls::Image preview{nullptr};
+        Microsoft::UI::Xaml::Controls::FontIcon check{nullptr};
+    };
+    std::vector<MiniLayoutChoice> miniLayouts_;
+    void applyMiniOptions(uint32_t options);
+    void refreshMiniLayouts();
     bool pinned_{true};
     bool maximized_{};
     bool scrubbingBar_{};

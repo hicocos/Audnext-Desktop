@@ -958,7 +958,7 @@ void MainWindow::lightMiniRim() {
     const bool visible=compact_ && usesGlass() && glassMoves() && activePlayer() &&
         TransportBar().Visibility()==Visibility::Visible && (!glass_->host || !IsIconic(glass_->host));
     const bool preview=visible && (previewBar_ || (scrubbingBar_ && scrub_ && scrub_.IsRunning())) && scrubCurrent(true);
-    const bool live=visible && audio_.state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
+    const bool live=visible && miniLights_ && audio_.state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
     const auto opacity=preview ? 0.96:live ? 0.77*aud_glass_light_level(levels_):0.;
     const double w=visible ? TransportBar().ActualWidth():0.;
     const double h=visible ? TransportBar().ActualHeight():0.;
@@ -1106,12 +1106,13 @@ void MainWindow::showLevels(bool dock,int state) {
     const auto host=dock ? NowLevels():PlayerLevels();
     const auto line=host.Parent().try_as<FrameworkElement>();
     const bool enough=!line || line.ActualWidth()==0 || line.ActualWidth()>=(dock ? 119.:150.);
-    const bool shown=usesGlass() && glassMoves() && state>=1 && state<=3 && enough;
+    const bool sound=!dock || !compact_ || miniLights_;
+    const bool shown=usesGlass() && glassMoves() && state>=1 && state<=3 && enough && sound;
     host.Visibility(shown ? Visibility::Visible:Visibility::Collapsed);
     const bool live=state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
     const auto value=live ? levels_:0;
     const bool minimized=glass_ && glass_->host && IsIconic(glass_->host);
-    const bool lit=value && usesGlass() && glassMoves() && !minimized &&
+    const bool lit=sound && value && usesGlass() && glassMoves() && !minimized &&
         (dock ? compact_ && TransportBar().Visibility()==Visibility::Visible :
                 follows_ && !compact_ && AlbumView().Visibility()==Visibility::Visible);
     const auto energy=lit ? aud_glass_light_level(value):0.;
@@ -1939,7 +1940,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                         add(NowTimer(),deck,timer ? selection:accessory,16);
                     }
                     add(MiniAura(),plane(NowFrame(),dockCover),albumLight,8);
-                    if (glassMoves()) add(MiniReflection(),plane(NowFrame(),dockCover),soundLight,8);
+                    if (glassMoves() && miniLights_) add(MiniReflection(),plane(NowFrame(),dockCover),soundLight,8);
                 }
                 add(DockTransportLens(),deck,transportGroup,26,3);
                 add(DockKeyLight(),deck,keyLight,22,1);

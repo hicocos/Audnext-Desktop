@@ -329,6 +329,7 @@ void MainWindow::closeLibrary(bool restoreMini) {
     revealSettingsPage(false,false,false);
     settingsFromMini_=false;
     settingsSound_={};
+    miniLayouts_.clear();
     detachReadingScale();
     clearTransferView();
     batchActive_=stopBatch_=false;
@@ -500,9 +501,10 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
         pair.ColumnDefinitions().Append(ColumnDefinition{});
         pair.ColumnDefinitions().Append(ColumnDefinition{});
     }
+    const bool mini=row.flags==74;
     const bool dark=LibraryPlate().ActualTheme()==ElementTheme::Dark;
     for (auto const& cmd:row.actions) {
-        if (cmd.action=="appearance.material") {
+        if (cmd.action=="appearance.material" || (mini && cmd.action=="mini.line")) {
             const bool liquid=cmd.arg==0;
             const bool selected=cmd.tone=="selected";
             Button choice;
@@ -517,21 +519,22 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             card.Spacing(6);
             Border frame;
             frame.CornerRadius({11,11,11,11});
-            frame.Height(74);
+            frame.Height(mini ? 101:74);
             Image preview;
-            preview.Stretch(Media::Stretch::UniformToFill);
-            auto update=[liquid](Image const& view, bool night) {
+            preview.Stretch(mini ? Media::Stretch::Uniform:Media::Stretch::UniformToFill);
+            auto update=[liquid,mini](Image const& view, bool night) {
                 std::wstring path=L"ms-appx:///";
-                path+=liquid ? L"Liquid":L"Classic";
+                path+=mini ? (liquid ? L"MiniWide":L"MiniLine"):(liquid ? L"Liquid":L"Classic");
                 path+=night ? L"Night.png":L"Day.png";
                 view.Source(Media::Imaging::BitmapImage(Windows::Foundation::Uri(hstring(path))));
             };
-            update(preview,dark);
+            if (mini && row.at==1) preview.RequestedTheme(ElementTheme::Dark);
+            update(preview,dark || (mini && row.at==1));
             preview.ActualThemeChanged([update](auto&& sender,auto&&) {
                 auto image=sender.template as<Image>();
                 update(image,image.ActualTheme()==ElementTheme::Dark);
             });
-            if (liquid) {
+            if (liquid && !mini) {
                 Grid art;
                 art.Children().Append(preview);
                 Canvas light;
@@ -548,7 +551,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             Grid footer;
             footer.Margin({8,0,7,0});
             TextBlock title;
-            title.Text(liquid ? L"液态玻璃":L"经典");
+            title.Text(mini ? winrt::to_hstring(cmd.label):hstring(liquid ? L"液态玻璃":L"经典"));
             title.FontSize(14);
             title.FontWeight({600});
             footer.Children().Append(title);
@@ -562,8 +565,22 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             choice.Content(card);
             desk::tip(choice,title.Text());
             Automation::AutomationProperties::SetItemStatus(choice,selected ? L"已选中":L"");
-            if (!selected) choice.Click([weak=get_weak(),cmd](auto&&,auto&&) {
-                if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
+            if (mini) miniLayouts_.push_back({choice,preview,state});
+            if (mini || !selected) choice.Click([weak=get_weak(),cmd,mini](auto&&,auto&&) {
+                auto self=weak.get();
+                if (!self || self->busy_ || (mini && self->singleLine_==(cmd.arg==1))) return;
+                self->performPanel(cmd);
+            });
+            if (mini) choice.KeyDown([weak=get_weak()](auto&&,auto&& event) {
+                if (::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
+                using Key=Windows::System::VirtualKey;
+                auto self=weak.get();
+                if (!self || self->busy_ || self->miniLayouts_.size()!=2) return;
+                if (event.Key()!=Key::Left && event.Key()!=Key::Right) return;
+                event.Handled(true);
+                const bool line=event.Key()==Key::Right;
+                self->miniLayouts_[line].key.Focus(FocusState::Keyboard);
+                if (self->singleLine_!=line) self->requestPanel("mini.line",{},{},line ? 1:0);
             });
             Grid::SetColumn(choice,liquid?0:1);
             styles.Children().Append(choice);
@@ -603,6 +620,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
         }
     }
     body.Children().Append(styles);
+    if (mini) { refreshMiniLayouts(); return; }
     if (!(aud_material_flags()&(AUD_MATERIAL_CLASSIC|AUD_MATERIAL_OPAQUE)) && !usesGlass()) {
         TextBlock explanation;
         explanation.Style(desk::style(L"Note"));
@@ -634,6 +652,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     settingCards_.clear();
     settings_.clear();
     settingsSound_={};
+    miniLayouts_.clear();
     detachReadingScale();
     settingRows_=data.rows.size();
     const bool tools=data.flags==61;
@@ -643,7 +662,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     ToolSearchWell().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
     ToolFilter().Visibility(ToolSearchWell().Visibility());
     const bool appearance=std::any_of(data.rows.begin(),data.rows.end(),[](auto const& row) {
-        return row.flags>=70 && row.flags<=73;
+        return row.flags>=70 && row.flags<=74;
     });
     ToolFilter().Width(Root().ActualWidth()<660 ? 165 : 248);
     LibraryTitle().Text(winrt::to_hstring(data.title));
@@ -843,7 +862,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
             text(row.info,13,0.77);
         }
         text(row.detail,14,1);
-        if (row.flags==70) materialChoices(content,row);
+        if (row.flags==70 || row.flags==74) materialChoices(content,row);
         else appendActions(content,row.actions,535.0,true);
         card.Child(content);
         LibraryRows().Children().Append(card);

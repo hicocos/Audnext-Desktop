@@ -12,6 +12,7 @@ private final class CommandButton: DeskButton, SettingsSurface {
            menuArrow(self,event.keyCode) { return }
         super.keyDown(with: event)
     }
+    var nightSample = false { didSet { if nightSample != oldValue { needsDisplay = true } } }
     private let menuLens = GlassLens()
     private let activation = GlassSpring()
     override var hovering: Bool {
@@ -49,25 +50,26 @@ private final class CommandButton: DeskButton, SettingsSurface {
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
-        if destination && command.action == "appearance.material" {
-            let dark = Glass.dark(self)
-            let night = dark ? "Night" : "Day"
-            let art = (command.arg == 0 ? "Liquid" : "Classic") + night
+        let layout = command.action == "mini.line"
+        if destination && (command.action == "appearance.material" || layout) {
+            let night = (nightSample || Glass.dark(self)) ? "Night" : "Day"
+            let prefix = layout ? (command.arg == 0 ? "MiniWide" : "MiniLine") : (command.arg == 0 ? "Liquid" : "Classic")
+            let art = prefix + night
             let body = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 17, yRadius: 17)
             (hovering || isHighlighted ? Palette.hover : Palette.paper).setFill()
             body.fill()
-            let photo = NSRect(x: 7, y: 7, width: bounds.width - 14, height: 72)
+            let photo = NSRect(x: 7, y: 7, width: bounds.width - 14, height: layout ? 95 : 72)
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: photo, xRadius: 12, yRadius: 12).addClip()
             NSImage(named: art)?.draw(in: photo, from: .zero, operation: .sourceOver, fraction: 1,
                 respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
-            if command.arg == 0 { refractSample(in:photo) }
+            if !layout && command.arg == 0 { refractSample(in:photo) }
             NSGraphicsContext.restoreGraphicsState()
-            let label = command.arg == 0 ? "液态玻璃" : "经典"
-            (label as NSString).draw(at: NSPoint(x: 14,y: 86), withAttributes: [
+            let label = layout ? command.label : command.arg == 0 ? "液态玻璃" : "经典"
+            (label as NSString).draw(at: NSPoint(x: 14,y: photo.maxY+7), withAttributes: [
                 .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
                 .foregroundColor: selected ? Palette.accent : Palette.ink])
-            let circle = NSRect(x: bounds.width-32, y: 86, width: 18, height: 18)
+            let circle = NSRect(x: bounds.width-32, y: photo.maxY+7, width: 18, height: 18)
             let dot = NSBezierPath(ovalIn: circle)
             if selected {
                 Palette.accent.setFill()
@@ -133,6 +135,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let suggestions = PanelCard()
     private weak var firstSuggestion: DeskButton?
     private weak var materialSample: CommandButton?
+    private var miniLayouts = [CommandButton]()
     private var soundControls: SoundSettings?
     private var preferences = [String:PreferenceRow]()
     private var readingScale: ReadingScale?
@@ -169,6 +172,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     var shortcutsChanged: ([PanelCommand]) -> Void = { _ in }
     var listeningChanged: (Shelf.ToolState) -> Void = { _ in }
     var styleChanged: (AudDisplay, AudTimerOptions) -> Void = { _,_ in }
+    var miniChanged: (UInt32,AudTimerOptions) -> Void = { _,_ in }
     var navigate: (PanelData) -> Void = { _ in }
     var playerTool: (PanelData?,Bool) -> Void = { _,_ in }
     private var pendingTool: PanelData?
@@ -405,6 +409,21 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 await withCheckedContinuation { done in snapshot(sheet, "readingscale") { done.resume() } }
                 readingScale.revert()
                 guard readingScale.draft == 100 else { exit(167) }
+                let mini = try await shelf.panel("mini",scroll:0)
+                render(mini)
+                guard miniLayouts.count == 2, miniLayouts[0].selected else { exit(188) }
+                for i in [1,0] {
+                    for (action,value) in [("mini.line",i),("mini.pin",1-i),("mini.night",i)] {
+                        let next = try await shelf.panel(action,arg:Int64(value),scroll:0)
+                        guard refreshPreferences(next,changed:action) else { exit(189) }
+                    }
+                    let options = await shelf.miniOptions()
+                    guard miniLayouts[i].selected, miniLayouts[i].nightSample == (i==1),
+                          options == (i==1 ? 5:6) else { exit(190) }
+                    if i==1 {
+                        await withCheckedContinuation { done in snapshot(sheet,"miniprefs") { done.resume() } }
+                    }
+                }
             }
             if op == "playback" {
                 guard let jump = preferences["playback.jump"], let auto = preferences["playback.next"] else { exit(156) }
@@ -630,6 +649,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         soundControls = nil
         readingScale = nil
         preferences.removeAll()
+        miniLayouts.removeAll()
         rowCount = 0
         tabs.select(nil, animate: false)
         toolGroups.removeAll()
@@ -692,7 +712,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
-        editingPreference = preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound.")) ||
+        editingPreference = action == "mini.line" || preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound.")) ||
             (readingScale != nil && action == "appearance.font")
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
@@ -735,6 +755,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     let links = try await shelf.panel("home.links")
                     try Task.checkCancellation()
                     shortcutsChanged(links.actions)
+                }
+                if action == "mini" || action.hasPrefix("mini.") {
+                    let layout = await shelf.miniOptions()
+                    let timer = await shelf.timerOptions()
+                    try Task.checkCancellation()
+                    miniChanged(layout,timer)
+                    sheet.appearance = sheet.sheetParent?.appearance
                 }
                 if action == "appearance" || action.hasPrefix("appearance.") {
                     let display = await shelf.displayStyle()
@@ -798,7 +825,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     @objc private func performCommand(_ button: CommandButton) {
         guard !running, button.window === sheet else { return }
         let c = button.command
-        if c.action == "appearance.material" && button.selected { return }
+        if (c.action == "appearance.material" || c.action == "mini.line") && button.selected { return }
         if !filterBox.isHidden { toolFocus = (c.action,c.arg) }
         if c.action == "avatar.choose" {
             let picker = NSOpenPanel()
@@ -939,13 +966,25 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         return v
     }
 
-    private func materialChoices(_ commands: [PanelCommand], in box: NSStackView) {
+    private func materialChoices(_ item: PanelEntry, in box: NSStackView) {
+        let commands = item.actions
+        let mini = item.flags == 74
         let styles = NSStackView()
         styles.spacing = 12
-        for command in commands where command.action == "appearance.material" {
+        for command in commands where command.action == "appearance.material" || (mini && command.action == "mini.line") {
             let button = CommandButton(command, self, #selector(performCommand(_:)), menu: true)
-            if command.arg == 0 { materialSample = button }
-            button.controlHeight = 114
+            if mini {
+                miniLayouts.append(button)
+                button.nightSample = item.at == 1
+                button.menuArrow = { [weak self] _,code in
+                    guard let self, !running, miniLayouts.count == 2, code == 123 || code == 124 else { return false }
+                    let next = miniLayouts[code == 123 ? 0:1]
+                    sheet.makeFirstResponder(next)
+                    performCommand(next)
+                    return true
+                }
+            } else if command.arg == 0 { materialSample = button }
+            button.controlHeight = mini ? 137 : 114
             button.radius = 17
             button.widthAnchor.constraint(equalToConstant: 284).isActive = true
             button.setAccessibilityRole(.radioButton)
@@ -953,6 +992,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             styles.addArrangedSubview(button)
         }
         box.addArrangedSubview(styles)
+        if mini { return }
         if !Glass.classic && !Glass.clear && Glass.flags & AUD_MATERIAL_OPAQUE == 0 {
             box.addArrangedSubview(line("系统已限制透明效果，当前显示实色背景。", width: 580, size: 12))
         }
@@ -1254,7 +1294,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             return true
         }
         // Changing theme also rewrites the confirmation for saving to the account.
-        guard action != "appearance.theme", preferences[action] != nil,
+        guard action != "appearance.theme", preferences[action] != nil || action == "mini.line",
               header.stringValue == data.title, rowCount == data.rows.count,
               !data.rows.contains(where: { $0.actions.contains { $0.action == "bedtime.play" } })
         else { return false }
@@ -1265,6 +1305,16 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         note.stringValue = data.note
         note.toolTip = data.note
         note.textColor = Palette.secondary
+        if action.hasPrefix("mini."), let layouts = data.rows.first(where: { $0.flags == 74 }) {
+            guard layouts.actions.count == miniLayouts.count else { return false }
+            for (key,cmd) in zip(miniLayouts,layouts.actions) {
+                key.nightSample = layouts.at == 1
+                let selected = cmd.tone == "selected"
+                if selected && !key.selected { key.finishPopover() }
+                key.selected = selected
+                key.setAccessibilityValue(selected ? 1:0)
+            }
+        }
         for row in changed { preferences[row.actions[0].action]?.update(row) }
         return true
     }
@@ -1287,7 +1337,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         clear()
         rowCount = data.rows.count
         let tools = data.flags == 61
-        let isSettings = data.rows.contains { (70...73).contains($0.flags) }
+        let isSettings = data.rows.contains { (70...74).contains($0.flags) }
         filterBox.isHidden = !tools
         categories.isHidden = !tools
         if tools {
@@ -1407,7 +1457,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 box.addArrangedSubview(info)
             }
             if !item.detail.isEmpty { box.addArrangedSubview(line(item.detail, width: 580, size: 14)) }
-            if item.flags == 70 { materialChoices(item.actions, in: box) }
+            if item.flags == 70 || item.flags == 74 { materialChoices(item, in: box) }
             else { actions(item.actions, in: box, width: 580, insetCard: true) }
             list.addArrangedSubview(box)
         }

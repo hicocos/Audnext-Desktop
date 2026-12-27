@@ -390,6 +390,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         returnFlight.stop()
         player.sound.dismiss()
         dock.dismissTools()
+        mini.level = small.pinned ? .floating : .normal
         MiniPlayer.resize(mini, singleLine: small.singleLine)
         small.render()
         Glass.titlebar(mini)
@@ -768,6 +769,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.showHomeLinks(links)
         }
         libraryTools.listeningChanged = { [weak self] in self?.player.listening = $0 }
+        libraryTools.miniChanged = { [weak self] options, timer in
+            self?.player.timerOptions = timer
+            self?.small.configureMini(options)
+        }
         libraryTools.styleChanged = { [weak self] data, options in
             self?.player.timerOptions = options
             self?.applyDisplay(data, refresh: true)
@@ -2062,6 +2067,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 loadingNotice?.cancel()
                 empty.clear()
                 player.timerOptions = page.timerOptions
+                if !demo { small.configureMini(page.miniOptions,initial:true) }
                 applyDisplay(page.style)
                 if section == 3 {
                     localStatus.selectItem(at: Int(localFilter))
@@ -2545,6 +2551,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard player.status.state == 3, panel == nil, selectedBook == 0 else { exit(120) }
             let playing = player.transportRate.token
             openMini()
+            try? await player.setNight(true)
+            guard mini.appearance?.name == .darkAqua else { exit(192) }
+            await withCheckedContinuation { done in snapshot(mini, "mininight") { done.resume() } }
+            try? await player.setNight(false)
             player.tools("tools")
             await libraryTools.previewNow(playing)
             for _ in 0..<150 where !mini.isVisible { try? await Task.sleep(nanoseconds:25_000_000) }
@@ -2665,7 +2675,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

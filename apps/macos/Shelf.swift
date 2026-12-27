@@ -13,6 +13,7 @@ struct Book: Sendable {
 
 struct BookPage: Sendable {
     let style: AudDisplay
+    let miniOptions: UInt32
     let timerOptions: AudTimerOptions
     let books: [Book]
     let hasNext: Bool
@@ -184,7 +185,7 @@ actor Shelf {
                         duration: aud_page_duration(page, row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
-        return BookPage(style: aud_reader_display(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
+        return BookPage(style: aud_reader_display(reader), miniOptions: aud_reader_mini_options(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
                         counts: String(cString: aud_page_counts(page)), recentSort: aud_page_recent_sort(page) != 0,
                         supportsTracks: section != nil && aud_reader_track_support(reader) == 1,
                         grid: aud_page_grid(page) != 0, index: section == nil ? index : aud_page_index(page),
@@ -270,6 +271,7 @@ extension Shelf {
     }
 
     func displayStyle() -> AudDisplay { aud_reader_display(reader) }
+    func miniOptions() -> UInt32 { aud_reader_mini_options(reader) }
     func timerOptions() -> AudTimerOptions { aud_reader_timer_options(reader) }
 
     func setNight(_ enabled: Bool) throws -> AudTimerOptions {

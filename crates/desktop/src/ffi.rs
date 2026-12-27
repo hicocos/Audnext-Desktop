@@ -695,6 +695,10 @@ extern "C" fn aud_reader_display(c: Option<&Client>) -> crate::reader::appearanc
     c.map(|c| c.reader.display()).unwrap_or_default()
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_mini_options(c: Option<&Client>) -> u32 {
+    c.map_or(6, |c| c.reader.mini_options())
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_timer_options(
     c: Option<&Client>,
 ) -> crate::reader::appearance::TimerOptions {

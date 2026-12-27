@@ -143,9 +143,11 @@ final class PlaybackController {
     func rememberDisplay(_ kind: Int32, _ value: Int) {
         if kind == 1 { ReadingStyle.current.caption = UInt32(value) }
         if kind == 0 { ReadingStyle.current.clock = UInt32(value) }
+        let request = session
         Task { [weak self, shelf] in
+            guard let self, request == session else { return }
             do { try await shelf.rememberDisplay(kind, UInt32(value)) }
-            catch { self?.likeError(error) }
+            catch { if request == session { likeError(error) } }
         }
     }
 
@@ -458,6 +460,9 @@ final class TransportView: NSView, GlassSource {
     private let player: PlaybackController
     private let compact: Bool
     private(set) var singleLine = false
+    private var miniLoaded = false
+    private var miniLights = true
+    var pinned: Bool { pin.selected }
     private lazy var fold = MiniFoldButton(target: self, action: #selector(toggleLine))
     private let cover = CoverArt()
     private lazy var backlight = CoverBacklight(cover)
@@ -720,7 +725,7 @@ final class TransportView: NSView, GlassSource {
     }
     private func updateMiniLight() {
         guard compact else { return }
-        let value = player.audibleLevels(player.status.state)
+        let value = miniLights ? player.audibleLevels(player.status.state) : 0
         backlight.respond(value)
         let offset = preview ?? Int64(position.doubleValue)
         rim.follow(CGFloat(offset) / CGFloat(position.span.duration), levels: value, preview: preview != nil)
@@ -748,7 +753,7 @@ final class TransportView: NSView, GlassSource {
         if hidden != love.isHidden { needsLayout = true }
         guard let album = player.album else { return }
         let s = player.status
-        bars.present(player,state:s.state)
+        bars.present(player,state:compact && !miniLights ? 0:s.state)
         instant.reflect(player.active)
         let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "")
         let pos = player.transportPosition
@@ -870,14 +875,17 @@ final class TransportView: NSView, GlassSource {
         position.acknowledgeSkip(direction, moved: moved)
     }
 
-    @objc func toggleLine() {
-        guard compact, player.active, let window, window.isVisible, !window.isMiniaturized else { return }
-        player.sound.dismiss()
-        dismissTools()
-        _ = position.cancelFine()
-        position.clearPreview()
-        transportLight.clear()
-        singleLine.toggle()
+    func configureMini(_ options: UInt32, initial: Bool = false) {
+        guard compact, !initial || !miniLoaded else { return }
+        miniLoaded = true
+        miniLights = options & AUD_MINI_LIGHT != 0
+        configurePin(options & AUD_MINI_PIN != 0)
+        setLine(options & AUD_MINI_LINE != 0)
+    }
+
+    private func setLine(_ value: Bool) {
+        guard singleLine != value else { return }
+        singleLine = value
         fold.reflect(singleLine)
         settings.glyph = singleLine ? "sliders":"settings"
         settings.toolTip = singleLine ? "播放工具":"收听设置 (⌘K)"
@@ -890,6 +898,19 @@ final class TransportView: NSView, GlassSource {
         }
         name.font = .systemFont(ofSize: singleLine ? 15 : 18, weight: .semibold)
         clock.font = .monospacedDigitSystemFont(ofSize: singleLine ? 11 : 12, weight: .medium)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    @objc func toggleLine() {
+        guard compact, player.active, let window, window.isVisible, !window.isMiniaturized else { return }
+        player.sound.dismiss()
+        dismissTools()
+        _ = position.cancelFine()
+        position.clearPreview()
+        transportLight.clear()
+        setLine(!singleLine)
+        player.rememberDisplay(3,singleLine ? 1:0)
         MiniPlayer.resize(window, singleLine: singleLine)
         render()
         needsLayout = true
@@ -978,7 +999,11 @@ final class TransportView: NSView, GlassSource {
     @objc func togglePin() {
         guard let window else { return }
         let on = window.level != .floating
-        window.level = on ? .floating : .normal
+        configurePin(on)
+        player.rememberDisplay(4,on ? 1:0)
+    }
+    private func configurePin(_ on: Bool) {
+        window?.level = on ? .floating : .normal
         let label = on ? "取消置顶" : "窗口置顶"
         pin.glyph = on ? "pin-fill" : "pin"
         pin.selected = on
@@ -987,7 +1012,11 @@ final class TransportView: NSView, GlassSource {
     }
     func clear() {
         bars.present(player,state:0)
-        if compact { rim.reset(); quickTools.dismiss() }
+        if compact {
+            rim.reset()
+            quickTools.dismiss()
+            miniLoaded = false
+        }
         discardField()
         dismissSkip()
         chapterPopup.dismiss()

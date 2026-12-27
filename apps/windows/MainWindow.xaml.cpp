@@ -103,6 +103,9 @@ MainWindow::MainWindow() {
             }
             if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel))
                 result.style=aud_reader_display(reader.get());
+            if (reader && !job.demo && (job.action==Action::Page ||
+                (job.action==Action::Panel && (job.operation=="mini" || job.operation.starts_with("mini.")))))
+                result.miniOptions=aud_reader_mini_options(reader.get());
             if (reader && !job.demo && (job.action==Action::Page || job.action==Action::Panel ||
                 job.action==Action::SleepTimer || job.action==Action::Display))
                 result.timerOptions=aud_reader_timer_options(reader.get());
@@ -356,6 +359,9 @@ void MainWindow::showLogin(hstring const& message) {
     focusResults_=false;
     downloadsEdited_ = false;
     recordsEdited_ = false;
+    miniLoaded_=false;
+    singleLine_=false;
+    pinned_=miniLights_=true;
     applyStyle({0,100,124,0,1},false);
     showTimerOptions({30,4,0});
     closeLibrary();
@@ -776,9 +782,15 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (result.listening && *result.listening!=toolIndicators_) showListening(*result.listening);
     if (job.action == Action::Sound) { displaySound(job,result); return; }
     if (job.action == Action::Display) {
-        if (result.timerOptions.minutes) showTimerOptions(result.timerOptions);
+        if (job.command==2 && result.timerOptions.minutes) showTimerOptions(result.timerOptions);
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
-        else if (!result.error.empty()) PlayerStatus().Text(winrt::to_hstring(result.error));
+        else if (!result.error.empty()) {
+            if (job.command>=3 && activePlayer()) {
+                markResult_=L"小窗偏好未保存";
+                markUntil_=GetTickCount64()+3000;
+                renderTransport();
+            } else PlayerStatus().Text(winrt::to_hstring(result.error));
+        }
         if (offlineSmoke_ && job.command == 2) {
             if (!result.error.empty() || timerOptions_.night != job.index) ExitProcess(96);
             if (job.index == 1) snapshot(L"nightplayer");
@@ -786,6 +798,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         return;
     }
+    if (result.miniOptions && !result.signedOut && result.error.empty() && (!miniLoaded_ || job.action==Action::Panel))
+        applyMiniOptions(*result.miniOptions);
     if (result.style.percent && !result.signedOut && !job.demo)
         applyStyle(result.style,job.action==Action::Panel);
     if (result.timerOptions.minutes && !result.signedOut && !job.demo) showTimerOptions(result.timerOptions);
@@ -1496,7 +1510,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"transfers") requestPanel("recent");
     else if (name == L"recent") requestPanel("home.edit");
     else if (name == L"shortcuts") requestPanel("sync.center");
-    else if (name == L"sync") requestPanel("appearance");
+    else if (name == L"sync") requestPanel("mini");
+    else if (name == L"miniprefs") requestPanel("mini.line",{},{},0);
     else if (name == L"appearance") {
         auto preview=materialSample_.get();
         if (!preview) ExitProcess(185);
@@ -1540,6 +1555,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             ExitProcess(119);
         NowDirectory().Hide();
         setCompact(true);
+        auto dark=timerOptions_;
+        dark.night=1;
+        showTimerOptions(dark);
+        snapshot(L"mininight");
+    }
+    else if (name == L"mininight") {
+        auto day=timerOptions_;
+        day.night=0;
+        showTimerOptions(day);
         openSettings("tools");
     }
     else if (name == L"nowtools") {

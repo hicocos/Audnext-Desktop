@@ -384,6 +384,9 @@ def smoke_library(library, origin):
     logout = method("reader_logout", num, ptr)
     free = method("reader_free", None, ptr)
 
+    mini = method("reader_mini_options", c.c_uint32, ptr)
+    remember = method("reader_remember_display", num, ptr, num, c.c_uint32)
+
     # Two separate client lifetimes verify persistent device reuse without a password store.
     for attempt in range(2):
         reader = new()
@@ -402,6 +405,10 @@ def smoke_library(library, origin):
         try:
             assert login(reader, origin.encode(), b"fixture-reader", b"fixture-password"), error(reader).decode()
             assert active(reader) and load(0)[2] == 1
+            assert mini(reader) == (6 if attempt == 0 else 1)
+            if attempt == 0:
+                assert remember(reader, 3, 1) and remember(reader, 4, 0) and remember(reader, 5, 0)
+                assert not remember(reader, 3, 2) and mini(reader) == 1
             if attempt == 1:
                 assert method("reader_progress", media.Progress, ptr, num)(reader, 1).speed == 150
             assert load(1)[2] == -1
@@ -492,6 +499,7 @@ def smoke_library(library, origin):
             if attempt == 0:
                 media.check(method, reader, ITEM.encode(), os.environ.get("AUDNEXT_FORMAT_TEST") != "1")
             assert logout(reader) and not active(reader)
+            assert mini(reader) == 6 and not remember(reader, 4, 1)
             assert not page(reader, 2, b"", 0)
         finally:
             free(reader)

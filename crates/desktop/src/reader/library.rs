@@ -173,6 +173,9 @@ impl Reader {
             v if v == "export" || v.starts_with("export.") => self.export_panel(v, key, value),
             "layout" => self.set_layout(key, arg),
             "tools" => self.reader_tools(),
+            "mini" | "mini.pin" | "mini.line" | "mini.light" | "mini.night" => {
+                self.mini_panel(op, arg)
+            }
             "tools.now" => self.open_now_tool(key, arg),
             v if v.starts_with("sync.") => self.sync_center(v, key, value, arg),
             v if v == "appearance" || v.starts_with("appearance.") => {
@@ -432,7 +435,10 @@ impl Reader {
                 ],
             ));
         }
-        let mut style = vec![Cmd::new("外观与阅读", "appearance")];
+        let mut style = vec![
+            Cmd::new("外观与阅读", "appearance"),
+            Cmd::new("迷你播放器设置", "mini"),
+        ];
         if !self.offline {
             style.push(Cmd::new("首页快捷入口", "home.edit"))
         }
@@ -494,6 +500,7 @@ impl Reader {
                         | "account.devices"
                         | "inbox"
                         | "appearance"
+                        | "mini"
                         | "home.edit"
                         | "about.help"
                         | "about"
@@ -525,6 +532,7 @@ impl Reader {
                     "inbox.announcement" => ("compass", "查看站点最近的公告"),
                     "feedback" => ("square-pen", "向当前站点提交反馈"),
                     "appearance" => ("sun", "液态玻璃、动效、明暗与字号"),
+                    "mini" => ("picture-in-picture", "小窗布局、置顶和声音光效"),
                     "home.edit" => ("home", "选择常用入口并调整排列顺序"),
                     "media.privacy" => ("audio-lines", "切换系统媒体面板中显示的内容"),
                     "about.help" => ("book-open", "查看操作指南与快捷键"),
@@ -565,6 +573,7 @@ impl Reader {
                             "快节奏已关"
                         }
                     ),
+                    "mini" => self.mini_summary(),
                     "appearance" => format!(
                         "{}  ·  {}",
                         self.display.summary(),
@@ -600,12 +609,11 @@ impl Reader {
                     "appearance" => {
                         "主题 材质 液态 玻璃 经典 透明度 动效 动画 深色 浅色 夜间 字体 字号 网格"
                     }
+                    "mini" => "小窗 迷你 置顶 折叠 悬浮 后台 单行 夜间 声音光效 音量条",
                     "home.edit" => "快捷方式 排列",
                     "media.privacy" => "隐私 锁屏 收听信息",
                     "about.help" if has_player => "快捷键 帮助 使用说明 操作指南",
-                    "about.help" => {
-                        "快捷键 倍速 变速 速度 片头片尾 跳过片头 跳过片尾 迷你 小窗 定时"
-                    }
+                    "about.help" => "快捷键 倍速 变速 速度 片头片尾 跳过片头 跳过片尾 定时",
                     "about" => "更新 正式版 日志 升级",
                     _ => "",
                 };

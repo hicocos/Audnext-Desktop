@@ -356,7 +356,15 @@ typedef struct AudDisplay {
     uint32_t caption; // small, standard, large, extra large
 } AudDisplay;
 AudDisplay aud_reader_display(const AudReader *reader);
-int32_t aud_reader_remember_display(AudReader *reader, int32_t kind, uint32_t value); // 0 clock, 1 caption, 2 dark player (0 or 1)
+// Local to this account and device. The default is pinned and expanded
+// with output reflections. These flags never go into a cloud profile.
+#define AUD_MINI_LINE 1u
+#define AUD_MINI_PIN 2u
+#define AUD_MINI_LIGHT 4u
+uint32_t aud_reader_mini_options(const AudReader *reader);
+// 0 clock, 1 caption, 2 dark player, 3 single line, 4 pin, 5 output reflections.
+// Kinds 2 through 5 take exactly 0 or 1.
+int32_t aud_reader_remember_display(AudReader *reader, int32_t kind, uint32_t value);
 typedef struct AudDelivery {
     int32_t route; // 0 pending, 1 original, 2 remux, 3 HLS, 4 download, 5 HLS decode recovery
     int32_t buffered_ms; // decoded book time beyond the current output position

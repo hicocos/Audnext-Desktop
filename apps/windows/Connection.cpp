@@ -127,7 +127,7 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
         if (LibraryOverlay().Visibility() == Visibility::Visible)
             job.panelOffset = static_cast<int64_t>(LibraryScroll().VerticalOffset());
-        if (!preferenceFor(operation) && !(settingsSound_.ring && operation.starts_with("sound.")) &&
+        if (!preferenceFor(operation) && operation!="mini.line" && !(settingsSound_.ring && operation.starts_with("sound.")) &&
             !(readingScale_.host && operation=="appearance.font")) {
             LibraryWait().IsActive(true);
             LibraryRows().IsHitTestVisible(false);
@@ -457,6 +457,27 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             if (job.operation == "panel.back") {
                 if (p.title != "播放设置") ExitProcess(95);
                 requestPanel("transfers");
+                return;
+            }
+            if (job.operation=="mini") {
+                if (miniLayouts_.size()!=2 || singleLine_ || !pinned_ || !miniLights_) ExitProcess(188);
+                requestPanel("mini.line",{},{},1);
+                return;
+            }
+            if (job.operation=="mini.line") {
+                if (!updated || singleLine_!=(job.at==1)) ExitProcess(189);
+                requestPanel("mini.pin",{},{},job.at ? 0:1);
+                return;
+            }
+            if (job.operation=="mini.pin") {
+                if (!updated || pinned_!=(job.at==1)) ExitProcess(190);
+                requestPanel("mini.night",{},{},job.at ? 0:1);
+                return;
+            }
+            if (job.operation=="mini.night") {
+                if (!updated || timerOptions_.night!=job.at) ExitProcess(191);
+                if (job.at) snapshot(L"miniprefs");
+                else requestPanel("appearance");
                 return;
             }
             if (job.operation == "appearance.theme") {
