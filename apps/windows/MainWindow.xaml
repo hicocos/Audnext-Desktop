@@ -729,8 +729,17 @@
                         <FlyoutBase.AttachedFlyout>
                             <Flyout x:Name="SkipOptions" ShouldConstrainToRootBounds="False" FlyoutPresenterStyle="{StaticResource AudioPopover}">
                                 <ScrollViewer MaxHeight="508" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="SkipContent" Background="{ThemeResource DeskPaper}" Width="354" Padding="18,16" Spacing="10">
-                                        <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <StackPanel x:Name="SkipContent" Background="{ThemeResource DeskPaper}" Width="374" Padding="18,15" Spacing="9">
+                                        <Grid>
+                                            <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center"/>
+                                            <Button x:Name="RevertSkip" Style="{StaticResource Quiet}" HorizontalAlignment="Right" CornerRadius="16"
+                                                    AutomationProperties.Name="恢复上次保存的片头和片尾" ToolTipService.ToolTip="恢复上次保存的片头和片尾">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <BitmapIcon UriSource="ms-appx:///Controls/rotate-cw.png" Width="14" Height="14"/>
+                                                    <TextBlock Text="还原" FontSize="13"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
                                         <TextBlock x:Name="SkipContext" Foreground="{ThemeResource DeskAccent}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                                         <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Style="{StaticResource Note}"/>
                                         <StackPanel x:Name="SkipPreview" Spacing="5" Visibility="Collapsed">
@@ -756,51 +765,73 @@
                                                 <Border x:Name="TrimGlass" IsHitTestVisible="False" Visibility="Collapsed"/>
                                             </Grid>
                                         </StackPanel>
-                                        <StackPanel Spacing="2">
-                                            <Grid ColumnSpacing="6">
+                                        <StackPanel x:Name="IntroEditor" Spacing="3">
+                                            <Grid ColumnSpacing="5">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock x:Name="IntroTitle" Text="每章片头" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
-                                                <Button Grid.Column="1" x:Name="IntroLess" Style="{StaticResource SoftAction}" Content="−" FontSize="17" Padding="13,4" AutomationProperties.Name="片头减一秒"/>
-                                                <NumberBox x:Name="IntroSeconds" Grid.Column="2" Width="78" Minimum="0" Maximum="180" Value="0" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片头秒数"/>
-                                                <Button Grid.Column="3" x:Name="IntroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17" Padding="13,4" AutomationProperties.Name="片头加一秒"/>
+                                                <Button x:Name="UseIntro" Grid.Column="1" Style="{StaticResource SoftAction}" Padding="8,2" FontSize="12"
+                                                        HorizontalAlignment="Left" Height="30" Visibility="Collapsed"/>
+                                                <Button Grid.Column="2" x:Name="IntroLess" Style="{StaticResource SoftAction}" Content="−" FontSize="17"
+                                                        MinWidth="0" Width="33" Padding="0" AutomationProperties.Name="片头减一秒"/>
+                                                <NumberBox x:Name="IntroSeconds" Grid.Column="3" Width="71" Minimum="0" Maximum="180" Value="0"
+                                                           SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片头秒数"/>
+                                                <TextBlock Grid.Column="4" Text="秒" FontSize="12" Foreground="{ThemeResource DeskMuted}" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="5" x:Name="IntroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17"
+                                                        MinWidth="0" Width="33" Padding="0" AutomationProperties.Name="片头加一秒"/>
                                             </Grid>
                                             <Grid>
                                                 <Slider x:Name="IntroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片头秒数"/>
                                                 <Border x:Name="IntroSliderTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
                                                         AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
                                             </Grid>
-                                            <Button x:Name="UseIntro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                                            <Grid x:Name="IntroChoices" CornerRadius="18" Background="#15274E68" Padding="3" BorderThickness="1"
+                                                  BorderBrush="{ThemeResource GlassActionEdge}" AutomationProperties.Name="片头常用秒数">
+                                                <Border x:Name="IntroRing" Visibility="Collapsed" IsHitTestVisible="False"
+                                                        AutomationProperties.AccessibilityView="Raw"/>
+                                            </Grid>
                                         </StackPanel>
-                                        <StackPanel Spacing="2">
-                                            <Grid ColumnSpacing="6">
+                                        <StackPanel x:Name="OutroEditor" Spacing="3">
+                                            <Grid ColumnSpacing="5">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock x:Name="OutroTitle" Text="每章片尾" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
-                                                <Button Grid.Column="1" x:Name="OutroLess" Style="{StaticResource SoftAction}" Content="−" FontSize="17" Padding="13,4" AutomationProperties.Name="片尾减一秒"/>
-                                                <NumberBox x:Name="OutroSeconds" Grid.Column="2" Width="78" Minimum="0" Maximum="180" Value="0" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片尾秒数"/>
-                                                <Button Grid.Column="3" x:Name="OutroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17" Padding="13,4" AutomationProperties.Name="片尾加一秒"/>
+                                                <Button x:Name="UseOutro" Grid.Column="1" Style="{StaticResource SoftAction}" Padding="8,2" FontSize="12"
+                                                        HorizontalAlignment="Left" Height="30" Visibility="Collapsed"/>
+                                                <Button Grid.Column="2" x:Name="OutroLess" Style="{StaticResource SoftAction}" Content="−" FontSize="17"
+                                                        MinWidth="0" Width="33" Padding="0" AutomationProperties.Name="片尾减一秒"/>
+                                                <NumberBox x:Name="OutroSeconds" Grid.Column="3" Width="71" Minimum="0" Maximum="180" Value="0"
+                                                           SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片尾秒数"/>
+                                                <TextBlock Grid.Column="4" Text="秒" FontSize="12" Foreground="{ThemeResource DeskMuted}" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="5" x:Name="OutroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17"
+                                                        MinWidth="0" Width="33" Padding="0" AutomationProperties.Name="片尾加一秒"/>
                                             </Grid>
                                             <Grid>
                                                 <Slider x:Name="OutroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片尾秒数"/>
                                                 <Border x:Name="OutroSliderTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
                                                         AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
                                             </Grid>
-                                            <Button x:Name="UseOutro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                                            <Grid x:Name="OutroChoices" CornerRadius="18" Background="#15274E68" Padding="3" BorderThickness="1"
+                                                  BorderBrush="{ThemeResource GlassActionEdge}" AutomationProperties.Name="片尾常用秒数">
+                                                <Border x:Name="OutroRing" Visibility="Collapsed" IsHitTestVisible="False"
+                                                        AutomationProperties.AccessibilityView="Raw"/>
+                                            </Grid>
                                         </StackPanel>
                                         <Grid>
                                             <TextBlock x:Name="SkipGuide" Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Style="{StaticResource Note}"/>
                                             <TextBlock x:Name="SkipWarning" TextWrapping="Wrap" Style="{StaticResource Note}" Visibility="Collapsed"
                                                        Foreground="{ThemeResource DeskDanger}" AutomationProperties.LiveSetting="Polite"/>
                                         </Grid>
-                                        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                                            <Button x:Name="ClearSkip" Content="全部清零" Style="{StaticResource Quiet}"/>
-                                            <Button x:Name="ApplySkip" Content="保存设置" Style="{StaticResource CallToAction}"/>
-                                        </StackPanel>
+                                        <Grid>
+                                            <Button HorizontalAlignment="Left" x:Name="ClearSkip" Content="全部清零" Style="{StaticResource Quiet}"/>
+                                            <Button x:Name="ApplySkip" Content="保存设置" Style="{StaticResource CallToAction}" HorizontalAlignment="Right" CornerRadius="18"/>
+                                        </Grid>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Flyout>

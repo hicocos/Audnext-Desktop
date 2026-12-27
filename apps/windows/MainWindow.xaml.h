@@ -387,7 +387,7 @@ private:
     void updateMaterial();
     void queueGlass();
     winrt::fire_and_forget drawGlass();
-    winrt::fire_and_forget glassPopup(Microsoft::UI::Xaml::FrameworkElement target);
+    winrt::fire_and_forget glassPopup(Microsoft::UI::Xaml::FrameworkElement target,bool resizing=false);
     void glassPointer(Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& args, int mode);
     void clearReflection(Microsoft::UI::Xaml::DependencyObject const& scope=nullptr);
     void reflectAt(Microsoft::UI::Xaml::FrameworkElement const& target, Windows::Foundation::Point position,
@@ -484,6 +484,15 @@ private:
     void presentRule(AudSkip value, uint64_t transportToken);
     uint64_t skipToken_{};
     AudSkip draftRule_{};
+    struct SkipChoice {
+        std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> keys;
+        int selected{-1};
+    } skipChoices_[2];
+    void setupSkipChoices();
+    void showSkipChoices(bool refresh=false);
+    void chooseSkipSeconds(bool outro,int index);
+    void resetSkipDraft();
+    void lockSkip(bool saving);
     int64_t sampleDuration_{}, sampleIntro_{}, sampleOutro_{}, samplePosition_{-1};
     bool sampleEpisode_{};
     void sampleSkip();

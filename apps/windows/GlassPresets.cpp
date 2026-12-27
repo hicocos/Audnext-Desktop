@@ -57,7 +57,7 @@ struct Marker {
 }
 
 struct GlassPresets {
-    std::array<Marker,6> markers;
+    std::array<Marker,8> markers;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -110,7 +110,7 @@ bool MainWindow::stepPreset(bool rate,size_t index,Windows::System::VirtualKey k
 void MainWindow::movePreset(Border const& ring,int columns,int previous,int selected,double gap) {
     if (!presets_) return;
     auto& marker=presets_->markers[ring==RateHighlight() ? 0:ring==SoundRing() ? 1:
-        ring==JumpModeRing() ? 3:ring==JumpPointRing() ? 4:gap==0 ? 5:2];
+        ring==JumpModeRing() ? 3:ring==JumpPointRing() ? 4:ring==IntroRing() ? 6:ring==OutroRing() ? 7:gap==0 ? 5:2];
     if (!glassLayout() || selected<0) {
         marker.reset();
         ring.Visibility(Visibility::Collapsed);
@@ -123,7 +123,8 @@ void MainWindow::movePreset(Border const& ring,int columns,int previous,int sele
     ring.Background(desk::color(0x3AD8AD,16));
     Grid::SetColumn(ring,selected%columns);
     Grid::SetRow(ring,selected/columns);
-    if (ring==RateHighlight() || ring==SoundRing() || ring==JumpModeRing() || ring==JumpPointRing() || ring==SleepModeRing()) paintPreset(ring);
+    if (ring==RateHighlight() || ring==SoundRing() || ring==JumpModeRing() || ring==JumpPointRing() ||
+        ring==SleepModeRing() || ring==IntroRing() || ring==OutroRing()) paintPreset(ring);
     if (previous<0 || previous==selected || !glassMoves()) { marker.reset(); return; }
     if (marker.target.get()!=ring || marker.columns!=columns) marker.reset();
     marker.target=winrt::make_weak(ring);

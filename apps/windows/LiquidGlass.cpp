@@ -319,7 +319,7 @@ struct GlassState {
     uint32_t alternateMode{};
     std::array<Brush,7> badges{nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr};
     Plane sheetSource;
-    uint64_t settingsRevision{};
+    uint64_t settingsRevision{},sheetLoad{};
     Timer categoryTimer{nullptr};
     motion::Spring category;
     double categoryGoal{};
@@ -428,12 +428,17 @@ void MainWindow::setupGlass() {
             if (self->AlbumHeader().Opacity()>0) self->queueGlass();
         }
     });
+    Root().SizeChanged([weak](auto&&,auto&&) {
+        if (auto self=weak.get(); self && self->usesGlass() &&
+            self->LibraryOverlay().Visibility()==Visibility::Visible)
+            self->glassPopup(self->LibraryPlate(),true);
+    });
     LibraryOverlay().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get()) {
             self->clearReflection();
             if (self->LibraryOverlay().Visibility()==Visibility::Visible) self->glassPopup(self->LibraryPlate());
             else {
-                ++self->glass_->popup;
+                ++self->glass_->sheetLoad;
                 ++self->glass_->settingsRevision;
                 self->glass_->sheetSource={};
                 self->glass_->categoryTimer.Stop();
@@ -525,6 +530,8 @@ void MainWindow::setupGlass() {
                     self->RateHighlight().Background(nullptr);
                     self->SleepModeRing().Background(nullptr);
                     self->SoundRing().Background(nullptr);
+                    self->IntroRing().Background(nullptr);
+                    self->OutroRing().Background(nullptr);
                     self->JumpModeRing().Background(nullptr);
                     self->JumpPointRing().Background(nullptr);
                     state.sheetMotion.finish();
@@ -705,6 +712,7 @@ void MainWindow::closeGlass() {
     g.redraw.Stop();
     clearReflection();
     ++g.popup;
+    ++g.sheetLoad;
     ++g.revision;
     if (g.contrastToken.value) g.accessibility.HighContrastChanged(g.contrastToken);
     if (g.colors.value) g.ui.ColorValuesChanged(g.colors);
@@ -1326,6 +1334,7 @@ void MainWindow::updateMaterial() {
         positionCover(RoomFrame(),false);
         refreshTracks(true);
         refreshSwitches();
+        showSkipChoices(true);
         if (SkipOptions().IsOpen()) guideSkip();
         updateCounter(true,static_cast<uint32_t>(RateSlider().Value()),false);
         updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()),false);
@@ -1347,6 +1356,7 @@ void MainWindow::updateMaterial() {
     moveGlassSelection(false);
     ++g.revision;
     ++g.popup;
+    ++g.sheetLoad;
     const auto dark=Root().ActualTheme()==ElementTheme::Dark;
     const auto paper=g.paper(dark);
     const auto pageFill=desk::color(dark ? 0x0B151F:0xEBF3F6);
@@ -2143,7 +2153,8 @@ void MainWindow::paintPreset(Border const& ring) {
     auto host=g.presetHost.get();
     if (!host || !g.presetSurface || !visible(host) || !visible(ring) ||
         (ring==RateHighlight() ? host!=RateContent():ring==SoundRing() ? host!=SoundContent():
-            ring==SleepModeRing() ? host!=SleepContent():host!=JumpContent())) return;
+            ring==SleepModeRing() ? host!=SleepContent():
+            ring==IntroRing() || ring==OutroRing() ? host!=SkipContent():host!=JumpContent())) return;
     try {
         const auto point=ring.TransformToVisual(host).TransformPoint({});
         Plane plane{g.presetSurface,0,0,static_cast<float>(host.ActualWidth()),static_cast<float>(host.ActualHeight())};
@@ -2319,27 +2330,34 @@ winrt::fire_and_forget MainWindow::paintLibrary() {
 // Sample an already composited, bounded app viewport once per opening.
 // The entire overlay is a sibling of PageScene. The sign-in path uses
 // only the illustration, never a bitmap of editable or protected fields.
-winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
+winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resizing) {
     auto lifetime=get_strong();
     auto& g=*glass_;
-    const auto ticket=++g.popup;
-    if (target==LibraryPlate()) {
+    // A detached flyout may finish closing after the settings sheet
+    // opens. Its cancellation ticket must never invalidate the sheet.
+    const bool library=target==LibraryPlate();
+    auto& generation=library ? g.sheetLoad:g.popup;
+    const auto ticket=++generation;
+    if (library) {
         ++g.settingsRevision;
-        g.sheetSource={};
+        if (!resizing) g.sheetSource={};
+    } else {
+        g.presetSurface.reset();
+        g.presetHost=weak_ref<FrameworkElement>{};
     }
-    g.presetSurface.reset();
-    g.presetHost=weak_ref<FrameworkElement>{};
     try {
         const auto fallback=[&] {
             paint(target,g.paper(target.ActualTheme()==ElementTheme::Dark));
         };
-        fallback();
+        // Preserve the preceding frost during a live resize. The ticket
+        // coalesces intermediate frames before capturing PageScene again.
+        if (!resizing || !g.sheetSource.scene) fallback();
         if (!usesGlass()) co_return;
         auto login=LoginView().Visibility()==Visibility::Visible;
         winrt::apartment_context ui;
         co_await winrt::resume_after(45ms);
         co_await ui;
-        if (!usesGlass() || ticket!=g.popup || !visible(target) ||
+        if (!usesGlass() || ticket!=generation || !visible(target) ||
             login!=(LoginView().Visibility()==Visibility::Visible)) co_return;
         Plane page;
         Point origin{};
@@ -2352,11 +2370,11 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
             const auto shrink=std::min(1.f,1440.f/std::max(width,height));
             Media::Imaging::RenderTargetBitmap bitmap;
             co_await bitmap.RenderAsync(PageScene(),static_cast<int>(width*shrink),static_cast<int>(height*shrink));
-            if (!usesGlass() || ticket!=g.popup || LoginView().Visibility()==Visibility::Visible) co_return;
+            if (!usesGlass() || ticket!=generation || LoginView().Visibility()==Visibility::Visible) co_return;
             auto pixels=co_await bitmap.GetPixelsAsync();
             auto w=bitmap.PixelWidth();
             auto h=bitmap.PixelHeight();
-            if (!usesGlass() || ticket!=g.popup || !visible(target)) co_return;
+            if (!usesGlass() || ticket!=generation || !visible(target)) co_return;
             try {
                 origin=target.TransformToVisual(PageScene()).TransformPoint({});
             } catch (hresult_error const&) {
@@ -2368,9 +2386,9 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
             page={Scene(aud_glass_scene(4,pixels.data(),pixels.Length(),w,h),aud_glass_free),0,0,width,height};
             co_await ui;
         }
-        if (!page.scene || !usesGlass() || ticket!=g.popup || !visible(target)) co_return;
-        const bool library=target==LibraryPlate();
-        const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent() || target==SleepContent();
+        if (!page.scene || !usesGlass() || ticket!=generation || !visible(target)) co_return;
+        const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent() ||
+            target==SleepContent() || target==SkipContent();
         auto spec=geometry(target,origin,page,library ? sheet:toolTray,library ? 22.f:16.f);
         co_await winrt::resume_background();
         Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
@@ -2380,7 +2398,7 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
                 spec.width,spec.height),aud_glass_free);
         }
         co_await ui;
-        if (usesGlass() && ticket==g.popup && visible(target) && result) {
+        if (usesGlass() && ticket==generation && visible(target) && result) {
             if (auto brush=imageBrush(result.get(),spec.width,spec.height)) paint(target,brush);
             if (library && LibraryOverlay().Visibility()==Visibility::Visible) {
                 g.sheetSource={page.scene,-origin.X,-origin.Y,page.width,page.height};
@@ -2393,6 +2411,9 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
                 if (target==JumpContent()) {
                     paintPreset(JumpModeRing());
                     paintPreset(JumpPointRing());
+                } else if (target==SkipContent()) {
+                    paintPreset(IntroRing());
+                    paintPreset(OutroRing());
                 } else if (target==SleepContent()) paintPreset(SleepModeRing());
                 else paintPreset(target==RateContent() ? RateHighlight():SoundRing());
             }

@@ -42,11 +42,11 @@ private func separator() -> NSView {
 }
 
 @MainActor
-private func present(_ popup: NSPopover, from button: NSButton, views: [NSView]) {
+private func present(_ popup: NSPopover, from button: NSButton, views: [NSView], spacing: CGFloat = 11) {
     let stack = NSStackView(views: views)
     stack.orientation = .vertical
     stack.alignment = .leading
-    stack.spacing = 11
+    stack.spacing = spacing
     stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
     stack.frame.size = NSSize(width: 328, height: stack.fittingSize.height)
     GlassSheet.show(popup, body:stack, from:button)
@@ -379,6 +379,9 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     private let tracks = [MixerSlider(),MixerSlider()]
     private var down: [DeskButton] = []
     private var up: [DeskButton] = []
+    private let choices = [SkipChoices("片头"), SkipChoices("片尾")]
+    private lazy var clear = option("全部清零", self, #selector(resetRule), kind: .plain)
+    private lazy var revert = option("还原", self, #selector(restoreRule), kind: .plain, icon: "rotate-cw")
     private lazy var setIntro = option("", self, #selector(useIntro))
     private lazy var setOutro = option("", self, #selector(useOutro))
     private let shelf: Shelf
@@ -416,8 +419,17 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
                 showGuidance()
             }
         }
+        revert.toolTip = "恢复上次保存的片头和片尾"
+        for (i,choice) in choices.enumerated() {
+            choice.change = { [weak self] value in
+                guard let self, self.save.isEnabled else { return }
+                let field = i == 0 ? self.intro : self.outro
+                field.stringValue = String(value)
+                self.showGuidance()
+            }
+        }
         for (field, name) in [(intro, "片头秒数"), (outro, "片尾秒数")] {
-            field.widthAnchor.constraint(equalToConstant: 65).isActive = true
+            field.widthAnchor.constraint(equalToConstant: 49).isActive = true
             field.delegate = self
             field.bezelStyle = .roundedBezel
             field.alignment = .center
@@ -439,7 +451,8 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             let more = option("+",self,#selector(stepSkip(_:)))
             for b in [less,more] {
                 b.tag = i
-                b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+                b.inset = 0
+                b.widthAnchor.constraint(equalToConstant: 31).isActive = true
                 b.setAccessibilityLabel(name + (b === less ? "减一秒" : "加一秒"))
                 b.font = .systemFont(ofSize: 18)
             }
@@ -518,7 +531,6 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     func presentFrom(_ source: NSButton) {
         if popup.isShown { dismiss(); return }
         update()
-        let clear = option("全部清零",self,#selector(resetRule),kind: .plain)
         example = sample() ?? first
         let a = (example?.elapsed ?? 0)/1000
         let b: Int64
@@ -526,12 +538,18 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         else { b = 0 }
         for (button,value,format) in [(setIntro,a,"用当前进度设片头 ·"),(setOutro,b,"用剩余时间设片尾 ·")] {
             button.tag = Int(value)
-            button.title = "\(format) \(value) 秒"
+            let tip = "\(format) \(value) 秒"
+            button.title = (button === setIntro ? "取进度 " : "取剩余 ") + String(value) + " 秒"
+            button.toolTip = tip
+            button.setAccessibilityLabel(tip)
             button.isHidden = !(1...180).contains(value)
-            button.inset = 9
+            button.font = .systemFont(ofSize:12,weight:.medium)
+            button.inset = 6
         }
         showGuidance()
-        var views: [NSView] = [label("跳过片头片尾", heading: true)]
+        let top = NSStackView(views:[label("跳过片头片尾",heading:true),NSView(),revert])
+        top.widthAnchor.constraint(equalToConstant:290).isActive = true
+        var views: [NSView] = [top]
         if !albumTitle.isEmpty {
             let context = NSTextField(labelWithString: "正在播放 · " + albumTitle)
             context.lineBreakMode = .byTruncatingTail
@@ -549,14 +567,23 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             let heading = label(scope + (i == 0 ? "片头":"片尾"))
             heading.font = .systemFont(ofSize: 15,weight: .semibold)
             heading.textColor = Palette.ink
-            let head = NSStackView(views: [heading,NSView(),down[i],field,label("秒"),up[i]])
-            head.spacing = 6
+            let head = NSStackView()
+            head.spacing = 4
+            head.alignment = .centerY
+            head.addArrangedSubview(heading)
+            if !pick.isHidden { head.addArrangedSubview(pick) }
+            for view in [NSView(),down[i],field,label("秒"),up[i]] { head.addArrangedSubview(view) }
             head.widthAnchor.constraint(equalToConstant: 290).isActive = true
-            views.append(contentsOf: [head,tracks[i]])
-            if !pick.isHidden { views.append(pick) }
+            let block = NSStackView(views:[head,tracks[i],choices[i].tray])
+            block.orientation = .vertical
+            block.alignment = .leading
+            block.spacing = 4
+            views.append(block)
         }
-        views.append(contentsOf: [guidance,NSStackView(views: [clear,save])])
-        present(popup, from: source, views: views)
+        let actions = NSStackView(views:[clear,NSView(),save])
+        actions.widthAnchor.constraint(equalToConstant:290).isActive = true
+        views.append(contentsOf: [guidance,actions])
+        present(popup, from: source, views: views, spacing:9)
     }
     @objc private func moveSkip(_ bar: NSSlider) {
         let field = bar.tag == 0 ? intro : outro
@@ -571,11 +598,19 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     }
     private func showGuidance() {
         let a = Int64(intro.stringValue), b = Int64(outro.stringValue)
+        let editing = save.isEnabled
+        revert.isEnabled = editing && (a != Int64(rule.intro) || b != Int64(rule.outro))
+        clear.isEnabled = editing && (a != 0 || b != 0)
         for (i,field) in [intro,outro].enumerated() {
-            guard let n = Int(field.stringValue), (0...180).contains(n) else { continue }
+            let value = Int(field.stringValue)
+            choices[i].reflect(value,enabled:editing,animate:popup.isShown)
+            field.isEnabled = editing
+            tracks[i].isEnabled = editing
+            (i == 0 ? setIntro:setOutro).isEnabled = editing
+            down[i].isEnabled = editing && (value ?? 0) > 0
+            up[i].isEnabled = editing && (value ?? 180) < 180
+            guard let n = value, (0...180).contains(n) else { continue }
             tracks[i].integerValue = n
-            down[i].isEnabled = n > 0
-            up[i].isEnabled = n < 180
         }
         guard let a, let b, (0...180).contains(a), (0...180).contains(b) else {
             if let example { rangeView.show(example,window:nil) }
@@ -599,6 +634,11 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) { showGuidance() }
     @objc private func useIntro() { intro.stringValue = String(setIntro.tag); showGuidance() }
     @objc private func useOutro() { outro.stringValue = String(setOutro.tag); showGuidance() }
+    @objc private func restoreRule() {
+        intro.stringValue = String(rule.intro)
+        outro.stringValue = String(rule.outro)
+        showGuidance()
+    }
     @objc private func resetRule() { intro.stringValue = "0"; outro.stringValue = "0"; showGuidance() }
     @objc private func commit() {
         guard let a = UInt32(intro.stringValue), let b = UInt32(outro.stringValue), a <= 180, b <= 180 else {
@@ -607,8 +647,9 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             return
         }
         save.isEnabled = false
+        showGuidance()
         Task {
-            defer { save.isEnabled = true }
+            defer { save.isEnabled = true; showGuidance() }
             do {
                 rule = try await shelf.setRule(ruleTarget, revision: rule.revision, intro: a, outro: b)
                 update()
@@ -621,6 +662,13 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
 
     func previewPlayingRule() async {
         guard popup.isShown, rule.intro == 1, rule.outro == 1, example?.elapsed != nil else { exit(124) }
+        choices[0].preview(15)
+        choices[1].preview(0)
+        guard revert.isEnabled, intro.intValue == 15, outro.intValue == 0, rule.intro == 1 else { exit(177) }
+        restoreRule()
+        guard !revert.isEnabled, intro.intValue == 1, outro.intValue == 1 else { exit(178) }
+        choices[0].preview(5)
+        choices[1].preview(0)
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "miniskip") { done.resume() }
         }

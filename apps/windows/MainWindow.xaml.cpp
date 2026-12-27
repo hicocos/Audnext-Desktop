@@ -1006,13 +1006,21 @@ void MainWindow::display(Request const& job, Result const& result) {
             presentRule(result.rule,job.proof);
             if (offlineSmoke_ && compact_) {
                 if (!skipToken_ || result.rule.intro!=1 || result.rule.outro!=1 || sampleDuration_<=0) ExitProcess(124);
+                chooseSkipSeconds(false,3);
+                chooseSkipSeconds(true,0);
+                if (!RevertSkip().IsEnabled() || IntroSeconds().Value()!=15 || OutroSeconds().Value()!=0 ||
+                    draftRule_.intro!=1 || SkipWarning().Visibility()!=Visibility::Visible) ExitProcess(177);
+                resetSkipDraft();
+                if (RevertSkip().IsEnabled() || IntroSeconds().Value()!=1 || OutroSeconds().Value()!=1) ExitProcess(178);
+                chooseSkipSeconds(false,1);
+                chooseSkipSeconds(true,0);
                 snapshot(L"miniskip");
             }
         }
         return;
     }
     if (job.action == Action::SleepTimer || job.action == Action::Skip) {
-        ApplySkip().IsEnabled(true);
+        if (job.action==Action::Skip) lockSkip(false);
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (job.action == Action::SleepTimer) {
             if (!result.error.empty()) {

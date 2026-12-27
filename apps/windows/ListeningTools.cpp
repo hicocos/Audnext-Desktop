@@ -198,18 +198,21 @@ void MainWindow::sampleSkip() {
     IntroTitle().Text(sampleEpisode_ ? L"每集片头":L"每章片头");
     OutroTitle().Text(sampleEpisode_ ? L"每集片尾":L"每章片尾");
     SkipPreview().Visibility(sampleDuration_>0 ? Visibility::Visible : Visibility::Collapsed);
-    const auto fill=[](auto const& button, int64_t value, std::wstring prefix) {
+    const auto fill=[](auto const& button,int64_t value,bool intro) {
         const bool show=value>=1 && value<=180;
         button.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
-        if (show) button.Content(box_value(hstring(prefix+std::to_wstring(value)+L" 秒")));
-        return show;
+        if (!show) return;
+        const auto time=winrt::to_hstring(value)+L" 秒";
+        button.Content(box_value((intro ? L"取进度 ":L"取剩余 ")+time));
+        desk::tip(button,(intro ? L"用当前进度设片头 · ":L"用剩余时间设片尾 · ")+time);
     };
-    fill(UseIntro(),sampleIntro_,L"用当前进度设片头 · ");
-    fill(UseOutro(),sampleOutro_,L"用剩余时间设片尾 · ");
+    fill(UseIntro(),sampleIntro_,true);
+    fill(UseOutro(),sampleOutro_,false);
     guideSkip();
 }
 
 void MainWindow::guideSkip() {
+    showSkipChoices();
     const auto a=IntroSeconds().Value(), b=OutroSeconds().Value();
     const bool valid=whole(a,0,180) && whole(b,0,180);
     const hstring unit(sampleEpisode_ ? L"本集":samplePosition_>=0 ? L"本章":L"首章");
@@ -250,7 +253,7 @@ void MainWindow::saveSkip() {
     job.proof=skipToken_;
     job.index = static_cast<uint32_t>(a);
     job.command = static_cast<int32_t>(b);
-    ApplySkip().IsEnabled(false);
+    lockSkip(true);
     busy_ = true;
     enqueue(std::move(job));
 }
@@ -328,6 +331,7 @@ void MainWindow::setupListeningTools() {
         minus.Click([slider](auto&&,auto&&){ slider.Value((std::max)(0.0,slider.Value()-1)); });
         plus.Click([slider](auto&&,auto&&){ slider.Value((std::min)(180.0,slider.Value()+1)); });
     };
+    setupSkipChoices();
     bindSkip(IntroSeconds(),IntroSlider(),IntroLess(),IntroMore(),true);
     bindSkip(OutroSeconds(),OutroSlider(),OutroLess(),OutroMore(),false);
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
