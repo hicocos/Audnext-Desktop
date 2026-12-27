@@ -2,6 +2,7 @@
 #include "MainWindow.xaml.h"
 #include "GlassMotion.h"
 #include "Interface.h"
+#include <winrt/Microsoft.UI.Input.h>
 #include <array>
 #include <cmath>
 
