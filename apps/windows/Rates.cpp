@@ -28,7 +28,7 @@ void MainWindow::ratePreview(uint32_t value) {
         rateButtons_[i].IsChecked(presets[i]==value);
         if (presets[i]==value) selected=static_cast<int>(i);
     }
-    if (rateChoice_!=selected || settingRate_) {
+    if (rateChoice_!=selected || !RateOptions().IsOpen()) {
         movePreset(RateHighlight(),4,RateOptions().IsOpen() && !settingRate_ ? rateChoice_:-1,selected);
         rateChoice_=selected;
     }

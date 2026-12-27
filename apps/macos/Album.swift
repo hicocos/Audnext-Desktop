@@ -19,7 +19,7 @@ private final class AlbumBackdrop: NSView {
             card.fill()
         }
         NSGradient(colors: [shade.withAlphaComponent(0.18),shade.withAlphaComponent(0.02)])?.draw(in: card, angle: 95)
-        if Glass.clear, let artwork, !artwork.frame.isEmpty {
+        if Glass.clear, let artwork, artwork.alphaValue > 0, !artwork.frame.isEmpty {
             NSGraphicsContext.saveGraphicsState()
             card.addClip()
             let shadow = NSShadow()
@@ -73,6 +73,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private var colourTask: Task<Void,Never>?
     private var paletteMode: UInt32?
     private var colourField: GlassScene?
+    private var underlay: GlassScene?
+    private let tintAmount = GlassSpring()
     private let consoleLens = GlassLens()
     private let toolsLens = GlassLens()
     var glassPlane: GlassPlane? {
@@ -84,6 +86,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         guard let tide = Glass.scene(style == 0 ? 0 : 1) else { return nil }
         if paletteMode != style {
             colourTask?.cancel()
+            underlay = nil
             colourField = nil
             paletteMode = style
             if let png = album.artwork {
@@ -98,6 +101,13 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     artwork.jacket = result.0
                     room.setJacket(result.0)
                     colourField = result.1
+                    if result.1 != nil, Glass.moves, window?.isVisible == true {
+                        tintAmount.settled = nil
+                        tintAmount.set(0,in:self,animate:false)
+                        underlay = (focusing ? roomGlass:nil) ?? tide
+                        tintAmount.settled = { [weak self] in self?.underlay = nil }
+                        tintAmount.set(1,in:self,curve:AUD_SPRING_NAV)
+                    }
                     backdrop.needsDisplay = true
                     needsDisplay = true
                 }
@@ -111,6 +121,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         colourTask?.cancel()
         colourTask = nil
         paletteMode = nil
+        tintAmount.set(1,in:self,animate:false)
+        underlay = nil
         colourField = nil
         artwork.jacket = nil
         room.setJacket(nil)
@@ -130,8 +142,12 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         if Glass.enabled {
-            if let source = glassPlane { source.draw() }
-            else { Palette.canvas.setFill(); bounds.fill() }
+            if let source = glassPlane {
+                if let underlay, Glass.moves, tintAmount.value < 1 {
+                    Glass.paint(underlay.image,in:bounds)
+                    Glass.paint(source.scene.image,in:source.frame,fraction:max(0,tintAmount.value))
+                } else { source.draw() }
+            } else { Palette.canvas.setFill(); bounds.fill() }
             let pad: CGFloat = bounds.width < 902 ? 8 : 13
             let start = slider.frame.minY - 9
             let rect = NSRect(x: pad, y: start, width: bounds.width - 2*pad, height: bounds.height-start)

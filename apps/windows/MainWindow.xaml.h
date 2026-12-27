@@ -8,6 +8,7 @@ struct GlassTracks;
 struct GlassTabs;
 struct GlassSwitch;
 struct GlassCounters;
+struct GlassPresets;
 struct RoomMotion;
 struct CoverTransition;
 struct MainWindow : MainWindowT<MainWindow> {
@@ -283,6 +284,7 @@ private:
     void closeGlass();
     void updateGlassFrame();
     void discardAlbumGlass();
+    void prepareAlbumGlass();
     void playbackIcon(bool dock, int state);
     void tickPlaybackIcon(bool dock);
     bool glassLayout() const;
@@ -437,6 +439,8 @@ private:
     void setupRates();
     void openRates(bool transport);
     void ratePreview(uint32_t value);
+    std::shared_ptr<GlassPresets> presets_;
+    void setupPresets();
     void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected);
     int rateChoice_{-1}, soundChoice_{-1};
     void showRates(AudRate selected, AudRate playing);

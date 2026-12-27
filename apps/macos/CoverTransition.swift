@@ -21,6 +21,9 @@ final class CoverTransition: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOffset = CGSize(width:0,height:-4)
         card.border = true
         addSubview(card)
         setAccessibilityElement(false)
@@ -66,6 +69,7 @@ final class CoverTransition: NSView {
         card.image = image
         host.addSubview(self, positioned: .above, relativeTo: nil)
         cover.alphaValue = 0
+        cover.superview?.needsDisplay = true
         start = CACurrentMediaTime()
         render(0)
         let timer = Timer(timeInterval: 1.0/60,repeats: true) { [weak self] timer in
@@ -100,6 +104,16 @@ final class CoverTransition: NSView {
         let targetRadius = (destination as? CoverArt)?.corner ?? 6
         let startRadius: CGFloat = returning ? 10 : (entering ? 10: min(16,from.width/10))
         card.corner = startRadius+(targetRadius-startRadius)*ease
+        if let layer {
+            // Keep the shadow under the moving jacket. Painting its final
+            // footprint early leaves a dark empty block on the album.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.shadowRadius = min(17,h*0.078)
+            layer.shadowOpacity = Glass.clear ? Float(0.22+0.12*arc):0
+            layer.shadowPath = CGPath(roundedRect:bounds,cornerWidth:card.corner,cornerHeight:card.corner,transform:nil)
+            CATransaction.commit()
+        }
         card.needsDisplay = true
         let alpha = min(1,ease*1.6)
         content?.alphaValue = 0.54+0.46*alpha
@@ -109,6 +123,7 @@ final class CoverTransition: NSView {
         clock?.invalidate()
         clock = nil
         destination?.alphaValue = 1
+        destination?.superview?.needsDisplay = true
         content?.alphaValue = 1
         destination = nil
         content = nil

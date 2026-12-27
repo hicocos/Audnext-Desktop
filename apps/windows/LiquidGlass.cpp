@@ -185,6 +185,7 @@ struct GlassState {
     float ratio{};
     uint32_t bannerTheme{};
     Brush albumBrush{nullptr};
+    Media::Animation::Storyboard colour{nullptr};
     uint32_t albumMode{};
     Grid lightHost{nullptr};
     Border highlight{nullptr};
@@ -388,6 +389,7 @@ void MainWindow::setupGlass() {
     });
     setupTracks();
     setupCounters();
+    setupPresets();
     setupTabs();
     bindSwitch(RateSeparate(),RateSeparateFace());
     bindSwitch(SoundFast(),SoundFastFace());
@@ -468,12 +470,15 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    if (g.colour) g.colour.Stop();
     g.sheetMotion.finish();
     stopCoverMove();
     resetRoomMotion();
     refreshSwitches();
     refreshTracks(true);
     tracks_.reset();
+    presets_.reset();
+    counters_.reset();
     tabs_.reset();
     g.playback.Stop();
     g.readout.timer.Stop();
@@ -498,11 +503,33 @@ void MainWindow::closeGlass() {
     g.bannerBrush=nullptr;
 }
 
+// The first layout must be legible while the artwork and optical
+// surfaces are still on the worker. Never reuse the previous book's tint.
+void MainWindow::prepareAlbumGlass() {
+    if (!usesGlass()) return;
+    auto& g=*glass_;
+    const bool dark=room_ || AlbumView().ActualTheme()==ElementTheme::Dark;
+    auto wallpaper=g.wallpapers[dark ? 1:0];
+    if (wallpaper) AlbumView().Background(wallpaper);
+    else AlbumView().Background(desk::color(dark ? 0x102332:0xDCEFF4));
+    for (auto const& panel:{AlbumGlass(),DeckPlate(),AlbumToolPlate()}) {
+        panel.CornerRadius({24,24,24,24});
+        panel.Background(desk::color(dark ? 0x132532:0xFFFFFF,dark ? 185:126));
+    }
+    ChapterQuery().Background(desk::color(dark ? 0x162C3A:0xFFFFFF,171));
+}
+
 void MainWindow::discardAlbumGlass() {
     if (!glass_) return;
     stopCoverMove();
     auto& g=*glass_;
     ++g.revision;
+    if (g.colour) g.colour.Stop();
+    g.colour=nullptr;
+    AlbumColour().Background(nullptr);
+    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio()})
+        button.ClearValue(Control::BackgroundProperty());
+    ChapterQuery().ClearValue(Control::BackgroundProperty());
     g.cover.reset();
     g.albumPlane.reset();
     g.albumBrush=nullptr;
@@ -775,7 +802,10 @@ void MainWindow::updateMaterial() {
         updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()),false);
         if (room_) sizeRoom();
     }
-    if (!motion) g.sheetMotion.finish();
+    if (!motion) {
+        g.sheetMotion.finish();
+        if (g.colour) g.colour.Stop();
+    }
     if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }
     g.started=true;
@@ -835,6 +865,11 @@ void MainWindow::updateMaterial() {
         surface.CornerRadius(solid ? CornerRadius{24,24,24,24}:CornerRadius{});
         if (solid) surface.Background(playerPaper);
     }
+    if (clear && AlbumView().Visibility()==Visibility::Visible) {
+        if (g.colour) g.colour.Stop();
+        AlbumColour().Background(nullptr);
+        prepareAlbumGlass();
+    }
     CaptionPanel().Background(clear ? transparent:playerPaper);
     TransportBar().Background(enabled ? transparent:paper);
     TransportBar().BorderThickness(enabled ? Thickness{}:Thickness{0,1,0,0});
@@ -869,56 +904,6 @@ void MainWindow::updateMaterial() {
 
 // The ring never participates in hit testing. Keep the native checked
 // state, keyboard focus and Narrator's value separate from its movement.
-void MainWindow::movePreset(Border const& ring, int columns, int previous, int selected) {
-    if (!glassLayout() || selected<0) {
-        ring.Visibility(Visibility::Collapsed);
-        return;
-    }
-    ring.Visibility(Visibility::Visible);
-    ring.CornerRadius({16,16,16,16});
-    ring.BorderThickness({1.25,1.25,1.25,1.25});
-    ring.BorderBrush(desk::color(0x159982,156));
-    ring.Background(desk::color(0x3AD8AD,16));
-    Grid::SetColumn(ring,selected%columns);
-    Grid::SetRow(ring,selected/columns);
-    if (previous<0 || previous==selected || !glass_->moving) {
-        ring.RenderTransform(nullptr);
-        return;
-    }
-    // A sound choice arrives with a new preset grid. Resolve its dimensions
-    // after layout. The speed picker can be retargeted while already moving.
-    auto animate=[weak=get_weak(),columns,previous,selected](Border const& view) {
-        auto self=weak.get();
-        if (!self || !self->glassLayout() || !self->glass_->moving || !visible(view)) return;
-        using namespace Media::Animation;
-        auto old=view.RenderTransform().try_as<Media::TranslateTransform>();
-        const auto dx=(previous%columns-selected%columns)*(view.ActualWidth()+8)+(old ? old.X():0.);
-        const auto dy=(previous/columns-selected/columns)*(view.ActualHeight()+8)+(old ? old.Y():0.);
-        Media::TranslateTransform offset;
-        view.RenderTransform(offset);
-        Storyboard movement;
-        auto axis=[&](wchar_t const* key,double distance) {
-            if (std::abs(distance)<0.01) return;
-            DoubleAnimation curve;
-            curve.From(distance);
-            curve.To(0.);
-            curve.Duration(DurationHelper::FromTimeSpan(310ms));
-            BackEase spring;
-            spring.Amplitude(0.23);
-            spring.EasingMode(EasingMode::EaseOut);
-            curve.EasingFunction(spring);
-            Storyboard::SetTarget(curve,offset);
-            Storyboard::SetTargetProperty(curve,key);
-            movement.Children().Append(curve);
-        };
-        axis(L"X",dx);
-        axis(L"Y",dy);
-        if (movement.Children().Size()) movement.Begin();
-    };
-    if (ring.IsLoaded()) animate(ring);
-    else ring.Loaded([animate](auto&& sender,auto&&) { animate(sender.template as<Border>()); });
-}
-
 // The anchor and live text update on every event. Only the appearance of
 // the card is spring-driven. Neither the spring nor the lens owns input.
 void MainWindow::placeReadout(bool dock,double anchor,double top,int direction,bool rate) {
@@ -1277,15 +1262,37 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         } else {
             PaperScene().Background(wallpaper(day));
             if (album) {
-                if (stageImage && !g.albumBrush) g.albumBrush=sceneBrush(stageImage);
-                AlbumView().Background(g.albumBrush ? g.albumBrush:wallpaper(tone));
+                const bool arriving=stageImage && !g.albumBrush;
+                if (arriving) g.albumBrush=sceneBrush(stageImage);
+                AlbumView().Background(wallpaper(tone));
+                AlbumColour().Background(g.albumBrush);
+                if (arriving && glassMoves()) {
+                    using namespace Media::Animation;
+                    if (g.colour) g.colour.Stop();
+                    g.colour=Storyboard();
+                    DoubleAnimation fade;
+                    fade.From(0.);
+                    fade.To(1.);
+                    fade.Duration(DurationHelper::FromTimeSpan(240ms));
+                    fade.FillBehavior(FillBehavior::Stop);
+                    CubicEase easing;
+                    easing.EasingMode(EasingMode::EaseOut);
+                    fade.EasingFunction(easing);
+                    Storyboard::SetTarget(fade,AlbumColour());
+                    Storyboard::SetTargetProperty(fade,L"Opacity");
+                    g.colour.Children().Append(fade);
+                    g.colour.Begin();
+                }
                 RoomField().Opacity(focus && g.albumBrush ? 0.:1.);
             }
             LoginScene().Background(nullptr);
             LoginPlate().Background(nullptr);
         }
         if (login) PaperScene().Background(nullptr);
-        if (!album) AlbumView().Background(nullptr);
+        if (!album) {
+            AlbumView().Background(nullptr);
+            AlbumColour().Background(nullptr);
+        }
         // Release the previous full-resolution wallpaper, including the
         // sign-in illustration, once the replacement has reached the UI.
         for (size_t i=0; i<needed.size(); ++i) {

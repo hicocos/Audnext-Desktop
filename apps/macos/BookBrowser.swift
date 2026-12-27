@@ -164,7 +164,7 @@ final class ShelfChoices: NSControl {
     override var isEnabled: Bool {
         didSet {
             buttons.forEach { $0.isEnabled = isEnabled }
-            if !isEnabled { stop() }
+            if !isEnabled { cancelDrag() }
         }
     }
     init(_ labels: [String], size: CGFloat = 13) {
@@ -260,11 +260,17 @@ final class ShelfChoices: NSControl {
     // NSButton owns capture. Observe the cursor only during its tracking
     // loop. Crossing a scope never starts a query until the user releases.
     private func begin(at point: NSPoint) {
+        cancelDrag()
         guard Glass.enabled, !targetRect.isEmpty else { return }
         start = convert(point, from: nil).x
         let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] timer in
             MainActor.assumeIsolated {
-                guard let self, let window = self.window else { timer.invalidate(); return }
+                guard let self, let window = self.window, window.isKeyWindow, self.isEnabled, Glass.enabled,
+                      !self.isHiddenOrHasHiddenAncestor else {
+                    self?.cancelDrag()
+                    timer.invalidate()
+                    return
+                }
                 self.preview(self.convert(window.mouseLocationOutsideOfEventStream, from: nil))
             }
         }
@@ -288,9 +294,17 @@ final class ShelfChoices: NSControl {
         hold = nil
         sliding = false
     }
+    private func cancelDrag() {
+        let moved = sliding
+        stop()
+        if moved {
+            targetRect = .zero
+            align(animate:false)
+        }
+    }
     private func finish() {
         guard hold != nil else { return }
-        guard isEnabled, let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { stop(); return }
+        guard isEnabled, let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else { cancelDrag(); return }
         let point = convert(window.mouseLocationOutsideOfEventStream,from:nil)
         preview(point)
         let moved = sliding

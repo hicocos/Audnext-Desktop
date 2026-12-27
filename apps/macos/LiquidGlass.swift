@@ -718,16 +718,20 @@ final class GlassSpring {
 final class GlassChoiceGrid: NSStackView {
     private weak var origin: DeskButton?
     private weak var target: DeskButton?
+    private var interrupted: NSRect?
+    private var presented: NSRect?
     private let fraction = GlassSpring()
     var radius: CGFloat = 16
 
     func select(_ button: DeskButton?, from previous: DeskButton? = nil, animate: Bool = true) {
-        guard target !== button || previous != nil else { return }
+        guard target !== button || previous != nil || !animate else { return }
+        interrupted = animate && previous == nil && fraction.value != 1 ? presented : nil
         origin = previous ?? target
         target = button
         let move = animate && origin != nil && origin !== button && button != nil
         fraction.set(move ? 0 : 1, in: self, animate: false)
         if move { fraction.set(1, in: self) }
+        else { presented = nil }
         needsDisplay = true
     }
 
@@ -736,14 +740,17 @@ final class GlassChoiceGrid: NSStackView {
         guard Glass.enabled, let target, !target.bounds.isEmpty else { return }
         var rect = convert(target.bounds, from: target)
         if let origin, Glass.moves, fraction.value != 1, !origin.bounds.isEmpty {
-            let start = convert(origin.bounds, from: origin)
+            let start = interrupted ?? convert(origin.bounds, from: origin)
+            let dx = rect.minX-start.minX, dy = rect.minY-start.minY
             let t = fraction.value
-            let stretch = max(0, 4*t*(1-t))
-            rect.origin.x += (start.minX-rect.minX)*(1-t)
-            rect.origin.y += (start.minY-rect.minY)*(1-t)
-            rect = rect.insetBy(dx: -min(5,abs(start.midX-rect.midX)*0.08)*stretch,
-                                dy: -min(3,abs(start.midY-rect.midY)*0.08)*stretch)
-        }
+            rect.origin.x -= dx*(1-t)
+            rect.origin.y -= dy*(1-t)
+            rect.size.width += (start.width-rect.width)*(1-t)
+            rect.size.height += (start.height-rect.height)*(1-t)
+            presented = rect
+            rect = rect.insetBy(dx: -min(5,abs(dx*fraction.velocity)*0.004),
+                                dy: -min(3,abs(dy*fraction.velocity)*0.004))
+        } else { presented = rect }
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.6, dy: 0.6), xRadius: radius, yRadius: radius)
         Palette.soft.setFill()
         path.fill()

@@ -750,6 +750,7 @@ void MainWindow::sizeAlbum(double width, double height) {
     const double pad=narrow ? 18 : 27;
     AlbumView().Padding(Thickness{pad,tight ? 8.0 : 14.0,pad,tight ? 9.0 : 16.0});
     RoomField().Margin(Thickness{-pad,tight ? -8.0 : -14.0,-pad,tight ? -9.0 : -16.0});
+    AlbumColour().Margin(RoomField().Margin());
     sizeRoom();
     AlbumTitle().FontSize((std::min)(readingSize(tight ? 20 : 23), 26.0));
     Summary().FontSize((std::min)(readingSize(13),16.0));
@@ -768,6 +769,7 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     updateHeart();
     BrowserView().Visibility(Visibility::Collapsed);
     AlbumView().Visibility(Visibility::Visible);
+    prepareAlbumGlass();
     AlbumTitle().Text(winrt::to_hstring(album_.title));
     clearPreview();
     auto tint=album_.tint;

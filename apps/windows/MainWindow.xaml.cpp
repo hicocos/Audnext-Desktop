@@ -1155,6 +1155,9 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (!result.error.empty()) {
         Status().Text(winrt::to_hstring(result.error));
         focusResults_=false;
+        // Do not guess whether saving the sort or loading the page failed.
+        // The next successful catalog response restores its actual order.
+        OrderBar().Visibility(Visibility::Collapsed);
         showShelfMessage(true);
         return;
     }

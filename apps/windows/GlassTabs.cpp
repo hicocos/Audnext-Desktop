@@ -21,6 +21,8 @@ struct Segment {
     int selected{-1};
     bool live{},pressed{},dragging{};
     double down{};
+    uint32_t pointer{};
+    uint64_t gesture{};
 
     int hit(Windows::Foundation::Point point) const {
         if (point.Y<0 || point.Y>bar.ActualHeight()) return -1;
@@ -111,11 +113,16 @@ void MainWindow::setupTabs() {
                 auto& item=self->tabs_->segments[group];
                 auto point=args.GetCurrentPoint(item.bar).Position();
                 if (mode==0) {
+                    auto contact=args.GetCurrentPoint(item.bar);
+                    if (item.pressed || (contact.PointerDeviceType()==Microsoft::UI::Input::PointerDeviceType::Mouse &&
+                        !contact.Properties().IsLeftButtonPressed())) return;
                     item.pressed=item.hit(point)>=0;
+                    item.pointer=args.Pointer().PointerId();
                     item.down=point.X;
+                    ++item.gesture;
                     return;
                 }
-                if (!item.pressed) return;
+                if (!item.pressed || item.pointer!=args.Pointer().PointerId()) return;
                 if (mode==1) {
                     if (!item.dragging && std::abs(point.X-item.down)<4) return;
                     item.dragging=true;
@@ -129,10 +136,10 @@ void MainWindow::setupTabs() {
                 // Some Button templates drop capture just before raising
                 // PointerReleased. Only cancel an interrupted contact.
                 if (mode==4 && !args.Pointer().IsInContact()) {
-                    item.bar.DispatcherQueue().TryEnqueue([weak,group] {
+                    item.bar.DispatcherQueue().TryEnqueue([weak,group,gesture=item.gesture] {
                         if (auto owner=weak.get();owner && owner->tabs_) {
                             auto& row=owner->tabs_->segments[group];
-                            if (row.pressed) {
+                            if (row.pressed && row.gesture==gesture) {
                                 row.dragging=row.pressed=false;
                                 owner->drawTab(group);
                             }
@@ -154,6 +161,17 @@ void MainWindow::setupTabs() {
         observe(UIElement::PointerCanceledEvent(),3);
         observe(UIElement::PointerCaptureLostEvent(),4);
     };
+    Activated([weak](auto&&,auto&& args) {
+        if (args.WindowActivationState()!=WindowActivationState::Deactivated) return;
+        if (auto self=weak.get(); self && self->tabs_) {
+            for (size_t i=0;i<self->tabs_->segments.size();++i) {
+                auto& segment=self->tabs_->segments[i];
+                if (!segment.pressed && !segment.dragging) continue;
+                segment.pressed=segment.dragging=false;
+                self->drawTab(i,true);
+            }
+        }
+    });
     bind(0,FeedStrip(),FeedStripLens(),{RecentFeed(),SeriesFeed()});
     bind(1,SearchModes(),SearchModesLens(),{FindBooks(),FindAuthors(),FindNarrators(),FindLocal()});
     bind(2,SortStrip(),SortStripLens(),{ByRelevance(),ByTitle(),ByRecent()});
@@ -211,12 +229,17 @@ void MainWindow::drawTab(size_t group,bool layout) {
         item.bar.Visibility()!=Visibility::Visible || BrowserView().Visibility()!=Visibility::Visible ||
         item.options[item.selected].Visibility()!=Visibility::Visible) {
         item.lens.Visibility(Visibility::Collapsed);
-        item.live=false;
+        item.pressed=item.dragging=item.live=false;
         item.width={};
         return;
     }
     auto const& target=item.options[item.selected];
-    if (target.ActualWidth()<1) return;
+    if (target.ActualWidth()<1) {
+        item.live=false;
+        item.width={};
+        item.lens.Visibility(Visibility::Collapsed);
+        return;
+    }
     const double goal=target.TransformToVisual(item.bar).TransformPoint({}).X;
     const bool animate=glassMoves() && !layout && item.width.value>0;
     if (!item.live) item.tick={};

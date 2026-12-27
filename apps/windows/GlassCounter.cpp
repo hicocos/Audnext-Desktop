@@ -93,7 +93,7 @@ void MainWindow::setupCounters() {
     timer.Interval(std::chrono::milliseconds(16));
     timer.Tick([weak=get_weak()](auto&& sender,auto&&) {
         bool live=false;
-        if (auto self=weak.get()) {
+        if (auto self=weak.get(); self && self->counters_) {
             for (auto& row:self->counters_->rows) {
                 if (row.running) row.draw(self->glassMoves() && row.label.IsLoaded(),self->glassLayout());
                 live|=row.running;

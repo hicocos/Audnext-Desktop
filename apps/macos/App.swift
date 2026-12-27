@@ -1928,6 +1928,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             showLogin(message)
         } else {
             lockPage()
+            // The preference may have been saved even when fetching the
+            // new page failed. Only a successful page confirms the order.
+            sortControl.isHidden = true
             sortControl.isEnabled = true
             if !searchModes.isHidden { featuredHeight.constant = 38 }
             retry.isEnabled = true

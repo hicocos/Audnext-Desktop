@@ -558,6 +558,8 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
+            <Border x:Name="AlbumColour" Grid.RowSpan="3" Margin="-27,-14,-27,-16" IsHitTestVisible="False"
+                    AutomationProperties.AccessibilityView="Raw"/>
             <Border x:Name="RoomField" Grid.RowSpan="3" Margin="-27,-14,-27,-16" Background="#102632" Visibility="Collapsed" IsHitTestVisible="False">
                 <Image x:Name="RoomImage" Stretch="Fill" AutomationProperties.AccessibilityView="Raw"/>
             </Border>
