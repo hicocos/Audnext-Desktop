@@ -127,7 +127,10 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
         if (LibraryOverlay().Visibility() == Visibility::Visible)
             job.panelOffset = static_cast<int64_t>(LibraryScroll().VerticalOffset());
-        if (!preferenceFor(operation) && operation!="mini.line" && !(settingsSound_.ring && operation.starts_with("sound.")) &&
+        const bool material=std::any_of(materialControls_.begin(),materialControls_.end(),
+            [&](auto const& item){return item.first.action==operation;});
+        if (!material && !preferenceFor(operation) && operation!="mini.line" &&
+            !(settingsSound_.ring && operation.starts_with("sound.")) &&
             !(readingScale_.host && operation=="appearance.font")) {
             LibraryWait().IsActive(true);
             LibraryRows().IsHitTestVisible(false);
@@ -286,6 +289,10 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         message.Visibility(Visibility::Visible);
         message.Text(winrt::to_hstring(result.error));
         if (auto setting=preferenceFor(job.operation)) showPreference(*setting);
+        for (auto const& [command,view]:materialControls_) {
+            if (command.action!=job.operation) continue;
+            if (auto key=view.try_as<ToggleSwitch>()) key.IsOn(command.arg==0);
+        }
         if (job.operation.starts_with("sound.")) restoreSoundPanel();
         if (job.operation == "network") lanGrant_ = 0;
         if (settingsFromMini_ && LibraryOverlay().Visibility()!=Visibility::Visible) {
@@ -417,7 +424,42 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                     if (key.FocusState()==FocusState::Keyboard) focus=key;
                 for (auto const& key:scale.keys) if (key.FocusState()==FocusState::Keyboard) focus=key;
             }
+            // A colour change rebuilds the theme resources, material
+            // choices and cloud confirmation. Carry only the identity
+            // and selection, never a pointer into the old control tree.
+            auto source=[&]() -> Control {
+                if (job.operation=="appearance.theme") {
+                    if (auto theme=preferenceFor(job.operation)) {
+                        for (size_t i=0;i<theme->keys.size();++i)
+                            if (theme->entry.actions[i].arg==job.at) return theme->keys[i];
+                    }
+                }
+                for (auto const& [option,key]:materialControls_) {
+                    if (option.action==job.operation &&
+                        (option.action!="appearance.material" || option.arg==job.at)) return key;
+                }
+                return nullptr;
+            };
+            const auto before=source();
+            const bool preserve=before && before.IsLoaded();
+            const auto state=preserve ? before.FocusState():FocusState::Unfocused;
+            const auto top=preserve ? before.TransformToVisual(LibraryScroll()).TransformPoint({}).Y:0.f;
+            const auto theme=job.operation=="appearance.theme" ? preferenceFor(job.operation):nullptr;
+            const auto previous=theme ? theme->selected:-1;
             renderLibrary(p,job.operation=="panel.back");
+            if (previous>=0) {
+                if (auto row=preferenceFor(job.operation); row && row->selected!=previous) {
+                    movePreset(row->ring,static_cast<int>(row->keys.size()),previous,row->selected,0);
+                    paintPreset(row->ring);
+                }
+            }
+            if (preserve) {
+                if (auto key=source(); key && key.IsLoaded()) {
+                    if (state!=FocusState::Unfocused) key.Focus(state);
+                    const auto y=key.TransformToVisual(LibraryScroll()).TransformPoint({}).Y;
+                    LibraryScroll().ScrollToVerticalOffset(std::max(0.,LibraryScroll().VerticalOffset()+y-top));
+                }
+            }
             if (anchor && scale.host && scale.slider.IsLoaded()) {
                 if (focus && focus.IsEnabled()) focus.Focus(FocusState::Keyboard);
                 const auto y=scale.slider.TransformToVisual(LibraryScroll()).TransformPoint({}).Y;

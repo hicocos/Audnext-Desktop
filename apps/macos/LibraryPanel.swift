@@ -134,7 +134,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private weak var soleTool: CommandButton?
     private let suggestions = PanelCard()
     private weak var firstSuggestion: DeskButton?
-    private weak var materialSample: CommandButton?
+    private var materialKeys = [CommandButton]()
+    private var materialSwitches = [String:GlassSwitch]()
+    private var materialSample: CommandButton? { materialKeys.first { $0.command.arg == 0 } }
     private var miniLayouts = [CommandButton]()
     private var soundControls: SoundSettings?
     private var preferences = [String:PreferenceRow]()
@@ -650,6 +652,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         readingScale = nil
         preferences.removeAll()
         miniLayouts.removeAll()
+        materialKeys.removeAll()
+        materialSwitches.removeAll()
         rowCount = 0
         tabs.select(nil, animate: false)
         toolGroups.removeAll()
@@ -712,7 +716,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
-        editingPreference = action == "mini.line" || preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound.")) ||
+        editingPreference = action == "mini.line" || action == "appearance.material" || materialSwitches[action] != nil ||
+            preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound.")) ||
             (readingScale != nil && action == "appearance.font")
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
@@ -805,8 +810,22 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     navigate(data)
                 } else if !refreshPreferences(data, changed: action) {
                     let anchor = action == "appearance.font" ? readingScale?.anchor : nil
+                    let source = appearanceControl(action, arg)
+                    let clip = scroll.contentView
+                    let y = source.map { $0.convert($0.bounds, to:clip).minY - clip.bounds.minY }
+                    let focused = source != nil && source === sheet.firstResponder
+                    let selected = action == "appearance.theme" ? preferences[action]?.selectedIndex : nil
                     render(data,returning:action == "panel.back")
                     if let anchor { readingScale?.restore(anchor, in: scroll) }
+                    if let selected { preferences[action]?.animateSelection(from:selected) }
+                    if let y, let key = appearanceControl(action, arg) {
+                        if focused { sheet.makeFirstResponder(key) }
+                        clip.layoutSubtreeIfNeeded()
+                        var bounds = clip.bounds
+                        bounds.origin.y = key.convert(key.bounds,to:clip).minY - y
+                        clip.scroll(to:clip.constrainBoundsRect(bounds).origin)
+                        scroll.reflectScrolledClipView(clip)
+                    }
                 }
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -816,6 +835,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 soundControls?.restoreSwitch()
                 if action == "appearance.font" { readingScale?.revert() }
                 if let option = preferences[action] { option.update(option.entry) }
+                if let toggle = materialSwitches[action] { toggle.state = arg == 0 ? .on : .off }
                 note.textColor = .systemRed
                 note.stringValue = (error as? ShelfError)?.message ?? "读取失败，请重试"
             }
@@ -966,6 +986,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         return v
     }
 
+    private func appearanceControl(_ action: String, _ arg: Int64) -> NSControl? {
+        switch action {
+        case "appearance.theme": return preferences[action]?.choice(arg)
+        case "appearance.material": return materialKeys.first { $0.command.arg == arg }
+        default: return materialSwitches[action]
+        }
+    }
+
     private func materialChoices(_ item: PanelEntry, in box: NSStackView) {
         let commands = item.actions
         let mini = item.flags == 74
@@ -976,14 +1004,17 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             if mini {
                 miniLayouts.append(button)
                 button.nightSample = item.at == 1
-                button.menuArrow = { [weak self] _,code in
-                    guard let self, !running, miniLayouts.count == 2, code == 123 || code == 124 else { return false }
-                    let next = miniLayouts[code == 123 ? 0:1]
-                    sheet.makeFirstResponder(next)
-                    performCommand(next)
-                    return true
-                }
-            } else if command.arg == 0 { materialSample = button }
+            } else { materialKeys.append(button) }
+            button.menuArrow = { [weak self] _,code in
+                guard let self, !running, [123,124,115,119].contains(code) else { return false }
+                let keys = mini ? miniLayouts : materialKeys
+                guard keys.count == 2 else { return false }
+                let next = keys[code == 123 || code == 115 ? 0:1]
+                sheet.makeFirstResponder(next)
+                next.scrollToVisible(next.bounds)
+                performCommand(next)
+                return true
+            }
             button.controlHeight = mini ? 137 : 114
             button.radius = 17
             button.widthAnchor.constraint(equalToConstant: 284).isActive = true
@@ -1008,6 +1039,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             let label = NSTextField(labelWithString: title)
             label.textColor = Palette.ink
             label.font = .systemFont(ofSize: ReadingStyle.text(13), weight: .medium)
+            label.tag = toggle.tag
+            label.addGestureRecognizer(NSClickGestureRecognizer(target:self, action:#selector(tapMaterialLabel(_:))))
+            materialSwitches[command.action] = toggle
             toggle.setAccessibilityLabel(title)
             let row = NSStackView(views: [label,NSView(),toggle.surface])
             row.alignment = .centerY
@@ -1016,6 +1050,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             options.addArrangedSubview(row)
         }
         if !options.arrangedSubviews.isEmpty { box.addArrangedSubview(options) }
+    }
+
+    @objc private func tapMaterialLabel(_ sender: NSClickGestureRecognizer) {
+        guard !running, let label = sender.view as? NSTextField,
+              let key = materialSwitches.values.first(where: { $0.tag == label.tag }), key.isEnabled else { return }
+        key.state = key.state == .on ? .off : .on
+        changeMaterial(key)
     }
 
     @objc private func changeMaterial(_ sender: NSSwitch) {
@@ -1338,6 +1379,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         rowCount = data.rows.count
         let tools = data.flags == 61
         let isSettings = data.rows.contains { (70...74).contains($0.flags) }
+        let miniPage = data.rows.first?.flags == 74
+        list.spacing = miniPage ? 8 : 11
+        list.edgeInsets = NSEdgeInsets(top: miniPage ? 4 : 8, left: 0, bottom: miniPage ? 7 : 12, right: 0)
         filterBox.isHidden = !tools
         categories.isHidden = !tools
         if tools {
@@ -1392,8 +1436,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             box.insetGlass = isSettings
             box.orientation = .vertical
             box.alignment = .leading
-            box.spacing = 8
-            box.edgeInsets = NSEdgeInsets(top: 15, left: 17, bottom: 15, right: 17)
+            box.spacing = miniPage ? 6 : 8
+            let padding: CGFloat = miniPage ? 10 : 15
+            box.edgeInsets = NSEdgeInsets(top: padding, left: 17, bottom: padding, right: 17)
             box.widthAnchor.constraint(equalToConstant: 614).isActive = true
             if let scale = ReadingScale(item, in: box) {
                 scale.previewing = { [weak self, saved = data.note] preview in

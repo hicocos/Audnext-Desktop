@@ -247,6 +247,7 @@ private:
     void animateCategoryLens();
     winrt::fire_and_forget paintLibrary();
     std::vector<Microsoft::UI::Xaml::Controls::Border> settingCards_;
+    std::vector<std::pair<PanelCommand,Microsoft::UI::Xaml::Controls::Control>> materialControls_;
     winrt::weak_ref<Microsoft::UI::Xaml::Controls::Button> materialSample_;
     winrt::weak_ref<Microsoft::UI::Xaml::Controls::Border> sampleLight_;
     void materialChoices(Microsoft::UI::Xaml::Controls::StackPanel const& body, PanelEntry const& row);

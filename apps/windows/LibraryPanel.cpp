@@ -330,6 +330,7 @@ void MainWindow::closeLibrary(bool restoreMini) {
     settingsFromMini_=false;
     settingsSound_={};
     miniLayouts_.clear();
+    materialControls_.clear();
     detachReadingScale();
     clearTransferView();
     batchActive_=stopBatch_=false;
@@ -520,6 +521,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             Border frame;
             frame.CornerRadius({11,11,11,11});
             frame.Height(mini ? 101:74);
+            if (mini) frame.MaxWidth(287);
             Image preview;
             preview.Stretch(mini ? Media::Stretch::Uniform:Media::Stretch::UniformToFill);
             auto update=[liquid,mini](Image const& view, bool night) {
@@ -571,21 +573,31 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             desk::tip(choice,title.Text());
             Automation::AutomationProperties::SetItemStatus(choice,selected ? L"已选中":L"");
             if (mini) miniLayouts_.push_back({choice,preview,state});
+            else materialControls_.emplace_back(cmd,choice);
             if (mini || !selected) choice.Click([weak=get_weak(),cmd,mini](auto&&,auto&&) {
                 auto self=weak.get();
                 if (!self || self->busy_ || (mini && self->singleLine_==(cmd.arg==1))) return;
                 self->performPanel(cmd);
             });
-            if (mini) choice.KeyDown([weak=get_weak()](auto&&,auto&& event) {
+            choice.KeyDown([weak=get_weak(),mini](auto&&,auto&& event) {
                 if (::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
                 using Key=Windows::System::VirtualKey;
                 auto self=weak.get();
-                if (!self || self->busy_ || self->miniLayouts_.size()!=2) return;
-                if (event.Key()!=Key::Left && event.Key()!=Key::Right) return;
+                if (!self || self->busy_) return;
+                const bool last=event.Key()==Key::Right || event.Key()==Key::End;
+                if (!last && event.Key()!=Key::Left && event.Key()!=Key::Home) return;
                 event.Handled(true);
-                const bool line=event.Key()==Key::Right;
-                self->miniLayouts_[line].key.Focus(FocusState::Keyboard);
-                if (self->singleLine_!=line) self->requestPanel("mini.line",{},{},line ? 1:0);
+                if (mini && self->miniLayouts_.size()==2) {
+                    self->miniLayouts_[last].key.Focus(FocusState::Keyboard);
+                    if (self->singleLine_!=last) self->requestPanel("mini.line",{},{},last ? 1:0);
+                } else if (!mini) {
+                    for (auto const& [option,control]:self->materialControls_) {
+                        if (option.action!="appearance.material" || option.arg!=(last ? 1:0)) continue;
+                        control.Focus(FocusState::Keyboard);
+                        if (option.tone!="selected") self->performPanel(option);
+                        break;
+                    }
+                }
             });
             Grid::SetColumn(choice,liquid?0:1);
             styles.Children().Append(choice);
@@ -605,6 +617,17 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             toggle.MinWidth(0);
             toggle.IsOn(cmd.arg==0);
             desk::tip(toggle,label.Text());
+            materialControls_.emplace_back(cmd,toggle);
+            label.Margin({0,0,56,0});
+            label.TextWrapping(TextWrapping::Wrap);
+            label.Tapped([weak=get_weak(),source=winrt::make_weak(toggle)](auto&&,auto&& event) {
+                auto self=weak.get();
+                auto key=source.get();
+                if (self && !self->busy_ && key && key.IsLoaded() && key.IsEnabled()) {
+                    key.IsOn(!key.IsOn());
+                    event.Handled(true);
+                }
+            });
             toggle.Toggled([weak=get_weak(),cmd](auto&& sender,auto&&) {
                 auto view=sender.template as<ToggleSwitch>();
                 if (view.IsOn()==(cmd.arg==0)) return;
@@ -658,6 +681,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     settings_.clear();
     settingsSound_={};
     miniLayouts_.clear();
+    materialControls_.clear();
     detachReadingScale();
     settingRows_=data.rows.size();
     const bool tools=data.flags==61;

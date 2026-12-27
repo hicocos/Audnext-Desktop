@@ -90,6 +90,21 @@ final class PreferenceRow: NSObject {
         update(row, animate: false)
     }
 
+    // Theme changes rebuild the confirmation with a new value. Preserve
+    // the position of its indicator and the user's native key focus.
+    var selectedIndex: Int? { choices.firstIndex { $0.selected } }
+
+    func choice(_ value: Int64) -> NSControl? {
+        guard let index = entry.actions.firstIndex(where: { $0.arg == value }),
+              choices.indices.contains(index) else { return nil }
+        return choices[index]
+    }
+
+    func animateSelection(from index: Int) {
+        guard choices.indices.contains(index), let selectedIndex, selectedIndex != index else { return }
+        grid?.select(choices[selectedIndex], from: choices[index])
+    }
+
     func matches(_ row: PanelEntry) -> Bool {
         guard row.flags == entry.flags, row.title == entry.title, Self.accepts(row),
               row.actions.count == entry.actions.count, row.actions.first?.action == action else { return false }
