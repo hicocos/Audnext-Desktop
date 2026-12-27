@@ -712,9 +712,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, forward])
         libraryTools.playerTool = { [weak self] route, returnToMini in
             guard let self, player.active, loginView.isHidden, window.attachedSheet == nil else { return }
+            if let route, route.next != String(player.transportRate.token) { return }
             if returnToMini || route?.value == 4 { openMini() }
-            guard let route, route.value != 4, (1...3).contains(route.value),
-                  route.next == String(player.transportRate.token) else { return }
+            guard let route, (1...3).contains(route.value) else { return }
             let action = ["speed","skip","timer"][Int(route.value-1)]
             if mini.isVisible { small.shortcut(action) }
             else if let panel, panel.follows {
@@ -2548,8 +2548,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             player.tools("tools")
             await libraryTools.previewNow(playing)
             for _ in 0..<150 where !mini.isVisible { try? await Task.sleep(nanoseconds:25_000_000) }
-            guard mini.isVisible, !window.isVisible, player.status.state == 3, player.transportRate.token == playing
-                else { exit(171) }
+            guard mini.isVisible else { exit(171) }
+            guard !window.isVisible else { exit(181) }
+            guard player.status.state == 3, player.transportRate.token == playing else { exit(182) }
             showMain()
             openAlbum()
         }

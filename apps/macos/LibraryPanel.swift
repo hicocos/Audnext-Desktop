@@ -320,7 +320,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             guard let self else { return }
             let route = pendingTool
             pendingTool = nil
-            if result == .OK && (fromMini || route != nil) { playerTool(route,fromMini) }
+            guard result == .OK && (fromMini || route != nil) else { return }
+            // AppKit can invoke the completion before clearing attachedSheet.
+            // Do not order out its parent while that teardown is in progress.
+            DispatchQueue.main.async { [weak self, weak parent] in
+                guard let self, let parent, parent.attachedSheet == nil, parent.isVisible else { return }
+                self.playerTool(route,fromMini)
+            }
         }
         request(action, key: key, value: value, arg: arg)
     }
@@ -374,7 +380,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         filter.stringValue = ""
         filterTools(top:true)
         if (try? await shelf.panel("tools.now",key:"0",arg:4)) != nil { exit(170) }
+        backdrop.layoutSubtreeIfNeeded()
+        guard mini.window === sheet, !mini.isHidden else { exit(179) }
         performCommand(mini)
+        await task?.value
+        guard !running, !fromMini else { exit(180) }
     }
 
     func preview(_ parent: NSWindow) async throws {
