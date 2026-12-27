@@ -18,8 +18,7 @@ void MainWindow::setupSound() {
     });
     SoundOptions().Closed([this](auto&&,auto&&) { ++sound_.generation; });
     SoundOriginal().Click([this](auto&&,auto&&) {
-        for (size_t i=0;i<sound_.commands.size();++i)
-            if (sound_.commands[i].key==sound_.original) { chooseSound(static_cast<int>(i)); break; }
+        chooseSound(sound_.comparison.destination);
     });
     SoundFast().Toggled([this](auto&&,auto&&) {
         if (!sound_.setting && SoundOptions().IsOpen()) requestSound("sound.fast",{},SoundFast().IsOn());
@@ -31,6 +30,7 @@ void MainWindow::openSound(bool dock) {
     if (SoundOptions().IsOpen()) { dismissSound(); return; }
     ++sound_.generation;
     sound_.dock=dock;
+    sound_.comparison={};
     sound_.confirmed=-1;
     requestSound("sound");
 }
@@ -69,7 +69,7 @@ void MainWindow::showSoundChoice(int index,bool fast,bool animate) {
     SoundTitle().Text(L"音效 · "+winrt::to_hstring(choice.label));
     SoundHint().Text(winrt::to_hstring(choice.hint));
     ToolTipService::SetToolTip(SoundHint(),box_value(SoundHint().Text()));
-    SoundOriginal().IsEnabled(choice.key!=state.original);
+    state.comparison.present(SoundOriginal(),state.commands,state.original,index,index==state.confirmed);
     SoundFast().IsOn(fast);
     for (size_t i=0;i<state.buttons.size();++i) state.buttons[i].IsChecked(static_cast<int>(i)==index);
     if (index!=state.choice || !animate)
@@ -133,7 +133,7 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
             for (size_t i=0;i<state.commands.size();++i) {
                 if (!(i%2)) {
                     RowDefinition row;
-                    row.Height({32,GridUnitType::Pixel});
+                    row.Height({34,GridUnitType::Pixel});
                     SoundChoices().RowDefinitions().Append(row);
                 }
                 auto const& command=state.commands[i];
@@ -141,10 +141,22 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
                 button.Style(desk::style(usesGlass() ? L"GlassPreset":L"ShelfChoice"));
                 button.HorizontalAlignment(HorizontalAlignment::Stretch);
                 button.Padding({6,2,6,2});
-                button.Height(32);
+                button.Height(34);
                 button.VerticalAlignment(VerticalAlignment::Stretch);
                 button.CornerRadius({16,16,16,16});
-                button.Content(box_value(winrt::to_hstring(command.label)));
+                StackPanel label;
+                label.Orientation(Orientation::Horizontal);
+                label.VerticalAlignment(VerticalAlignment::Center);
+                label.Spacing(9);
+                if (usesGlass()) label.Children().Append(presetMark(i,Root().ActualTheme()==ElementTheme::Dark));
+                TextBlock name;
+                name.Text(winrt::to_hstring(command.label));
+                name.FontSize(14);
+                name.VerticalAlignment(VerticalAlignment::Center);
+                name.MinWidth(63);
+                label.Children().Append(name);
+                button.Content(label);
+                Automation::AutomationProperties::SetName(button,name.Text());
                 ToolTipService::SetToolTip(button,box_value(winrt::to_hstring(command.hint)));
                 Automation::AutomationProperties::SetHelpText(button,winrt::to_hstring(command.hint));
                 Grid::SetColumn(button,static_cast<int>(i%2));
@@ -169,6 +181,7 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
             snapshot(L"minisound");
         } else if (job.operation=="sound.select" && job.item==state.original) {
             if (state.confirmed!=0 || !state.confirmedFast || !toolIndicators_.fast || !toolIndicators_.effect.empty()) ExitProcess(126);
+            if (sound_.comparison.destination!=2) ExitProcess(162);
             SoundFast().IsOn(false);
         } else {
             if (state.confirmed!=0 || state.confirmedFast) ExitProcess(126);

@@ -1468,8 +1468,9 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"playbackchoices") requestPanel("playback.jump",{},{},15);
     else if (name == L"sound") {
         if (LibraryBack().Visibility()!=Visibility::Visible) ExitProcess(94);
-        requestPanel("panel.back");
+        chooseSettingSound(2);
     }
+    else if (name == L"sounddetail") chooseSettingSound(settingsSound_.comparison.destination);
     else if (name == L"transfers") requestPanel("recent");
     else if (name == L"recent") requestPanel("home.edit");
     else if (name == L"shortcuts") requestPanel("sync.center");

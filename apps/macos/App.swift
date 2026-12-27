@@ -2641,7 +2641,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolslide", "toolstyle", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolslide", "toolstyle", "toolsearch", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

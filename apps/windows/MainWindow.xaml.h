@@ -406,7 +406,31 @@ private:
     uint64_t bookmarkRevision_{};
     void showListening(ListeningTools const& state);
     void styleListening();
+    struct Comparison {
+        int partner{-1}, destination{-1};
+        void present(Microsoft::UI::Xaml::Controls::Button const& button, std::vector<PanelCommand> const& presets,
+                     std::string const& original, int current, bool confirmed);
+    };
+    struct SettingsSound {
+        Comparison comparison;
+        std::string original;
+        PanelCommand toggle;
+        int selected{-1}, columns{3};
+        bool changing{};
+        Microsoft::UI::Xaml::Controls::Button compare{nullptr};
+        Microsoft::UI::Xaml::Controls::ToggleSwitch fast{nullptr};
+        Microsoft::UI::Xaml::Controls::Border ring{nullptr};
+        std::vector<PanelCommand> commands;
+        std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> buttons;
+        std::vector<Microsoft::UI::Xaml::Controls::TextBlock> names;
+    } settingsSound_;
+    Microsoft::UI::Xaml::Controls::Image presetMark(size_t index, bool dark);
+    void buildSoundPanel(PanelData const& panel);
+    bool updateSoundPanel(PanelData const& panel);
+    void restoreSoundPanel();
+    void chooseSettingSound(int index);
     struct SoundState {
+        Comparison comparison;
         uint32_t generation{};
         uint64_t revision{};
         bool dock{}, setting{}, confirmedFast{};
@@ -549,7 +573,7 @@ private:
     bool stepPreset(bool rate, size_t index, Windows::System::VirtualKey key);
     void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected, double gap=8);
     void paintPreset(Microsoft::UI::Xaml::Controls::Border const& ring);
-    int rateChoice_{-1}, soundChoice_{-1};
+    int rateChoice_{-1};
     void showRates(AudRate selected, AudRate playing);
     void applyRate(AudRate current, bool transport, uint32_t value, int mode);
     void stepRate(int step,bool transport);

@@ -291,9 +291,10 @@ impl Reader {
             player.set_sound(self.sound);
         }
         let mut p = Panel {
-            title: format!("音效  ·  {}", PRESETS[self.sound.choice].1),
+            // The history key must not change when a preset is selected.
+            title: "音效与快节奏".into(),
             flags: 69,
-            note: "点选音效立即试听。快节奏缩短较长的静音，可与音效一起使用。".into(),
+            note: "点选或用方向键试听，按账号保存在本机。".into(),
             actions: vec![
                 Cmd::new(
                     if self.sound.fast {

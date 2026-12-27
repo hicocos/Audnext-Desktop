@@ -17,6 +17,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
     private var confirmed: (Int, Bool)?
     private var current = -1
     private var restore = ""
+    private var comparison = SoundComparison()
     private var revision: UInt64 = 0
     private var pending: Task<Void,Never>?
     private lazy var stack = makeStack()
@@ -44,6 +45,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         if popup.isShown { dismiss(); return }
         anchor = button
         confirmed = nil
+        comparison = SoundComparison()
         request("sound")
     }
     func dismiss() {
@@ -103,8 +105,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         choices = values
         if buttons.isEmpty {
             for (index,item) in values.enumerated() {
-                let option = PresetButton(title: item.label, target: self, action: #selector(selectPreset(_:)),
-                                        kind: .soft, height: 32, size: 14)
+                let option = SoundKey(item,index:index,target:self,action:#selector(selectPreset(_:)),detailed:false)
                 option.tag = index
                 option.selectionBehind = true
                 option.widthAnchor.constraint(equalToConstant: 149).isActive = true
@@ -166,7 +167,8 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         descriptionLine.stringValue = picked.hint ?? ""
         descriptionLine.textColor = Palette.secondary
         descriptionLine.toolTip = picked.hint
-        original.isEnabled = picked.key != restore
+        if confirmed?.0 == index { comparison.reflect(index,in:choices,original:restore) }
+        comparison.configure(original,index,in:choices,original:restore)
         fast.state = enabled ? .on : .off
         for option in buttons {
             option.selected = option.tag == index
@@ -181,7 +183,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         request("sound.select", key: choices[index].key)
     }
     @objc private func resetSound() {
-        guard let index = choices.firstIndex(where: { $0.key == restore }) else { return }
+        guard let index = comparison.destination(current,in: choices,original: restore) else { return }
         selectPreset(buttons[index])
     }
     @objc private func setFast() {
@@ -207,6 +209,10 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         await pending?.value
         guard confirmed?.0 == 0, confirmed?.1 == true,
               player.listening.fast, player.listening.effect.isEmpty else { exit(126) }
+        guard comparison.destination(current,in: choices,original: restore) == clear else { exit(162) }
+        resetSound()
+        await pending?.value
+        guard confirmed?.0 == clear, player.listening.fast else { exit(162) }
         selectPreset(buttons[start.0])
         fast.state = start.1 ? .on : .off
         setFast()

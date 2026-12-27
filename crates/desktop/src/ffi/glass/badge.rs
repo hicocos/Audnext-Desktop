@@ -55,6 +55,57 @@ extern "C" fn aud_glass_badge(index: u32) -> *mut Image {
     Box::into_raw(Box::new(Image(pixels)))
 }
 
+// Small, stationary pictograms for the sound picker. Each profile suggests
+// the preset's purpose (low end, voice, room, echo). They are deliberately
+// independent of the transport's live output meter and of the audio worker.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_sound_mark(index: u32, dark: u32) -> *mut Image {
+    const SHAPES: [[u8; 7]; crate::audio::sound::PRESETS.len()] = [
+        [5, 5, 5, 5, 5, 5, 5],
+        [12, 16, 13, 9, 7, 5, 4],
+        [4, 6, 11, 16, 13, 7, 5],
+        [8, 10, 9, 10, 9, 10, 8],
+        [2, 3, 12, 14, 7, 3, 2],
+        [8, 12, 10, 6, 5, 4, 3],
+        [3, 5, 9, 17, 9, 5, 3],
+        [4, 5, 7, 8, 12, 16, 13],
+        [7, 10, 16, 12, 8, 5, 5],
+        [14, 10, 6, 4, 6, 10, 14],
+        [6, 11, 6, 16, 11, 7, 4],
+        [3, 15, 8, 4, 11, 6, 3],
+        [16, 4, 11, 3, 7, 2, 4],
+        [14, 6, 4, 9, 16, 7, 3],
+    ];
+    let Some(levels) = SHAPES.get(index as usize) else {
+        return std::ptr::null_mut();
+    };
+    let palette = match index {
+        1 | 8 | 13 => 3,
+        5 | 10..=12 => 1,
+        3 | 4 | 7 | 9 => 2,
+        _ => 0,
+    };
+    let [upper, lower] = INKS[palette];
+    let mut data = vec![0; 96 * 60 * 4];
+    for (j, row) in data.chunks_exact_mut(96 * 4).enumerate() {
+        let y = (j as f32 + 0.5) / 3. - 10.;
+        let pigment = mix(upper, lower, (0.5 + 0.065 * y).clamp(0., 1.));
+        let colour = if dark == 0 {
+            pigment
+        } else {
+            mix(pigment, [254., 255., 235.], 0.46)
+        };
+        for (i, p) in row.chunks_exact_mut(4).enumerate() {
+            let x = (i as f32 + 0.5) / 3.;
+            let k = ((x - 2.) / 4.).floor().clamp(0., 6.) as usize;
+            let local = x - 4. - 4. * k as f32;
+            let d = local.hypot((y.abs() - levels[k] as f32 / 2. + 1.21).max(0.));
+            over(p, colour, ((1.24 - d) * 3. + 0.5).clamp(0., 1.));
+        }
+    }
+    Box::into_raw(Box::new(Image(data)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

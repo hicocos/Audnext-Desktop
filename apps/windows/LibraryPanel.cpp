@@ -239,7 +239,7 @@ void MainWindow::setupLibrary() {
     });
 }
 void MainWindow::closeLibrary() {
-    soundChoice_=-1;
+    settingsSound_={};
     clearTransferView();
     batchActive_=stopBatch_=false;
     LibraryClose().Content(box_value(hstring(L"完成")));
@@ -521,6 +521,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
     toolGroups_.clear();
     settingCards_.clear();
     settings_.clear();
+    settingsSound_={};
     settingRows_=data.rows.size();
     const bool tools=data.flags==61;
     Categories().Children().Clear();
@@ -608,58 +609,8 @@ void MainWindow::renderLibrary(PanelData const& data) {
         profile.Children().Append(commands);
         LibraryRows().Children().Append(profile);
         showImage(photo,data.picture);
-    } else appendActions(LibraryRows(), data.actions);
-    if (data.flags!=69) soundChoice_=-1;
-    if (data.flags==69) {
-        Grid presets;
-        int selected=-1;
-        presets.ColumnSpacing(8);
-        presets.RowSpacing(8);
-        const int columns=Root().ActualWidth()<690 ? 2 : 3;
-        for (int col=0;col<columns;++col) presets.ColumnDefinitions().Append(ColumnDefinition());
-        int i=0;
-        for (auto const& row : data.rows) {
-            if (row.actions.empty()) continue;
-            if (i%columns==0) presets.RowDefinitions().Append(RowDefinition());
-            auto cmd=row.actions.front();
-            Button b;
-            b.Style(desk::style(row.flags==1 ? L"NavSelected" : usesGlass() ? L"GlassMenu" : L"PanelMenu"));
-            b.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-            b.Padding({12,6,12,6});
-            b.MinHeight(56);
-            b.Height(56);
-            if (row.flags==1) selected=i;
-            if (glassLayout()) b.CornerRadius({16,16,16,16});
-            StackPanel labels;
-            labels.Spacing(3);
-            TextBlock name,tip;
-            name.Text(hstring(row.flags==1 ? L"✓  " : L"")+winrt::to_hstring(row.title));
-            tip.Style(desk::style(L"Note"));
-            tip.FontSize(12);
-            tip.Text(winrt::to_hstring(row.info));
-            tip.TextTrimming(TextTrimming::CharacterEllipsis);
-            labels.Children().Append(name);
-            labels.Children().Append(tip);
-            b.Content(labels);
-            desk::tip(b,name.Text()+L"  ·  "+tip.Text());
-            b.Click([weak=get_weak(),cmd](auto&&,auto&&) {
-                if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
-            });
-            Grid::SetColumn(b,i%columns);
-            Grid::SetRow(b,i/columns);
-            presets.Children().Append(b);
-            ++i;
-        }
-        if (glassLayout() && selected>=0) {
-            Border ring;
-            ring.IsHitTestVisible(false);
-            Automation::AutomationProperties::SetAccessibilityView(ring,Automation::Peers::AccessibilityView::Raw);
-            presets.Children().Append(ring);
-            movePreset(ring,columns,soundChoice_,selected);
-        }
-        soundChoice_=selected;
-        LibraryRows().Children().Append(presets);
-    }
+    } else if (data.flags==69) buildSoundPanel(data);
+    else appendActions(LibraryRows(), data.actions);
     bool plotted = false;
     for (auto const& row : data.rows) {
         if (data.flags==69) break;

@@ -2034,7 +2034,8 @@ void MainWindow::paintPreset(Border const& ring) {
     ring.Background(desk::color(dark ? 0x165046:0xB6F4DC));
     auto& g=*glass_;
     if (g.sheetSource.scene && visible(ring) &&
-        std::any_of(settings_.begin(),settings_.end(),[&](auto const& row){return row.ring==ring;})) {
+        (settingsSound_.ring==ring ||
+        std::any_of(settings_.begin(),settings_.end(),[&](auto const& row){return row.ring==ring;}))) {
         const auto point=ring.TransformToVisual(LibraryPlate()).TransformPoint({});
         auto spec=geometry(ring,point,g.sheetSource,chosenPreset,16);
         Pixels image(aud_glass_render(g.sheetSource.scene.get(),spec),aud_image_free);
@@ -2198,6 +2199,7 @@ winrt::fire_and_forget MainWindow::paintLibrary() {
         }
         for (auto const& card:settingCards_) add(card,settingsCard,17,1.5f);
         for (auto const& row:settings_) if (row.ring) add(row.ring,chosenPreset,16,0);
+        if (settingsSound_.ring) add(settingsSound_.ring,chosenPreset,16,0);
         co_await winrt::resume_background();
         for (auto& layer:items)
             layer.pixels=Pixels(aud_glass_render(layer.scene.get(),layer.spec),aud_image_free);

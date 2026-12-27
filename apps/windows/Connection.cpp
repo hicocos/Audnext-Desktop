@@ -127,7 +127,7 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
         if (LibraryOverlay().Visibility() == Visibility::Visible)
             job.panelOffset = static_cast<int64_t>(LibraryScroll().VerticalOffset());
-        if (!preferenceFor(operation)) {
+        if (!preferenceFor(operation) && !(settingsSound_.ring && operation.starts_with("sound."))) {
             LibraryWait().IsActive(true);
             LibraryRows().IsHitTestVisible(false);
         }
@@ -283,6 +283,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         message.Visibility(Visibility::Visible);
         message.Text(winrt::to_hstring(result.error));
         if (auto setting=preferenceFor(job.operation)) showPreference(*setting);
+        if (job.operation.starts_with("sound.")) restoreSoundPanel();
         if (job.operation == "network") lanGrant_ = 0;
         return;
     }
@@ -386,9 +387,17 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             clearTransport();
             if (AlbumView().Visibility()==Visibility::Visible) renderStatus(AudStatus{});
         }
-        const bool updated=refreshPreferences(p,job.operation);
+        const bool updated=(job.operation.starts_with("sound.") && updateSoundPanel(p)) ||
+            refreshPreferences(p,job.operation);
         if (!updated) renderLibrary(p);
         if (downloadSmoke_) {
+            if (job.operation=="sound.select") {
+                if (!updated || p.previous!="播放设置") ExitProcess(163);
+                if (job.item=="clear" && settingsSound_.comparison.destination==0) snapshot(L"sounddetail");
+                else if (job.item=="original" && settingsSound_.comparison.destination==2) requestPanel("panel.back");
+                else ExitProcess(164);
+                return;
+            }
             if (job.operation=="playback.jump") {
                 auto state=preferenceFor("playback.jump");
                 if (!updated || !state || state->selected!=(job.at==30 ? 3:2)) ExitProcess(157);

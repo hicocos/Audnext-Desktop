@@ -186,7 +186,7 @@ final class ShelfPlayButton: DeskButton, GlassSource {
 
 /// Arrow keys move within a row or column and invoke the same action as
 /// clicking the new choice. Modified keys remain available to the app.
-final class PresetButton: DeskButton {
+class PresetButton: DeskButton {
     override var acceptsFirstResponder: Bool { isEnabled }
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty {

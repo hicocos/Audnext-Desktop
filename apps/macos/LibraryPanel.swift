@@ -87,25 +87,6 @@ private final class CommandButton: DeskButton, SettingsSurface {
             drawGlint()
             return
         }
-        if destination && command.action == "sound.select" {
-            if Glass.enabled && selectionBehind && selected {
-                drawGlint()
-            } else if Glass.clear {
-                Glass.card(self, selected: selected, hot: hovering || isHighlighted)
-                drawGlint()
-            } else {
-                (selected ? Palette.soft : hovering || isHighlighted ? Palette.hover : Palette.rail).setFill()
-                NSBezierPath(roundedRect: bounds, xRadius: 11,yRadius: 11).fill()
-            }
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byTruncatingTail
-            let label = (selected ? "✓  " : "") + title
-            (label as NSString).draw(in: NSRect(x:12,y:8,width:bounds.width-24,height:21),withAttributes:[
-                .font:NSFont.systemFont(ofSize:14,weight:.semibold), .foregroundColor:selected ? Palette.accent : Palette.ink])
-            ((command.hint ?? "") as NSString).draw(in: NSRect(x:12,y:31,width:bounds.width-24,height:18),withAttributes:[
-                .font:NSFont.systemFont(ofSize:12),.foregroundColor:Palette.secondary,.paragraphStyle:style])
-            return
-        }
         guard destination else { super.draw(dirtyRect); return }
         let hot = (hovering || isHighlighted) && isEnabled
         if Glass.clear {
@@ -187,7 +168,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
     private var toolGroups: [Group] = []
     private var selectedGroup = ""
-    private var soundKey: String?
+    private var soundControls: SoundSettings?
     private var preferences = [String:PreferenceRow]()
     private var rowCount = 0
     private let categories = NSScrollView()
@@ -400,6 +381,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             }
             if op == "sound" {
                 guard !back.isHidden, value.previous == "播放设置" else { exit(94) }
+                for key in ["clear","original"] {
+                    let choice = try await shelf.panel("sound.select", key:key, scroll:0)
+                    guard choice.previous == "播放设置", refreshPreferences(choice,changed:"sound.select") else { exit(163) }
+                    if key == "clear" {
+                        await withCheckedContinuation { done in snapshot(sheet,"sounddetail") { done.resume() } }
+                    }
+                }
                 let parent = try await shelf.panel("panel.back", scroll: 0)
                 guard parent.title == "播放设置" else { exit(95) }
                 render(parent)
@@ -524,6 +512,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         transferMonitor = nil
         meters.removeAll()
         totals.removeAll()
+        soundControls = nil
         preferences.removeAll()
         rowCount = 0
         tabs.select(nil, animate: false)
@@ -556,7 +545,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         backdrop.reset()
         filter.stringValue = ""
         selectedGroup = ""
-        soundKey = nil
         clear()
         dismissed()
     }
@@ -579,7 +567,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
-        editingPreference = preferences[action] != nil
+        editingPreference = preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound."))
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
@@ -665,6 +653,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 endBatch()
                 running = false
                 if (error as? ShelfError)?.signedOut == true { dismiss(); failed(error); return }
+                soundControls?.restoreSwitch()
                 if let option = preferences[action] { option.update(option.entry) }
                 note.textColor = .systemRed
                 note.stringValue = (error as? ShelfError)?.message ?? "读取失败，请重试"
@@ -1122,6 +1111,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func refreshPreferences(_ data: PanelData, changed action: String) -> Bool {
+        if let soundControls, action.hasPrefix("sound."), soundControls.apply(data) {
+            note.stringValue = data.note
+            note.textColor = Palette.secondary
+            return true
+        }
         // Changing theme also rewrites the confirmation for saving to the account.
         guard action != "appearance.theme", preferences[action] != nil,
               header.stringValue == data.title, rowCount == data.rows.count,
@@ -1178,35 +1172,16 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             let group = NSStackView(views:[photo,commands])
             group.spacing = 16
             list.addArrangedSubview(group)
+        } else if data.flags == 69, let panel = SoundSettings(data,in: list) {
+            panel.perform = { [weak self, weak panel] command in
+                guard let self, let panel, soundControls === panel, !running, sheet.sheetParent != nil,
+                      command.confirm.isEmpty, command.prompt.isEmpty else { return false }
+                request(command.action,key:command.key,value:command.value,arg:command.arg)
+                return true
+            }
+            soundControls = panel
         } else {
             actions(data.actions, in: list, width: 604)
-        }
-        if data.flags != 69 { soundKey = nil }
-        if data.flags == 69 {
-            let grid = GlassChoiceGrid()
-            var old, current: CommandButton?
-            grid.orientation = .vertical
-            grid.alignment = .leading
-            grid.spacing = 8
-            for start in stride(from: 0, to: data.rows.count, by: 3) {
-                let strip = NSStackView()
-                strip.spacing = 8
-                for item in data.rows.dropFirst(start).prefix(3) {
-                    guard let cmd = item.actions.first else { continue }
-                    let choice = CommandButton(cmd,self,#selector(performCommand(_:)),menu: true)
-                    choice.widthAnchor.constraint(equalToConstant: 199).isActive = true
-                    choice.controlHeight = 57
-                    choice.selectionBehind = true
-                    if soundKey == cmd.key { old = choice }
-                    if choice.selected { current = choice }
-                    choice.setAccessibilityValue(choice.selected ? "使用中" : "")
-                    strip.addArrangedSubview(choice)
-                }
-                grid.addArrangedSubview(strip)
-            }
-            list.addArrangedSubview(grid)
-            grid.select(current, from: old)
-            soundKey = current?.command.key
         }
         var plotted = false
         for item in data.rows where data.flags != 69 {

@@ -99,6 +99,7 @@
     <ClCompile Include="Mixer.cpp" />
     <ClCompile Include="Rates.cpp" />
     <ClCompile Include="SoundPicker.cpp" />
+    <ClCompile Include="SoundSettings.cpp" />
     <ClCompile Include="Connection.cpp" />
     <ClCompile Include="Verification.cpp" />
     <ClCompile Include="Shelf.cpp" />

@@ -211,6 +211,17 @@ final class GlassScene: @unchecked Sendable {
         return image
     }
 
+    @MainActor private static var marks = [UInt32:CGImage]()
+    @MainActor static func soundMark(_ index: UInt32, night: Bool) -> CGImage? {
+        let key = index*2 + (night ? 1 : 0)
+        if let image = marks[key] { return image }
+        guard let raw = aud_glass_sound_mark(index,night ? 1 : 0) else { return nil }
+        defer { aud_image_free(raw) }
+        let image = Self.image(raw,96,60)
+        marks[key] = image
+        return image
+    }
+
     static func alarm(_ minutes: Int32) -> CGImage? {
         guard let image = aud_glass_alarm(minutes) else { return nil }
         defer { aud_image_free(image) }
