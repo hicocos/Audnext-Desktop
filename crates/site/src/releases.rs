@@ -9,13 +9,17 @@ struct Release {
     prerelease: bool,
 }
 fn version(v: &str) -> Option<[u32; 3]> {
-    let parts = v
-        .trim_start_matches('v')
-        .split('.')
-        .map(str::parse)
-        .collect::<std::result::Result<Vec<u32>, _>>()
-        .ok()?;
-    parts.try_into().ok()
+    fn number(part: &str) -> Option<u32> {
+        if !part.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        part.parse().ok()
+    }
+    let mut parts = v.strip_prefix('v').unwrap_or(v).split('.');
+    let major = number(parts.next()?)?;
+    let minor = number(parts.next()?)?;
+    let patch = number(parts.next().unwrap_or("0"))?;
+    parts.next().is_none().then_some([major, minor, patch])
 }
 pub async fn newer(current: &str) -> Result<Option<String>> {
     let client = Client::builder()
@@ -44,4 +48,21 @@ pub async fn newer(current: &str) -> Result<Option<String>> {
         return Ok(Some(release.tag_name));
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version;
+
+    #[test]
+    fn public_minor_tags_and_cargo_versions_compare_numerically() {
+        assert_eq!(version("v0.1"), Some([0, 1, 0]));
+        assert_eq!(version("0.1.0"), version("0.1"));
+        assert!(version("v0.1") > version("0.0.12"));
+        assert!(version("v0.1.1") > version("0.1"));
+        assert!(version("v0.10") > version("v0.2.9"));
+        for invalid in ["v1", "0.1.", "1.+2", "vv0.1", "v0.1-rc1", "0.1.0.1"] {
+            assert_eq!(version(invalid), None);
+        }
+    }
 }

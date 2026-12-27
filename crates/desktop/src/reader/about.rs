@@ -3,6 +3,10 @@ use super::{
     *,
 };
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+// A zero patch is implicit in the public release name (e.g. v0.1).
+fn display_version() -> &'static str {
+    VERSION.strip_suffix(".0").unwrap_or(VERSION)
+}
 fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
 }
@@ -122,7 +126,10 @@ pub(super) fn start_help() -> Panel {
     for row in &mut p.rows {
         row.actions.clear();
     }
-    p.note = format!("Audnext Desktop {VERSION}  ·  在本机查看，不会连接站点");
+    p.note = format!(
+        "Audnext Desktop {}  ·  在本机查看，不会连接站点",
+        display_version()
+    );
     let intro = [
         (
             "第一次使用",
@@ -228,7 +235,7 @@ impl Reader {
             _ => {}
         }
         let mut p = Panel {
-            title: format!("关于 Audnext Desktop  {VERSION}"),
+            title: format!("关于 Audnext Desktop  {}", display_version()),
             actions: vec![Cmd::new("使用帮助与快捷键", "about.help")],
             note,
             ..Default::default()
