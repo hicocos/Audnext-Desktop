@@ -592,34 +592,46 @@ final class ShelfMessage: NSStackView {
     required init?(coder: NSCoder) { return nil }
 
     func clear() {
+        illustration.scanning = false
+        showsArt = false
         loading.stopAnimation(nil)
         isHidden = true
         detail.stringValue = ""
         detail.toolTip = nil
         title.stringValue = ""
     }
-    func wait(_ note: String = "", searching: Bool = false) {
-        showsArt = false
-        illustration.isHidden = true
+    func wait(_ note: String = "", searching: Bool = false, catalog: String? = nil) {
+        showsArt = catalog != nil
         edit.isHidden = true
         plate.isHidden = true
-        loading.isHidden = false
-        loading.startAnimation(nil)
-        title.stringValue = searching ? "正在搜索…":"正在读取书架…"
+        title.stringValue = catalog ?? (searching ? "正在搜索…":"正在读取书架…")
         detail.stringValue = note
         detail.isHidden = note.isEmpty
         button.isHidden = true
         isHidden = false
+        illustration.scanning = showsArt
+        sizeArt((superview?.frame.height ?? 600)-210)
+        if !showsArt {
+            loading.isHidden = false
+            loading.startAnimation(nil)
+        }
+        if showsArt { revealCatalog(self) }
     }
     func sizeArt(_ available: CGFloat) {
-        let visible = showsArt && Glass.enabled && available >= 200
+        let waiting = illustration.scanning
+        let visible = showsArt && Glass.enabled && available >= (waiting ? 140:200)
         artWidth.constant = available >= 255 ? 180:116
         illustration.isHidden = !visible
-        if showsArt { plate.isHidden = visible }
+        if waiting {
+            loading.isHidden = visible
+            if visible { loading.stopAnimation(nil) }
+            else { loading.startAnimation(nil) }
+        } else if showsArt { plate.isHidden = visible }
     }
     func show(_ heading: String, _ body: String, _ action: Intent, icon: String, compact: Bool = false,
               editQuery: Bool = false, resetLabel: String = "清空关键词") {
         intent = action
+        illustration.scanning = false
         edit.isHidden = !editQuery
         showsArt = !compact && (icon == "search" || action == .library || action == .people || action == .removeFilter)
         loading.stopAnimation(nil)

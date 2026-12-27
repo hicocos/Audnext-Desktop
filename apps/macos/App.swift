@@ -2301,13 +2301,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         else if offline { heading.stringValue = "离线书架" }
         sortControl.isEnabled = false
         status.toolTip = nil
-        status.stringValue = query.isEmpty ? "正在读取书架…" : "正在搜索…"
+        let waiting: String? = section == 2 ?
+            (searchMode == 256 ? "正在查找作者…" : searchMode == 512 ? "正在查找演播者…" :
+                person != nil ? "正在查找作品…" : query.isEmpty ? "正在读取书库…" : "正在搜索书目…") :
+            section == 3 && !query.isEmpty ? "正在搜索本机下载…" : nil
+        status.stringValue = waiting ?? (query.isEmpty ? "正在读取书架…" : "正在搜索…")
         if !preserve {
             loadingNotice = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: editing ? 460_000_000 : 230_000_000)
+                try? await Task.sleep(nanoseconds: editing ? 380_000_000 : 210_000_000)
                 guard let self, !Task.isCancelled, !self.browser.isHidden,
                       !self.retry.isEnabled, self.empty.isHidden else { return }
-                self.empty.wait(searching:!query.isEmpty)
+                self.empty.wait(searching:!query.isEmpty,catalog:waiting)
             }
         }
         request = Task {

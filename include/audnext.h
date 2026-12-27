@@ -263,6 +263,8 @@ AudImage *aud_glass_bookplate(uint32_t edition);
 AudImage *aud_glass_catalog_reflection(const AudGlassScene *cover, uint32_t dark);
 // Magnifier over the illustrated shelf. Signed pointer coordinates -1..1.
 AudImage *aud_glass_catalog(float x, float y, uint32_t dark); // 480 x 288 BGRA
+// Same artwork while pending. A scan takes 2.6 seconds and returns to rest.
+AudImage *aud_glass_searching(float seconds, uint32_t dark);
 // A 120 x 120 premultiplied BGRA plate underneath a native symbol.
 // 0 lagoon, 1 iris, 2 blue, 3 orange, 4 rose, 5 leaf, 6 slate.
 // Owned, free with aud_image_free. Unsupported palettes return null.

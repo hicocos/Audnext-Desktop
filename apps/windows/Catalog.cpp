@@ -21,7 +21,8 @@ struct FinderMotion {
     Microsoft::UI::Dispatching::DispatcherQueueTimer artTime{nullptr};
     Media::Imaging::WriteableBitmap art{nullptr};
     motion::Clock::time_point artTick{};
-    bool illustrated{};
+    bool illustrated{}, scanning{};
+    motion::Clock::time_point scanBegan{};
     motion::Clock::time_point tick{}, wave{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
     double target{};
@@ -69,7 +70,7 @@ void MainWindow::setupFinder() {
         else timer.Stop();
     });
     EmptySearchArt().PointerMoved([weak](auto&&,auto&& e) {
-        if (auto self=weak.get();self && self->glassMoves() && self->usesGlass()) {
+        if (auto self=weak.get();self && !self->finder_->scanning && self->glassMoves() && self->usesGlass()) {
             auto view=self->EmptySearchArt();
             const auto p=e.GetCurrentPoint(view).Position();
             const double x=(p.X/std::max(1.,view.ActualWidth())-0.5)/0.35;
@@ -263,23 +264,31 @@ bool MainWindow::leaveSearchLayer() {
 }
 
 
-void MainWindow::setSearchArt(bool show) {
+void MainWindow::setSearchArt(bool show,bool scanning) {
     if (!finder_) return;
     auto& f=*finder_;
     f.illustrated=show;
+    f.artTime.Stop();
+    f.scanning=show && scanning;
+    if (f.scanning) f.scanBegan=motion::Clock::now();
+    f.artTime.Interval(f.scanning ? 40ms:16ms);
     f.slide=f.lift={};
     f.goal={};
     f.artTick={};
     drawSearchArt();
+    if (f.scanning && glassMoves()) enter(EmptyPanel(),0,6);
 }
 
 void MainWindow::drawSearchArt() {
     if (!finder_) return;
     auto& f=*finder_;
     const bool visible=f.illustrated && EmptyPanel().Visibility()==Visibility::Visible && glassLayout()
-        && ResultsPort().ActualHeight()>=200 && BrowserView().Visibility()==Visibility::Visible;
+        && ResultsPort().ActualHeight()>=(f.scanning ? 140:200) && BrowserView().Visibility()==Visibility::Visible;
     EmptySearchArt().Visibility(visible ? Visibility::Visible:Visibility::Collapsed);
-    if (f.illustrated) EmptyPlate().Visibility(visible ? Visibility::Collapsed:Visibility::Visible);
+    if (f.scanning) {
+        ShelfProgress().IsActive(!visible);
+        ShelfProgress().Visibility(visible ? Visibility::Collapsed:Visibility::Visible);
+    } else if (f.illustrated) EmptyPlate().Visibility(visible ? Visibility::Collapsed:Visibility::Visible);
     if (!visible) {
         f.artTime.Stop();
         f.art=nullptr;
@@ -290,14 +299,17 @@ void MainWindow::drawSearchArt() {
     EmptySearchArt().Width(w);
     EmptySearchArt().Height(w*0.6);
     const auto dt=motion::elapsed(f.artTick);
-    const bool motion=glassMoves() && usesGlass();
-    const bool x=f.slide.step(motion ? f.goal.X:0.,dt,motion,AUD_SPRING_NAV);
-    const bool y=f.lift.step(motion ? f.goal.Y:0.,dt,motion,AUD_SPRING_NAV);
-    if (x || y) { if (!f.artTime.IsRunning()) f.artTime.Start(); }
+    const bool moving=glassMoves() && usesGlass();
+    const bool x=f.slide.step(moving ? f.goal.X:0.,dt,moving,AUD_SPRING_NAV);
+    const bool y=f.lift.step(moving ? f.goal.Y:0.,dt,moving,AUD_SPRING_NAV);
+    const float phase=f.scanning ? std::chrono::duration<float>(motion::Clock::now()-f.scanBegan).count():0.f;
+    const bool scan=moving && f.scanning && phase<7.8f && !compact_ && AppWindow().IsVisible();
+    if (x || y || scan) { if (!f.artTime.IsRunning()) f.artTime.Start(); }
     else { f.artTime.Stop(); f.artTick={}; }
+    const auto night=Root().ActualTheme()==ElementTheme::Dark ? 1u:0u;
     std::unique_ptr<AudImage,decltype(&aud_image_free)> art(
-        aud_glass_catalog(static_cast<float>(f.slide.value),static_cast<float>(f.lift.value),
-                          Root().ActualTheme()==ElementTheme::Dark ? 1:0),aud_image_free);
+        scan ? aud_glass_searching(phase,night):
+        aud_glass_catalog(static_cast<float>(f.slide.value),static_cast<float>(f.lift.value),night),aud_image_free);
     if (!art || aud_image_size(art.get())!=480*288*4) return;
     if (!f.art) {
         f.art=Media::Imaging::WriteableBitmap(480,288);

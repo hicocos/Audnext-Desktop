@@ -310,6 +310,18 @@ void MainWindow::focusFirstResult() {
     else select(BookList());
 }
 
+hstring MainWindow::waitingText() {
+    if (!demo_ && currentSection()==AUD_CATALOG) {
+        if (searchMode_==256) return L"正在查找作者…";
+        if (searchMode_==512) return L"正在查找演播者…";
+        if (contributor_) return L"正在查找作品…";
+        return SearchBox().Text().empty() ? L"正在读取书库…":L"正在搜索书目…";
+    }
+    if (!demo_ && currentSection()==AUD_DOWNLOADS && !SearchBox().Text().empty())
+        return L"正在搜索本机下载…";
+    return SearchBox().Text().empty() ? L"正在读取书架…":L"正在搜索…";
+}
+
 void MainWindow::waitForShelf(hstring const& note) {
     EmptyPanel().Visibility(Visibility::Visible);
     ShelfProgress().Visibility(Visibility::Visible);
@@ -317,8 +329,10 @@ void MainWindow::waitForShelf(hstring const& note) {
     EmptyPlate().Visibility(Visibility::Collapsed);
     EmptyButton().Visibility(Visibility::Collapsed);
     EditKeywords().Visibility(Visibility::Collapsed);
-    setSearchArt(false);
-    EmptyTitle().Text(SearchBox().Text().empty() ? L"正在读取书架…" : L"正在搜索…");
+    const bool catalog=!demo_ && note.empty() && (currentSection()==AUD_CATALOG ||
+        (currentSection()==AUD_DOWNLOADS && !SearchBox().Text().empty()));
+    setSearchArt(catalog,catalog);
+    EmptyTitle().Text(waitingText());
     EmptyText().Text(note);
     EmptyText().Visibility(note.empty()?Visibility::Collapsed:Visibility::Visible);
 }

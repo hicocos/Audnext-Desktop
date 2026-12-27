@@ -318,8 +318,11 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(pixels,640,120)
     }
 
-    static func searchArt(_ offset: NSPoint, night: Bool) -> CGImage? {
-        guard let raw = aud_glass_catalog(Float(offset.x),Float(offset.y),night ? 1:0) else { return nil }
+    static func searchArt(_ offset: NSPoint, night: Bool, scan: Float? = nil) -> CGImage? {
+        let pixels: OpaquePointer?
+        if let scan { pixels = aud_glass_searching(scan,night ? 1:0) }
+        else { pixels = aud_glass_catalog(Float(offset.x),Float(offset.y),night ? 1:0) }
+        guard let raw = pixels else { return nil }
         defer { aud_image_free(raw) }
         return Self.image(raw,480,288)
     }

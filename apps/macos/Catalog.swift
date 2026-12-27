@@ -292,14 +292,52 @@ final class ContributorCell: NSTableCellView {
     }
 }
 
-/// Only the illustration tracks the pointer. No automatic movement or
-/// background timers while the reader is waiting for input.
+/// While a search is pending the lens scans the spines. At rest the
+/// illustration only tracks the pointer and has no background timers.
 final class SearchIllustration: NSView {
     private let slide = GlassSpring(), lift = GlassSpring()
     private var tracking: NSTrackingArea?
     private var texture: CGImage?
     private var pose = NSPoint(x:-5,y:-5)
     private var night = false
+    private var clock: Timer?
+    private var began: CFTimeInterval = 0
+    var scanning = false {
+        didSet {
+            if scanning == oldValue { return }
+            stop()
+            if scanning {
+                began = CACurrentMediaTime()
+                start()
+            }
+            needsDisplay = true
+        }
+    }
+    private func start() {
+        guard clock == nil, scanning, Glass.clear, Glass.moves, !isHiddenOrHasHiddenAncestor,
+              CACurrentMediaTime()-began < 7.8 else { return }
+        let timer = Timer(timeInterval:1.0/25,repeats:true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                if !self.scanning || !Glass.moves || !Glass.clear || self.isHiddenOrHasHiddenAncestor ||
+                    self.window?.isVisible != true || CACurrentMediaTime()-self.began >= 7.8 {
+                    self.stop()
+                }
+                self.needsDisplay = true
+            }
+        }
+        clock = timer
+        RunLoop.main.add(timer,forMode:.common)
+    }
+    private func stop() {
+        clock?.invalidate()
+        clock = nil
+        texture = nil
+    }
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        start()
+    }
     override var isFlipped: Bool { true }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -311,7 +349,7 @@ final class SearchIllustration: NSView {
     }
     override func mouseEntered(with event: NSEvent) { mouseMoved(with:event) }
     override func mouseMoved(with event: NSEvent) {
-        guard Glass.clear, Glass.moves else { return }
+        guard !scanning, Glass.clear, Glass.moves else { return }
         let p = convert(event.locationInWindow,from:nil)
         let dx = (p.x-bounds.midX)/max(1,bounds.width*0.35)
         let dy = (p.y-bounds.midY)/max(1,bounds.height*0.43)
@@ -324,16 +362,18 @@ final class SearchIllustration: NSView {
     }
     override func viewDidHide() {
         super.viewDidHide()
+        stop()
         slide.set(0,in:self,animate:false)
         lift.set(0,in:self,animate:false)
         texture = nil
     }
     override func draw(_ dirtyRect: NSRect) {
         let next = Glass.clear && Glass.moves ? NSPoint(x:slide.value,y:lift.value):.zero
-        if texture == nil || next != pose || night != Glass.dark(self) {
+        let scan = clock != nil && Glass.clear && Glass.moves ? Float(CACurrentMediaTime()-began) : nil
+        if scan != nil || texture == nil || next != pose || night != Glass.dark(self) {
             night = Glass.dark(self)
             pose = next
-            texture = GlassScene.searchArt(pose,night:night)
+            texture = GlassScene.searchArt(pose,night:night,scan:scan)
         }
         if let texture { Glass.paint(texture,in:bounds) }
     }

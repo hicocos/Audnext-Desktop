@@ -144,6 +144,17 @@ fn handle(pixel: &mut [u8], x: f32, y: f32, dark: bool) {
     over(pixel, color, (0.5 + d * SCALE).clamp(0., 1.));
 }
 
+/// Follow a shallow figure eight across the spines. A full cycle starts
+/// and ends at the resting pose so the native view can stop on that frame.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_searching(elapsed: f32, dark: u32) -> *mut Image {
+    if !elapsed.is_finite() {
+        return std::ptr::null_mut();
+    }
+    let t = elapsed.rem_euclid(2.6) * (std::f32::consts::TAU / 2.6);
+    aud_glass_catalog(-t.sin() * 0.96, (2. * t).sin() * 0.64, dark)
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_glass_catalog(x: f32, y: f32, dark: u32) -> *mut Image {
     if !x.is_finite() || !y.is_finite() {

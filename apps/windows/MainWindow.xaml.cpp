@@ -573,7 +573,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
         Next().IsEnabled(false);
     } else {
         clearPage();
-        readingShelf_.Interval(std::chrono::milliseconds(editing ? 460 : 230));
+        readingShelf_.Interval(std::chrono::milliseconds(editing ? 380 : 210));
         readingShelf_.Start();
     }
     job.demo = demo_;
@@ -602,7 +602,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     if (contributor_) { job.person=contributor_->id; job.personMode=contributor_->mode; }
     job.query = winrt::to_string(SearchBox().Text());
     job.editing = editing;
-    Status().Text(job.query.empty() ? L"正在读取书架…" : L"正在搜索…");
+    Status().Text(waitingText());
     enqueue(std::move(job));
 }
 

@@ -314,7 +314,8 @@ private:
     void setupFinder();
     void refreshFinder(bool sweep=false);
     void drawSearchArt();
-    void setSearchArt(bool show);
+    void setSearchArt(bool show,bool scanning=false);
+    hstring waitingText();
     void paintFinder(AudFinderLight state,bool animating);
     void layoutCatalog();
     void setupCatalogFooter();
