@@ -87,6 +87,7 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
+    if (key==Key::Escape && fine_.held) { finishFine(false); return true; }
     const bool nudging=key==Key::Number1 || key==Key::Number2;
     if ((busy_ && !(nudging && rateWriting_)) || composing_) return false;
     if (key==Key::K && ToolFilter().Visibility()==Visibility::Visible) {
@@ -201,7 +202,57 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     return true;
 }
 
+void MainWindow::beginFine(bool dock,double x) {
+    const auto start=dock ? transportStart():int64_t{0};
+    const auto end=dock ? transportEnd():album_.duration;
+    auto slider=dock ? NowSeek():SeekBar();
+    if (end<=start || !slider.IsEnabled() || busy_) return;
+    scrub_.Stop();
+    scrubKey_=dock ? playing_.key:album_.key;
+    scrubFrom_=start;
+    scrubTo_=end;
+    scrubbingBar_=dock;
+    previewBar_=dock;
+    previewAlbum_=!dock;
+    const auto origin=std::clamp(dock || follows_ ? audio_.position:start,start,end-1);
+    fine_={true,false,dock,x,origin,origin};
+    moveFine(x);
+}
+
+void MainWindow::moveFine(double x) {
+    if (!fine_.held) return;
+    const auto dock=fine_.dock;
+    fine_.target=scrubFrom_ + aud_fine_position(scrubTo_-scrubFrom_,fine_.origin-scrubFrom_,x-fine_.x);
+    const auto slider=dock ? NowSeek():SeekBar();
+    moving_=true;
+    slider.Value(static_cast<double>(fine_.target));
+    moving_=false;
+    scrubPreview(dock,fine_.target);
+}
+
+void MainWindow::finishFine(bool commit) {
+    if (!fine_.held) return;
+    const auto dock=fine_.dock;
+    const auto target=fine_.target;
+    const bool valid=dock
+        ? activePlayer() && TransportBar().Visibility()==Visibility::Visible && playing_.key==scrubKey_ &&
+            transportStart()==scrubFrom_ && transportEnd()==scrubTo_
+        : !compact_ && AlbumView().Visibility()==Visibility::Visible && album_.key==scrubKey_ && album_.duration==scrubTo_;
+    const bool seek=valid && commit && !busy_ && target!=fine_.origin;
+    clearPreview(true);
+    if (!valid) return;
+    if (seek) {
+        if (dock) seekNow(target);
+        else jump(target);
+    } else if (dock) renderTransport();
+    else renderStatus(follows_ ? audio_:AudStatus{});
+}
+
 void MainWindow::clearPreview(bool animate) {
+    if (fine_.held) {
+        fine_.held=false;
+        fine_.suppress=seekPressed_;
+    }
     previewAlbum_=previewBar_=false;
     trackPreview(false,-1);
     trackPreview(true,-1);
@@ -240,7 +291,21 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     const auto delta=time-((dock || follows_) ? audio_.position : 0);
     const auto seconds=std::abs(delta)/1000;
     auto amount=seconds<60 ? std::to_wstring(seconds)+L" 秒" : displayTime(std::abs(delta));
-    SeekDelta().Text(seconds==0 ? L"当前位置":(delta<0 ? L"−":L"+")+amount);
+    if (fine_.held) {
+        const auto diff=time-fine_.origin;
+        const auto ms=std::abs(diff);
+        auto decimal=[](int64_t t) { return L"."+std::to_wstring(1000+t%1000).substr(1); };
+        const auto precise=std::to_wstring(ms/1000)+decimal(ms)+L" 秒";
+        SeekDelta().Text(diff==0 ? L"当前位置":(diff<0 ? L"−":L"+")+precise);
+        detail=L"精调  "+clock+decimal(time-start)+L"    Esc 取消";
+        showRuler(end-start,time-start,fine_.origin-start);
+    } else {
+        if (!seconds) amount=L"不足 1 秒";
+        SeekDelta().Text(delta==0 ? L"当前位置":(delta<0 ? L"−":L"+")+amount);
+    }
+    SeekRuler().Visibility(fine_.held ? Visibility::Visible:Visibility::Collapsed);
+    SeekLine().Visibility(fine_.held ? Visibility::Collapsed:Visibility::Visible);
+    FinePrompt().Visibility(SeekLine().Visibility());
     SeekHeading().Text(name);
     SeekPosition().Text(detail);
     SeekProgress().Width(256.0*static_cast<double>(time-offset)/(limit-offset));
@@ -254,22 +319,51 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
     auto watch=[slider](RoutedEvent const& event,Input::PointerEventHandler const& handler) {
         slider.AddHandler(event,box_value(handler),true);
     };
-    watch(UIElement::PointerPressedEvent(),[this](auto&&,auto&&) { seekPressed_=true; });
+    Automation::AutomationProperties::SetHelpText(slider,L"按住 Shift 拖动可从当前时间精调，松开鼠标定位，Esc 取消");
+    watch(UIElement::PointerPressedEvent(),[this,dock](auto&& sender,auto&& args) {
+        fine_.suppress=false;
+        seekPressed_=true;
+        if ((::GetKeyState(VK_SHIFT)&0x8000)==0 || busy_) return;
+        const auto point=args.GetCurrentPoint(sender.template as<Slider>());
+        if (point.Properties().IsLeftButtonPressed()) beginFine(dock,point.Position().X);
+    });
+    // Observe handled Thumb events too. Native capture, focus, touch and
+    // keyboard remain on the Slider. Only a Shift-drag changes its mapping.
+    watch(UIElement::PointerMovedEvent(),[this,dock](auto&& sender,auto&& args) {
+        if (!fine_.held || fine_.dock!=dock) return;
+        moveFine(args.GetCurrentPoint(sender.template as<Slider>()).Position().X);
+    });
     auto cancel=[this,dock] {
         seekPressed_=false;
         if (scrubbingBar_==dock) scrub_.Stop();
+        fine_.suppress=false;
         clearPreview();
         if (busy_) return;
         if (dock) renderTransport();
         else if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
     };
     watch(UIElement::PointerCanceledEvent(),[cancel](auto&&,auto&&) { cancel(); });
-    watch(UIElement::PointerCaptureLostEvent(),[this,cancel](auto&&,auto&& args) {
+    watch(UIElement::PointerCaptureLostEvent(),[this,dock,cancel](auto&&,auto&& args) {
         if (seekPressed_ && args.Pointer().IsInContact()) cancel();
         seekPressed_=false;
+        fine_.suppress=false;
+        if (fine_.held && fine_.dock==dock) {
+            // Thumb can release capture before PointerReleased bubbles up.
+            // A genuine loss without release must not commit a preview.
+            Root().DispatcherQueue().TryEnqueue([weak=get_weak(),dock] {
+                if (auto self=weak.get(); self && !self->seekPressed_ && self->fine_.held && self->fine_.dock==dock)
+                    self->finishFine(false);
+            });
+        }
     });
-    watch(UIElement::PointerReleasedEvent(),[this,dock](auto&&,auto&&) {
+    watch(UIElement::PointerReleasedEvent(),[this,dock](auto&& sender,auto&& args) {
         seekPressed_=false;
+        if (fine_.suppress) { fine_.suppress=false; return; }
+        if (fine_.held && fine_.dock==dock) {
+            moveFine(args.GetCurrentPoint(sender.template as<Slider>()).Position().X);
+            finishFine(true);
+            return;
+        }
         if (scrubbingBar_!=dock || !scrub_.IsRunning()) return;
         // Let Slider finish its release event. Keyboard repeats keep the
         // original debounce even when they immediately follow a drag.
@@ -278,7 +372,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
         scrub_.Start();
     });
     slider.PointerMoved([this,dock](auto&& object, auto&& args) {
-        if (busy_ || moving_ || seekPressed_ || scrub_.IsRunning()) return;
+        if (busy_ || moving_ || seekPressed_ || fine_.held || scrub_.IsRunning()) return;
         auto view = object.template as<Slider>();
         const auto w = view.ActualWidth() - 18;
         if (!view.IsEnabled() || w < 1) return;
@@ -289,6 +383,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
         scrubPreview(dock, static_cast<int64_t>(value));
     });
     slider.PointerExited([this,dock](auto&&,auto&&) {
+        if (fine_.held && fine_.dock==dock) return;
         if (dock) previewBar_ = false;
         else previewAlbum_ = false;
         if (scrub_.IsRunning()) return;
@@ -297,8 +392,15 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
         if (dock) renderTransport();
         else if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
     });
-    slider.ValueChanged([this,dock](auto&&,auto&& event) {
+    slider.ValueChanged([this,dock](auto&& sender,auto&& event) {
         if (moving_ || busy_) return;
+        if ((fine_.held || fine_.suppress) && fine_.dock==dock) {
+            moving_=true;
+            const auto value=fine_.held ? fine_.target:(dock || follows_ ? audio_.position:0);
+            sender.template as<Slider>().Value(static_cast<double>(value));
+            moving_=false;
+            return;
+        }
         if (dock ? (!activePlayer() || TransportBar().Visibility()!=Visibility::Visible) :
                    AlbumView().Visibility()!=Visibility::Visible) return;
         scrubbingBar_ = dock;
@@ -317,6 +419,13 @@ void MainWindow::setupTransport() {
     setupRates();
     setupTimeline(NowSeek(),true);
     setupTimeline(SeekBar(),false);
+    Root().PreviewKeyDown([weak=get_weak()](auto&&,auto&& event) {
+        if (event.Key()!=Windows::System::VirtualKey::Escape) return;
+        if (auto self=weak.get();self && self->fine_.held) {
+            self->finishFine(false);
+            event.Handled(true);
+        }
+    });
     NowToggle().Click([this](auto&&,auto&&) { audio(Action::Control, audio_.state == 3 ? 2 : 1); });
     TransportBar().SizeChanged([this](auto&&,auto&&) { layoutTransport(); });
     NowPrevious().Click([this](auto&&,auto&&) { audio(Action::Control,4); });
@@ -625,7 +734,7 @@ void MainWindow::renderTransport() {
         NowToggleGlyph().UriSource(desk::symbol(audio_.state == 3 ? L"play-fill" : L"pause-fill"));
         desk::tip(NowToggle(),audio_.state == 3 ? L"继续播放" : L"暂停");
     }
-    if (!scrub_.IsRunning()) {
+    if (!scrub_.IsRunning() && !(fine_.held && fine_.dock)) {
         moving_ = true;
         if (NowSeek().Minimum()!=start || NowSeek().Maximum()!=end) {
             NowSeek().Minimum(0);

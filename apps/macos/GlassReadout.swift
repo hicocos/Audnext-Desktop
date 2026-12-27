@@ -111,8 +111,9 @@ final class SeekHint: GlassReadout {
     private var detail = ""
     private var change = ""
     private var fraction: CGFloat = 0
+    private var ruler: CGImage?
 
-    func set(_ album: Album, at time: Int64, offset: Int64, end: Int64, delta: Int64) {
+    func set(_ album: Album, at time: Int64, offset: Int64, end: Int64, delta: Int64, fine: Int64?) {
         name = album.title
         detail = timestamp(max(0,time-offset))
         fraction = CGFloat(time-offset) / CGFloat(max(1,end-offset))
@@ -123,9 +124,18 @@ final class SeekHint: GlassReadout {
             detail += "   ·   本章 " + timestamp(max(0,time-start))
             fraction = CGFloat(time-start) / CGFloat(max(1,min(end,chapter.end)-start))
         }
-        let seconds = abs(delta) / 1000
-        let amount = seconds < 60 ? "\(seconds) 秒" : timestamp(abs(delta))
-        change = seconds == 0 ? "当前位置" : (delta < 0 ? "−" : "+") + amount
+        ruler = nil
+        if let fine {
+            let shift = time-offset-fine
+            ruler = GlassScene.ruler(end-offset,at:time-offset,origin:fine,glass:Glass.clear)
+            change = shift == 0 ? "当前位置" : (shift < 0 ? "−" : "+") +
+                String(format:"%.3f 秒",Double(abs(shift))/1000)
+            detail = "精调  " + timestamp(time-offset) + String(format:".%03lld",(time-offset)%1000) + "    Esc 取消"
+        } else {
+            let seconds = abs(delta) / 1000
+            let amount = seconds < 60 ? "\(seconds) 秒" : timestamp(abs(delta))
+            change = delta == 0 ? "当前位置" : (delta < 0 ? "−" : "+") + (seconds == 0 ? "不足 1 秒" : amount)
+        }
         needsDisplay = true
     }
 
@@ -147,9 +157,15 @@ final class SeekHint: GlassReadout {
         (name as NSString).draw(in: NSRect(x: 43,y: 15,width: max(0,pill.minX-50),height: 21),
             withAttributes: [.font: NSFont.systemFont(ofSize: 14,weight: .semibold),
                              .foregroundColor: NSColor.white,.paragraphStyle: style])
-        (detail as NSString).draw(in: NSRect(x: 20,y: 38,width: bounds.width-40,height: 20),
+        (detail as NSString).draw(in: NSRect(x: 20,y: 38,width: bounds.width-(ruler == nil ? 105:40),height: 20),
             withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13,weight: .medium),
                              .foregroundColor: Palette.mint,.paragraphStyle: style])
+        if let ruler {
+            Glass.paint(ruler,in:NSRect(x:20,y:57,width:bounds.width-40,height:24))
+            return
+        }
+        ("Shift 精调" as NSString).draw(at:NSPoint(x:bounds.width-76,y:39),withAttributes:[
+            .font:NSFont.systemFont(ofSize:11,weight:.medium),.foregroundColor:NSColor.white.withAlphaComponent(0.82)])
         var bar = NSRect(x: 20, y: 61, width: bounds.width-40, height: 3)
         NSColor.white.withAlphaComponent(0.23).setFill()
         NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()

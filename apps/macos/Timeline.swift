@@ -12,6 +12,12 @@ final class Timeline: NSSlider {
     private(set) var hover: Double?
     var preview: (Int64?) -> Void = { _ in }
     var onSeek: (Int64) -> Void = { _ in }
+    private struct FineDrag {
+        let key: String
+        let x: CGFloat
+        let origin, duration: Int64
+    }
+    private var fine: FineDrag?
     private var actual: Int64 = 0
     var mediaKey = ""
     var emphasized: Bool { dragging || hover != nil || window?.firstResponder === self }
@@ -25,6 +31,7 @@ final class Timeline: NSSlider {
         target = self
         action = #selector(changed)
         setAccessibilityLabel("收听位置")
+        setAccessibilityHelp("按住 Shift 拖动可从当前时间精调，松开鼠标定位，Esc 取消")
         setContentHuggingPriority(.init(10), for: .horizontal)
     }
     required init?(coder: NSCoder) { return nil }
@@ -60,8 +67,8 @@ final class Timeline: NSSlider {
         let end = min(album.duration, offset + Int64(maxValue))
         let at = min(max(offset, offset + value), max(offset, end-1))
         skipped.dismiss()
-        bubble.set(album, at: at, offset: offset, end: end, delta: at - offset - actual)
-        bubble.present(above: self, at: anchor, size: NSSize(width: 296, height: 80))
+        bubble.set(album, at: at, offset: offset, end: end, delta: at - offset - actual, fine:fine?.origin)
+        bubble.present(above: self, at: anchor, size: NSSize(width:296,height:fine == nil ? 80:98))
     }
     func acknowledgeSkip(_ direction: Int64, moved: Int64) {
         guard !dragging, hover == nil, window?.isVisible == true, !isHiddenOrHasHiddenAncestor else { return }
@@ -69,11 +76,18 @@ final class Timeline: NSSlider {
         skipped.acknowledge(direction, moved: moved, on: self)
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { bubble.dismiss(); skipped.dismiss() }
+        if let window {
+            NotificationCenter.default.removeObserver(self,name:NSWindow.didResignKeyNotification,object:window)
+        }
+        if let newWindow {
+            NotificationCenter.default.addObserver(self,selector:#selector(resigned(_:)),
+                name:NSWindow.didResignKeyNotification,object:newWindow)
+        } else { cancelFine(); bubble.dismiss(); skipped.dismiss() }
         super.viewWillMove(toWindow: newWindow)
     }
     override func viewDidHide() {
         super.viewDidHide()
+        cancelFine()
         (cell as? TrackCell)?.invalidate()
         skipped.dismiss()
         if bubble.superview != nil || hover != nil { clearPreview() }
@@ -85,8 +99,73 @@ final class Timeline: NSSlider {
         if !dragging { preview(nil) }
         needsDisplay = true
     }
+    @objc private func resigned(_ note: Notification) {
+        cancelFine()
+        if !dragging { clearPreview() }
+    }
+    private func beginFine(_ x: CGFloat) {
+        let duration = Int64(maxValue)
+        guard !mediaKey.isEmpty, duration > 0 else { return }
+        let origin = min(duration-1,max(0,actual))
+        fine = FineDrag(key:mediaKey,x:x,origin:origin,duration:duration)
+        hover = nil
+        dragging = true
+        doubleValue = Double(origin)
+        (cell as? TrackCell)?.held(true,in:self)
+        preview(origin)
+    }
+    private func moveFine(_ x: CGFloat) {
+        guard let fine else { return }
+        guard isEnabled, fine.key == mediaKey, fine.duration == Int64(maxValue) else { cancelFine(); return }
+        let target = aud_fine_position(fine.duration,fine.origin,Double(x-fine.x))
+        if target != Int64(doubleValue) {
+            doubleValue = Double(target)
+            preview(target)
+            needsDisplay = true
+        }
+    }
+    @discardableResult func cancelFine() -> Bool {
+        guard fine != nil else { return false }
+        self.fine = nil
+        dragging = false
+        doubleValue = Double(actual)
+        (cell as? TrackCell)?.held(false,in:self)
+        clearPreview(animated:true)
+        return true
+    }
+    override func cancelOperation(_ sender: Any?) {
+        if !cancelFine() { super.cancelOperation(sender) }
+    }
+    override func keyDown(with event: NSEvent) {
+        if fine != nil {
+            if event.keyCode == 53 { cancelFine() }
+            return
+        }
+        super.keyDown(with:event)
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard fine != nil else { super.mouseDragged(with:event); return }
+        moveFine(event.locationInWindow.x)
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard fine != nil else { super.mouseUp(with:event); return }
+        moveFine(event.locationInWindow.x)
+        guard let fine else { return }
+        let target = Int64(doubleValue)
+        if target == fine.origin { cancelFine(); return }
+        self.fine = nil
+        dragging = false
+        (cell as? TrackCell)?.held(false,in:self)
+        clearPreview(animated:true)
+        onSeek(target)
+    }
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        if event.modifierFlags.contains(.shift), maxValue > 1, !mediaKey.isEmpty {
+            window?.makeFirstResponder(self)
+            beginFine(event.locationInWindow.x)
+            return
+        }
         let key = mediaKey
         dragging = true
         (cell as? TrackCell)?.held(true, in: self)
@@ -102,6 +181,11 @@ final class Timeline: NSSlider {
     func previewDrag(to target: Int64) async {
         guard CommandLine.arguments.contains("--offline-smoke"), isEnabled, let window else { exit(128) }
         let key = mediaKey
+        beginFine(60)
+        moveFine(114)
+        await withCheckedContinuation { done in snapshot(window,"fine") { done.resume() } }
+        guard key == mediaKey, fine != nil, Int64(doubleValue) != actual, cancelFine(),
+              Int64(doubleValue) == actual else { exit(132) }
         dragging = true
         (cell as? TrackCell)?.held(true, in: self)
         doubleValue = Double(target)
@@ -120,6 +204,7 @@ final class Timeline: NSSlider {
     func update(value: Int64, duration: Int64, key: String, chapters: [Chapter], offset: Int64 = 0) {
         actual = value
         if mediaKey != key || maxValue != Double(max(1, duration)) {
+            cancelFine()
             mediaKey = key
             // Only normalized positions leave this view. A single-track
             // queue displays the chapters within its playback window.

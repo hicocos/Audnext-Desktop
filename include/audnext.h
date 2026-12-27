@@ -243,6 +243,12 @@ typedef struct AudGlassTrack {
 // Returns an owned BGRA image. Release with aud_image_free.
 AudImage *aud_glass_track(AudGlassTrack track, const float *marks, uint32_t count);
 
+// Shift-drag works in the local time of the current book or queued track.
+// Positions and durations are milliseconds. dx is a logical-pixel delta.
+int64_t aud_fine_position(int64_t duration, int64_t anchor, double dx);
+// Owned 512 x 48 premultiplied BGRA. Release with aud_image_free.
+AudImage *aud_glass_ruler(int64_t duration, int64_t at, int64_t anchor, uint32_t glass);
+
 // White play/pause foreground with a brief glint and a separate buffering
 // arc. Returns an owned 96 x 96 premultiplied BGRA image. Pass the previous
 // visible mix (0 play ... 1 pause) to reverse without jumping. elapsed_ms < 0

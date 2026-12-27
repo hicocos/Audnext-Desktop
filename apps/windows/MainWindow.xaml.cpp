@@ -1499,6 +1499,14 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"seek") {
         if (audio_.state!=3 || audio_.audible!=frames_) ExitProcess(117);
+        beginFine(false,60);
+        moveFine(114);
+        snapshot(L"fine");
+    }
+    else if (name==L"fine") {
+        if (!fine_.held || fine_.target==fine_.origin || audio_.state!=3 || audio_.audible!=frames_) ExitProcess(132);
+        finishFine(false);
+        if (fine_.held || scrub_.IsRunning() || static_cast<int64_t>(SeekBar().Value())!=audio_.position) ExitProcess(132);
         previewDrag(true);
         snapshot(L"drag");
     }

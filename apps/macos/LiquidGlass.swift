@@ -211,6 +211,12 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image,156,96)
     }
 
+    static func ruler(_ duration: Int64, at: Int64, origin: Int64, glass: Bool) -> CGImage? {
+        guard let image = aud_glass_ruler(duration,at,origin,glass ? 1:0) else { return nil }
+        defer { aud_image_free(image) }
+        return Self.image(image,512,48)
+    }
+
     static func track(_ spec: AudGlassTrack, marks: [Float]) -> CGImage? {
         let raw = marks.withUnsafeBufferPointer { buffer in
             aud_glass_track(spec, buffer.baseAddress, UInt32(buffer.count))

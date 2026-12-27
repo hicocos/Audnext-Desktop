@@ -465,7 +465,10 @@ void MainWindow::setupGlass() {
 
     Activated([weak](auto&&,auto&& args) {
         if (auto self=weak.get()) {
-            if (args.WindowActivationState()==WindowActivationState::Deactivated) self->clearReflection();
+            if (args.WindowActivationState()==WindowActivationState::Deactivated) {
+                self->clearReflection();
+                self->finishFine(false);
+            }
             else self->updateMaterial();
         }
     });
@@ -1091,6 +1094,23 @@ void MainWindow::updateMaterial() {
     queueGlass();
 }
 
+void MainWindow::showRuler(int64_t duration,int64_t position,int64_t origin) {
+    try {
+        Pixels ruler(aud_glass_ruler(duration,position,origin,usesGlass() ? 1u:0u),aud_image_free);
+        auto brush=SeekRuler().Background().try_as<ImageBrush>();
+        auto bitmap=brush ? brush.ImageSource().try_as<Media::Imaging::WriteableBitmap>():nullptr;
+        if (!bitmap) {
+            SeekRuler().Background(imageBrush(ruler.get(),512,48));
+        } else if (ruler && bitmap.PixelBuffer().Length()==aud_image_size(ruler.get())) {
+            auto buffer=bitmap.PixelBuffer();
+            std::memcpy(buffer.data(),aud_image_bytes(ruler.get()),buffer.Length());
+            bitmap.Invalidate();
+        }
+    } catch (hresult_error const&) {
+        SeekRuler().Background(nullptr);
+    }
+}
+
 // The ring never participates in hit testing. Keep the native checked
 // state, keyboard focus and Narrator's value separate from its movement.
 // The anchor and live text update on every event. Only the appearance of
@@ -1100,7 +1120,7 @@ void MainWindow::placeReadout(bool dock,double anchor,double top,int direction,b
     auto& g=*glass_;
     auto& face=g.readout;
     const bool jump=direction!=0;
-    const auto w=rate ? 158.:jump ? 134.:296., h=rate ? 50.:jump ? 48.:80.;
+    const auto w=rate ? 158.:jump ? 134.:296., h=rate ? 50.:jump ? 48.:fine_.held ? 98.:80.;
     const auto x=std::round(std::clamp(anchor-w/2,7.,std::max(7.,Root().ActualWidth()-w-7)));
     const auto y=std::round(std::clamp(top-h,2.,std::max(2.,Root().ActualHeight()-h-2)));
     if (ReadoutOverlay().Visibility()!=Visibility::Visible || showingSkip_!=jump || showingRate_!=rate) {

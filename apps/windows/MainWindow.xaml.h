@@ -410,6 +410,15 @@ private:
     void tickReadout();
     void acknowledgeSkip(int direction,int64_t before,int64_t after);
     bool showingSkip_{},showingRate_{};
+    struct FineDrag {
+        bool held{}, suppress{}, dock{};
+        double x{};
+        int64_t origin{}, target{};
+    } fine_;
+    void beginFine(bool dock, double x);
+    void moveFine(double x);
+    void finishFine(bool commit);
+    void showRuler(int64_t duration, int64_t position, int64_t origin);
     bool seekPressed_{};
     bool previewBar_{};
     bool previewAlbum_{};

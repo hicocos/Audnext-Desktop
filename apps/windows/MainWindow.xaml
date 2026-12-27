@@ -1489,7 +1489,7 @@
             <Border x:Name="SeekHint" Width="296" Height="80" Background="#102F3B" CornerRadius="18">
                 <Grid>
                     <Grid x:Name="SeekLabel" Margin="20,13" RowSpacing="3">
-                        <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="19"/><RowDefinition Height="3"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="22"/><RowDefinition Height="19"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <Grid ColumnSpacing="7">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="16" Height="16" Foreground="#A2F2E1"/>
@@ -1499,8 +1499,13 @@
                                 <TextBlock x:Name="SeekDelta" VerticalAlignment="Center" Foreground="#AFFCEB" FontSize="11" FontWeight="SemiBold"/>
                             </Border>
                         </Grid>
-                        <TextBlock x:Name="SeekPosition" Grid.Row="1" Foreground="#A2F2E1" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                        <Border Grid.Row="2" Background="#40FFFFFF" CornerRadius="1.5">
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="SeekPosition" Foreground="#A2F2E1" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="FinePrompt" Text="Shift 精调" Grid.Column="1" Foreground="#D4FFFFFF" FontSize="11" FontWeight="SemiBold"/>
+                        </Grid>
+                        <Border x:Name="SeekRuler" Grid.Row="2" Height="24" Width="256" Visibility="Collapsed"/>
+                        <Border x:Name="SeekLine" Grid.Row="2" Height="3" Background="#40FFFFFF" CornerRadius="1.5">
                             <Border x:Name="SeekProgress" HorizontalAlignment="Left" Background="#97EBD7" CornerRadius="1.5"/>
                         </Border>
                     </Grid>

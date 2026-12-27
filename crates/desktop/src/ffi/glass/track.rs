@@ -301,9 +301,118 @@ unsafe extern "C" fn aud_glass_track(spec: Track, marks: *const f32, count: u32)
         .map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
 }
 
+// One ruler division is twenty logical points. Use a finer unit for
+// short clips, where ordinary dragging is already quite precise.
+fn fine_step(duration: i64) -> i64 {
+    match duration {
+        ..30_000 => 1,
+        30_000..300_000 => 5,
+        _ => 50,
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_fine_position(duration: i64, anchor: i64, dx: f64) -> i64 {
+    if duration <= 0 {
+        return 0;
+    }
+    let origin = anchor.clamp(0, duration - 1);
+    if !dx.is_finite() {
+        return origin;
+    }
+    let delta = (dx * fine_step(duration) as f64).round() as i64;
+    origin.saturating_add(delta).clamp(0, duration - 1)
+}
+
+/// The ticks move under a stationary magnifying glass, so even a tiny
+/// adjustment on a hundred-hour book has visible, unambiguous feedback.
+fn ruler(duration: i64, at: i64, anchor: i64, glass: bool) -> Option<Image> {
+    if !(0..duration).contains(&at) || !(0..duration).contains(&anchor) {
+        return None;
+    }
+    let track = Track {
+        width: 512,
+        height: 48,
+        scale: 2.,
+        dark: 1,
+        ..Default::default()
+    };
+    let mut pixels = vec![0; 512 * 48 * 4];
+    let colours = Colours::new(true);
+    let step = fine_step(duration);
+    let phase = (at % (20 * step)) as f32 / step as f32;
+    let start = -((at / step).min(1000) as f32) - (at % step) as f32 / step as f32;
+    let end = ((duration - 1 - at).min(1_000_000)) as f32 / step as f32;
+    let origin = (anchor - at) as f32 / step as f32;
+    for col in 0..512 {
+        let x = (col as f32 + 0.5) * 0.5 - 128.;
+        let fade = ((128. - x.abs()) / 16.).clamp(0., 1.);
+        let nearest = ((x + phase) / 4.).round();
+        let tick = 4. * nearest - phase;
+        let major = (nearest as i32) % 5 == 0;
+        let distance = (x - tick).abs();
+        let from = (x - origin).abs();
+        let ink = if x < 0. { colours.accent } else { colours.ink };
+        for row in 0..48 {
+            let y = ((row as f32 + 0.5) * 0.5 - 12.).abs();
+            let pos = (row * 512 + col) * 4;
+            let p = &mut pixels[pos..pos + 4];
+            if x >= start && x <= end && y <= 0.5 {
+                over(p, ink, fade * 0.21);
+            }
+            if tick >= start && tick <= end && distance < 1. {
+                let h = if major { 6.75 } else { 2.75 };
+                let cover = (1.6 - 2. * distance.hypot((y - h).max(0.))).clamp(0., 1.);
+                over(p, ink, fade * cover * if major { 0.98 } else { 0.53 });
+            }
+            if from < 1. && y < 9. {
+                over(
+                    p,
+                    [135., 218., 255.],
+                    fade * (1.5 - 2. * from).clamp(0., 1.),
+                );
+            }
+            if !glass && x.abs() < 1. && y < 9. {
+                over(p, [255.; 3], 1.);
+            }
+        }
+    }
+    if glass {
+        track.draw_grip(&mut pixels, 128., 1., 1., 0., &colours)?;
+    }
+    Some(Image(pixels))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_ruler(duration: i64, at: i64, anchor: i64, glass: u32) -> *mut Image {
+    ruler(duration, at, anchor, glass != 0)
+        .map_or(std::ptr::null_mut(), |v| Box::into_raw(Box::new(v)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fine_drag_is_local_to_the_current_playback_window() {
+        assert_eq!(aud_fine_position(360_000_000, 1_000, 20.), 2_000);
+        assert_eq!(aud_fine_position(60_000, 1_200, -20.), 1_100);
+        assert_eq!(aud_fine_position(16_000, 9_000, 20.), 9_020);
+        assert_eq!(aud_fine_position(9_000, 0, -200.), 0);
+        assert_eq!(aud_fine_position(9_000, 8_990, 200.), 8_999);
+        assert_eq!(aud_fine_position(i64::MAX, 8_990, f64::MAX), i64::MAX - 1);
+        assert_eq!(aud_fine_position(0, 5_000, 200.), 0);
+        assert_eq!(aud_fine_position(90, 75, f64::NAN), 75);
+        let a = ruler(360_000_000, 20_000, 20_000, true).unwrap();
+        let b = ruler(360_000_000, 20_220, 20_000, true).unwrap();
+        assert_eq!(a.0.len(), 512 * 48 * 4);
+        assert_ne!(a.0, b.0);
+        assert!(ruler(10, 10, 1, false).is_none());
+        assert!(
+            a.0.chunks_exact(4)
+                .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+        );
+    }
+
     #[test]
     fn grip_stays_on_rail_and_marks_refract_under_it() {
         let mut track = Track {

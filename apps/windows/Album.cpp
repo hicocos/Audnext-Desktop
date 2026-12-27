@@ -1098,7 +1098,7 @@ void MainWindow::renderStatus(AudStatus status) {
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
     SleepButton().IsEnabled(active);
     RepeatButton().IsEnabled(active);
-    if (!scrub_.IsRunning()) {
+    if (!scrub_.IsRunning() && !(fine_.held && !fine_.dock)) {
         moving_ = true;
         SeekBar().Value(static_cast<double>(status.position));
         moving_ = false;
