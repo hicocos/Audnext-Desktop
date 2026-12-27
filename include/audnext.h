@@ -257,6 +257,8 @@ typedef struct AudFinderLight { float focus, pointer, hover, wave; } AudFinderLi
 AudImage *aud_glass_finder(const AudGlassScene *scene, AudGlassLens field, AudFinderLight light);
 // 144 x 144 premultiplied BGRA, underneath the native initial of a contributor.
 AudImage *aud_glass_portrait(uint32_t seed);
+// 256 x 312 text-free placeholder print. Cache by edition modulo 12 only.
+AudImage *aud_glass_bookplate(uint32_t edition);
 // 640 x 120 translucent BGRA reflection of a sanitized thumbnail.
 AudImage *aud_glass_catalog_reflection(const AudGlassScene *cover, uint32_t dark);
 // Magnifier over the illustrated shelf. Signed pointer coordinates -1..1.

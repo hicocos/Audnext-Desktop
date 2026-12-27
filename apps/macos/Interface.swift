@@ -16,8 +16,11 @@ enum Palette {
         }
     }
 
+    static func printSeed(_ id: String) -> UInt32 {
+        id.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
+    }
     static func bookplate(_ id: String) -> NSColor {
-        let hash = id.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
+        let hash = printSeed(id)
         let palette = [0x1b6065, 0x524a7b, 0x30537c, 0x854b41, 0x355e55, 0x744763]
         return color(palette[Int(hash) % palette.count])
     }

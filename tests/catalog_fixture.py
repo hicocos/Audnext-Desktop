@@ -28,11 +28,11 @@ BOOKS = [
     ("光影往事", "许晴川", "陆星", None, 0),
     ("春分的声音", "罗青", "晚星", 5, 0),
     ("雪夜旅人", "夏岚", "何岸", 8, 0),
-    ("古镇风物志", "方洲", "齐晚", 7, 0),
+    ("古镇风物志", "方洲", "齐晚", None, 0),
     ("海上的信号", "南风", "江远", 13, 0),
     ("拾光集", "苏染", "齐晚", 6, 0),
     ("风中的山", "苏染", "何岸", 10, 0),
-    ("直到天亮", "江风", "顾清野", 11, 0),
+    ("漫长的夜晚直到天亮", "江风", "顾清野", None, 0),
 ]
 NAMES = {
     "authors": ["林舟", "林遥", "林清野", "林间的风", "林南音", "林时雨"],
@@ -85,7 +85,7 @@ def respond(h, path, query, first, avatar, media, cursor):
         duration = 16000 if i == 0 else (6245+i*1477)*1000
         record = {"item_id": identity(i) if i else first, "title":name, "availability":"available",
                   "duration_ms":duration, "card":{"authors":[author], "narrators":[narrator], "has_audio":True,
-                  "favorite": i in (1, 4, 8), "progress_ms":duration*at//100 if at else None, "completed":at == 100}}
+                  "favorite": i in (1, 4, 8, 29), "progress_ms":duration*at//100 if at else None, "completed":at == 100}}
         if art is not None:
             record["cover"] = media.artwork(art) if art else media.COVER_INFO
         results.append(record)

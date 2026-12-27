@@ -1433,8 +1433,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 }
             }
             if (name==L"catalog") {
-                for (int i=0;i<14 && std::count_if(placeholders_.begin(),placeholders_.end(),
-                         [](auto const& view){return view.Visibility()==Visibility::Collapsed;})<10;++i) {
+                for (int i=0;i<18 && placeholders_.size()>=10 && std::any_of(placeholders_.begin(),placeholders_.begin()+10,
+                         [](auto const& view){return view.Visibility()!=Visibility::Collapsed;});++i) {
                     co_await winrt::resume_after(std::chrono::milliseconds(80));
                     co_await ui;
                 }

@@ -92,7 +92,8 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
 
 namespace {
 // A book without artwork gets a stable spine and title in both native clients.
-Grid bookplate(std::string const& id, hstring const& title, bool tile,double bannerWidth=0) {
+Grid bookplate(std::string const& id, hstring const& title, bool tile,double bannerWidth=0,
+               Media::ImageBrush const& paper=nullptr,double width=124) {
     using Microsoft::UI::Xaml::Media::SolidColorBrush;
     const Windows::UI::Color palette[] {
         {255,27,96,101}, {255,82,74,123}, {255,48,83,124},
@@ -101,23 +102,31 @@ Grid bookplate(std::string const& id, hstring const& title, bool tile,double ban
     uint32_t hash=2166136261u;
     for (unsigned char ch : id) hash=(hash^ch)*16777619u;
     Grid plate;
-    plate.Background(SolidColorBrush(palette[hash%6]));
-    Border spine;
-    spine.Width(tile ? 8 : 4);
-    spine.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
-    spine.Background(SolidColorBrush(Windows::UI::Color{36,0,0,0}));
-    plate.Children().Append(spine);
+    if (paper) plate.Background(paper);
+    else {
+        plate.Background(SolidColorBrush(palette[hash%6]));
+        Border spine;
+        spine.Width(tile ? 8 : 4);
+        spine.HorizontalAlignment(HorizontalAlignment::Left);
+        spine.Background(SolidColorBrush(Windows::UI::Color{36,0,0,0}));
+        plate.Children().Append(spine);
+    }
     SolidColorBrush ink{Windows::UI::Color{242,255,255,255}};
     if (tile) {
         TextBlock label;
-        label.Margin(bannerWidth>0 ? Microsoft::UI::Xaml::Thickness{13,10,8,23}:Microsoft::UI::Xaml::Thickness{18,15,13,32});
+        label.Margin(bannerWidth>0 ? Thickness{13,10,8,23}:Thickness{14,std::max(37.,std::round(width*0.316)),9,29});
         label.Text(title);
         label.Foreground(ink);
-        label.FontSize(bannerWidth>0 ? (bannerWidth<90 ? 13:16):18);
-        label.MaxLines(3);
+        label.FontSize(bannerWidth>0 ? (bannerWidth<90 ? 13:16):width<124 ? 14:17);
+        label.MaxLines(bannerWidth>0 ? 3:2);
+        if (!bannerWidth) {
+            label.TextAlignment(TextAlignment::Center);
+            label.FontWeight({600});
+        }
         label.TextWrapping(Microsoft::UI::Xaml::TextWrapping::Wrap);
         label.TextTrimming(TextTrimming::CharacterEllipsis);
         plate.Children().Append(label);
+        if (!bannerWidth) return plate;
     }
     FontIcon symbol;
     symbol.Glyph(L"\uE8F1");
@@ -633,7 +642,7 @@ void MainWindow::addRows(int selection) {
             frame.CornerRadius({8,8,8,8});
             frame.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{24,84,145,164}));
             Grid layers;
-            auto blank = people_ ? personPlate(row.id,name,usesGlass()):bookplate(row.id, name, grid_);
+            auto blank = people_ ? personPlate(row.id,name,usesGlass()):bookplate(row.id,name,grid_,0,jacketPrint(row.id),coverWidth);
             if (people_) {
                 frame.Width(54);
                 frame.Height(54);
@@ -645,6 +654,23 @@ void MainWindow::addRows(int selection) {
             cover.ImageOpened([weak=get_weak(),i,placeholder=winrt::make_weak(blank)](auto&& sender,auto&&) {
                 if (auto view=placeholder.get()) view.Visibility(Visibility::Collapsed);
                 if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender) {
+                    auto picture=self->covers_[i];
+                    if (self->glassMoves() && picture.IsLoaded() && picture.Opacity()==1) {
+                        using namespace Microsoft::UI::Xaml::Media::Animation;
+                        Storyboard arrival;
+                        DoubleAnimation fade;
+                        fade.From(0.52);
+                        fade.To(1.);
+                        fade.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(190)));
+                        fade.FillBehavior(FillBehavior::Stop);
+                        CubicEase ease;
+                        ease.EasingMode(EasingMode::EaseOut);
+                        fade.EasingFunction(ease);
+                        Storyboard::SetTarget(fade,picture);
+                        Storyboard::SetTargetProperty(fade,L"Opacity");
+                        arrival.Children().Append(fade);
+                        arrival.Begin();
+                    }
                     self->paintSleeve(i);
                     self->revealPlay(i);
                     if (self->selectedBook()==static_cast<int>(i)) self->reflectSelection();

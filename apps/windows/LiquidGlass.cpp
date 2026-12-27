@@ -323,6 +323,7 @@ struct GlassState {
     }
     uint64_t revision{}, popup{}, rowImage{}, finderLoad{};
     std::array<Scene,4> sources;
+    std::array<std::optional<ImageBrush>,12> prints;
     Media::Imaging::WriteableBitmap findBitmap{nullptr};
     AudGlassLens findSpec{};
     AudFinderLight findLight{};
@@ -2186,6 +2187,21 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
     } catch (hresult_error const&) {
         // The original native image remains visible if the view was removed.
     }
+}
+
+// The twelve text-free bindings belong to this window and can be shared
+// by unrelated rows. No cover data is used or retained in these brushes.
+Media::ImageBrush MainWindow::jacketPrint(std::string const& id) {
+    if (!usesGlass() || !glass_) return nullptr;
+    uint32_t hash=2166136261u;
+    for (unsigned char c:id) hash=(hash^c)*16777619u;
+    auto key=hash%12;
+    auto& paper=glass_->prints[key];
+    if (!paper) {
+        Pixels pixels(aud_glass_bookplate(key),aud_image_free);
+        paper=imageBrush(pixels.get(),256,312);
+    }
+    return *paper;
 }
 
 void MainWindow::paintSelection() {

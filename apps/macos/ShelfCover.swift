@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 struct ShelfThumbnail {
     let image: NSImage
@@ -24,6 +25,7 @@ final class ShelfCover: NSView {
     weak var saveKey: ShelfMenuButton?
     private var thumbnail: ShelfThumbnail?
     private var symbol: NSImage?
+    private var fallback = ""
     private var tracking: NSTrackingArea?
     private let light = GlassFeedback()
     var corner: CGFloat = 9
@@ -32,11 +34,21 @@ final class ShelfCover: NSView {
 
     deinit { pending?.cancel() }
 
-    func display(_ item: ShelfThumbnail?, symbol: NSImage? = nil) {
+    func display(_ item: ShelfThumbnail?, symbol: NSImage? = nil, fallback: String = "", animate: Bool = false) {
         if image !== item?.image {
             clear()
             light.stop()
+            layer?.removeAnimation(forKey:"audnext.cover.arrival")
+            if animate, Glass.moves, item != nil {
+                let fade = CABasicAnimation(keyPath:"opacity")
+                fade.fromValue = 0.52
+                fade.toValue = 1
+                fade.duration = 0.19
+                fade.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                layer?.add(fade,forKey:"audnext.cover.arrival")
+            }
         }
+        self.fallback = fallback
         thumbnail = item
         self.symbol = symbol
         needsDisplay = true
@@ -124,7 +136,15 @@ final class ShelfCover: NSView {
         let rect = artwork
         guard rect.width > 1, rect.height > 1 else { return }
         guard let thumbnail, let image, image.size.width > 0, image.size.height > 0 else {
-            if let symbol {
+            if let printed = GlassScene.bookplate(fallback) {
+                NSGraphicsContext.saveGraphicsState()
+                defer { NSGraphicsContext.restoreGraphicsState() }
+                NSBezierPath(roundedRect:rect,xRadius:corner,yRadius:corner).addClip()
+                Glass.paint(printed,in:rect)
+                if let icon = Artwork.icon("book-open") {
+                    Artwork.draw(icon,rect:NSRect(x:rect.midX-9,y:rect.midY-9,width:18,height:18),color:.white)
+                }
+            } else if let symbol {
                 let side = min(29,rect.width)
                 Artwork.draw(symbol, rect:NSRect(x:rect.midX-side/2,y:rect.midY-side/2,width:side,height:side),
                              color:Palette.secondary)

@@ -757,6 +757,7 @@ private:
                         Microsoft::UI::Xaml::Controls::Grid const& art);
     bool grid_{};
     std::vector<Microsoft::UI::Xaml::UIElement> placeholders_;
+    Microsoft::UI::Xaml::Media::ImageBrush jacketPrint(std::string const& id);
     void loadCover(uint32_t row, uint64_t serial);
     static void copyAlbum(Result& result, AudReader* reader, AudAlbum* album);
     static Result media(AudReader* reader, Request const& job);

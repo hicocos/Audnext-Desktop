@@ -2679,11 +2679,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     featuredCard.setCover(cover,bytes:data,animate:true)
                 }
                 for row in rows {
-                    if grid { wall.tile(row)?.show(item) }
+                    if grid { wall.tile(row)?.show(item,animate:true) }
                     else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ContributorCell {
                         v.show(cover)
                     } else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
-                        v.art.display(item)
+                        v.art.display(item,animate:true)
                     }
                 }
             } catch {
@@ -2793,7 +2793,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         bind(cell.actions, to: row)
         cell.art.isHidden = demo
         if !demo && !grid {
-            cell.art.display(thumbnails[book.id],symbol:NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil))
+            cell.art.display(thumbnails[book.id],symbol:NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil),fallback:book.id)
             requestCover(row)
         } else { cell.art.display(nil) }
         return cell

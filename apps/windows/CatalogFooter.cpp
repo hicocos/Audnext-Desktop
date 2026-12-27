@@ -94,7 +94,11 @@ void MainWindow::reflectSelection() {
             PickedTitle().Opacity(1);
         }
     }
-    PickedArt().Source(valid && static_cast<size_t>(row)<covers_.size() ? covers_[row].Source():nullptr);
+    auto picture=valid && static_cast<size_t>(row)<covers_.size() ? covers_[row].Source():nullptr;
+    if (valid && !picture) {
+        if (auto paper=jacketPrint(id)) picture=paper.ImageSource();
+    }
+    PickedArt().Source(picture);
     paintSelection();
 }
 

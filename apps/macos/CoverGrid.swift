@@ -75,12 +75,25 @@ private final class TileSurface: NSView {
     }
 }
 
+private final class BindingPlate: NSView {
+    var bookID = "" { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        if let print = GlassScene.bookplate(bookID) {
+            Glass.paint(print,in:bounds)
+        } else {
+            Palette.bookplate(bookID).setFill()
+            bounds.fill()
+            NSColor.black.withAlphaComponent(0.14).setFill()
+            NSRect(x:0,y:0,width:8,height:bounds.height).fill()
+        }
+    }
+}
+
 @MainActor
 final class CoverTile: NSCollectionViewItem {
     static let key = NSUserInterfaceItemIdentifier("CoverTile")
     private let surface = TileSurface(frame: NSRect(x: 0, y: 0, width: 138, height: 222))
-    private let plate = NSView()
-    private let spine = NSView()
+    private let plate = BindingPlate()
     private let printTitle = NSTextField(wrappingLabelWithString: "")
     private let picture = ShelfCover()
     let actions = BookActions()
@@ -89,28 +102,22 @@ final class CoverTile: NSCollectionViewItem {
     private let meter = DownloadMeter()
     override var isSelected: Bool { didSet { surface.marked = isSelected; actions.selected = isSelected } }
 
-    private var plateHeight: NSLayoutConstraint!
+    private var plateHeight, titleTop: NSLayoutConstraint!
 
     override func loadView() {
         view = surface
         plate.wantsLayer = true
         plate.layer?.cornerRadius = 8
         plate.layer?.masksToBounds = true
-        spine.wantsLayer = true
-        spine.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.14).cgColor
         printTitle.font = .systemFont(ofSize: 18, weight: .medium)
         printTitle.textColor = .white
-        printTitle.maximumNumberOfLines = 3
+        printTitle.maximumNumberOfLines = 2
+        printTitle.alignment = .center
         printTitle.lineBreakMode = .byTruncatingTail
         printTitle.preferredMaxLayoutWidth = 93
-        let symbol = NSImageView()
-        symbol.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 19, weight: .regular))
-        symbol.contentTintColor = .white.withAlphaComponent(0.8)
-        for child in [spine, printTitle, symbol] as [NSView] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            plate.addSubview(child)
-        }
+        printTitle.translatesAutoresizingMaskIntoConstraints = false
+        plate.addSubview(printTitle)
+        titleTop = printTitle.topAnchor.constraint(equalTo:plate.topAnchor,constant:38)
         picture.corner = 9
         name.textColor = Palette.ink
         name.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -149,15 +156,9 @@ final class CoverTile: NSCollectionViewItem {
             picture.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: ShelfCover.margin),
             picture.topAnchor.constraint(equalTo: plate.topAnchor, constant: -ShelfCover.margin),
             picture.bottomAnchor.constraint(equalTo: plate.bottomAnchor, constant: ShelfCover.margin),
-            spine.widthAnchor.constraint(equalToConstant: 8),
-            spine.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
-            spine.topAnchor.constraint(equalTo: plate.topAnchor),
-            spine.bottomAnchor.constraint(equalTo: plate.bottomAnchor),
-            printTitle.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 18),
-            printTitle.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -13),
-            printTitle.topAnchor.constraint(equalTo: plate.topAnchor, constant: 15),
-            symbol.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -14),
-            symbol.bottomAnchor.constraint(equalTo: plate.bottomAnchor, constant: -13),
+            printTitle.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 14),
+            printTitle.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -9),
+            titleTop,
             name.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
             name.trailingAnchor.constraint(equalTo: plate.trailingAnchor),
             gap,
@@ -174,11 +175,13 @@ final class CoverTile: NSCollectionViewItem {
     func display(_ book: Book, cover: ShelfThumbnail?) {
         _ = view
         plateHeight.constant = ReadingStyle.height
-        printTitle.preferredMaxLayoutWidth = ReadingStyle.width - 31
-        printTitle.font = .systemFont(ofSize: ReadingStyle.width < 124 ? 15 : 18, weight: .medium)
+        // Clear both the duration/heart and the play key on short covers.
+        titleTop.constant = max(37,(ReadingStyle.height*0.258).rounded())
+        printTitle.preferredMaxLayoutWidth = ReadingStyle.width - 23
+        printTitle.font = .systemFont(ofSize: ReadingStyle.width < 124 ? 14 : 17, weight: .semibold)
         name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
         subtitle.font = .systemFont(ofSize: ReadingStyle.text(12))
-        plate.layer?.backgroundColor = Palette.bookplate(book.id).cgColor
+        plate.bookID = book.id
         printTitle.stringValue = book.title
         name.displayMatches(book.title,ranges:book.titleMatches)
         updateProgress(book)
@@ -193,8 +196,8 @@ final class CoverTile: NSCollectionViewItem {
     }
     var coverView: ShelfCover { picture }
     func hasCover(_ cover: NSImage) -> Bool { !picture.isHidden && picture.image === cover }
-    func show(_ cover: ShelfThumbnail?) {
-        picture.display(cover)
+    func show(_ cover: ShelfThumbnail?, animate: Bool = false) {
+        picture.display(cover,animate:animate)
         picture.isHidden = cover == nil
         plate.isHidden = cover != nil
     }

@@ -122,6 +122,7 @@ final class CatalogFooter: NSView {
         reflected.isHidden = true
         jacket.isHidden = true
         jacket.image = nil
+        jacket.bookID = ""
         jacket.toolTip = nil
         jacket.setAccessibilityLabel(nil)
         title.stringValue = ""
@@ -141,6 +142,7 @@ final class CatalogFooter: NSView {
             title.toolTip = book.map { $0.title + "\n" + $0.subtitle }
             title.isHidden = book == nil
             jacket.isHidden = book == nil
+            jacket.bookID = id
             jacket.toolTip = book.map { "打开专辑 · " + $0.title }
             jacket.setAccessibilityLabel(jacket.toolTip)
             if book != nil {
@@ -195,6 +197,7 @@ final class CatalogFooter: NSView {
     }
 
     private final class SelectionCover: NSButton {
+        var bookID = "" { didSet { needsDisplay = true } }
         override var isFlipped: Bool { true }
         override func draw(_ dirtyRect: NSRect) {
             NSGraphicsContext.saveGraphicsState()
@@ -208,6 +211,8 @@ final class CatalogFooter: NSView {
                 let w = image.size.width*ratio,h = image.size.height*ratio
                 image.draw(in:NSRect(x:bounds.midX-w/2,y:bounds.midY-h/2,width:w,height:h),
                            from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+            } else if let binding = GlassScene.bookplate(bookID) {
+                Glass.paint(binding,in:bounds)
             } else if let icon = Artwork.icon("book-open") {
                 Artwork.draw(icon,rect:bounds.insetBy(dx:9,dy:13),color:.white)
             }

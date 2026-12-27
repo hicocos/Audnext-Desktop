@@ -45,7 +45,7 @@ enum Glass {
             view.needsLayout = true
             if view is GlassSwitch { view.superview?.invalidateIntrinsicContentSize() }
             if !moves {
-                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal","audnext.catalog.arrival","audnext.catalog.favorite"] {
+                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal","audnext.catalog.arrival","audnext.catalog.favorite","audnext.cover.arrival"] {
                     view.layer?.removeAnimation(forKey:key)
                 }
             }
@@ -322,6 +322,20 @@ final class GlassScene: @unchecked Sendable {
         guard let raw = aud_glass_catalog(Float(offset.x),Float(offset.y),night ? 1:0) else { return nil }
         defer { aud_image_free(raw) }
         return Self.image(raw,480,288)
+    }
+
+    // A bounded set of lettering-free prints. No identifiers, titles or
+    // account-specific artwork are retained in the cache.
+    @MainActor private static var prints = [UInt32:CGImage]()
+    @MainActor static func bookplate(_ id: String) -> CGImage? {
+        guard !id.isEmpty, Glass.clear else { return nil }
+        let key = Palette.printSeed(id) % 12
+        if let image = prints[key] { return image }
+        guard let pixels = aud_glass_bookplate(key) else { return nil }
+        defer { aud_image_free(pixels) }
+        let image = Self.image(pixels,256,312)
+        prints[key] = image
+        return image
     }
 
     static func portrait(_ seed: UInt32) -> CGImage? {
