@@ -1,0 +1,320 @@
+import AppKit
+import QuartzCore
+
+/// One spare button at each edge lets a sentence leave the window without
+/// replacing the text beneath a held pointer. Reuse is by absolute line.
+@MainActor
+final class ReadingStage: NSView {
+    struct Line {
+        let index: Int
+        let title: String
+        let start, end: Int64
+    }
+    private let rows = (0..<7).map { _ in ReadingLine() }
+    private let marker = ReadingMarker()
+    private var plan = AudGlassLines()
+    private var origin = AudGlassSpring()
+    private var emphasis = AudGlassSpring()
+    private var focus = -1
+    private var current = -1
+    private var clock: Timer?
+    private var last = 0.0
+    var activate: (Int) -> Void = { _ in }
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame:frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        addSubview(marker)
+        for row in rows {
+            row.target = self
+            row.action = #selector(selectLine(_:))
+            addSubview(row)
+        }
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    @objc private func selectLine(_ sender: ReadingLine) {
+        guard let line = sender.item, line.index >= 0, sender.canActivate else { return }
+        activate(line.index)
+    }
+
+    func reset() {
+        stop()
+        marker.reset()
+        focus = -1
+        current = -1
+        plan = AudGlassLines()
+        for row in rows { row.bind(nil) }
+    }
+
+    func invalidateLight() { marker.needsDisplay = true }
+
+    func place(in area: NSRect, count: Int, focus next: Int, current active: Int,
+               preview: Bool, progress: CGFloat, source: (Int) -> Line) {
+        let layout = aud_glass_lines(area.width,area.height,ReadingStyle.current.percent,
+                                     Int32(clamping:count),Int32(clamping:next))
+        guard layout.visible > 0 else { reset(); return }
+        let first = Int(layout.first), n = Int(layout.visible)
+        let h = layout.stride*CGFloat(n)+layout.extra
+        let glide = Glass.moves && !isHiddenOrHasHiddenAncestor && window?.isVisible == true &&
+            focus >= 0 && plan.visible == layout.visible && plan.stride == layout.stride &&
+            abs(Double(next)-emphasis.value) <= 2.1 && abs(Double(first)-origin.value) <= 1.2
+        let unchanged = focus == next && current == active
+        frame = NSRect(x:area.minX, y:round(area.midY-h/2), width:area.width, height:h)
+        marker.frame = bounds
+        current = active
+        focus = next
+        plan = layout
+        let lower = max(0,first-1), upper = min(max(1,count),first+n+1)
+        for row in rows {
+            if let old = row.item, !(lower..<upper).contains(old.index) { row.bind(nil) }
+        }
+        for i in lower..<upper {
+            let row = rows[i % rows.count]
+            row.bind(source(i))
+            row.active = i == active
+            row.chosen = i == next
+            row.isEnabled = count > 0
+        }
+        let chosen = count > 0 ? rows[next % rows.count].item:nil
+        marker.select(chosen, at:CGFloat(next-first)*layout.stride, layout:layout,
+                      preview:preview, progress:progress, animate:unchanged && glide)
+        if !glide {
+            stop()
+            origin = AudGlassSpring(value:Double(first),velocity:0)
+            emphasis = AudGlassSpring(value:Double(next),velocity:0)
+        }
+        displayRows()
+        if glide, clock == nil, origin.value != Double(first) || emphasis.value != Double(next) {
+            last = CACurrentMediaTime()
+            let timer = Timer(timeInterval:1.0/60,repeats:true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    self.step()
+                }
+            }
+            clock = timer
+            RunLoop.main.add(timer,forMode:.common)
+        }
+    }
+
+    func report(_ value: CGFloat, animate: Bool) {
+        marker.report(value,animate:animate)
+    }
+    private func stop() {
+        clock?.invalidate()
+        clock = nil
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        stop()
+        marker.reset()
+    }
+    private func step() {
+        let now = CACurrentMediaTime()
+        let dt = Glass.moves && !isHiddenOrHasHiddenAncestor && window?.isVisible == true ? now-last : -1
+        last = now
+        origin = aud_glass_step(origin, Double(plan.first), dt, AUD_SPRING_READING)
+        emphasis = aud_glass_step(emphasis, Double(focus), dt, AUD_SPRING_READING)
+        displayRows()
+        if origin.velocity == 0, emphasis.velocity == 0, origin.value == Double(plan.first), emphasis.value == Double(focus) {
+            stop()
+        }
+    }
+    private func displayRows() {
+        marker.move(to:(emphasis.value-origin.value)*plan.stride,
+                    speed:(emphasis.velocity-origin.velocity)*plan.stride)
+        for row in rows {
+            guard let item = row.item else { continue }
+            let line = aud_glass_line(plan,Int32(clamping:item.index),origin.value,emphasis.value)
+            row.isHidden = line.opacity < 0.01
+            if !row.isHidden { row.position(line,plan:plan,width:bounds.width) }
+        }
+    }
+}
+
+private final class ReadingLine: DeskButton {
+    private(set) var item: ReadingStage.Line?
+    private var revision = 0
+    private var pressed: Int?
+    var canActivate: Bool { pressed == nil || pressed == revision }
+    var active = false
+    var chosen = false
+    private var size: CGFloat = 0
+    private var strength: CGFloat = 0
+    private var foot: CGFloat = 0
+    private var ink: CGFloat = 1
+
+    init() {
+        super.init(title:"",target:nil,action:nil)
+        radius = 17
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func bind(_ line: ReadingStage.Line?) {
+        if item?.index == line?.index, item?.start == line?.start, item?.title == line?.title { return }
+        revision += 1
+        item = line
+        title = line?.title ?? ""
+        toolTip = line.map { "从 "+preciseTime($0.start)+" 听 · "+$0.title }
+        setAccessibilityLabel(toolTip ?? "")
+        if line == nil { isHidden = true }
+    }
+    override func mouseDown(with event: NSEvent) {
+        pressed = revision
+        defer { pressed = nil }
+        super.mouseDown(with:event)
+    }
+    func position(_ pose: AudGlassLine, plan: AudGlassLines, width: CGFloat) {
+        frame = NSRect(x:0,y:pose.top+1,width:width,height:max(1,pose.height-2))
+        strength = pose.weight
+        size = plan.body + (plan.headline-plan.body)*pose.weight
+        foot = plan.foot * pose.weight
+        ink = pose.opacity
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let hot = isEnabled && (hovering || isHighlighted)
+        if hot {
+            NSColor.white.withAlphaComponent(isHighlighted ? 0.14:0.075).setFill()
+            NSBezierPath(roundedRect:bounds,xRadius:17,yRadius:17).fill()
+            drawGlint()
+        }
+        let inset: CGFloat = bounds.width < 380 ? 15:20
+        let width = bounds.width-2*inset
+        let height = bounds.height-foot-4
+        guard width > 0, height > 0 else { return }
+        let text = title as NSString
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let color = active ? Palette.mint : NSColor.white
+        let alpha = hot ? 1 : active ? max(0.83,ink):ink
+        var attributes: [NSAttributedString.Key:Any] = [
+            .paragraphStyle:paragraph, .foregroundColor:color.withAlphaComponent(alpha)
+        ]
+        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin,.truncatesLastVisibleLine]
+        func measure(_ fontSize: CGFloat) -> CGFloat {
+            attributes[.font] = NSFont.systemFont(ofSize:fontSize,weight:strength > 0.50 ? .bold:.medium)
+            return ceil(text.boundingRect(with:NSSize(width:width,height:.greatestFiniteMagnitude),
+                                          options:options,attributes:attributes).height)
+        }
+        var measured = measure(size)
+        if measured > height, chosen, size > 16 {
+            measured = measure(max(16,min(size,height/3.85)))
+        }
+        let h = min(measured,height)
+        let y = round((bounds.height-h+(isFlipped ? -foot:foot))/2)
+        text.draw(with:NSRect(x:inset,y:y,width:width,height:h),options:options,attributes:attributes)
+    }
+}
+
+/// The glass uses the destination coordinates. Only the small clock and
+/// the revealed length of the track change between two media reports.
+private final class ReadingMarker: NSView {
+    private let lens = GlassLens()
+    private let progress = GlassSpring()
+    private var target = NSRect.zero
+    private var position: CGFloat = 0
+    private var stretch: CGFloat = 0
+    private var foot: CGFloat = 0
+    private var preview = false
+    private var from = "", to = ""
+    private var goal: CGFloat = 0
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func reset() {
+        lens.clear()
+        target = .zero
+        progress.set(0,in:self,animate:false)
+        from = ""
+        to = ""
+        needsDisplay = true
+    }
+
+    func select(_ line: ReadingStage.Line?, at y: CGFloat, layout: AudGlassLines,
+                preview: Bool, progress value: CGFloat, animate: Bool) {
+        guard let line else { reset(); return }
+        target = NSRect(x:0,y:y+2,width:bounds.width,height:layout.stride+layout.extra-4)
+        self.preview = preview
+        foot = layout.foot
+        func label(_ ms: Int64) -> String {
+            let clock = timestamp(ms)
+            return line.end < 3_600_000 ? String(clock.dropFirst(3)):clock
+        }
+        from = label(line.start)
+        to = label(line.end)
+        report(value,animate:animate && !preview)
+        needsDisplay = true
+    }
+
+    func report(_ value: CGFloat, animate: Bool) {
+        let next = min(1,max(0,value))
+        if animate && abs(next-goal)*bounds.width < 0.35 { return }
+        let slide = animate && next >= goal && next-goal < 0.32 && !isHiddenOrHasHiddenAncestor
+        goal = next
+        progress.set(next,in:self,animate:slide,curve:AUD_SPRING_READING)
+        needsDisplay = true
+    }
+
+    func move(to y: CGFloat, speed: CGFloat) {
+        position = y+2
+        stretch = min(4,abs(speed)*0.003)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !target.isEmpty, let g = NSGraphicsContext.current?.cgContext else { return }
+        g.saveGState()
+        defer { g.restoreGState() }
+        let offset = position-target.minY
+        g.translateBy(x:0,y:offset)
+        if stretch > 0 {
+            g.translateBy(x:target.midX,y:target.midY)
+            g.scaleBy(x:1-stretch*0.003,y:1+stretch/target.height)
+            g.translateBy(x:-target.midX,y:-target.midY)
+        }
+        if !lens.draw(self,rect:target,as:preview ? .previewLine:.reading,radius:21) {
+            Palette.color(preview ? 0x233852:0x143D45).setFill()
+            NSBezierPath(roundedRect:target,xRadius:21,yRadius:21).fill()
+        }
+        guard foot > 0, target.width > 155 else { return }
+        let y = target.maxY-17
+        let inset: CGFloat = bounds.width < 380 ? 15:20
+        let color = preview ? Palette.color(0xC7E3FF):Palette.mint
+        // Dim the outgoing timestamp while the new line grows into place.
+        let alpha = max(0.06,1-abs(offset)/max(1,target.height*0.7))
+        let a: [NSAttributedString.Key:Any] = [
+            .font:NSFont.monospacedDigitSystemFont(ofSize:11.5,weight:.medium),
+            .foregroundColor:color.withAlphaComponent(0.87*alpha)
+        ]
+        if preview {
+            if let icon = Artwork.icon("play-fill",11) {
+                Artwork.draw(icon,rect:NSRect(x:inset,y:y-5.5,width:11,height:11),color:color,opacity:alpha)
+            }
+            (("从 "+from+" 听") as NSString).draw(at:NSPoint(x:inset+17,y:y-8),withAttributes:a)
+            return
+        }
+        let left = (from as NSString).size(withAttributes:a).width
+        let right = (to as NSString).size(withAttributes:a).width
+        (from as NSString).draw(at:NSPoint(x:inset,y:y-7),withAttributes:a)
+        (to as NSString).draw(at:NSPoint(x:bounds.width-inset-right,y:y-7),withAttributes:a)
+        var bar = NSRect(x:inset+left+11,y:y-1,width:max(0,bounds.width-inset*2-left-right-22),height:2)
+        color.withAlphaComponent(0.20*alpha).setFill()
+        NSBezierPath(roundedRect:bar,xRadius:1,yRadius:1).fill()
+        bar.size.width *= min(1,max(0,progress.value))
+        color.withAlphaComponent(0.89*alpha).setFill()
+        NSBezierPath(roundedRect:bar,xRadius:1,yRadius:1).fill()
+        let pearl = NSRect(x:bar.maxX-3,y:y-3,width:6,height:6)
+        if Glass.clear {
+            color.withAlphaComponent(0.21*alpha).setFill()
+            NSBezierPath(ovalIn:pearl.insetBy(dx:-3,dy:-3)).fill()
+        }
+        NSColor.white.withAlphaComponent(alpha).setFill()
+        NSBezierPath(ovalIn:pearl).fill()
+    }
+}

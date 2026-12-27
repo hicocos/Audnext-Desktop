@@ -453,23 +453,39 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         清晨，第一束光越过松林。
 
         2
-        00:00:03,200 --> 00:00:06,800
+        00:00:03,200 --> 00:00:04,950
         听得见远处的海浪，也听得见风。
 
         3
-        00:00:07,000 --> 00:00:10,800
-        沿着小路，我们又回到了岸边。
+        00:00:05,000 --> 00:00:06,800
+        草叶上还挂着露水。
 
         4
-        00:00:11,000 --> 00:00:15,000
+        00:00:07,000 --> 00:00:08,850
+        沿着小路，我们又回到了岸边。
+
+        5
+        00:00:08,900 --> 00:00:10,500
+        远处一艘小船转过岬角。
+
+        6
+        00:00:10,700 --> 00:00:12,900
         潮水渐渐退去，沙滩上留下了一串脚印。
+
+        7
+        00:00:13,000 --> 00:00:14,200
+        海鸥在头顶盘旋。
+
+        8
+        00:00:14,300 --> 00:00:15,900
+        新的一天，就这样开始了。
         """
         load(1,fixture:Data(sample.utf8))
         for _ in 0..<120 where loading { try? await Task.sleep(nanoseconds: 20_000_000) }
-        guard file?.preview == true, matches.count == 4 else { exit(110) }
+        guard file?.preview == true, matches.count == 8 else { exit(110) }
         savePreview()
         for _ in 0..<120 where loading { try? await Task.sleep(nanoseconds: 20_000_000) }
-        guard file?.preview == false, matches.count == 4 else { exit(111) }
+        guard file?.preview == false, matches.count == 8 else { exit(111) }
         await withCheckedContinuation { done in snapshot(window,"captions") { done.resume() } }
     }
 }

@@ -8,7 +8,7 @@ enum Glass {
     enum Role: UInt32 {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
         case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset, highlight
-        case albumLight, roomLight, coverKey
+        case albumLight, roomLight, coverKey, previewLine
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -308,6 +308,7 @@ final class GlassLens {
             switch role {
             case .selection, .selectedItem: color = Palette.soft
             case .reading: color = Palette.color(0x143D45)
+            case .previewLine: color = Palette.color(0x233852)
             case .primary, .playKey, .coverKey: color = Palette.primary
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail

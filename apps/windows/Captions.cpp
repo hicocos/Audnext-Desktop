@@ -37,9 +37,13 @@ MainWindow::Result MainWindow::executeCaption(AudReader* reader,Request& job) {
             name="示例字幕.srt";
             std::string sample=
                 "1\n00:00:00,000 --> 00:00:03,200\n清晨，第一束光越过松林。\n\n"
-                "2\n00:00:03,200 --> 00:00:06,800\n听得见远处的海浪，也听得见风。\n\n"
-                "3\n00:00:07,000 --> 00:00:10,800\n沿着小路，我们又回到了岸边。\n\n"
-                "4\n00:00:11,000 --> 00:00:15,000\n潮水渐渐退去，沙滩上留下了一串脚印。\n";
+                "2\n00:00:03,200 --> 00:00:04,950\n听得见远处的海浪，也听得见风。\n\n"
+                "3\n00:00:05,000 --> 00:00:06,800\n草叶上还挂着露水。\n\n"
+                "4\n00:00:07,000 --> 00:00:08,850\n沿着小路，我们又回到了岸边。\n\n"
+                "5\n00:00:08,900 --> 00:00:10,500\n远处一艘小船转过岬角。\n\n"
+                "6\n00:00:10,700 --> 00:00:12,900\n潮水渐渐退去，沙滩上留下了一串脚印。\n\n"
+                "7\n00:00:13,000 --> 00:00:14,200\n海鸥在头顶盘旋。\n\n"
+                "8\n00:00:14,300 --> 00:00:15,900\n新的一天，就这样开始了。\n";
             bytes.assign(sample.begin(),sample.end());
         } else {
             try {
@@ -353,11 +357,11 @@ void MainWindow::displayCaptions(Request const& job, Result const& result) {
         ++captionTest_;
         loadCaptions(1);
     } else if (offlineSmoke_ && captionTest_==2 && job.command==1) {
-        if (!doc.preview || matches_.size()!=4) ExitProcess(108);
+        if (!doc.preview || matches_.size()!=8) ExitProcess(108);
         ++captionTest_;
         loadCaptions(2);
     } else if (offlineSmoke_ && captionTest_==3 && job.command==2) {
-        if (doc.preview || matches_.size()!=4) ExitProcess(109);
+        if (doc.preview || matches_.size()!=8) ExitProcess(109);
         ++captionTest_;
         snapshot(L"captions");
     }

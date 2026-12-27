@@ -58,7 +58,7 @@ struct Finish {
 
 impl Finish {
     fn new(lens: Lens) -> Option<Self> {
-        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11 | 13 | 26);
+        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11 | 13 | 26 | 27);
         let paper = if dark {
             [48., 35., 22.]
         } else {
@@ -150,6 +150,8 @@ impl Finish {
             // Smoke over the printed cover. The centre is luminance
             // limited for a white symbol even against a paper-white sky.
             26 => ([59., 47., 11.], 0.53, 17., 0.42, 0.13),
+            // A preview line is a seek destination, never the playhead.
+            27 => ([136., 84., 57.], 0.38, 22., 0.68, 0.045),
             _ => return None,
         };
         Some(Self {
@@ -334,7 +336,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let book = lens.role == 19;
     let jacket = lens.role == 12 || book;
     let disc = lens.role == 15;
-    let console = matches!(lens.role, 2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26);
+    let console = matches!(lens.role, 2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27);
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -351,7 +353,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         0.68
     } else if lens.role == 18 {
         if material.dark { 0.29 } else { 0.61 }
-    } else if lens.role == 13 {
+    } else if matches!(lens.role, 13 | 27) {
         0.37
     } else if book {
         0.72

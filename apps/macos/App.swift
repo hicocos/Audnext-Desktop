@@ -2629,7 +2629,7 @@ func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
-    DispatchQueue.main.asyncAfter(deadline: .now() + (name == "arrival" ? 0.115:0.4)) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + (name == "arrival" || name == "focusroll" ? 0.115:0.4)) {
         defer { then() }
         window.displayIfNeeded()
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }

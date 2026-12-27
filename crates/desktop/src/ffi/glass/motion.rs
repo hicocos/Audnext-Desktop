@@ -25,6 +25,7 @@ extern "C" fn aud_glass_step(s: Spring, goal: f64, dt: f64, curve: u32) -> Sprin
         2 => (22., 25., 0.001),  // Quick compression under the finger.
         3 => (17., 15., 0.025),  // Navigation, in logical points.
         4 => (23., 18., 0.001),  // Leaving a surface.
+        5 => (15., 8., 0.001),   // Reading, in line units.
         _ => (17., 17., 0.0001), // Grip, selection or readout.
     };
     let distance = s.value - goal;
@@ -51,7 +52,7 @@ mod tests {
 
     #[test]
     fn elapsed_time_controls_travel_on_slow_fast_and_irregular_displays() {
-        for curve in 0..=4 {
+        for curve in 0..=5 {
             let start = Spring {
                 value: -8.,
                 velocity: 12.,

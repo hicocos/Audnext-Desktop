@@ -5,6 +5,7 @@ mod album;
 mod motion;
 mod mount;
 mod optics;
+mod reading;
 mod switch;
 mod track;
 mod transport;

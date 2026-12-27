@@ -774,6 +774,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         status.toolTip = status.stringValue + (active ? String(format: "  ·  已解码约 %.1f 秒的音频", Double(controller.delivery.buffered_ms) / 1000) : "")
     }
 
+    override func keyDown(with event: NSEvent) {
+        if focusing, room.handleKey(event) { return }
+        super.keyDown(with:event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         if focusing { leaveFocus(editor: returnToEditor) }
         else if captions.presented { clearCaptions() }
@@ -785,7 +790,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         guard focusing else { return }
         let anchor = controller.queue.track != 0 && controller.segment.upper > 0 && follows ?
             min(current,controller.segment.upper-1) : current
-        room.update(at: anchor, transcript: captions.transcript, active: follows && controller.active, force: force)
+        room.update(at:anchor,transcript:captions.transcript,active:follows && controller.active,playing:state == 2,force:force)
     }
 
     @objc private func toggleFocus() {
@@ -1107,6 +1112,15 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     toggleFocus()
                     guard focusing, room.showsText, controller.status.state == 3 else { exit(112) }
                     await withCheckedContinuation { done in snapshot(window,"focus") { done.resume() } }
+                    room.browse(2)
+                    try? await Task.sleep(nanoseconds:420_000_000)
+                    room.browse(1)
+                    await withCheckedContinuation { done in snapshot(window,"focusroll") { done.resume() } }
+                    room.browse(2)
+                    await withCheckedContinuation { done in snapshot(window,"focusbrowse") { done.resume() } }
+                    guard room.browsedLine == 5, controller.status.audible == testFrames else { exit(117) }
+                    room.follow()
+                    guard room.browsedLine == nil else { exit(117) }
                     room.switchSource()
                     guard !room.showsText, controller.status.audible == testFrames else { exit(113) }
                     await withCheckedContinuation { done in snapshot(window,"focuschapters") { done.resume() } }

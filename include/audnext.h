@@ -213,7 +213,7 @@ typedef struct AudGlassLens {
                    // 23 square pointer patch (8..384 px) in aspect-filled cover coordinates
                    // 24 album backlight, 25 focus backlight. Origin relative to the visible
                    // cover rectangle. Use its visible size as scene extent and its corner radius.
-                   // 26 playback key in aspect-filled cover coordinates
+                   // 26 playback key in aspect-filled cover coordinates, 27 preview line
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
@@ -229,7 +229,21 @@ typedef struct AudGlassSpring { double value, velocity; } AudGlassSpring;
 #define AUD_SPRING_PRESS 2u
 #define AUD_SPRING_NAV 3u
 #define AUD_SPRING_LEAVE 4u
+#define AUD_SPRING_READING 5u
 AudGlassSpring aud_glass_step(AudGlassSpring state, double goal, double dt, uint32_t curve);
+
+// Native text and buttons stay attached to absolute cue indices. Dimensions
+// are logical points. The two spring positions use fractional line indices.
+// Keep one additional row at either end while scrolling.
+typedef struct AudGlassLines {
+    int32_t first, visible;
+    double stride, extra, headline, body, foot;
+} AudGlassLines;
+typedef struct AudGlassLine {
+    double top, height, weight, opacity;
+} AudGlassLine;
+AudGlassLines aud_glass_lines(double width, double height, uint32_t percent, int32_t count, int32_t focus);
+AudGlassLine aud_glass_line(AudGlassLines layout, int32_t index, double origin, double focus);
 
 // 156 x 96 premultiplied BGRA pixels. Phase goes from off (0) to on (1).
 // Only replaces the visible switch, not native input or accessibility.

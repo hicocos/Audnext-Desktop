@@ -1,27 +1,30 @@
 import AppKit
 
-/// A five-line window over the current transcript or chapter list. Browsing
+/// A window over the current transcript or chapter list. Browsing
 /// changes only the window. Activating a line uses its original media time.
 @MainActor
 final class ListeningRoom: NSView {
     let art = CoverArt()
     private lazy var backlight = CoverBacklight(art,room:true)
     private(set) lazy var playbackKey = CoverPlaybackKey(art)
-    func setJacket(_ scene: GlassScene?) { art.jacket = scene; reading.needsDisplay = true }
+    func setJacket(_ scene: GlassScene?) { art.jacket = scene; reading.invalidateLight() }
     private let title = NSTextField(labelWithString: "")
     private let credits = NSTextField(labelWithString: "")
     private let heading = DeskButton(title: "", target: nil, action: nil, kind: .inverse, glyph: "audio-lines")
-    private let change = DeskButton(title: "", target: nil, action: nil, kind: .glass)
+    private let change = ShelfChoices(["字幕","章节"],size:14)
+    private let previous = DeskButton(title:"向前浏览",target:nil,action:nil,kind:.inverse,glyph:"chevron-left")
+    private let next = DeskButton(title:"向后浏览",target:nil,action:nil,kind:.inverse,glyph:"chevron-right")
+    private let arrows = GlassLens()
     private let edit = DeskButton(title: "管理字幕", target: nil, action: nil, kind: .inverse, glyph: "book-open")
     private let locate = DeskButton(title: "回到当前", target: nil, action: nil, kind: .glass)
-    private let rows = (0..<5).map { _ in RoomLine() }
-    private let reading = ReadingHighlight()
-    private var firstLine = -1
+    private let reading = ReadingStage(frame:.zero)
+    private var active = false
+    private var playing = false
     private var lastSource = false
     private let album: Album
     private var file: Transcript?
     private var preferText = true
-    private var hasText: Bool { file?.lines.isEmpty == false && file?.preview == false }
+    private var hasText: Bool { active && file?.lines.isEmpty == false && file?.preview == false }
     private var useText: Bool { hasText && preferText }
     private var count: Int { useText ? file?.lines.count ?? 0 : album.chapters.count }
     private var current = -1
@@ -29,10 +32,18 @@ final class ListeningRoom: NSView {
     private var browsing: Int?
     private var position: Int64 = 0
     private var lastID = ""
+    private var focus: Int { min(max(0,count-1),browsing ?? anchor) }
+    private var preview: Bool { browsing != nil || current < 0 }
+    private var progress: CGFloat {
+        guard !preview, current >= 0, current < count else { return 0 }
+        let begin = startTime(current)
+        return CGFloat(position-begin)/CGFloat(max(1,endTime(current)-begin))
+    }
     private var wheel: CGFloat = 0
     var hear: (_ time: Int64, _ caption: Bool) -> Void = { _,_ in }
     var manage: () -> Void = {}
     var showsText: Bool { useText }
+    var browsedLine: Int? { browsing }
     override var isFlipped: Bool { true }
 
     init(_ album: Album, artwork: NSImage?) {
@@ -57,23 +68,35 @@ final class ListeningRoom: NSView {
         heading.target = self
         heading.action = #selector(follow)
         change.target = self
-        change.action = #selector(switchSource)
+        change.action = #selector(changeSource)
+        change.setAccessibilityLabel("专注收听内容")
+        previous.action = #selector(browsePrevious)
+        next.action = #selector(browseNext)
+        for button in [previous,next] {
+            button.target = self
+            button.iconOnly = true
+            button.iconSize = 16
+            button.inset = 0
+        }
+        locate.opticalRole = .selection
+        locate.iconInk = Palette.mint
         edit.target = self
         edit.action = #selector(showEditor)
         locate.target = self
         locate.action = #selector(follow)
-        for item in [change,edit,locate] { item.inset = 12; item.radius = 17 }
-        for v: NSView in [backlight, art, playbackKey, title, credits, heading, change, edit, locate] { addSubview(v) }
-        addSubview(reading)
-        for row in rows {
-            row.target = self
-            row.action = #selector(choose(_:))
-            addSubview(row)
+        for item in [edit,locate] { item.inset = 12; item.radius = 17 }
+        locate.toolTip = "回到当前播放位置 (⌘L)"
+        for v: NSView in [backlight,art,playbackKey,title,credits,change,heading,reading,previous,next,locate,edit] {
+            addSubview(v)
         }
+        reading.activate = { [weak self] index in self?.choose(index) }
     }
     required init?(coder: NSCoder) { return nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        if !previous.isHidden {
+            arrows.draw(self,rect:previous.frame.union(next.frame).insetBy(dx:-2,dy:-1),as:.control,radius:18)
+        }
         guard !Glass.clear || art.jacket == nil, art.alphaValue > 0 else { return }
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 24
@@ -104,31 +127,26 @@ final class ListeningRoom: NSView {
         title.font = .systemFont(ofSize: tight ? 20 : 24, weight: .bold)
         title.frame = NSRect(x: origin-1, y: art.frame.maxY+14, width: start-origin-18, height: 32)
         credits.frame = NSRect(x: origin-1, y: title.frame.maxY+3, width: title.frame.width, height: 19)
-        let height = min(h, 552)
+        guard !isHidden else { return }
+        let height = min(h,595)
         let top = round((h-height)/2)
-        heading.frame = NSRect(x: start, y: top, width: available, height: 32)
         let bottom = top+height-35
-        let visible = max(1,rows.filter { !$0.isHidden }.count)
-        let stride = min(tight ? 77 : 96, max(32, (height-78)/CGFloat(visible)))
-        var y = round(top + (height - stride*CGFloat(visible))/2)
-        for row in rows where !row.isHidden {
-            row.frame = NSRect(x: start, y: y, width: available, height: stride-2)
-            row.large = !tight
-            y += stride
+        change.frame = NSRect(x:start,y:top,width:128,height:34)
+        let headingX = change.isHidden ? start:change.frame.maxX+10
+        heading.frame = NSRect(x:headingX,y:top,width:max(1,start+available-headingX),height:34)
+        let viewport = NSRect(x:start,y:top+45,width:available,height:max(1,height-90))
+        reading.place(in:viewport,count:count,focus:focus,current:current,preview:preview,progress:progress) { i in
+            if count == 0 { return .init(index:0,title:album.title,start:0,end:album.duration) }
+            let text = useText ? (file?.lines[i].text ?? ""):album.chapters[i].name
+            return .init(index:i,title:text,start:startTime(i),end:endTime(i))
         }
-        let visibleRows = rows.filter { !$0.isHidden }
-        if let top = visibleRows.first?.frame.minY, let last = visibleRows.last?.frame.maxY {
-            reading.frame = NSRect(x: start,y: top,width: available,height: last-top)
-            let selected = visibleRows.first(where: { $0.current && $0.isEnabled })
-            let rect = selected.map { $0.frame.offsetBy(dx: -start,dy: -top) }
-            reading.select(rect)
-        } else { reading.select(nil) }
-        var x = start
-        for button in [change,edit,locate] where !button.isHidden {
-            let width = button.intrinsicContentSize.width
-            button.frame = NSRect(x: x, y: bottom, width: width, height: 33)
-            x += width+5
-        }
+        previous.frame = NSRect(x:start+2,y:bottom+1,width:34,height:32)
+        next.frame = previous.frame.offsetBy(dx:35,dy:0)
+        edit.iconOnly = available < 310 && !locate.isHidden
+        let editWidth = min(124,edit.intrinsicContentSize.width)
+        edit.frame = NSRect(x:start+available-editWidth,y:bottom,width:editWidth,height:34)
+        let edge = next.frame.maxX+11
+        locate.frame = NSRect(x:edge,y:bottom,width:min(locate.intrinsicContentSize.width,max(0,edit.frame.minX-edge-4)),height:34)
         needsDisplay = true
     }
 
@@ -137,194 +155,128 @@ final class ListeningRoom: NSView {
         file = nil
         browsing = nil
         wheel = 0
+        active = false
         lastID = ""
-        firstLine = -1
-        reading.select(nil)
-        rows.forEach { $0.title = ""; $0.toolTip = nil }
+        arrows.clear()
+        reading.reset()
     }
-    func update(at: Int64, transcript: Transcript?, active: Bool, force: Bool = false) {
-        let same = transcript?.token == file?.token
+
+    func update(at: Int64, transcript: Transcript?, active: Bool, playing: Bool, force: Bool = false) {
+        guard !isHidden else { return }
+        let previousSource = lastSource
+        let sameFile = transcript?.token == file?.token && transcript?.shift == file?.shift
         file = transcript
-        if !same { browsing = nil }
+        self.active = active
+        self.playing = playing
+        let same = previousSource == useText && (!useText || sameFile)
+        if !same {
+            browsing = nil
+            wheel = 0
+            reading.reset()
+        }
+        if let chosen = browsing, chosen >= count { browsing = nil }
         position = at
         edit.isEnabled = active
         var low = 0, high = count
         while low < high {
             let i = low+(high-low)/2
-            if start(i) <= at { low = i+1 } else { high = i }
+            if startTime(i) <= at { low = i+1 } else { high = i }
         }
         anchor = max(0,low-1)
-        current = low == 0 || at >= endTime(anchor) ? -1 : anchor
-        if current >= 0 {
-            let begin = start(current)
-            let duration = max(1,endTime(current)-begin)
-            reading.report(CGFloat(at-begin)/CGFloat(duration))
+        current = !active || low == 0 || at >= endTime(anchor) ? -1 : anchor
+        let id = "\(useText):\(hasText):\(count):\(current):\(anchor):\(browsing ?? -1):\(active)"
+        if !force && same && id == lastID {
+            if !preview { reading.report(progress,animate:playing) }
+            return
         }
-        let id = "\(useText):\(count):\(current):\(anchor):\(browsing ?? -1)"
-        if !force && same && id == lastID { return }
+        let switchPage = !lastID.isEmpty && previousSource != useText
         lastID = id
-        let focus = min(max(0,count-1),browsing ?? anchor)
-        let first = max(0,min(focus-2,count-rows.count))
-        let sameList = same && useText == lastSource && firstLine >= 0
-        let shift = sameList ? min(1,max(-1,first-firstLine)) : 0
-        if !sameList { reading.select(nil) }
-        firstLine = first
         lastSource = useText
-        let source = useText ? "字幕跟读" : "章节"
-        heading.title = count == 0 ? "专注收听" : "\(source)   \(focus+1) / \(count)"
-        locate.isHidden = browsing == nil
         change.isHidden = !hasText
-        change.title = useText ? "看章节" : "看字幕"
-        edit.title = hasText || file?.preview == true ? "管理字幕" : "导入字幕"
-        for (n,row) in rows.enumerated() {
-            let index = first+n
-            row.isHidden = index >= max(1,count)
-            guard !row.isHidden else { continue }
-            row.tag = index
-            row.isEnabled = count > 0
-            let selected = index == current || count == 0
-            if sameList && (shift != 0 || selected && !row.current) {
-                row.enter(direction: shift)
-            }
-            row.current = selected
-            row.nearby = abs(index-focus) <= 1
-            row.title = count == 0 ? album.title : useText ? (file?.lines[index].text ?? "") : album.chapters[index].name
-            row.toolTip = row.isEnabled ? "从 " + timestamp(start(index)) + " 听 · " + row.title : nil
-            row.setAccessibilityLabel(row.title)
-            row.needsDisplay = true
-        }
+        change.selectedSegment = useText ? 0:1
+        let source = browsing == nil ? (hasText ? "" : "章节   ") : "浏览   "
+        heading.title = count == 0 ? "专注收听" : "\(source)\(focus+1) / \(count)"
+        heading.glyph = browsing == nil ? "audio-lines":"clock"
+        heading.setAccessibilityLabel(heading.title + "，回到当前播放位置")
+        heading.toolTip = "回到当前播放位置 (⌘L)"
+        locate.isHidden = browsing == nil
+        previous.isHidden = count < 2
+        next.isHidden = count < 2
+        previous.isEnabled = focus > 0
+        next.isEnabled = focus+1 < count
+        let unit = useText ? "句":"章"
+        previous.toolTip = "浏览上一"+unit+" (↑)"
+        next.toolTip = "浏览下一"+unit+" (↓)"
+        previous.setAccessibilityLabel("浏览上一"+unit)
+        next.setAccessibilityLabel("浏览下一"+unit)
+        edit.title = hasText || file?.preview == true ? "管理字幕":"导入字幕"
         needsLayout = true
+        if switchPage { Glass.reveal(reading,from:useText ? -20:20) }
     }
-
-    private func start(_ index: Int) -> Int64 {
+    private func startTime(_ index: Int) -> Int64 {
         useText ? file?.lines[index].start ?? 0 : album.chapters[index].offset
     }
     private func endTime(_ index: Int) -> Int64 {
         useText ? file?.lines[index].end ?? 0 : album.chapters[index].end
     }
-    @objc private func choose(_ row: RoomLine) {
-        guard row.tag >= 0, row.tag < count else { return }
-        let time = start(row.tag)
+
+    private func choose(_ index: Int) {
+        guard index >= 0, index < count, !isHidden else { return }
+        let time = startTime(index)
         browsing = nil
+        wheel = 0
         hear(time,useText)
     }
     @objc private func showEditor() { manage() }
-    @objc func switchSource() { preferText.toggle(); follow() }
-    @objc func follow() {
-        browsing = nil
-        update(at: position,transcript: file,active: edit.isEnabled,force: true)
+    @objc private func changeSource() {
+        preferText = change.selectedSegment == 0
+        follow()
     }
+    func switchSource() { preferText.toggle(); follow() }
+    @objc func follow() {
+        wheel = 0
+        browsing = nil
+        refresh()
+    }
+    private func refresh() {
+        update(at:position,transcript:file,active:active,playing:playing,force:true)
+    }
+    @objc private func browsePrevious() { browse(-1) }
+    @objc private func browseNext() { browse(1) }
+
+    func browse(_ steps: Int) {
+        guard count > 1, !isHidden else { return }
+        let value = min(count-1,max(0,focus+steps))
+        guard value != focus else { return }
+        browsing = value
+        refresh()
+    }
+
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard !isHidden, event.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty else { return false }
+        switch event.keyCode {
+        case 126: browse(-1)
+        case 125: browse(1)
+        case 116: browse(-4)
+        case 121: browse(4)
+        case 115: browse(-count)
+        case 119: browse(count)
+        case 36,76:
+            guard browsing != nil else { return false }
+            if !event.isARepeat { choose(focus) }
+        default: return false
+        }
+        return true
+    }
+
     override func scrollWheel(with event: NSEvent) {
         guard count > 1 else { return }
+        if event.phase == .began { wheel = 0 }
+        let unit: CGFloat = event.hasPreciseScrollingDeltas ? 40:1
         wheel += event.scrollingDeltaY
-        if abs(wheel) < (event.hasPreciseScrollingDeltas ? 32 : 1) { return }
-        let row = (browsing ?? anchor) + (wheel < 0 ? 1 : -1)
-        wheel = 0
-        browsing = min(count-1,max(0,row))
-        update(at: position,transcript: file,active: edit.isEnabled,force: true)
-    }
-}
-
-/// The playhead owns the progress line, independently of the manually
-/// browsed row. Reuse one patch of glass during the vertical spring.
-private final class ReadingHighlight: NSView {
-    private let lens = GlassLens()
-    private let position = GlassSpring()
-    private var target: NSRect?
-    private var progress: CGFloat = 0
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    func report(_ value: CGFloat) {
-        let next = min(1,max(0,value))
-        guard abs(next-progress)*max(1,bounds.width) > 0.4 || next == 0 else { return }
-        progress = next
-        needsDisplay = true
-    }
-    func select(_ rect: NSRect?) {
-        guard target != rect else { return }
-        let move = target?.size == rect?.size && !isHiddenOrHasHiddenAncestor
-        target = rect
-        if let rect {
-            position.set(rect.minY,in:self,animate:move,curve:AUD_SPRING_NAV)
-        } else {
-            position.set(0,in:self,animate:false)
-            lens.clear()
-        }
-        needsDisplay = true
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        guard Glass.enabled, let target, !target.isEmpty,
-              let g=NSGraphicsContext.current?.cgContext else { return }
-        g.saveGState()
-        defer { g.restoreGState() }
-        let moving = min(3,abs(position.velocity)*0.003)
-        g.translateBy(x: 0,y: position.value-target.minY)
-        if moving > 0 {
-            g.translateBy(x: target.midX,y: target.midY)
-            g.scaleBy(x: 1-moving*0.003,y: 1+moving/target.height)
-            g.translateBy(x: -target.midX,y: -target.midY)
-        }
-        let rect = target.insetBy(dx: 0,dy: 1)
-        if !lens.draw(self,rect:rect,as:.reading,radius:18) {
-            Palette.color(0x143D45).setFill()
-            NSBezierPath(roundedRect: rect,xRadius: 18,yRadius: 18).fill()
-        }
-        guard rect.height >= 53 else { return }
-        var bar = NSRect(x: rect.minX+18,y: rect.maxY-9,width: max(0,rect.width-36),height: 2)
-        Palette.mint.withAlphaComponent(0.16).setFill()
-        NSBezierPath(roundedRect:bar,xRadius:1,yRadius:1).fill()
-        bar.size.width *= progress
-        Palette.mint.withAlphaComponent(0.84).setFill()
-        NSBezierPath(roundedRect:bar,xRadius:1,yRadius:1).fill()
-    }
-}
-
-private final class RoomLine: DeskButton {
-    private let arrival = GlassSpring()
-    private var origin: CGFloat = 0
-    func enter(direction: Int) {
-        origin = CGFloat(direction) * 16
-        arrival.set(1,in:self,animate:false)
-        arrival.set(0,in:self,curve:AUD_SPRING_LEAVE)
-    }
-    var current = false
-    var nearby = false
-    var large = true { didSet { if large != oldValue { needsDisplay = true } } }
-    init() { super.init(title: "", target: nil, action: nil) }
-    required init?(coder: NSCoder) { return nil }
-    override func draw(_ dirtyRect: NSRect) {
-        let hot = isEnabled && (hovering || isHighlighted)
-        if hot {
-            NSColor.white.withAlphaComponent(isHighlighted ? 0.16 : 0.09).setFill()
-            NSBezierPath(roundedRect: bounds,xRadius: 12,yRadius: 12).fill()
-        }
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        if Glass.moves, arrival.value != 0, let g = NSGraphicsContext.current?.cgContext {
-            let t = arrival.value
-            g.translateBy(x: 12,y: bounds.midY + origin*t*(isFlipped ? 1 : -1))
-            let scale = current ? 1-t*0.055 : 1
-            g.scaleBy(x: scale,y: scale)
-            g.translateBy(x: -12,y: -bounds.midY)
-            g.setAlpha(min(1,1-0.26*t))
-        }
-        let preferred: CGFloat = current ? (large ? 29 : 23) : (large ? 21 : 17)
-        let size = min(max(14,(bounds.height-6)/2.65), preferred * CGFloat(ReadingStyle.current.percent)/100)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let text = title as NSString
-        let font = NSFont.systemFont(ofSize: size, weight: current ? .bold : .medium)
-        let alpha: CGFloat = current || hot ? 1 : nearby ? 0.72 : 0.52
-        let attributes: [NSAttributedString.Key:Any] = [.font:font, .foregroundColor: (current ? Palette.mint : NSColor.white).withAlphaComponent(alpha),
-                                                      .paragraphStyle:paragraph]
-        let inset: CGFloat = Glass.enabled ? 18 : 12
-        let width = bounds.width - 2*inset
-        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
-        let measured = text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                         options: options, attributes: attributes)
-        let extra: CGFloat = current && Glass.enabled && bounds.height > 54 ? 7 : 0
-        let height = ceil(min(measured.height,bounds.height-4-extra))
-        text.draw(with: NSRect(x: inset, y: round((bounds.height-height+(isFlipped ? -extra:extra))/2), width: width, height: height),
-                  options: options, attributes: attributes)
+        if abs(wheel) < unit { return }
+        let steps = min(3,max(-3,Int(wheel/unit)))
+        wheel = wheel.truncatingRemainder(dividingBy:unit)
+        browse(-steps)
     }
 }
