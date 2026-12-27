@@ -617,6 +617,7 @@ private:
                          Microsoft::UI::Xaml::Media::ImageSource const& picture);
     void showCoverMove();
     void stepCoverMove();
+    void showCoverBand(double phase);
     void stopCoverMove();
     void setupRoom();
     void toggleRoom();

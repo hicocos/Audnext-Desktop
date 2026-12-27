@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey, previewLine };
+                       albumLight, roomLight, coverKey, previewLine, crossing };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -311,7 +311,10 @@ struct GlassState {
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     CoverLight glint;
-    Scene cover,albumPlane;
+    Media::Imaging::WriteableBitmap band{nullptr};
+    Scene cover,albumPlane,alternatePlane;
+    Brush alternateBrush{nullptr};
+    uint32_t alternateMode{};
     Scene presetSurface;
     weak_ref<FrameworkElement> presetHost;
     Scene dockCover,dockPlane;
@@ -687,6 +690,8 @@ void MainWindow::closeGlass() {
     g.cover.reset();
     g.albumPlane.reset();
     g.albumBrush=nullptr;
+    g.alternatePlane.reset();
+    g.alternateBrush=nullptr;
     g.featureCover.reset();
     g.banner.reset();
     g.bannerBrush=nullptr;
@@ -746,6 +751,8 @@ void MainWindow::discardAlbumGlass() {
     g.cover.reset();
     g.albumPlane.reset();
     g.albumBrush=nullptr;
+    g.alternatePlane.reset();
+    g.alternateBrush=nullptr;
     // A window can change albums without a resize. Clear optical pixels
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
@@ -813,6 +820,41 @@ void MainWindow::updateGlassFrame() {
     DwmSetWindowAttribute(window,DWMWA_USE_IMMERSIVE_DARK_MODE,&immersive,sizeof(immersive));
     DwmSetWindowAttribute(window,DWMWA_CAPTION_COLOR,&color,sizeof(color));
     DwmSetWindowAttribute(window,DWMWA_TEXT_COLOR,&text,sizeof(text));
+}
+
+// The travelling cover keeps the decoded print. Only a narrow strip of
+// refracted rays changes, in a bounded bitmap shared by the flight frames.
+void MainWindow::showCoverBand(double phase) {
+    if (!glass_) return;
+    auto& g=*glass_;
+    if (phase<=0 || phase>=1 || !g.cover || !usesGlass() || !glassMoves()) {
+        if (g.band) FlyingBand().Background(nullptr);
+        g.band=nullptr;
+        return;
+    }
+    try {
+        const auto width=std::clamp(std::round(FlyingCover().Width()),48.,280.);
+        const auto height=std::clamp(std::round(width*FlyingCover().Height()/FlyingCover().Width()),48.,360.);
+        const auto w=static_cast<int>(width),h=static_cast<int>(height);
+        AudGlassLens spec{static_cast<uint32_t>(w),static_cast<uint32_t>(h),1,0,0,0,0,0,
+            static_cast<float>(phase),crossing,0};
+        Pixels patch(aud_glass_render(g.cover.get(),spec),aud_image_free);
+        if (!patch) return;
+        if (!g.band || g.band.PixelWidth()!=w || g.band.PixelHeight()!=h) {
+            g.band=Media::Imaging::WriteableBitmap(w,h);
+            ImageBrush brush;
+            brush.ImageSource(g.band);
+            brush.Stretch(Media::Stretch::Fill);
+            FlyingBand().Background(brush);
+        }
+        auto buffer=g.band.PixelBuffer();
+        if (buffer.Length()!=aud_image_size(patch.get())) return;
+        std::memcpy(buffer.data(),aud_image_bytes(patch.get()),buffer.Length());
+        g.band.Invalidate();
+    } catch (hresult_error const&) {
+        g.band=nullptr;
+        FlyingBand().Background(nullptr);
+    }
 }
 
 // Keep one small foreground bitmap per disc. Layout, the frosted base and
@@ -1460,7 +1502,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         auto dockPlane=keepDock && g.dockMode==day ? g.dockPlane:Scene{};
         const auto dockPng=!dockKey.empty() && !dockCover ? playing_.artwork:std::vector<uint8_t>{};
         auto cover=album ? g.cover:Scene{};
-        auto stageImage=album && g.albumMode==mode ? g.albumPlane:Scene{};
+        const bool returning=album && g.albumMode!=mode && g.alternatePlane && g.alternateMode==mode;
+        auto stageImage=returning ? g.alternatePlane:album && g.albumMode==mode ? g.albumPlane:Scene{};
         const auto png=album && !cover ? album_.artwork:std::vector<uint8_t>{};
         const auto featureID=featureVersion_;
         const auto ratio=feature ? static_cast<float>(std::round(100*ContinuePanel().ActualWidth()/ContinuePanel().ActualHeight())/100):0.f;
@@ -1508,7 +1551,20 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         g.dockKey=dockKey;
         g.cover=cover;
         const bool newStage=g.albumPlane!=stageImage || g.albumMode!=mode;
-        if (newStage) g.albumBrush=nullptr;
+        if (newStage) {
+            // Only the current book survives a change of layout. Switching
+            // back can reuse both the blur pyramid and the native wallpaper.
+            auto brush=returning ? g.alternateBrush:Brush{nullptr};
+            if (album && g.albumPlane) {
+                g.alternateMode=g.albumMode;
+                g.alternatePlane=g.albumPlane;
+                g.alternateBrush=g.albumBrush;
+            } else if (!album || returning) {
+                g.alternatePlane.reset();
+                g.alternateBrush=nullptr;
+            }
+            g.albumBrush=brush;
+        }
         g.albumPlane=stageImage;
         g.albumMode=mode;
         auto wallpaper=[&](uint32_t id) {

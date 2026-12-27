@@ -60,6 +60,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private var colourTask: Task<Void,Never>?
     private var paletteMode: UInt32?
     private var colourField: GlassScene?
+    // Keep at most the adjacent layout, scoped to this album panel.
+    private var alternate: (style:UInt32, field:GlassScene)?
     private var underlay: GlassScene?
     private let tintAmount = GlassSpring()
     private let consoleLens = GlassLens()
@@ -76,9 +78,13 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         if paletteMode != style {
             colourTask?.cancel()
             underlay = nil
-            colourField = nil
+            tintAmount.set(1,in:self,animate:false)
+            let ready = alternate?.style == style ? alternate?.field:nil
+            if let current = paletteMode, let old = colourField { alternate = (current,old) }
+            else if ready != nil { alternate = nil }
+            colourField = ready
             paletteMode = style
-            if let png = album.artwork {
+            if ready == nil, let png = album.artwork {
                 let existing = artwork.jacket
                 colourTask = Task { [weak self] in
                     let result = await Task.detached(priority: .userInitiated) { () -> (GlassScene?,GlassScene?) in
@@ -110,6 +116,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         colourTask?.cancel()
         colourTask = nil
         paletteMode = nil
+        alternate = nil
         tintAmount.set(1,in:self,animate:false)
         underlay = nil
         colourField = nil
@@ -1163,6 +1170,13 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     cancelOperation(nil)
                     guard !focusing, !captions.isHidden, controller.status.state == 3 else { exit(113) }
                     clearCaptions()
+                    // Reverse a live detail-to-room flight, this time with
+                    // the visible artwork at both ends of the transition.
+                    toggleFocus()
+                    await withCheckedContinuation { done in snapshot(window,"focusenter") { done.resume() } }
+                    cancelOperation(nil)
+                    await withCheckedContinuation { done in snapshot(window,"focusreturn") { done.resume() } }
+                    guard !focusing, !backdrop.isHidden, controller.status.audible == testFrames else { exit(139) }
                     slider.showPreview(12_000)
                     await withCheckedContinuation { done in snapshot(window,"seek") { done.resume() } }
                     guard controller.status.state == 3, controller.status.audible == testFrames else { exit(117) }

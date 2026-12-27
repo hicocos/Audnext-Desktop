@@ -372,6 +372,32 @@ mod tests {
     }
 
     #[test]
+    fn moving_band_is_reversible_and_clear_at_either_end() {
+        let art = strip(240, 300);
+        let lens = Lens {
+            role: 28,
+            width: 192,
+            height: 240,
+            scale: 1.,
+            ..Lens::default()
+        };
+        let band = |inset| optics::render(&art, Lens { inset, ..lens });
+        for t in [0., 1.] {
+            assert!(band(t).unwrap().0.iter().all(|c| *c == 0));
+        }
+        let centre = band(0.5).unwrap();
+        assert!(centre.0[(120 * 192 + 96) * 4 + 3] > 150);
+        assert_eq!(centre.0[(120 * 192 + 3) * 4 + 3], 0);
+        assert!(
+            centre
+                .0
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+        );
+        assert!(band(f32::NAN).is_none());
+    }
+
+    #[test]
     fn moving_cover_highlight_returns_to_the_print_at_the_rim() {
         let scene = strip(144, 144);
         let spec = Lens {

@@ -1659,7 +1659,11 @@
         </Grid>
         <Canvas x:Name="CoverPlane" Grid.RowSpan="2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
             <Border x:Name="FlyingCover" Visibility="Collapsed" CornerRadius="12" BorderBrush="#4DFFFFFF" BorderThickness="1">
-                <Image x:Name="FlyingArt" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+                <Grid IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                    <Image x:Name="FlyingArt" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+                    <Border x:Name="FlyingBevel" AutomationProperties.AccessibilityView="Raw"/>
+                    <Border x:Name="FlyingBand" AutomationProperties.AccessibilityView="Raw"/>
+                </Grid>
             </Border>
         </Canvas>
         <!-- Overlay only. The slider underneath keeps pointer and keyboard focus. -->

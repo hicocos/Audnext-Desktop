@@ -1322,7 +1322,9 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 co_await ui;
                 ratePreview(editingRate_.percent);
             }
-            co_await winrt::resume_after(std::chrono::milliseconds(name==L"arrival" || name==L"focusroll" ? 115:400));
+            const auto delay=name==L"arrival" || name==L"focusroll" ? 115:
+                name==L"focusenter" ? 158:name==L"focusreturn" ? 67:400;
+            co_await winrt::resume_after(std::chrono::milliseconds(delay));
             co_await ui;
             // The synthetic home has four real covers and one title plate.
             // A slower hosted runner can still be decoding the last image.
@@ -1553,6 +1555,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         exitRoom(true);
         if (room_ || CaptionPanel().Visibility()!=Visibility::Visible || audio_.state!=3) ExitProcess(113);
         closeCaptions();
+        toggleRoom();
+        if (!room_) ExitProcess(139);
+        snapshot(L"focusenter");
+    }
+    else if (name == L"focusenter") {
+        exitRoom(false);
+        snapshot(L"focusreturn");
+    }
+    else if (name == L"focusreturn") {
+        if (room_ || AlbumBody().Visibility()!=Visibility::Visible || audio_.audible!=frames_) ExitProcess(139);
         previewAlbum_=true;
         scrubPreview(false,12000);
         snapshot(L"seek");

@@ -10,6 +10,11 @@ final class CoverTransition: NSView {
     private let card = CoverArt()
     private var clock: Timer?
     private var start = 0.0
+    private var duration = 0.36
+    private var phase: CGFloat = 0
+    private var startPhase: CGFloat = 0
+    private var endPhase: CGFloat = 1
+    private var interrupted: CGFloat?
     private var from = NSRect.zero
     private var to = NSRect.zero
     private var extent = NSSize.zero
@@ -33,7 +38,9 @@ final class CoverTransition: NSView {
     func origin(_ cover: CoverArt, in host: NSView) -> NSRect? {
         // Interrupt at the presented frame, even for a quick second click.
         let placed = superview === host ? frame : nil
+        let reversing = placed != nil ? phase:nil
         stop()
+        interrupted = reversing
         guard Glass.moves, host.window?.isVisible == true else { return nil }
         if let placed { return placed }
         guard !cover.isHiddenOrHasHiddenAncestor, !cover.bounds.isEmpty else { return nil }
@@ -61,6 +68,7 @@ final class CoverTransition: NSView {
         guard Glass.moves, let window = host.window, window.isVisible, let image = Self.picture(cover) else { return }
         host.layoutSubtreeIfNeeded()
         guard Self.visible(cover,in:window) else { return }
+        let resumed = interrupted
         stop()
         returning = content == nil
         self.entering = entering
@@ -70,6 +78,10 @@ final class CoverTransition: NSView {
         to = cover.convert(Self.artwork(cover),to:host)
         appearing = origin == nil
         from = origin ?? to.insetBy(dx: to.width*0.035,dy:to.height*0.035).offsetBy(dx:0,dy:7)
+        // The highlight reverses at its current position just like the print.
+        endPhase = returning || (!entering && from.width > to.width) ? 0:1
+        startPhase = resumed ?? (1-endPhase)
+        duration = max(0.14, 0.36 * Double(abs(endPhase-startPhase)))
         frame = from
         card.image = image
         host.addSubview(self, positioned: .above, relativeTo: nil)
@@ -88,7 +100,7 @@ final class CoverTransition: NSView {
     }
 
     private func render(_ elapsed: Double) {
-        guard elapsed < 0.34, Glass.moves, let destination,
+        guard elapsed < duration, Glass.moves, let destination,
               !destination.isHiddenOrHasHiddenAncestor, window?.isVisible == true,
               let host = superview, host.bounds.size == extent else { stop(); return }
         // A reusable collection item may have scrolled or acquired a
@@ -97,9 +109,10 @@ final class CoverTransition: NSView {
         guard destination.window === window, Self.picture(destination) === card.image,
               abs(rect.midX-to.midX)<2, abs(rect.midY-to.midY)<2,
               abs(rect.width-to.width)<2, abs(rect.height-to.height)<2 else { stop(); return }
-        let t = CGFloat(min(1,elapsed/0.34))
+        let t = CGFloat(min(1,elapsed/duration))
         let ease = 1 - pow(1-t,3) * (1+1.5*t)
-        let arc = 4*t*(1-t)
+        let arc = 4*t*(1-t)*min(1,CGFloat(duration)/0.34)
+        phase = startPhase+(endPhase-startPhase)*t
         let w = from.width+(to.width-from.width)*ease
         let h = from.height+(to.height-from.height)*ease
         let x = from.midX+(to.midX-from.midX)*ease
@@ -109,6 +122,15 @@ final class CoverTransition: NSView {
         let targetRadius = (destination as? CoverArt)?.corner ?? (destination as? ShelfCover)?.corner ?? 6
         let startRadius: CGFloat = returning ? 10 : (entering ? 10: min(16,from.width/10))
         card.corner = startRadius+(targetRadius-startRadius)*ease
+        if Glass.clear, let jacket = (destination as? CoverArt)?.jacket {
+            if card.jacket !== jacket { card.jacket = jacket }
+            let width = min(280,max(48,to.width.rounded()))
+            let height = min(360,max(48,(width*to.height/to.width).rounded()))
+            let spec = AudGlassLens(width:UInt32(width),height:UInt32(height),scale:1,
+                                    left:0,top:0,scene_width:0,scene_height:0,radius:0,
+                                    inset:Float(phase),role:Glass.Role.crossing.rawValue,dark:0)
+            card.flightBand = jacket.render(spec)
+        }
         if let layer {
             // Keep the shadow under the moving jacket. Painting its final
             // footprint early leaves a dark empty block on the album.
@@ -123,10 +145,12 @@ final class CoverTransition: NSView {
         let alpha = min(1,ease*1.6)
         content?.alphaValue = 0.54+0.46*alpha
         // Wait for the flying print to meet the mount before revealing its edge.
-        let landed = min(1,max(0,(t-0.54)/0.46))
+        let landed = min(1,max(0,(t-0.66)/0.34))
+        let handoff = returning ? 0:min(1,max(0,(t-0.81)/0.19))
         (destination as? CoverArt)?.backlight?.alphaValue = landed*landed*(3-2*landed)
         (destination as? CoverArt)?.playbackKey?.alphaValue = landed
-        alphaValue = appearing ? alpha : 1
+        destination.alphaValue = min(1,handoff*2.5)
+        alphaValue = (appearing ? alpha:1)*(1-handoff)
     }
     func stop() {
         clock?.invalidate()
@@ -138,7 +162,10 @@ final class CoverTransition: NSView {
         content?.alphaValue = 1
         destination = nil
         content = nil
+        interrupted = nil
         card.image = nil
+        card.jacket = nil
+        card.flightBand = nil
         if superview != nil { removeFromSuperview() }
     }
 }

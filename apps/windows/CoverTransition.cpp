@@ -32,6 +32,7 @@ struct CoverTransition {
     CoverBounds from,to,visible;
     bool entering{},appearing{},fromShelf{},returning{};
     double width{},height{};
+    double phase{},interrupted{-1},startPhase{},endPhase{1},duration{0.36};
     weak_ref<Image> shelf;
     weak_ref<Media::ImageSource> picture;
     weak_ref<FrameworkElement> destination;
@@ -105,7 +106,10 @@ void MainWindow::beginCoverMove() {
     const bool reversing=m.timer.IsRunning();
     stopCoverMove();
     if (!glassMoves() || compact_ || !Artwork().Source()) return;
-    if (reversing) m.from=m.visible;
+    if (reversing) {
+        m.from=m.visible;
+        m.interrupted=m.phase;
+    }
     else if (room_) m.from=locate(RoomFrame(),CoverPlane());
     else if (AlbumHeader().Opacity()>0 && AlbumBody().Visibility()==Visibility::Visible)
         m.from=locate(CoverFrame(),CoverPlane());
@@ -157,6 +161,13 @@ void MainWindow::launchCoverMove(FrameworkElement const& target,Media::ImageSour
             m.from={m.to.x+m.to.width*0.035,m.to.y+m.to.height*0.035+7,
                     m.to.width*0.93,m.to.height*0.93};
         }
+        m.endPhase=m.returning || (!m.entering && !m.fromShelf && m.from.width>m.to.width) ? 0.:1.;
+        m.startPhase=m.interrupted<0 ? 1.-m.endPhase:m.interrupted;
+        m.interrupted=-1;
+        m.duration=std::max(0.14,0.36*std::abs(m.endPhase-m.startPhase));
+        if (!m.returning && !m.fromShelf && usesGlass())
+            FlyingBevel().Background((m.entering ? CoverGlass():RoomGlass()).Background());
+        if (usesGlass() && !FlyingCover().Shadow()) FlyingCover().Shadow(Media::ThemeShadow{});
         FlyingArt().Source(picture);
         FlyingCover().Width(m.to.width);
         FlyingCover().Height(m.to.height);
@@ -171,7 +182,7 @@ void MainWindow::launchCoverMove(FrameworkElement const& target,Media::ImageSour
 
 void MainWindow::stepCoverMove() {
     auto& m=*coverMove_;
-    const auto t=std::chrono::duration<double>(motion::Clock::now()-m.start).count()/0.34;
+    const auto t=std::chrono::duration<double>(motion::Clock::now()-m.start).count()/m.duration;
     auto target=m.destination.get();
     if (t>=1 || !glassMoves() || compact_ || !target || room_!=m.entering ||
         Root().ActualWidth()!=m.width || Root().ActualHeight()!=m.height ||
@@ -179,27 +190,37 @@ void MainWindow::stepCoverMove() {
         stopCoverMove();
         return;
     }
+    if (!m.to.matches(locate(target,CoverPlane()))) {
+        stopCoverMove();
+        return;
+    }
     if (m.returning) {
         const auto image=target.try_as<Image>();
-        if (!image || image.Source()!=FlyingArt().Source() || !m.to.matches(locate(target,CoverPlane()))) {
+        if (!image || image.Source()!=FlyingArt().Source()) {
             stopCoverMove();
             return;
         }
     }
     const auto ease=1-std::pow(1-t,3)*(1+1.5*t);
     const auto mix=[ease](double a,double b) { return a+(b-a)*ease; };
-    m.visible={mix(m.from.x,m.to.x),mix(m.from.y,m.to.y)-24*t*(1-t),
+    const auto arc=4*t*(1-t)*std::min(1.,m.duration/0.34);
+    m.phase=m.startPhase+(m.endPhase-m.startPhase)*t;
+    m.visible={mix(m.from.x,m.to.x),mix(m.from.y,m.to.y)-6*arc,
                mix(m.from.width,m.to.width),mix(m.from.height,m.to.height)};
     FlyingCover().Scale({static_cast<float>(m.visible.width/m.to.width),
                          static_cast<float>(m.visible.height/m.to.height),1});
-    FlyingCover().Translation({static_cast<float>(m.visible.x),static_cast<float>(m.visible.y),0});
+    const float lift=usesGlass() ? static_cast<float>(9+18*arc):0;
+    FlyingCover().Translation({static_cast<float>(m.visible.x),static_cast<float>(m.visible.y),lift});
     const auto r=m.returning ? mix(11,8):m.fromShelf ? mix(8,11):m.entering ? mix(11,16):mix(16,11);
     FlyingCover().CornerRadius({r,r,r,r});
     const auto alpha=std::min(1.,ease*1.6);
-    FlyingCover().Opacity(m.appearing ? alpha:1.);
+    const auto handoff=m.returning ? 0.:std::clamp((t-0.81)/0.19,0.,1.);
+    FlyingCover().Opacity((m.appearing ? alpha:1.)*(1-handoff));
     if (!m.returning) {
+        showCoverBand(m.phase);
+        target.Opacity(std::min(1.,handoff*2.5));
         (m.entering ? RoomBody():AlbumBody()).Opacity(0.54+0.46*alpha);
-        const auto landed=std::clamp((t-0.54)/0.46,0.,1.);
+        const auto landed=std::clamp((t-0.66)/0.34,0.,1.);
         (m.entering ? RoomAura():AlbumAura()).Opacity(landed*landed*(3-2*landed));
     }
 }
@@ -208,11 +229,14 @@ void MainWindow::stopCoverMove() {
     if (!coverMove_) return;
     auto& m=*coverMove_;
     m.from={};
+    m.interrupted=-1;
     m.returning=m.fromShelf=false;
     if (!m.timer.IsRunning() && !FlyingArt().Source()) return;
     m.timer.Stop();
     FlyingCover().Visibility(Visibility::Collapsed);
     FlyingArt().Source(nullptr);
+    FlyingBevel().Background(nullptr);
+    showCoverBand(-1);
     if (auto target=m.destination.get()) target.Opacity(1);
     m.destination=weak_ref<FrameworkElement>{};
     AlbumAura().Opacity(AlbumHeader().Opacity());

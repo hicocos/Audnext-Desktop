@@ -318,6 +318,7 @@ final class ShelfChoices: NSControl {
 
 /// Crop to the cover frame while keeping the printed art in proportion.
 final class CoverArt: NSView {
+    var flightBand: CGImage?
     weak var backlight: CoverBacklight?
     weak var playbackKey: CoverPlaybackKey?
     var image: NSImage? { didSet { needsDisplay = true } }
@@ -393,6 +394,7 @@ final class CoverArt: NSView {
         } else if let icon = Artwork.icon("book-open", 28) {
             Artwork.draw(icon, rect: NSRect(x: bounds.midX-14, y: bounds.midY-14, width: 28, height: 28), color: Palette.mint)
         }
+        if let flightBand, Glass.clear { Glass.paint(flightBand,in:bounds) }
         if border {
             NSColor.white.withAlphaComponent(0.21).setStroke()
             frame.lineWidth = 2

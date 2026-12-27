@@ -217,6 +217,9 @@ fn play_key(light: Bgr, x: f32, y: f32) -> Bgr {
 }
 
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
+    if lens.role == 28 {
+        return crossing(&scene.base, lens);
+    }
     if matches!(lens.role, 24 | 25) {
         return super::mount::render(scene, lens);
     }
@@ -232,6 +235,55 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
         return raster(&scene.frost, &scene.frost, &scene.frost, lens);
     }
     raster(&scene.base, &scene.soft, &scene.frost, lens)
+}
+
+/// A grazing light travels across the shared cover only while it is in
+/// flight. Refract a narrow band of the real print. At both the front and
+/// back of the band rays return to the undisturbed image before fading out.
+fn crossing(cover: &Level, lens: Lens) -> Option<Image> {
+    if !(8..=512).contains(&lens.width)
+        || !(8..=512).contains(&lens.height)
+        || !(0.0..=1.).contains(&lens.inset)
+    {
+        return None;
+    }
+    let w = lens.width as f32;
+    let h = lens.height as f32;
+    let mut pixels = vec![0; length(lens.width, lens.height)?];
+    let zoom = (w / cover.width as f32).max(h / cover.height as f32);
+    let x_scale = 1. / (cover.width as f32 * zoom);
+    let y_scale = 1. / (cover.height as f32 * zoom);
+    let angle = 0.46 * w / h;
+    let nx = 1. / (1. + angle * angle).sqrt();
+    let ny = angle * nx;
+    let centre = (-0.26 + 1.98 * lens.inset) * w;
+    let width = w * 0.235;
+    let depth = width * 0.32;
+    for (j, line) in pixels.chunks_exact_mut(4 * lens.width as usize).enumerate() {
+        let y = j as f32 + 0.5;
+        let mid = centre - y * angle;
+        let a = (mid - width).max(0.) as usize;
+        let b = (mid + width).ceil().clamp(0., w) as usize;
+        if a >= b {
+            continue;
+        }
+        for (k, pixel) in line[a * 4..b * 4].chunks_exact_mut(4).enumerate() {
+            let x = (a + k) as f32 + 0.5;
+            let t = (x - mid) / width;
+            let shape = (1. - t * t).max(0.);
+            let sine = t * shape * shape * 1.32;
+            let travel = offset(sine, depth);
+            let u = 0.5 + (x - 0.5 * w - nx * travel) * x_scale;
+            let v = 0.5 + (y - 0.5 * h - ny * travel) * y_scale;
+            let ink = cover.sample(u, v);
+            let bar = (1. - ((t + 0.21) * 4.2).abs()).max(0.);
+            let line = (1. - ((t - 0.32) * 23.).abs()).max(0.);
+            let gleam = 0.115 * bar * bar + 0.085 * line + 0.058 * shape;
+            let bent = mix(ink, [255., 255., 242.], gleam);
+            pack(pixel, bent, 0.76 * smooth(shape * 1.46));
+        }
+    }
+    Some(Image(pixels))
 }
 
 /// A local convex surface follows the pointer on the printed art. Both
