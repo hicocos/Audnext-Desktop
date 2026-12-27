@@ -640,6 +640,7 @@ private:
     void setupRoomScrub();
     void setupRoomPull();
     void moveRoomPull(double dy);
+    void wheelRoom(int delta);
     bool finishRoomPull(bool accept,bool restore=true);
     bool finishRoomScrub(bool commit);
     void previewRoomScrub(int64_t at);
@@ -655,7 +656,7 @@ private:
     void hearLine(size_t row);
     void followRoom();
     bool room_{}, roomEditor_{}, roomText_{true}, roomRequested_{};
-    int roomManual_{-1}, roomAnchor_{}, roomCurrent_{-1}, roomCount_{}, wheel_{};
+    int roomManual_{-1}, roomAnchor_{}, roomCurrent_{-1}, roomCount_{};
     bool roomReading_{};
     struct RoomLine {
         Microsoft::UI::Xaml::Controls::Button button;

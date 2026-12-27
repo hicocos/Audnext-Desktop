@@ -1098,6 +1098,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     @objc private func jumpTime() {
         guard !closing, canPlay, album.duration > 0 else { return }
         if focusing {
+            room.settleBrowse()
             let at = room.destination
             showLocator(from:room.jump,index:album.chapterIndex(at:at),local:room.browsedLine != nil)
             return

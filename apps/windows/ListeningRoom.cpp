@@ -104,10 +104,7 @@ void MainWindow::setupRoom() {
         auto properties=args.GetCurrentPoint(RoomBody()).Properties();
         if (properties.IsHorizontalMouseWheel()) return;
         args.Handled(true);
-        wheel_+=properties.MouseWheelDelta();
-        const auto steps=std::clamp(wheel_/WHEEL_DELTA,-3,3);
-        wheel_%=WHEEL_DELTA;
-        if (steps) browseRoom(-steps);
+        wheelRoom(properties.MouseWheelDelta());
     });
     Root().PreviewKeyDown([this](auto&&,auto&& args) {
         if (room_) wakeRoom();
@@ -211,7 +208,7 @@ void MainWindow::hideRoom() {
     room_=roomRequested_=roomEditor_=false;
     resetRoomMotion();
     roomManual_=roomCurrent_=-1;
-    roomCount_=roomAnchor_=wheel_=0;
+    roomCount_=roomAnchor_=0;
     roomReading_=false;
     RoomHeadingIcon().UriSource(desk::symbol(L"audio-lines"));
     for (auto const& label:{RoomStart(),RoomEnd(),RoomLabel(),RoomHintLabel()}) label.Text(L"");
@@ -276,8 +273,9 @@ void MainWindow::chooseRoom(int index) {
         if (static_cast<size_t>(index)>=album_.chapters.size()) return;
         at=album_.chapters[index].offset;
     }
+    finishRoomPull(false,false);
+    finishRoomScrub(false);
     roomManual_=-1;
-    wheel_=0;
     if (roomReading_) audio(Action::Control,6,at);
     else audio(Action::Chapter,0,at);
 }
@@ -295,7 +293,6 @@ void MainWindow::browseRoom(int steps) {
 void MainWindow::followRoom() {
     finishRoomPull(false,false);
     roomManual_=-1;
-    wheel_=0;
     renderRoom(true);
 }
 
@@ -556,7 +553,6 @@ void MainWindow::renderRoom(bool force) {
     }
     if (!same || roomManual_>=count) {
         roomManual_=-1;
-        wheel_=0;
     }
     const auto fraction=current<0 || roomManual_>=0 ? 0.:elapsed;
     const bool glide=same && current==roomCurrent_ && audio_.state==2 &&

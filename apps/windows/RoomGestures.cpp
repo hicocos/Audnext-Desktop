@@ -13,12 +13,20 @@ using namespace Microsoft::UI::Xaml::Controls;
 // canvas only takes capture after a vertical drag crosses the threshold.
 // RoomFoot (the time slider) is a sibling, never a child of this canvas.
 void MainWindow::setupRoomPull() {
+    auto& settle=roomMotion_->settle;
+    settle=Root().DispatcherQueue().CreateTimer();
+    settle.IsRepeating(false);
+    settle.Interval(std::chrono::milliseconds(105));
+    settle.Tick([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get();self && self->roomMotion_->pull.wheel) self->finishRoomPull(true);
+    });
     auto lines=RoomLines();
     auto watch=[lines](RoutedEvent const& event,Input::PointerEventHandler const& handler) {
         lines.AddHandler(event,box_value(handler),true);
     };
     watch(UIElement::PointerPressedEvent(),[this](auto&&,auto&& args) {
         auto& p=roomMotion_->pull;
+        if (p.wheel) finishRoomPull(true);
         if (p.active || roomMotion_->held || !roomSourceMatches() || busy_ || roomCount_<2) return;
         auto point=args.GetCurrentPoint(RoomLines());
         if (!point.Properties().IsLeftButtonPressed()) return;
@@ -30,7 +38,7 @@ void MainWindow::setupRoomPull() {
     });
     watch(UIElement::PointerMovedEvent(),[this](auto&&,auto&& args) {
         auto& p=roomMotion_->pull;
-        if (p.anchor<0 || p.id!=args.Pointer().PointerId()) return;
+        if (p.wheel || p.anchor<0 || p.id!=args.Pointer().PointerId()) return;
         auto stage=RoomLines();
         auto point=args.GetCurrentPoint(stage);
         if (!args.Pointer().IsInContact() || busy_ || !roomSourceMatches()) {
@@ -58,7 +66,7 @@ void MainWindow::setupRoomPull() {
     });
     watch(UIElement::PointerReleasedEvent(),[this](auto&&,auto&& args) {
         auto const& p=roomMotion_->pull;
-        if (p.anchor<0 || p.id!=args.Pointer().PointerId()) return;
+        if (p.wheel || p.anchor<0 || p.id!=args.Pointer().PointerId()) return;
         if (p.active) {
             moveRoomPull(args.GetCurrentPoint(RoomLines()).Position().Y-p.from);
             args.Handled(true);
@@ -67,10 +75,38 @@ void MainWindow::setupRoomPull() {
     });
     auto cancel=[this](auto&&,auto&& args) {
         auto const& p=roomMotion_->pull;
-        if (!p.claiming && p.anchor>=0 && p.id==args.Pointer().PointerId()) finishRoomPull(false);
+        if (!p.wheel && !p.claiming && p.anchor>=0 && p.id==args.Pointer().PointerId()) finishRoomPull(false);
     };
     watch(UIElement::PointerCanceledEvent(),cancel);
     watch(UIElement::PointerCaptureLostEvent(),cancel);
+}
+
+// Precision wheels can deliver several small deltas per detent.
+// Keep the fractional pose alive only until that burst of input stops.
+void MainWindow::wheelRoom(int delta) {
+    auto& m=*roomMotion_;
+    auto& p=m.pull;
+    if (!delta || m.held || m.keyed || m.focus<0 || !roomSourceMatches() ||
+        (p.active && !p.wheel)) return;
+    if (!p.active) p={};
+    if (!p.wheel && delta%WHEEL_DELTA==0) {
+        browseRoom(-std::clamp(delta/WHEEL_DELTA,-3,3));
+        if (roomManual_>=0) RoomHeading().Focus(FocusState::Programmatic);
+        return;
+    }
+    if (!p.wheel) {
+        p.anchor=m.focus;
+        p.before=roomManual_;
+        p.active=p.wheel=true;
+    }
+    const auto low=-(roomCount_-1-p.anchor)*m.plan.stride-18.;
+    const auto high=p.anchor*m.plan.stride+18.;
+    p.from=static_cast<float>(std::clamp(p.from+delta*m.plan.stride/WHEEL_DELTA,low,high));
+    moveRoomPull(p.from);
+    if (p.wheel) {
+        m.settle.Stop();
+        m.settle.Start();
+    }
 }
 
 void MainWindow::moveRoomPull(double dy) {
@@ -81,7 +117,6 @@ void MainWindow::moveRoomPull(double dy) {
     if (p.pose.index<0) { finishRoomPull(false); return; }
     if (p.pose.index!=roomManual_) {
         roomManual_=p.pose.index;
-        wheel_=0;
         renderRoom(true);
     } else {
         m.arrange=true;
@@ -95,10 +130,12 @@ bool MainWindow::finishRoomPull(bool accept,bool restore) {
     const auto p=m.pull;
     m.pull={};
     if (!p.active) return false;
-    RoomLines().ReleasePointerCaptures();
+    if (p.wheel) m.settle.Stop();
+    else RoomLines().ReleasePointerCaptures();
     if (restore && roomSourceMatches()) {
         roomManual_=accept && p.pose.index!=p.anchor ? p.pose.index:p.before;
         renderRoom(true);
+        if (accept && roomManual_>=0) RoomHeading().Focus(FocusState::Programmatic);
     }
     return true;
 }

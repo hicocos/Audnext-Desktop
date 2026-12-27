@@ -19,8 +19,9 @@ struct RoomMotion {
         int anchor{-1},before{-1};
         uint32_t id{};
         float from{};
-        bool active{},claiming{};
+        bool active{},claiming{},wheel{};
     } pull;
+    Microsoft::UI::Dispatching::DispatcherQueueTimer settle{nullptr};
     // Slider time is local. Retain an identity until the native thumb
     // releases capture or the current line changes underneath it.
     int64_t start{},end{},scrubAt{-1},beforeDrag{};

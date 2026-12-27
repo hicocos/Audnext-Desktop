@@ -45,6 +45,7 @@ final class ListeningRoom: NSView {
     var browsedLine: Int? { browsing }
     var secondaryControls: [NSView] { [previous,jump,next,edit] }
     var destination: Int64 { browsing.map { startTime($0) } ?? position }
+    override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
 
     init(_ album: Album, artwork: NSImage?) {
@@ -98,6 +99,7 @@ final class ListeningRoom: NSView {
         reading.activate = { [weak self] index in self?.choose(index) }
         reading.inspect = { [weak self] index in
             guard let self, !isHidden else { return }
+            if window?.isKeyWindow == true && window?.firstResponder !== self { window?.makeFirstResponder(self) }
             browsing = index
             wheel = 0
             refresh()
@@ -168,6 +170,16 @@ final class ListeningRoom: NSView {
         locate.frame = NSRect(x:edge,y:bottom,width:min(locate.intrinsicContentSize.width,max(0,edit.frame.minX-edge-4)),height:34)
         needsDisplay = true
     }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window { NotificationCenter.default.removeObserver(self,name:NSWindow.didResignKeyNotification,object:window) }
+        if let newWindow {
+            NotificationCenter.default.addObserver(self,selector:#selector(lostFocus(_:)),name:NSWindow.didResignKeyNotification,object:newWindow)
+        }
+        super.viewWillMove(toWindow:newWindow)
+    }
+
+    @objc private func lostFocus(_ note:Notification) { reading.finishPull(false) }
 
     func end() {
         isHidden = true
@@ -251,6 +263,7 @@ final class ListeningRoom: NSView {
     private func choose(_ index: Int) {
         guard index >= 0, index < count, !isHidden else { return }
         let time = startTime(index)
+        settleBrowse()
         browsing = nil
         wheel = 0
         hear(time,useText)
@@ -263,6 +276,7 @@ final class ListeningRoom: NSView {
     func checkCueDrag() async { await reading.checkCueDrag() }
     func checkPull() async { await reading.checkPull() }
     func switchSource() { preferText.toggle(); follow() }
+    func settleBrowse() { reading.finishPull(true) }
     func cancelPull() -> Bool { reading.finishPull(false) }
     @objc func follow() {
         reading.finishPull(false)
@@ -303,13 +317,15 @@ final class ListeningRoom: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard count > 1 else { return }
+        guard count > 1, !isHidden else { return }
+        if reading.scrollText(event) { return }
         if event.phase == .began { wheel = 0 }
         let unit: CGFloat = event.hasPreciseScrollingDeltas ? 40:1
         wheel += event.scrollingDeltaY
         if abs(wheel) < unit { return }
         let steps = min(3,max(-3,Int(wheel/unit)))
         wheel = wheel.truncatingRemainder(dividingBy:unit)
+        window?.makeFirstResponder(self)
         browse(-steps)
     }
 }

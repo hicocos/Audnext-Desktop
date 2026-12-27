@@ -16,6 +16,8 @@ final class ReadingStage: NSView {
     private var pull: AudGlassPull?
     private var pullAnchor = -1
     private var beforePull: Int?
+    private var wheelDistance: CGFloat?
+    private var wheelEnd: Timer?
     private var browsing: Int?
     var inspect: (Int?) -> Void = { _ in }
     private let rail = CueRail(frame:.zero)
@@ -63,12 +65,59 @@ final class ReadingStage: NSView {
     @objc private func panText(_ recognizer: NSPanGestureRecognizer) {
         let dy = recognizer.translation(in:self).y
         switch recognizer.state {
-        case .began: beginPull(); movePull(dy)
+        case .began:
+            if wheelDistance != nil { finishPull(true) }
+            beginPull()
+            movePull(dy)
         case .changed: movePull(dy)
         case .ended: movePull(dy); finishPull(true)
         case .cancelled,.failed: finishPull(false)
         default: break
         }
+    }
+
+    // Trackpad deltas already contain the system's momentum. A short
+    // grace period bridges finger-up and the first momentum event.
+    func scrollText(_ event:NSEvent) -> Bool {
+        guard event.hasPreciseScrollingDeltas,
+              !event.phase.isEmpty || !event.momentumPhase.isEmpty else { return false }
+        if event.phase == .cancelled || event.momentumPhase == .cancelled {
+            if wheelDistance != nil { finishPull(false) }
+            return true
+        }
+        if event.phase == .began, wheelDistance != nil { finishPull(true) }
+        if wheelDistance == nil {
+            guard pullAnchor<0, event.momentumPhase.isEmpty,
+                  abs(event.scrollingDeltaY)>abs(event.scrollingDeltaX) else { return true }
+            beginPull()
+            guard pullAnchor>=0 else { return true }
+            wheelDistance = 0
+        }
+        let low = -CGFloat(count-1-pullAnchor)*plan.stride - 18
+        let high = CGFloat(pullAnchor)*plan.stride + 18
+        let distance = min(high,max(low,(wheelDistance ?? 0)+event.scrollingDeltaY))
+        wheelDistance = distance
+        movePull(distance)
+        guard wheelDistance != nil else { return true }
+        if event.momentumPhase == .ended { finishPull(true); return true }
+        if let wheelEnd { wheelEnd.fireDate = Date(timeIntervalSinceNow:0.105) }
+        else {
+            let timer = Timer(timeInterval:0.105,repeats:false) { [weak self] _ in
+                MainActor.assumeIsolated { _ = self?.finishPull(true) }
+            }
+            wheelEnd = timer
+            RunLoop.main.add(timer,forMode:.common)
+        }
+        return true
+    }
+
+    private func releasePull() {
+        wheelEnd?.invalidate()
+        wheelEnd = nil
+        wheelDistance = nil
+        pullAnchor = -1
+        pull = nil
+        beforePull = nil
     }
 
     func beginPull() {
@@ -98,18 +147,14 @@ final class ReadingStage: NSView {
         guard pullAnchor>=0 else { return false }
         let index = pull.map { Int($0.index) } ?? pullAnchor
         let result = accept && index != pullAnchor ? index:beforePull
-        pullAnchor = -1
-        pull = nil
-        beforePull = nil
+        releasePull()
         inspect(result)
         return true
     }
 
     func reset() {
         stop()
-        pullAnchor = -1
-        pull = nil
-        beforePull = nil
+        releasePull()
         browsing = nil
         marker.reset()
         rail.reset()
@@ -140,6 +185,7 @@ final class ReadingStage: NSView {
                browsing: Int?, progress: CGFloat, source: (Int) -> Line) {
         guard next >= 0, next < max(1,count) else { reset(); return }
         if self.count != count { reset() }
+        if layout.visible != plan.visible || layout.stride != plan.stride { releasePull() }
         self.browsing = browsing
         let preview = browsing != nil || active < 0
         let layout = aud_glass_lines(area.width,area.height,ReadingStyle.current.percent,
@@ -201,6 +247,7 @@ final class ReadingStage: NSView {
     override func viewDidHide() {
         super.viewDidHide()
         stop()
+        releasePull()
         marker.reset()
         rail.reset()
     }
