@@ -472,6 +472,34 @@ impl Reader {
         let has_player = p.rows.iter().any(|group| group.flags == 68);
         for group in &mut p.rows {
             for cmd in &mut group.actions {
+                cmd.enter = matches!(
+                    cmd.action.as_str(),
+                    "playback"
+                        | "sound"
+                        | "output"
+                        | "subtitles"
+                        | "notebook"
+                        | "lists"
+                        | "tracks"
+                        | "tracks.albums"
+                        | "discover"
+                        | "sync.center"
+                        | "transfers"
+                        | "storage"
+                        | "local.days"
+                        | "recent"
+                        | "listen"
+                        | "account"
+                        | "points"
+                        | "account.devices"
+                        | "inbox"
+                        | "appearance"
+                        | "home.edit"
+                        | "about.help"
+                        | "about"
+                        | "tools.now"
+                ) && cmd.confirm.is_empty()
+                    && cmd.prompt.is_empty();
                 let (icon, hint) = match cmd.action.as_str() {
                     "playback" => ("headphones", "快进与快退、恢复播放和自动连播"),
                     "sound" => ("equalizer", "选择音效预设，调整人声与节奏"),

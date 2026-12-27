@@ -168,6 +168,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
     private var toolGroups: [Group] = []
     private var selectedGroup = ""
+    private var toolFocus: (String,Int64)?
+    private weak var soleTool: CommandButton?
+    private let suggestions = PanelCard()
+    private weak var firstSuggestion: DeskButton?
     private var soundControls: SoundSettings?
     private var preferences = [String:PreferenceRow]()
     private var readingScale: ReadingScale?
@@ -291,6 +295,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             list.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             bodyWidth
         ])
+        installSuggestions()
     }
 
     func show(_ parent: NSWindow, action: String, key: String = "", value: String = "", arg: Int64 = 0,
@@ -396,9 +401,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 filterTools(top: true)
                 let shown = toolGroups.filter { !$0.box.isHidden }
                 guard shown.count == 1, shown.first?.commands.first(where: { !$0.isHidden })?.command.action == "storage" else { exit(99) }
+                guard soleTool?.command.action == "storage" else { exit(172) }
                 await withCheckedContinuation { done in snapshot(sheet, "toolsearch") { done.resume() } }
-                filter.stringValue = ""
+                filter.stringValue = "锁屏"
                 filterTools(top: true)
+                guard soleTool == nil, suggestions.isHidden else { exit(173) }
+                filter.stringValue = "自定义壁纸"
+                filterTools(top: true)
+                guard !suggestions.isHidden, soleTool == nil else { exit(174) }
+                await withCheckedContinuation { done in snapshot(sheet, "toolempty") { done.resume() } }
+                guard clearFilter(), suggestions.isHidden, let firstSuggestion else { exit(175) }
+                suggest(firstSuggestion)
+                guard soleTool?.command.action == "playback", clearFilter() else { exit(176) }
             }
             if op == "appearance" {
                 guard let readingScale, readingScale.draft == 100 else { exit(165) }
@@ -448,33 +462,101 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func filterTools(top: Bool, selecting: Bool = false) {
         guard !filterBox.isHidden else { return }
         let query = filter.stringValue.prefix(80).lowercased().split(whereSeparator: { $0.isWhitespace })
-        let matches = toolGroups.filter { group in query.allSatisfy { group.words.contains($0) } }
-        if query.isEmpty && !matches.contains(where: { $0.id == selectedGroup }) {
-            selectedGroup = matches.first?.id ?? ""
+        func matches(_ words: String) -> Bool { query.allSatisfy { words.contains($0) } }
+        func rank(_ key: CommandButton, in group: Group) -> Int {
+            let words = [key.title, key.command.hint ?? "", key.command.keywords ?? ""].joined(separator:" ").lowercased()
+            if matches(words) { return 2 }
+            return matches(group.id + " " + words) ? 1 : 0
+        }
+        let best = toolGroups.flatMap { group in group.commands.map { rank($0,in:group) } }.max() ?? 0
+        let groups = toolGroups.filter { group in
+            best == 0 ? matches(group.words) : group.commands.contains { rank($0,in:group) == best }
+        }
+        if query.isEmpty && !groups.contains(where: { $0.id == selectedGroup }) {
+            selectedGroup = groups.first?.id ?? ""
         }
         let all = !query.isEmpty && !selecting
         for group in toolGroups {
-            let found = matches.contains { $0.tab === group.tab }
+            let found = groups.contains { $0.tab === group.tab }
             group.tab.isHidden = !found
-            group.tab.selected = found && !all && group.id == selectedGroup
+            group.tab.selected = found && (all ? groups.count == 1 : group.id == selectedGroup)
             group.tab.setAccessibilityValue(group.tab.selected ? 1 : 0)
             group.box.isHidden = !found || (!all && !group.tab.selected)
-            let direct = group.commands.filter { button in
-                let words = [button.title, button.command.hint ?? "", button.command.keywords ?? ""]
-                let text = words.joined(separator: " ").lowercased()
-                return query.allSatisfy { text.contains($0) }
-            }
-            for button in group.commands { button.isHidden = !direct.isEmpty && !direct.contains(button) }
+            for key in group.commands { key.isHidden = !found || rank(key,in:group) != best }
         }
+        let shown = groups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden }
+        soleTool = nil
+        if !query.isEmpty, shown.count == 1, let key = shown.first, key.command.enter == true,
+           key.command.confirm.isEmpty, key.command.prompt.isEmpty { soleTool = key }
+        let empty = groups.isEmpty
+        suggestions.isHidden = !empty
+        scroll.isHidden = empty
+        categories.isHidden = empty
         let chosen = toolGroups.first { $0.tab.selected }
         tabs.select(chosen?.tab, animate: selecting)
-        if selecting, let chosen { chosen.tab.scrollToVisible(chosen.tab.bounds) }
-        note.stringValue = matches.isEmpty ? "未找到匹配的功能，试试“下载”“字幕”或“同步”。" :
-            query.isEmpty ? "" : "找到 \(matches.count) 个分类，按回车或 ↓ 移到第一个功能"
+        if let chosen, selecting || groups.count == 1 { chosen.tab.scrollToVisible(chosen.tab.bounds) }
+        let hint = soleTool == nil ? "按 ↓ 选择，Esc 清除搜索" : "按回车打开，Esc 清除搜索"
+        note.stringValue = query.isEmpty || empty ? "" : "找到 " + String(shown.count) + " 个结果，" + hint
         if top {
             scroll.contentView.scroll(to: .zero)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
+    }
+
+    @objc private func suggest(_ key: DeskButton) {
+        guard !running, !filterBox.isHidden else { return }
+        filter.stringValue = key.tag == -1 ? "" : key.title
+        filterTools(top:true)
+        _ = focusTools()
+    }
+
+    private func clearFilter() -> Bool {
+        guard !filterBox.isHidden, !filter.stringValue.isEmpty, !filter.isComposing else { return false }
+        filter.stringValue = ""
+        filterTools(top:true)
+        _ = focusTools()
+        return true
+    }
+
+    private func installSuggestions() {
+        suggestions.orientation = .vertical
+        suggestions.insetGlass = true
+        suggestions.alignment = .centerX
+        suggestions.spacing = 11
+        suggestions.edgeInsets = NSEdgeInsets(top:23,left:24,bottom:23,right:24)
+        suggestions.isHidden = true
+        suggestions.translatesAutoresizingMaskIntoConstraints = false
+        backdrop.addSubview(suggestions)
+        NSLayoutConstraint.activate([
+            suggestions.centerXAnchor.constraint(equalTo:backdrop.centerXAnchor),
+            suggestions.centerYAnchor.constraint(equalTo:scroll.centerYAnchor)
+        ])
+        let icon = DeskButton(title:"",target:nil,action:nil,kind:.soft,glyph:"search",height:54)
+        icon.iconSize = 24
+        icon.selected = true
+        icon.setAccessibilityElement(false)
+        icon.isEnabled = false
+        icon.widthAnchor.constraint(equalToConstant:54).isActive = true
+        suggestions.addArrangedSubview(icon)
+        let title = NSTextField(labelWithString:"没找到相关设置")
+        title.font = .systemFont(ofSize:18,weight:.semibold)
+        title.textColor = Palette.ink
+        suggestions.addArrangedSubview(title)
+        let detail = NSTextField(labelWithString:"换个关键词，或试试这些常用功能")
+        detail.textColor = Palette.secondary
+        detail.font = .systemFont(ofSize:13)
+        suggestions.addArrangedSubview(detail)
+        let common = NSStackView()
+        common.spacing = 8
+        for term in ["播放设置","音效","外观","下载"] {
+            let key = DeskButton(title:term,target:self,action:#selector(suggest(_:)),kind:.soft,height:34)
+            if firstSuggestion == nil { firstSuggestion = key }
+            common.addArrangedSubview(key)
+        }
+        suggestions.addArrangedSubview(common)
+        let reset = DeskButton(title:"查看全部设置",target:self,action:#selector(suggest(_:)),kind:.link,height:30)
+        reset.tag = -1
+        suggestions.addArrangedSubview(reset)
     }
 
     @objc private func chooseCategory(_ sender: DeskButton) {
@@ -538,9 +620,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard !running, control === filter, !textView.hasMarkedText(),
-              command == #selector(NSResponder.insertNewline(_:)) || command == #selector(NSResponder.moveDown(_:))
-        else { return false }
+        guard !running, control === filter, !textView.hasMarkedText() else { return false }
+        if command == #selector(NSResponder.cancelOperation(_:)) { return clearFilter() }
+        let enter = command == #selector(NSResponder.insertNewline(_:))
+        guard enter || command == #selector(NSResponder.moveDown(_:)) else { return false }
+        if !suggestions.isHidden { sheet.makeFirstResponder(firstSuggestion); return true }
+        if enter, let soleTool { performCommand(soleTool); return true }
         if let group = toolGroups.first(where: { !$0.box.isHidden && !$0.commands.isEmpty }),
            let button = group.commands.first(where: { !$0.isHidden }) {
             button.scrollToVisible(button.bounds)
@@ -560,6 +645,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         rowCount = 0
         tabs.select(nil, animate: false)
         toolGroups.removeAll()
+        soleTool = nil
+        suggestions.isHidden = true
+        scroll.isHidden = false
         for v in tabs.arrangedSubviews { tabs.removeArrangedSubview(v); v.removeFromSuperview() }
         categories.isHidden = true
         bodyLeading.constant = 0
@@ -591,6 +679,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         backdrop.reset()
         filter.stringValue = ""
         selectedGroup = ""
+        toolFocus = nil
         clear()
         dismissed()
     }
@@ -601,6 +690,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     @objc private func closeRequested() {
+        if NSApp.currentEvent?.type == .keyDown, NSApp.currentEvent?.keyCode == 53,
+           filter.isComposing || clearFilter() { return }
         if batchActive {
             stopBatch = true
             close.title = "正在停止…"
@@ -719,6 +810,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     @objc private func performCommand(_ button: CommandButton) {
         guard !running, button.window === sheet else { return }
         let c = button.command
+        if !filterBox.isHidden { toolFocus = (c.action,c.arg) }
         if c.action == "avatar.choose" {
             let picker = NSOpenPanel()
             picker.canChooseDirectories = false
@@ -1262,6 +1354,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             box.edgeInsets = NSEdgeInsets(top: 15, left: 17, bottom: 15, right: 17)
             box.widthAnchor.constraint(equalToConstant: 614).isActive = true
             if let scale = ReadingScale(item, in: box) {
+                scale.previewing = { [weak self, saved = data.note] preview in
+                    let label = preview ? "正在预览阅读字号，松开滑杆后应用到本机" : saved
+                    self?.note.stringValue = label
+                    self?.note.toolTip = label
+                }
                 scale.apply = { [weak self, weak scale] value in
                     guard let self, let scale, !running, readingScale === scale, sheet.sheetParent != nil else { return false }
                     request("appearance.font", key: "", value: "", arg: value)
@@ -1322,15 +1419,22 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             else { actions(item.actions, in: box, width: 580, insetCard: true) }
             list.addArrangedSubview(box)
         }
-        if tools { filterTools(top: false); sheet.makeFirstResponder(filter) }
+        if tools { filterTools(top: false) }
         if let summary = data.transfers, summary.pending > 0 { monitorTransfers(data) }
         list.layoutSubtreeIfNeeded()
         let clip = scroll.contentView
         let position = min(CGFloat(data.offset ?? 0), max(0, list.bounds.height - clip.bounds.height))
         clip.scroll(to: NSPoint(x: 0, y: position))
         scroll.reflectScrolledClipView(clip)
-        if tools && position == 0 {
-            SettingsMotion.reveal(toolGroups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden })
+        if tools {
+            let shown = toolGroups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden }
+            if let (target,arg) = toolFocus,
+               let button = shown.first(where: { $0.command.action == target && $0.command.arg == arg }) {
+                sheet.makeFirstResponder(button)
+                button.scrollToVisible(button.bounds)
+            } else { sheet.makeFirstResponder(filter) }
+            toolFocus = nil
+            if position == 0 { SettingsMotion.reveal(shown) }
         }
     }
 }

@@ -24,7 +24,6 @@ void MainWindow::filterTools(bool scroll, bool selecting) {
     const bool all=searching && !selecting;
     if (!searching && std::none_of(toolGroups_.begin(),toolGroups_.end(),
         [this](auto const& group){return group.id==selectedGroup_;})) selectedGroup_=toolGroups_.front().id;
-    int matches=0;
     auto matchesText=[&](std::string const& words) {
         size_t start=0;
         while ((start=text.find_first_not_of(" \r\n\t",start))!=std::string::npos) {
@@ -35,16 +34,40 @@ void MainWindow::filterTools(bool scroll, bool selecting) {
         }
         return true;
     };
+    // Prefer a hit on a single action. A category name can qualify it
+    // ("当前播放 片头"), but unrelated rows must not satisfy half each.
+    auto rank=[&](auto const& group,auto const& item) {
+        if (!searching || matchesText(item.words)) return 2;
+        return matchesText(group.id+" "+item.words) ? 1:0;
+    };
+    int best=0;
+    for (auto const& group:toolGroups_)
+        for (auto const& item:group.commands) best=std::max(best,rank(group,item));
+    auto hit=[&](auto const& group) {
+        if (!best) return matchesText(group.words);
+        return std::any_of(group.commands.begin(),group.commands.end(),[&](auto const& item){
+            return rank(group,item)==best;
+        });
+    };
+    int groups=static_cast<int>(std::count_if(toolGroups_.begin(),toolGroups_.end(),hit));
+    soleTool_.reset();
+    int found=0;
     for (auto& group:toolGroups_) {
-        const bool visible=matchesText(group.words);
-        const bool chosen=visible && !all && group.id==selectedGroup_;
-        const bool direct=searching && std::any_of(group.commands.begin(),group.commands.end(),
-            [&](auto const& entry) {return matchesText(entry.first);});
+        const bool visible=hit(group);
+        const bool chosen=visible && (all ? groups==1:group.id==selectedGroup_);
+        const bool expanded=visible && (chosen || all);
         group.first=nullptr;
-        for (auto const& [words,button] : group.commands) {
-            const bool show=!direct || matchesText(words);
-            button.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
-            if (!group.first && show) group.first=button;
+        for (auto const& item:group.commands) {
+            const bool show=visible && rank(group,item)==best;
+            item.button.Visibility(show ? Visibility::Visible:Visibility::Collapsed);
+            if (!show) continue;
+            if (!group.first) group.first=item.button;
+            if (expanded) {
+                ++found;
+                auto const& cmd=item.command;
+                if (searching && found==1 && cmd.enter && cmd.confirm.empty() && cmd.prompt.empty()) soleTool_=cmd;
+                else soleTool_.reset();
+            }
         }
         group.tab.Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
         group.tab.Style(desk::style(chosen ? L"NavSelected" : L"NavAction"));
@@ -55,12 +78,15 @@ void MainWindow::filterTools(bool scroll, bool selecting) {
         if (glassLayout()) group.tab.Background(desk::color(0,0));
         else group.tab.ClearValue(Control::BackgroundProperty());
         Automation::AutomationProperties::SetItemStatus(group.tab,chosen ? L"已选中":L"");
-        group.card.Visibility(visible && (chosen || all) ? Visibility::Visible : Visibility::Collapsed);
-        if (visible) ++matches;
+        group.card.Visibility(expanded ? Visibility::Visible:Visibility::Collapsed);
     }
-    LibraryNote().Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
-    LibraryNote().Text(!matches ? hstring(L"未找到匹配的功能，试试“下载”“字幕”或“同步”。") :
-        hstring(L"找到 "+std::to_wstring(matches)+L" 个分类，按 Enter 或 ↓ 移到第一个功能"));
+    LibraryNote().Visibility(searching && groups ? Visibility::Visible:Visibility::Collapsed);
+    if (searching && groups) {
+        const auto help=soleTool_ ? L"个结果，按 Enter 打开，Esc 清除搜索":L"个结果，按 ↓ 选择，Esc 清除搜索";
+        LibraryNote().Text(hstring(L"找到 "+std::to_wstring(found)+L" "+help));
+    } else LibraryNote().Text(L"");
+    ToolEmpty().Visibility(groups ? Visibility::Collapsed:Visibility::Visible);
+    CategoryRail().Visibility(groups ? Visibility::Visible:Visibility::Collapsed);
     if (scroll) {
         LibraryScroll().ScrollToVerticalOffset(0);
         LibraryPlate().UpdateLayout();
@@ -169,10 +195,10 @@ void MainWindow::appendCategory(PanelEntry const& row) {
         styleCommand(button,plate,arrow,cmd.badge);
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(button,caption.Text());
         button.Click([weak=get_weak(),cmd](auto&&,auto&&){
-            if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
+            if (auto self=weak.get(); self && !self->busy_) self->pickTool(cmd);
         });
         body.Children().Append(button);
-        group.commands.emplace_back(normalized(cmd.label+" "+cmd.hint+" "+cmd.keywords),button);
+        group.commands.push_back({normalized(cmd.label+" "+cmd.hint+" "+cmd.keywords),button,cmd});
     }
     card.Child(body);
     group.words=normalized(std::move(words));
@@ -180,8 +206,28 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     LibraryRows().Children().Append(card);
 }
 
+void MainWindow::findTool(hstring const& query) {
+    if (busy_ || ToolFilter().Visibility()!=Visibility::Visible) return;
+    ToolFilter().Text(query);
+    ToolFilter().Focus(FocusState::Keyboard);
+    ToolFilter().SelectAll();
+}
+
+void MainWindow::pickTool(PanelCommand const& command) {
+    if (busy_ || ToolFilter().Visibility()!=Visibility::Visible) return;
+    toolFocus_={command.action,command.arg};
+    performPanel(command);
+}
+
 void MainWindow::setupLibrary() {
     watchSearch(ToolFilter(),[this]{ filterTools(true); });
+    for (auto const& key:{SuggestPlayback(),SuggestSound(),SuggestStyle(),SuggestStorage(),ClearTools()})
+        key.Click([weak=get_weak()](auto&& sender,auto&&) {
+            auto self=weak.get();
+            if (!self) return;
+            auto suggestion=sender.template as<Button>();
+            self->findTool(suggestion==self->ClearTools() ? hstring{}:unbox_value_or<hstring>(suggestion.Content(),hstring{}));
+        });
     auto scrolled=[weak=get_weak()](auto&&,auto&& args) {
         if (auto self=weak.get(); self && self->usesGlass()) {
             self->clearReflection();
@@ -194,6 +240,16 @@ void MainWindow::setupLibrary() {
         if (composing_) return;
         using Key=Windows::System::VirtualKey;
         if (busy_ || (args.Key()!=Key::Enter && args.Key()!=Key::Down)) return;
+        if (ToolEmpty().Visibility()==Visibility::Visible) {
+            SuggestPlayback().Focus(FocusState::Keyboard);
+            args.Handled(true);
+            return;
+        }
+        if (args.Key()==Key::Enter && soleTool_) {
+            args.Handled(true);
+            pickTool(*soleTool_);
+            return;
+        }
         for (auto const& group : toolGroups_) {
             if (group.first && group.card.Visibility()==Visibility::Visible) {
                 group.first.Focus(FocusState::Keyboard);
@@ -286,9 +342,12 @@ void MainWindow::closeLibrary(bool restoreMini) {
         enqueue(std::move(cancel));
     }
     toolGroups_.clear();
+    ToolEmpty().Visibility(Visibility::Collapsed);
+    soleTool_.reset();
     settingCards_.clear();
     settings_.clear();
     selectedGroup_.clear();
+    toolFocus_={};
     Categories().Children().Clear();
     CategoryRail().Visibility(Visibility::Collapsed);
     LibraryNote().Visibility(Visibility::Visible);
@@ -555,6 +614,8 @@ void MainWindow::renderLibrary(PanelData const& data) {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(LibraryBack(),target);
     }
     toolGroups_.clear();
+    ToolEmpty().Visibility(Visibility::Collapsed);
+    soleTool_.reset();
     settingCards_.clear();
     settings_.clear();
     settingsSound_={};
@@ -778,8 +839,20 @@ void MainWindow::renderLibrary(PanelData const& data) {
     placeCategoryLens(false);
     paintLibrary();
     if (tools && !data.offset) revealCategory(1);
-    if (tools) ToolFilter().Focus(FocusState::Programmatic);
-    else LibraryClose().Focus(FocusState::Programmatic);
+    if (tools) {
+        auto restore=std::exchange(toolFocus_,std::pair<std::string,int64_t>{});
+        for (auto const& group:toolGroups_) {
+            if (group.card.Visibility()!=Visibility::Visible) continue;
+            for (auto const& item:group.commands) {
+                if (item.command.action!=restore.first || item.command.arg!=restore.second ||
+                    item.button.Visibility()!=Visibility::Visible) continue;
+                item.button.Focus(FocusState::Keyboard);
+                item.button.StartBringIntoView();
+                return;
+            }
+        }
+        ToolFilter().Focus(FocusState::Programmatic);
+    } else LibraryClose().Focus(FocusState::Programmatic);
 }
 
 winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {

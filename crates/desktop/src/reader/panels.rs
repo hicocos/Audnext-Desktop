@@ -83,6 +83,10 @@ pub(super) struct Command {
     /// Additional local search terms. Not shown or sent with the command.
     #[serde(skip_serializing_if = "str::is_empty")]
     pub keywords: &'static str,
+    /// A unique search hit may open this page on Return. Never opt in
+    /// writes, destructive commands, confirmation or prompt actions.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub enter: bool,
     pub action: String,
     pub key: String,
     pub arg: i64,

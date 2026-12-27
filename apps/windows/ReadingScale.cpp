@@ -210,6 +210,7 @@ bool MainWindow::appendReadingScale(StackPanel const& card,PanelEntry const& row
     s.hint.Text(winrt::to_hstring(row.info));
     s.hint.FontSize(readingSize(13));
     s.sample.Text(winrt::to_hstring(row.detail));
+    s.savedNote=LibraryNote().Text();
     s.original=static_cast<int>(row.at);
     previewReadingScale(s.original,false);
     return true;
@@ -225,6 +226,8 @@ void MainWindow::previewReadingScale(int value,bool animate) {
         for (auto const& key:s.keys) key.Style(desk::style(glassLayout()?L"SegmentTab":L"ShelfChoice"));
         s.value.Foreground(desk::color(LibraryPlate().ActualTheme()==ElementTheme::Dark ? 0x86E6CC:0x067669));
     }
+    const auto hint=s.draft==s.original ? s.savedNote:hstring(L"正在预览阅读字号，松开滑杆后应用到本机");
+    if (LibraryNote().Text()!=hint) LibraryNote().Text(hint);
     s.sample.FontSize(s.draft*0.15);
     if (!s.held && s.slider.Value()!=s.draft) s.slider.Value(s.draft);
     displayCounter(2,static_cast<uint32_t>(s.draft),animate);

@@ -16,6 +16,7 @@ final class ReadingScale: NSObject {
     private var keys = [DeskButton]()
     private let tray = GlassChoiceGrid()
     var apply: (Int64) -> Bool = { _ in false }
+    var previewing: (Bool) -> Void = { _ in }
 
     init?(_ row: PanelEntry, in card: NSStackView) {
         guard row.flags == 73, (80...150).contains(row.at), !row.actions.isEmpty,
@@ -142,6 +143,7 @@ final class ReadingScale: NSObject {
     }
     func preview(_ value: Int, animate: Bool = true) {
         draft = min(150,max(80,value))
+        previewing(draft != original)
         number.display(UInt32(draft),animate: animate)
         sample.font = .systemFont(ofSize: CGFloat(draft)*0.15)
         if !slider.trackingPointer { slider.integerValue = draft }

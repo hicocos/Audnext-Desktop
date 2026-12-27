@@ -1365,7 +1365,7 @@ void MainWindow::updateMaterial() {
         LibraryClose().ClearValue(Control::BackgroundProperty());
         for (auto& card:settingCards_) card.ClearValue(Border::BackgroundProperty());
         for (auto& group:toolGroups_)
-            for (auto& action:group.commands) action.second.ClearValue(Control::BackgroundProperty());
+            for (auto& action:group.commands) action.button.ClearValue(Control::BackgroundProperty());
         g.redraw.Stop();
         g.sources={};
         g.presetSurface.reset();
@@ -1425,6 +1425,12 @@ void MainWindow::updateMaterial() {
     TransportBar().Background(enabled ? transparent:paper);
     TransportBar().BorderThickness(enabled ? Thickness{}:Thickness{0,1,0,0});
     LibraryPlate().Background(paper);
+    ToolEmpty().Background(clear ? desk::color(dark ? 0x10212E:0xF3FCFE,195):railFill);
+    for (auto const& key:{SuggestPlayback(),SuggestSound(),SuggestStyle(),SuggestStorage()}) {
+        key.Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
+        key.Padding({12,6,12,6});
+        key.CornerRadius({17,17,17,17});
+    }
     for (Control const& input: std::vector<Control>{SiteBox(),AccountBox(),PasswordInput()}) {
         input.Background(clear ? desk::color(dark ? 0:0xFFFFFF,dark ? 54:159):railFill);
         input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
@@ -2283,9 +2289,10 @@ winrt::fire_and_forget MainWindow::paintLibrary() {
             add(CategoryLens(),category,20,0);
             for (auto const& group:toolGroups_) {
                 if (group.card.Visibility()!=Visibility::Visible) continue;
-                for (auto const& entry:group.commands) add(entry.second,settingsCard,17,1.5f);
+                for (auto const& entry:group.commands) add(entry.button,settingsCard,17,1.5f);
             }
         }
+        if (ToolEmpty().Visibility()==Visibility::Visible) add(ToolEmpty(),settingsCard,22,2);
         for (auto const& card:settingCards_) add(card,settingsCard,17,1.5f);
         for (auto const& row:settings_) if (row.ring) add(row.ring,chosenPreset,16,0);
         if (settingsSound_.ring) add(settingsSound_.ring,chosenPreset,16,0);

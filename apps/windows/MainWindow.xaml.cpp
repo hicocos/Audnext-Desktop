@@ -1451,7 +1451,20 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"toolsearch");
     }
     else if (name == L"toolsearch") {
-        ToolFilter().Text(L"");
+        if (!soleTool_ || soleTool_->action!="storage") ExitProcess(172);
+        ToolFilter().Text(L"锁屏");
+        filterTools(true);
+        if (soleTool_ || ToolEmpty().Visibility()==Visibility::Visible) ExitProcess(173);
+        ToolFilter().Text(L"自定义壁纸");
+        filterTools(true);
+        if (soleTool_ || ToolEmpty().Visibility()!=Visibility::Visible) ExitProcess(174);
+        snapshot(L"toolempty");
+    }
+    else if (name == L"toolempty") {
+        findTool(L"播放设置");
+        filterTools(true);
+        if (ToolEmpty().Visibility()==Visibility::Visible || !soleTool_ || soleTool_->action!="playback") ExitProcess(176);
+        findTool(L"");
         filterTools(true);
         requestPanel("account");
     }
@@ -1517,7 +1530,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         ToolFilter().Text(L"跳过片头");
         filterTools(true);
         if (toolGroups_.empty() || !toolGroups_.front().first ||
-            toolGroups_.front().first!=toolGroups_.front().commands.at(1).second) ExitProcess(169);
+            toolGroups_.front().first!=toolGroups_.front().commands.at(1).button) ExitProcess(169);
         ToolFilter().Text(L"");
         filterTools(true);
         requestPanel("tools.now",std::to_string(transportRate_.token),{},4);

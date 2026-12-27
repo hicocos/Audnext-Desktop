@@ -74,6 +74,7 @@ private:
         int64_t arg{};
         std::string icon,tone,hint,keywords;
         uint32_t badge{};
+        bool enter{};
     };
     struct PanelEntry {
         std::string key, title, info, detail;
@@ -185,6 +186,7 @@ private:
         Microsoft::UI::Xaml::Controls::Button less{nullptr},more{nullptr};
         std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> keys;
         int original{100},draft{100},selected{-1};
+        hstring savedNote;
         uint64_t revision{};
         bool changing{},held{};
     } readingScale_;
@@ -205,7 +207,12 @@ private:
         Microsoft::UI::Xaml::Controls::Button first{nullptr};
         Microsoft::UI::Xaml::Controls::Button tab{nullptr};
         std::string id;
-        std::vector<std::pair<std::string, Microsoft::UI::Xaml::Controls::Button>> commands;
+        struct Item {
+            std::string words;
+            Microsoft::UI::Xaml::Controls::Button button{nullptr};
+            PanelCommand command;
+        };
+        std::vector<Item> commands;
     };
     struct TransferMeter {
         Microsoft::UI::Xaml::Controls::TextBlock info;
@@ -222,6 +229,10 @@ private:
     void addTransferRow(PanelEntry const& row, Microsoft::UI::Xaml::Controls::StackPanel const& target);
     std::vector<ToolGroup> toolGroups_;
     std::string selectedGroup_;
+    std::optional<PanelCommand> soleTool_;
+    std::pair<std::string,int64_t> toolFocus_;
+    void pickTool(PanelCommand const& command);
+    void findTool(hstring const& query);
     void filterTools(bool scroll, bool selecting = false);
     void appendCategory(PanelEntry const& row);
     void chooseCategory(std::string const& id);

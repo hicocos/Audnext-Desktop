@@ -180,7 +180,8 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 list.push_back({text(L"label"), text(L"action"), text(L"key"), text(L"confirm"),
                     text(L"prompt"), text(L"value"), static_cast<int64_t>(command.GetNamedNumber(L"arg")),
                     field(L"icon"),field(L"tone"),field(L"hint"),field(L"keywords"),
-                    static_cast<uint32_t>(command.GetNamedNumber(L"badge",0.))});
+                    static_cast<uint32_t>(command.GetNamedNumber(L"badge",0.)),
+                    command.GetNamedBoolean(L"enter",false)});
             }
             return list;
         };
@@ -281,11 +282,11 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();
     if (!result.error.empty()) {
         if (downloadSmoke_) ExitProcess(92);
+        if (readingScale_.host && job.operation=="appearance.font") previewReadingScale(readingScale_.original,false);
         message.Visibility(Visibility::Visible);
         message.Text(winrt::to_hstring(result.error));
         if (auto setting=preferenceFor(job.operation)) showPreference(*setting);
         if (job.operation.starts_with("sound.")) restoreSoundPanel();
-        if (readingScale_.host && job.operation=="appearance.font") previewReadingScale(readingScale_.original,false);
         if (job.operation == "network") lanGrant_ = 0;
         if (settingsFromMini_ && LibraryOverlay().Visibility()!=Visibility::Visible) {
             settingsFromMini_=false;

@@ -35,7 +35,8 @@ bool MainWindow::moveCategory(Button const& source,Key key) {
         tabs.push_back(group.tab);
         if (source==group.tab) { id=group.id; first=group.first; }
         if (group.card.Visibility()!=Visibility::Visible) continue;
-        for (auto const& [_,button]:group.commands) {
+        for (auto const& item:group.commands) {
+            auto const& button=item.button;
             if (button.Visibility()!=Visibility::Visible) continue;
             rows.push_back(button);
             if (source==button) current=group.tab;
@@ -82,7 +83,8 @@ void MainWindow::revealCategory(int direction) {
     int index=0;
     for (auto const& group:toolGroups_) {
         if (group.card.Visibility()!=Visibility::Visible) continue;
-        for (auto const& [_,button]:group.commands) {
+        for (auto const& item:group.commands) {
+            auto const& button=item.button;
             if (button.Visibility()!=Visibility::Visible || index>=8) continue;
             // The same button receives glass press/hover transforms. Use
             // Translation here so it can still scale while it arrives.

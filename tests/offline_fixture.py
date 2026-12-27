@@ -25,7 +25,7 @@ def save_previews(folder, output):
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "nowtools", "focus",
         "focusenter", "focusreturn", "focusroll", "focuspull", "focusscrub", "focusbrowse", "focuslocator",
-        "focuscompact", "focuscalm", "focuschapters", "toolsearch", "empty", "quick", "saved", "classic", "opaque",
+        "focuscompact", "focuscalm", "focuschapters", "toolsearch", "toolempty", "empty", "quick", "saved", "classic", "opaque",
     ):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
