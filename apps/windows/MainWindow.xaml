@@ -263,8 +263,12 @@
                         <BitmapIcon UriSource="ms-appx:///Controls/menu.png" Width="17" Height="17"/>
                     </Button>
                     <Grid Grid.Column="1" ColumnSpacing="4">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button x:Name="ReturnSearch" Style="{StaticResource IconAction}" Visibility="Collapsed"
+                                AutomationProperties.Name="结束搜索" ToolTipService.ToolTip="结束搜索，返回原来的书架 (Esc)">
+                            <BitmapIcon UriSource="ms-appx:///Controls/arrow-left.png" Width="17" Height="17"/>
+                        </Button>
+                        <Grid Grid.Column="1" VerticalAlignment="Center">
                             <TextBox x:Name="SearchBox" MinHeight="37" Padding="37,7,10,7" CornerRadius="18" MaxLength="3000"
                                      PlaceholderText="搜索书名、作者或演播者" Background="{ThemeResource DeskChip}" BorderThickness="0"
                                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
@@ -272,7 +276,7 @@
                             <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
                                         HorizontalAlignment="Left" IsHitTestVisible="False" Margin="13,0,0,0"/>
                         </Grid>
-                        <Button x:Name="SearchHistory" Grid.Column="1" Style="{StaticResource IconAction}"
+                        <Button x:Name="SearchHistory" Grid.Column="2" Style="{StaticResource IconAction}"
                                 AutomationProperties.Name="最近搜索" ToolTipService.ToolTip="最近搜索">
                             <BitmapIcon UriSource="ms-appx:///Controls/history.png" Width="17" Height="17"/>
                         </Button>
@@ -434,10 +438,15 @@
                                 <ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal"/></ItemsPanelTemplate>
                             </GridView.ItemsPanel>
                         </GridView>
-                        <StackPanel x:Name="EmptyPanel" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                    IsHitTestVisible="False" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE736;" FontSize="34" Opacity="0.48"/>
-                            <TextBlock x:Name="EmptyText" Opacity="0.75" TextAlignment="Center" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="EmptyPanel" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    MaxWidth="400" Visibility="Collapsed">
+                            <Border x:Name="EmptyPlate" Width="52" Height="52" CornerRadius="26" Background="{ThemeResource DeskSoft}" HorizontalAlignment="Center">
+                                <BitmapIcon x:Name="EmptyIcon" UriSource="ms-appx:///Controls/library.png" Width="24" Height="24" Foreground="{ThemeResource DeskAccent}"/>
+                            </Border>
+                            <ProgressRing x:Name="ShelfProgress" IsActive="False" Width="26" Height="26" HorizontalAlignment="Center" Visibility="Collapsed"/>
+                            <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="EmptyText" Style="{StaticResource Note}" MaxLines="3" TextTrimming="CharacterEllipsis" TextAlignment="Center" TextWrapping="Wrap"/>
+                            <Button x:Name="EmptyButton" HorizontalAlignment="Center" Style="{StaticResource SoftAction}" Content="重新加载"/>
                         </StackPanel>
                     </Grid>
                 </Border>

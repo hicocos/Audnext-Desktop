@@ -328,6 +328,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         changeSearch(static_cast<uint32_t>(p.value),winrt::to_hstring(p.note),true);
     } else if (p.navigate == "library") {
         closeLibrary();
+        searchOrigin_.reset();
         ScopeLabel().Text(winrt::to_hstring(p.title));
         if (currentSection() == AUD_SHELF || currentSection() == AUD_DOWNLOADS) {
             switching_ = true;

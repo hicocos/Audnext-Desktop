@@ -17,7 +17,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer", "series", "focus", "toolsearch"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer", "series", "focus", "toolsearch", "empty", "quick"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -123,7 +123,7 @@ def run(program, folder, server, env, item, media):
         assert server.requests == before, "offline UI made a network request"
         assert not server.ranges and not server.seeks
         save_previews(folder, Path("build/previews"))
-        print("Window download, restart, offline search, skip, sleep timer, background and mini playback passed")
+        print("Window download, offline search return, inline playback, skip, sleep timer, focus and mini playback passed")
     assert not server.failed and (server.parts or server.assist) and 480 in server.images
 
 

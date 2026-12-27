@@ -81,8 +81,7 @@ MainWindow::MainWindow() {
                         if (auto window=weak.get(); window && window->serial_==serial &&
                             window->BrowserView().Visibility()==Visibility::Visible &&
                             window->currentSection()==AUD_HOME) {
-                            window->EmptyText().Text(winrt::to_hstring(preview.note));
-                            window->EmptyPanel().Visibility(Visibility::Visible);
+                            if (window->rows_.empty()) window->waitForShelf(winrt::to_hstring(preview.note));
                             if (!preview.title.empty()) window->Status().Text(winrt::to_hstring(preview.title));
                         }
                     });
@@ -224,6 +223,9 @@ MainWindow::MainWindow() {
     SearchBox().TextChanging([this](auto&&, auto&&) {
         if (switching_ || BrowserView().Visibility() != Visibility::Visible) return;
         if (busy_) { searchPending_ = true; return; }
+        focusResults_=false;
+        if (SearchBox().Text().empty() && searchOrigin_) { endSearch(); return; }
+        if (!SearchBox().Text().empty()) rememberSearch();
         if (!demo_ && currentSection() != AUD_CATALOG && currentSection() != AUD_DOWNLOADS) {
             if (SearchBox().Text().empty()) return;
             switching_ = true;
@@ -346,6 +348,9 @@ void MainWindow::openOffline() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
+    searchOrigin_.reset();
+    returning_.reset();
+    focusResults_=false;
     downloadsEdited_ = false;
     recordsEdited_ = false;
     applyStyle({0,100,124,0,1},false);
@@ -398,6 +403,9 @@ void MainWindow::logout() {
 }
 
 void MainWindow::openBrowser(bool demo, bool offline) {
+    searchOrigin_.reset();
+    returning_.reset();
+    focusResults_=false;
     switching_ = true;
     searchPending_ = false;
     demo_ = demo;
@@ -444,6 +452,9 @@ void MainWindow::openBrowser(bool demo, bool offline) {
 }
 
 void MainWindow::clearPage() {
+    readingShelf_.Stop();
+    ShelfProgress().IsActive(false);
+    EmptyTitle().Text(L"");
     pageToken_=0;
     people_=0;
     BookList().IsHitTestVisible(true);
@@ -490,6 +501,8 @@ void MainWindow::selectSection(int section) {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetItemStatus(button, active ? L"已选中" : L"");
     }
     if (switching_ || busy_ || demo_ || offline_ || BrowserView().Visibility()!=Visibility::Visible) return;
+    searchOrigin_.reset();
+    focusResults_=false;
     switching_ = true;
     searchMode_ = 0;
     SearchBox().Text(L"");
@@ -501,6 +514,10 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     if (busy_) return;
     Request job;
     job.preserve=preserve;
+    job.returning=std::move(returning_);
+    returning_.reset();
+    if (job.returning) job.item=job.returning->book;
+    ReturnSearch().Visibility(searchOrigin_ ? Visibility::Visible : Visibility::Collapsed);
     if (preserve) {
         int selected=selectedBook();
         if (selected>=0 && static_cast<size_t>(selected)<rows_.size()) job.item=rows_[selected].id;
@@ -512,7 +529,11 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
         ReloadButton().IsEnabled(false);
         Previous().IsEnabled(false);
         Next().IsEnabled(false);
-    } else clearPage();
+    } else {
+        clearPage();
+        readingShelf_.Interval(std::chrono::milliseconds(editing ? 460 : 230));
+        readingShelf_.Start();
+    }
     job.demo = demo_;
     job.section = static_cast<uint32_t>(currentSection());
     const bool records=job.section==AUD_LISTENING;
@@ -525,6 +546,9 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
         const wchar_t* labels[]{L"专辑收藏", L"在听", L"书库", L"本机下载", L"首页"};
         Heading().Text(labels[job.section < 5 ? job.section : 0]);
     }
+    if (searchOrigin_) Heading().Text(job.section==AUD_DOWNLOADS ? L"本机搜索" : L"搜索");
+    else if (offline_) Heading().Text(L"离线书架");
+    FilterButton().Style(desk::style(filters_ ? L"PanelSelected" : L"SoftAction"));
     FilterButton().Content(box_value(hstring(filters_ ? L"已筛选" : L"筛选")));
     if (job.section != AUD_CATALOG) OrderBar().Visibility(Visibility::Collapsed);
     OrderBar().IsHitTestVisible(false);
@@ -888,7 +912,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (!result.error.empty()) SyncText().Text(winrt::to_hstring(result.error));
         if ((siteSmoke_ || offlineSmoke_) && job.action == Action::Speed) {
             if (!result.error.empty() || result.progress.speed != 150) ExitProcess(53);
-            audio(Action::Play, 0, -1);
+            if (offlineSmoke_ && follows_ && audio_.state==3) audio(Action::Control,2);
+            else audio(Action::Play, 0, -1);
         }
         return;
     }
@@ -1026,6 +1051,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (siteSmoke_ || offlineSmoke_) checkPlayer(result.audio);
         return;
     }
+    readingShelf_.Stop();
+    ShelfProgress().IsActive(false);
     const bool retained=job.preserve && result.pageToken && result.pageToken==pageToken_ && grid_==result.grid;
     if (job.preserve && !retained) clearPage();
     BookList().IsHitTestVisible(true);
@@ -1038,6 +1065,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     LocalOrder().IsEnabled(true);
     if (!result.error.empty()) {
         Status().Text(winrt::to_hstring(result.error));
+        focusResults_=false;
+        showShelfMessage(true);
         return;
     }
     pageToken_=result.pageToken;
@@ -1057,7 +1086,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         ScopeLabel().Text(winrt::to_hstring(result.library));
         AudioFavorites().Visibility(result.tracks ? Visibility::Visible : Visibility::Collapsed);
     }
-    if (job.section == AUD_HOME && !retained) presentHome(result);
+    if (job.section == AUD_HOME && !retained) presentHome(result,job.returning);
     index_ = job.section==AUD_CATALOG ? result.pageIndex : job.index;
     if (job.section == AUD_DOWNLOADS && rows_.empty() && index_ > 0) { request(index_ - 1); return; }
     if (retained) {
@@ -1078,16 +1107,13 @@ void MainWindow::display(Request const& job, Result const& result) {
     Next().Visibility(pagination);
     Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
+    if (focusResults_) {
+        focusResults_=false;
+        if (SearchBox().FocusState()!=Microsoft::UI::Xaml::FocusState::Unfocused) focusFirstResult();
+    }
     if (rows_.empty()) {
-        EmptyPanel().Visibility(Visibility::Visible);
-        EmptyText().Text(!demo_ && job.section == AUD_SHELF ? L"还没有收藏，去书库找本书吧" :
-                         !demo_ && job.section == AUD_LISTENING ? L"暂无在听记录" :
-                         job.section == AUD_DOWNLOADS && job.query.empty() && localFilter_ == 0 ?
-                         L"暂无本机下载\n登录后在专辑详情中选择「下载专辑」" : L"未找到符合条件的书目");
-        if (featured_) {
-            EmptyText().Text(L"暂时没有其他书目");
-            Status().Text(result.counts.empty() ? hstring(L"共 1 本") : winrt::to_hstring(result.counts));
-        } else Status().Text(L"共 0 本");
+        showShelfMessage();
+        Status().Text(featured_ ? L"共 1 本" : L"共 0 本");
     } else {
         Status().Text(L"第 " + std::to_wstring(index_ + 1) + L" 页 · 本页 " +
                       std::to_wstring(rows_.size()) + L" 本");
@@ -1100,7 +1126,6 @@ void MainWindow::display(Request const& job, Result const& result) {
     } else if (people_) {
         Status().Text((result.counts.empty() ? hstring(L"第 "+std::to_wstring(index_+1)+L" 页") :
             winrt::to_hstring(result.counts))+L" · 本页 "+winrt::to_hstring(rows_.size())+L" 人");
-        if (rows_.empty()) EmptyText().Text(L"没有匹配的名字");
     } else if (job.section == AUD_CATALOG && (filters_ & 3)) {
         const wchar_t* states[]{L"全部",L"未开始",L"在听",L"已听完"};
         Status().Text(hstring(states[filters_ & 3]) + L"  ·  " + Status().Text());
@@ -1127,6 +1152,11 @@ void MainWindow::display(Request const& job, Result const& result) {
     } else if (siteSmoke_) {
         checkOnline();
     } else if (downloadSmoke_ || offlineSmoke_) {
+        if (offlineSmoke_ && inlineProbe_ == InlineProbe::Empty) {
+            if (!rows_.empty() || !searchOrigin_ || EmptyPanel().Visibility()!=Visibility::Visible) ExitProcess(114);
+            snapshot(L"empty");
+            return;
+        }
         if (downloadSmoke_ && (job.section == AUD_SHELF || job.section == AUD_HOME)) {
             if (!featured_ || rows_.size() != 5 || !grid_ || BookGrid().Items().Size()!=5) ExitProcess(91);
             snapshot(L"home");
@@ -1135,8 +1165,14 @@ void MainWindow::display(Request const& job, Result const& result) {
             if (rows_.size() != 1 || rows_[0].id != "10000000-0000-4000-8000-000000000043" ||
                 (offlineSmoke_ && (job.section != AUD_DOWNLOADS || rows_[0].subtitle.find("已下载") == std::string::npos)))
                 ExitProcess(60);
+            if (offlineSmoke_ && inlineProbe_ == InlineProbe::Returned && job.query.empty() &&
+                (searchOrigin_ || selectedBook()!=0)) ExitProcess(115);
             BookList().SelectedIndex(0);
-            if (offlineSmoke_ && job.query.empty()) SearchBox().Text(L"森林");
+            if (offlineSmoke_ && inlineProbe_ == InlineProbe::Initial) {
+                inlineProbe_=InlineProbe::Empty;
+                SearchBox().Text(L"未收录的示例");
+            }
+            else if (offlineSmoke_ && job.query.empty()) SearchBox().Text(L"森林");
             else if (offlineSmoke_) snapshot(L"shelf");
             else snapshot(L"catalog");
         }
@@ -1228,7 +1264,20 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"sync") requestPanel("appearance");
     else if (name == L"appearance") requestPanel("appearance.theme",{},{},2);
     else if (name == L"night") requestPanel("appearance.reset");
-    else if (name == L"shelf" || name == L"catalog") openAlbum();
+    else if (name == L"empty") {
+        inlineProbe_=InlineProbe::Returned;
+        endSearch();
+    }
+    else if (name == L"shelf") {
+        if (selectedBook()!=0 || rows_.empty() || !rows_.front().quickPlay) ExitProcess(116);
+        inlineProbe_=InlineProbe::Playing;
+        openBook(rows_.front().id,true);
+    }
+    else if (name == L"quick") {
+        inlineProbe_=InlineProbe::Pausing;
+        openBook(rows_.front().id,true);
+    }
+    else if (name == L"catalog") openAlbum();
     else if (name == L"skip") saveSkip();
     else if (name == L"nightplayer") rememberDisplay(2, 0);
     else if (name == L"timer") {

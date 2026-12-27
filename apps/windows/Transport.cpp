@@ -75,6 +75,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         toggleRoom();
         return true;
     case Key::Escape:
+        if (!compact_ && !album && searchOrigin_) { endSearch(); return true; }
         if (!album) return false;
         if (room_) exitRoom(roomEditor_);
         else if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();

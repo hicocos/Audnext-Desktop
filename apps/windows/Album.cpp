@@ -907,6 +907,18 @@ void MainWindow::renderStatus(AudStatus status) {
 }
 
 void MainWindow::checkPlayer(AudStatus value) {
+    if (offlineSmoke_ && inlineProbe_!=InlineProbe::Done) {
+        if (inlineProbe_==InlineProbe::Playing && value.state==2 && value.audible>0) {
+            if (rows_.empty() || !isCurrent(rows_.front().id) || selectedBook()!=0 || SearchBox().Text()!=L"森林" ||
+                BrowserView().Visibility()!=Visibility::Visible || TransportBar().Visibility()!=Visibility::Visible) ExitProcess(117);
+            inlineProbe_=InlineProbe::Snapshot;
+            snapshot(L"quick");
+        } else if (inlineProbe_==InlineProbe::Pausing && value.state==3) {
+            inlineProbe_=InlineProbe::Done;
+            openAlbum();
+        }
+        return;
+    }
     if (playerStep_ == 0 && value.state == 2 && value.audible > 0) {
         ++playerStep_;
         schedule(1, 1);

@@ -8,7 +8,14 @@ struct MainWindow : MainWindowT<MainWindow> {
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
                         Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, Panel, Like, Volume, Repeat, Captions, Display };
+    struct SearchOrigin {
+        int section{};
+        uint32_t page{},mode{},filter{},local{};
+        std::string book,feature;
+        bool series{};
+    };
     struct Request {
+        std::optional<SearchOrigin> returning;
         Action action{Action::Page};
         uint64_t serial{};
         bool demo{};
@@ -151,6 +158,16 @@ private:
     void request(uint32_t index, bool editing = false, bool fresh = false, uint32_t order = 32, bool preserve = false);
     void changeSearch(uint32_t mode, hstring const& term, bool submit);
     void searchControls();
+    void rememberSearch();
+    void endSearch();
+    void focusFirstResult();
+    void showShelfMessage(bool error = false);
+    void waitForShelf(hstring const& note);
+    std::optional<SearchOrigin> searchOrigin_,returning_;
+    bool focusResults_{};
+    enum class EmptyIntent { Refresh, Catalog, Transfers, Reset, Login };
+    EmptyIntent emptyIntent_{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer readingShelf_{nullptr};
     uint32_t searchMode_{};
     uint32_t people_{};
     uint64_t pageToken_{};
@@ -169,7 +186,7 @@ private:
     void switchFeed(bool series, bool refresh);
     void sizeHome();
     void openBook(std::string const& item, bool autoplay);
-    void presentHome(Result const& data);
+    void presentHome(Result const& data, std::optional<SearchOrigin> const& origin);
     void showHomeLinks(std::vector<PanelCommand> const& links);
     void loadFeatured();
     void setupShelf();
@@ -401,6 +418,8 @@ private:
     int32_t highlighted_{-1};
     bool moving_{};
     bool polling_{};
+    enum class InlineProbe { Initial, Empty, Returned, Playing, Snapshot, Pausing, Done };
+    InlineProbe inlineProbe_{};
     int playerStep_{};
     uint64_t frames_{};
 

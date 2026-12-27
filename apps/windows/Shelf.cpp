@@ -35,6 +35,31 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
 }
 
 void MainWindow::setupShelf() {
+    readingShelf_=Root().DispatcherQueue().CreateTimer();
+    readingShelf_.IsRepeating(false);
+    readingShelf_.Tick([weak=get_weak()](auto&&,auto&&){
+        if (auto self=weak.get(); self && !self->ReloadButton().IsEnabled() &&
+            self->BrowserView().Visibility()==Visibility::Visible && self->EmptyPanel().Visibility()==Visibility::Collapsed)
+            self->waitForShelf({});
+    });
+    ReturnSearch().Click([this](auto&&,auto&&){ endSearch(); });
+    EmptyButton().Click([this](auto&&,auto&&){
+        if (busy_ || BrowserView().Visibility()!=Visibility::Visible) return;
+        switch (emptyIntent_) {
+        case EmptyIntent::Refresh: request(0,false,true); break;
+        case EmptyIntent::Catalog: if (!demo_ && !offline_) selectSection(AUD_CATALOG); break;
+        case EmptyIntent::Transfers: requestPanel("transfers"); break;
+        case EmptyIntent::Login: if (offline_ || demo_) logout(); break;
+        case EmptyIntent::Reset:
+            searchOrigin_.reset();
+            filters_=localFilter_=searchMode_=0;
+            switching_=true;
+            SearchBox().Text(L"");
+            switching_=false;
+            request(0,false,true);
+            break;
+        }
+    });
     PreviousFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(-1); });
     NextFeature().Click([this](auto&&,auto&&) { if (!busy_ && ReloadButton().IsEnabled()) changeFeature(1); });
     OpenCatalog().Click([this](auto&&,auto&&) { if (!busy_) selectSection(AUD_CATALOG); });
@@ -111,7 +136,14 @@ void MainWindow::setupShelf() {
         requestPanel("search.history",{},{},currentSection()==AUD_DOWNLOADS ? 1 : 0);
     });
     SearchBox().KeyDown([this](auto&&,auto&& args) {
-        if (args.Key()!=Windows::System::VirtualKey::Enter || busy_ || demo_) return;
+        if (busy_ || demo_) return;
+        if (args.Key()==Windows::System::VirtualKey::Down) {
+            args.Handled(true);
+            if (ReloadButton().IsEnabled()) focusFirstResult();
+            else focusResults_=true;
+            return;
+        }
+        if (args.Key()!=Windows::System::VirtualKey::Enter) return;
         args.Handled(true);
         changeSearch(currentSection()==AUD_DOWNLOADS ? 3 : searchMode_, SearchBox().Text(), true);
     });
@@ -155,12 +187,91 @@ void MainWindow::setupShelf() {
 
 void MainWindow::changeSearch(uint32_t mode, hstring const& term, bool submit) {
     if (busy_ || demo_ || (offline_ && mode!=3)) { searchControls(); return; }
+    if (!term.empty()) rememberSearch();
     switching_=true;
     searchMode_=mode==256 || mode==512 ? mode : 0;
     selectSection(mode==3 ? AUD_DOWNLOADS : AUD_CATALOG);
     if (SearchBox().Text()!=term) SearchBox().Text(term);
     switching_=false;
     request(0,false,false,32u | (submit ? 1024u : 0u));
+}
+
+void MainWindow::rememberSearch() {
+    if (demo_ || searchOrigin_) return;
+    const auto i=selectedBook();
+    const auto id=i>=0 && static_cast<size_t>(i)<rows_.size() ? rows_[i].id : std::string{};
+    searchOrigin_=SearchOrigin{currentSection(),index_,searchMode_,filters_,localFilter_,id,
+                               featured_ ? featured_->id : std::string{},seriesPage_};
+}
+
+void MainWindow::endSearch() {
+    if (busy_ || !searchOrigin_ || BrowserView().Visibility()!=Visibility::Visible) return;
+    focusResults_=false;
+    returning_=std::move(searchOrigin_);
+    searchOrigin_.reset();
+    switching_=true;
+    SearchBox().Text(L"");
+    selectSection(returning_->section);
+    filters_=returning_->filter;
+    searchMode_=returning_->mode;
+    localFilter_=returning_->local;
+    switching_=false;
+    request(returning_->page);
+}
+
+void MainWindow::focusFirstResult() {
+    if (busy_ || rows_.empty() || !ReloadButton().IsEnabled()) return;
+    auto select=[](auto const& list){
+        list.SelectedIndex(0);
+        list.ScrollIntoView(list.Items().GetAt(0));
+        list.Focus(Microsoft::UI::Xaml::FocusState::Keyboard);
+    };
+    if (grid_) select(BookGrid());
+    else select(BookList());
+}
+
+void MainWindow::waitForShelf(hstring const& note) {
+    EmptyPanel().Visibility(Visibility::Visible);
+    ShelfProgress().Visibility(Visibility::Visible);
+    ShelfProgress().IsActive(true);
+    EmptyPlate().Visibility(Visibility::Collapsed);
+    EmptyButton().Visibility(Visibility::Collapsed);
+    EmptyTitle().Text(L"正在读取书架…");
+    EmptyText().Text(note);
+    EmptyText().Visibility(note.empty()?Visibility::Collapsed:Visibility::Visible);
+}
+
+void MainWindow::showShelfMessage(bool error) {
+    auto show=[&](EmptyIntent action,wchar_t const* icon,hstring const& title,hstring const& info,hstring const& button) {
+        emptyIntent_=action;
+        readingShelf_.Stop();
+        ShelfProgress().IsActive(false);
+        ShelfProgress().Visibility(Visibility::Collapsed);
+        EmptyIcon().UriSource(desk::symbol(icon));
+        EmptyTitle().Text(title);
+        EmptyText().Text(info);
+        EmptyButton().Content(box_value(button));
+        EmptyButton().Visibility(Visibility::Visible);
+        EmptyText().Visibility(info.empty() || featured_ ? Visibility::Collapsed : Visibility::Visible);
+        EmptyPlate().Visibility(featured_ ? Visibility::Collapsed : Visibility::Visible);
+        EmptyPanel().Visibility(Visibility::Visible);
+    };
+    auto section=currentSection();
+    if (error) show(EmptyIntent::Refresh,L"rotate-cw",L"书架暂时无法读取",Status().Text(),L"重新加载");
+    else if (!SearchBox().Text().empty() || (section==AUD_DOWNLOADS && localFilter_) || (section==AUD_CATALOG && filters_))
+        show(EmptyIntent::Reset,L"search",people_?L"没有匹配的名字":L"没有匹配的书目",
+             L"换个关键词，或清除条件查看全部内容。",L"清除搜索和筛选");
+    else if (demo_) show(EmptyIntent::Refresh,L"library",L"暂时没有示例",L"",L"重新加载");
+    else if (section==AUD_DOWNLOADS) {
+        if (offline_) show(EmptyIntent::Login,L"download",L"暂无本机下载",L"登录后，可在专辑页下载整本书。",L"返回登录");
+        else show(EmptyIntent::Transfers,L"download",L"暂无本机下载",L"在专辑页选择下载，之后就能在这里离线收听。",L"下载管理");
+    } else if (section==AUD_CATALOG)
+        show(EmptyIntent::Refresh,L"library",L"当前书库暂无书目",L"可以刷新书库，或切换左侧书库范围。",L"重新加载");
+    else if (section==AUD_SHELF)
+        show(EmptyIntent::Catalog,L"heart",L"还没有收藏",L"在书库中收藏喜欢的专辑，方便下次打开。",L"去书库看看");
+    else if (section==AUD_LISTENING)
+        show(EmptyIntent::Catalog,L"headphones",L"还没有在听的书",L"开始收听后，可以在这里接着听。",L"去书库看看");
+    else show(EmptyIntent::Catalog,L"library",featured_?L"暂时没有其他书目":L"书架等你来填满",L"",L"去书库看看");
 }
 
 void MainWindow::searchControls() {
@@ -294,7 +405,7 @@ void MainWindow::sizeHome() {
     HomeStack().Spacing(compact || tight ? 6 : 12);
 }
 
-void MainWindow::presentHome(Result const& data) {
+void MainWindow::presentHome(Result const& data, std::optional<SearchOrigin> const& origin) {
     if (demo_ || offline_) return;
     showHomeLinks(data.homeLinks);
     for (auto const& row : rows_) {
@@ -311,8 +422,12 @@ void MainWindow::presentHome(Result const& data) {
         }
     }
     featureIndex_ = 0;
+    if (origin && !origin->feature.empty()) {
+        auto it=std::find_if(listening_.begin(),listening_.end(),[&](auto const& row){ return row.id==origin->feature; });
+        if (it!=listening_.end()) featureIndex_=static_cast<size_t>(it-listening_.begin());
+    }
     changeFeature(0);
-    switchFeed(arrivals_.empty(), false);
+    switchFeed(arrivals_.empty() || (origin && origin->series), false);
     sizeHome();
 }
 

@@ -212,3 +212,86 @@ final class TopAlignedList: NSView {
 final class TopAlignedClip: NSClipView {
     override var isFlipped: Bool { true }
 }
+
+@MainActor
+final class ShelfMessage: NSStackView {
+    enum Intent { case refresh, search, catalog, transfers, reset, login }
+    private let plate = PaintedView(Palette.soft, radius: 26)
+    private let glyph = NSImageView()
+    private let loading = NSProgressIndicator()
+    private let title = NSTextField(labelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let button = DeskButton(title: "", target: nil, action: nil, kind: .soft)
+    private var intent: Intent = .refresh
+    var perform: (Intent) -> Void = { _ in }
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        orientation = .vertical
+        alignment = .centerX
+        spacing = 10
+        loading.style = .spinning
+        loading.controlSize = .regular
+        loading.isDisplayedWhenStopped = false
+        plate.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        plate.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        glyph.contentTintColor = Palette.accent
+        glyph.imageScaling = .scaleProportionallyUpOrDown
+        glyph.frame = NSRect(x: 14,y: 14,width: 24,height: 24)
+        plate.addSubview(glyph)
+        title.font = .systemFont(ofSize: 18, weight: .semibold)
+        title.textColor = Palette.ink
+        detail.textColor = Palette.secondary
+        detail.font = .systemFont(ofSize: 13)
+        detail.alignment = .center
+        detail.maximumNumberOfLines = 3
+        detail.preferredMaxLayoutWidth = 380
+        detail.widthAnchor.constraint(lessThanOrEqualToConstant: 384).isActive = true
+        button.inset = 15
+        button.target = self
+        button.action = #selector(activate)
+        for item: NSView in [plate,loading,title,detail,button] { addArrangedSubview(item) }
+        setCustomSpacing(15,after: detail)
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func clear() {
+        loading.stopAnimation(nil)
+        isHidden = true
+        detail.stringValue = ""
+        detail.toolTip = nil
+        title.stringValue = ""
+    }
+    func wait(_ note: String = "") {
+        plate.isHidden = true
+        loading.isHidden = false
+        loading.startAnimation(nil)
+        title.stringValue = "正在读取书架…"
+        detail.stringValue = note
+        detail.isHidden = note.isEmpty
+        button.isHidden = true
+        isHidden = false
+    }
+    func show(_ heading: String, _ body: String, _ action: Intent, icon: String, compact: Bool = false) {
+        intent = action
+        loading.stopAnimation(nil)
+        loading.isHidden = true
+        plate.isHidden = compact
+        glyph.image = Artwork.icon(icon,24)
+        title.stringValue = heading
+        detail.stringValue = body
+        detail.toolTip = body
+        detail.isHidden = body.isEmpty || compact
+        switch action {
+        case .refresh: button.title = "重新加载"
+        case .catalog: button.title = "去书库看看"
+        case .search: button.title = "重新搜索"
+        case .transfers: button.title = "下载管理"
+        case .reset: button.title = "清除搜索和筛选"
+        case .login: button.title = "返回登录"
+        }
+        button.isHidden = false
+        isHidden = false
+    }
+    @objc private func activate() { perform(intent) }
+}
