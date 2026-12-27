@@ -590,26 +590,38 @@
                         </StackPanel>
                         <Button.Flyout>
                             <Flyout x:Name="SkipOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
-                                <StackPanel x:Name="SkipContent" Background="{ThemeResource DeskPaper}" Width="330" Padding="18,16" Spacing="14">
+                                <StackPanel x:Name="SkipContent" Background="{ThemeResource DeskPaper}" Width="354" Padding="18,16" Spacing="10">
                                     <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Style="{StaticResource Note}"/>
                                     <TextBlock x:Name="SkipSample" Foreground="{ThemeResource DeskAccent}" TextWrapping="Wrap" FontSize="13" Visibility="Collapsed"/>
-                                    <Grid ColumnSpacing="14">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <NumberBox x:Name="IntroSeconds" Header="每章片头（秒）" Minimum="0" Maximum="180"
-                                                   Value="0" SpinButtonPlacementMode="Inline"/>
-                                        <NumberBox x:Name="OutroSeconds" Grid.Column="1" Header="每章片尾（秒）" Minimum="0"
-                                                   Maximum="180" Value="0" SpinButtonPlacementMode="Inline"/>
-                                    </Grid>
-                                    <Grid x:Name="SkipSamples" ColumnSpacing="14">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="每章片头" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="1" x:Name="IntroLess" Style="{StaticResource SoftAction}" Content="−" FontSize="17" Padding="13,4" AutomationProperties.Name="片头减一秒"/>
+                                            <NumberBox x:Name="IntroSeconds" Grid.Column="2" Width="78" Minimum="0" Maximum="180" Value="0" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片头秒数"/>
+                                            <Button Grid.Column="3" x:Name="IntroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17" Padding="13,4" AutomationProperties.Name="片头加一秒"/>
+                                        </Grid>
+                                        <Slider x:Name="IntroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片头秒数"/>
                                         <Button x:Name="UseIntro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
-                                        <Button x:Name="UseOutro" Grid.Column="1" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
-                                    </Grid>
+                                    </StackPanel>
+                                    <StackPanel Spacing="2">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="每章片尾" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="1" x:Name="OutroLess" Style="{StaticResource SoftAction}" Content="−" FontSize="17" Padding="13,4" AutomationProperties.Name="片尾减一秒"/>
+                                            <NumberBox x:Name="OutroSeconds" Grid.Column="2" Width="78" Minimum="0" Maximum="180" Value="0" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片尾秒数"/>
+                                            <Button Grid.Column="3" x:Name="OutroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17" Padding="13,4" AutomationProperties.Name="片尾加一秒"/>
+                                        </Grid>
+                                        <Slider x:Name="OutroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片尾秒数"/>
+                                        <Button x:Name="UseOutro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                                    </StackPanel>
                                     <TextBlock x:Name="SkipGuide" Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Style="{StaticResource Note}"/>
                                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
                                         <Button x:Name="ClearSkip" Content="全部清零" Style="{StaticResource Quiet}"/>
@@ -625,8 +637,11 @@
                     <Button x:Name="Bookmarks" Style="{StaticResource IconAction}" AutomationProperties.Name="书签" ToolTipService.ToolTip="书签">
                         <BitmapIcon UriSource="ms-appx:///Controls/notebook.png" Width="18" Height="18"/>
                     </Button>
-                    <Button x:Name="ChooseSound" Style="{StaticResource IconAction}" AutomationProperties.Name="音效和快节奏" ToolTipService.ToolTip="音效和快节奏">
-                        <BitmapIcon UriSource="ms-appx:///Controls/sliders.png" Width="18" Height="18"/>
+                    <Button x:Name="ChooseSound" Style="{StaticResource SoftAction}" Padding="10,6" AutomationProperties.Name="音效和快节奏" ToolTipService.ToolTip="音效和快节奏">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <BitmapIcon UriSource="ms-appx:///Controls/equalizer.png" Width="17" Height="17"/>
+                            <TextBlock Text="音效"/>
+                        </StackPanel>
                     </Button>
                     <Button x:Name="MoreTools" Style="{StaticResource IconAction}" AutomationProperties.Name="收藏音频、分享与收听明细" ToolTipService.ToolTip="收藏音频、分享与收听明细">
                         <BitmapIcon UriSource="ms-appx:///Controls/more-horizontal.png" Width="18" Height="18"/>

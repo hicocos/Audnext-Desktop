@@ -31,6 +31,18 @@ private final class CommandButton: DeskButton {
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
+        if destination && command.action == "sound.select" {
+            (selected ? Palette.soft : hovering || isHighlighted ? Palette.hover : Palette.rail).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 11,yRadius: 11).fill()
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            let label = (selected ? "✓  " : "") + title
+            (label as NSString).draw(in: NSRect(x:12,y:8,width:bounds.width-24,height:21),withAttributes:[
+                .font:NSFont.systemFont(ofSize:14,weight:.semibold), .foregroundColor:selected ? Palette.accent : Palette.ink])
+            ((command.hint ?? "") as NSString).draw(in: NSRect(x:12,y:31,width:bounds.width-24,height:18),withAttributes:[
+                .font:NSFont.systemFont(ofSize:12),.foregroundColor:Palette.secondary,.paragraphStyle:style])
+            return
+        }
         guard destination else { super.draw(dirtyRect); return }
         let hot = (hovering || isHighlighted) && isEnabled
         (hot ? Palette.hover : Palette.rail).setFill()
@@ -915,8 +927,28 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         } else {
             actions(data.actions, in: list, width: 604)
         }
+        if data.flags == 69 {
+            let grid = NSStackView()
+            grid.orientation = .vertical
+            grid.alignment = .leading
+            grid.spacing = 8
+            for start in stride(from: 0, to: data.rows.count, by: 3) {
+                let strip = NSStackView()
+                strip.spacing = 8
+                for item in data.rows.dropFirst(start).prefix(3) {
+                    guard let cmd = item.actions.first else { continue }
+                    let choice = CommandButton(cmd,self,#selector(performCommand(_:)),menu: true)
+                    choice.widthAnchor.constraint(equalToConstant: 199).isActive = true
+                    choice.controlHeight = 57
+                    choice.setAccessibilityValue(choice.selected ? "使用中" : "")
+                    strip.addArrangedSubview(choice)
+                }
+                grid.addArrangedSubview(strip)
+            }
+            list.addArrangedSubview(grid)
+        }
         var plotted = false
-        for item in data.rows {
+        for item in data.rows where data.flags != 69 {
             if (data.flags == 31 || data.flags == 32) && item.flags == data.flags {
                 if !plotted { addJournal(data); plotted = true }
                 continue

@@ -125,9 +125,8 @@ void MainWindow::sampleSkip() {
         if (show) button.Content(box_value(hstring(prefix+std::to_wstring(value)+L" 秒")));
         return show;
     };
-    const bool a=fill(UseIntro(),sampleIntro_,L"用当前 ");
-    const bool b=fill(UseOutro(),sampleOutro_,L"用剩余 ");
-    SkipSamples().Visibility(a || b ? Visibility::Visible : Visibility::Collapsed);
+    fill(UseIntro(),sampleIntro_,L"用当前进度设片头 · ");
+    fill(UseOutro(),sampleOutro_,L"用剩余时间设片尾 · ");
     guideSkip();
 }
 
@@ -200,8 +199,27 @@ void MainWindow::setupListeningTools() {
     SkipOptions().Opening([this](auto&&,auto&&) { showRule(rule_); sampleSkip(); });
     UseIntro().Click([this](auto&&,auto&&) { IntroSeconds().Value(static_cast<double>(sampleIntro_)); });
     UseOutro().Click([this](auto&&,auto&&) { OutroSeconds().Value(static_cast<double>(sampleOutro_)); });
-    IntroSeconds().ValueChanged([this](auto&&,auto&&){ guideSkip(); });
-    OutroSeconds().ValueChanged([this](auto&&,auto&&){ guideSkip(); });
+    auto bindSkip=[this](auto const& input,auto const& slider,auto const& minus,auto const& plus,bool intro) {
+        input.ValueChanged([this,intro](auto&&,auto&&){
+            auto value=(intro?IntroSeconds():OutroSeconds()).Value();
+            if (whole(value,0,180)) {
+                auto bar=intro?IntroSlider():OutroSlider();
+                if (bar.Value()!=value) bar.Value(value);
+                (intro?IntroLess():OutroLess()).IsEnabled(value>0);
+                (intro?IntroMore():OutroMore()).IsEnabled(value<180);
+            }
+            guideSkip();
+        });
+        slider.ValueChanged([this,intro](auto&&,auto&& event){
+            auto field=intro?IntroSeconds():OutroSeconds();
+            if (field.Value()!=event.NewValue()) field.Value(event.NewValue());
+        });
+        minus.IsEnabled(false);
+        minus.Click([slider](auto&&,auto&&){ slider.Value((std::max)(0.0,slider.Value()-1)); });
+        plus.Click([slider](auto&&,auto&&){ slider.Value((std::min)(180.0,slider.Value()+1)); });
+    };
+    bindSkip(IntroSeconds(),IntroSlider(),IntroLess(),IntroMore(),true);
+    bindSkip(OutroSeconds(),OutroSlider(),OutroLess(),OutroMore(),false);
     ClearSkip().Click([this](auto&&,auto&&) { IntroSeconds().Value(0); OutroSeconds().Value(0); });
     ApplySkip().Click([this](auto&&,auto&&) { saveSkip(); });
     PlayerNight().Click([this](auto&&,auto&&) {

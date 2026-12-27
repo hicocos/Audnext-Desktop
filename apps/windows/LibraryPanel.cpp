@@ -456,8 +456,48 @@ void MainWindow::renderLibrary(PanelData const& data) {
         LibraryRows().Children().Append(profile);
         showImage(photo,data.picture);
     } else appendActions(LibraryRows(), data.actions);
+    if (data.flags==69) {
+        Grid presets;
+        presets.ColumnSpacing(9);
+        presets.RowSpacing(8);
+        const int columns=Root().ActualWidth()<690 ? 2 : 3;
+        for (int col=0;col<columns;++col) presets.ColumnDefinitions().Append(ColumnDefinition());
+        int i=0;
+        for (auto const& row : data.rows) {
+            if (row.actions.empty()) continue;
+            if (i%columns==0) presets.RowDefinitions().Append(RowDefinition());
+            auto cmd=row.actions.front();
+            Button b;
+            b.Style(desk::style(row.flags==1 ? L"NavSelected" : L"PanelMenu"));
+            b.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+            b.Padding({12,6,12,6});
+            b.MinHeight(56);
+            b.Height(56);
+            StackPanel labels;
+            labels.Spacing(3);
+            TextBlock name,tip;
+            name.Text(hstring(row.flags==1 ? L"✓  " : L"")+winrt::to_hstring(row.title));
+            tip.Style(desk::style(L"Note"));
+            tip.FontSize(12);
+            tip.Text(winrt::to_hstring(row.info));
+            tip.TextTrimming(TextTrimming::CharacterEllipsis);
+            labels.Children().Append(name);
+            labels.Children().Append(tip);
+            b.Content(labels);
+            desk::tip(b,name.Text()+L"  ·  "+tip.Text());
+            b.Click([weak=get_weak(),cmd](auto&&,auto&&) {
+                if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
+            });
+            Grid::SetColumn(b,i%columns);
+            Grid::SetRow(b,i/columns);
+            presets.Children().Append(b);
+            ++i;
+        }
+        LibraryRows().Children().Append(presets);
+    }
     bool plotted = false;
     for (auto const& row : data.rows) {
+        if (data.flags==69) break;
         if ((data.flags==31 || data.flags==32) && row.flags==data.flags) {
             if (plotted) continue;
             plotted = true;

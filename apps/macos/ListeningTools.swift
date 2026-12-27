@@ -274,6 +274,9 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
     var sample: () -> (elapsed: Int64, duration: Int64)? = { nil }
     private var duration: Int64?
     private let guidance = label("")
+    private let tracks = [MixerSlider(),MixerSlider()]
+    private var down: [DeskButton] = []
+    private var up: [DeskButton] = []
     private lazy var setIntro = option("", self, #selector(useIntro))
     private lazy var setOutro = option("", self, #selector(useOutro))
     private let shelf: Shelf
@@ -305,8 +308,29 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             field.controlSize = .large
             field.setAccessibilityLabel(name)
         }
+        for (i,bar) in tracks.enumerated() {
+            let name = i == 0 ? "片头" : "片尾"
+            bar.minValue = 0
+            bar.maxValue = 180
+            bar.isContinuous = true
+            bar.target = self
+            bar.action = #selector(moveSkip(_:))
+            bar.tag = i
+            bar.widthAnchor.constraint(equalToConstant: 290).isActive = true
+            bar.setAccessibilityLabel("调节" + name + "秒数")
+            let less = option("−",self,#selector(stepSkip(_:)))
+            let more = option("+",self,#selector(stepSkip(_:)))
+            for b in [less,more] {
+                b.tag = i
+                b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+                b.setAccessibilityLabel(name + (b === less ? "减一秒" : "加一秒"))
+                b.font = .systemFont(ofSize: 18)
+            }
+            down.append(less)
+            up.append(more)
+        }
         note.widthAnchor.constraint(equalToConstant: 290).isActive = true
-        note.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        note.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
         update()
         guidance.widthAnchor.constraint(equalToConstant: 290).isActive = true
         guidance.heightAnchor.constraint(greaterThanOrEqualToConstant: 35).isActive = true
@@ -363,7 +387,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         duration = point?.duration
         let a = (point?.elapsed ?? 0)/1000
         let b = ((duration ?? 0)-(point?.elapsed ?? 0)+999)/1000
-        for (button,value,format) in [(setIntro,a,"用当前"),(setOutro,b,"用剩余")] {
+        for (button,value,format) in [(setIntro,a,"用当前进度设片头 ·"),(setOutro,b,"用剩余时间设片尾 ·")] {
             button.tag = Int(value)
             button.title = "\(format) \(value) 秒"
             button.isHidden = !(1...180).contains(value)
@@ -376,13 +400,40 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             elapsed.textColor = Palette.accent
             views.append(elapsed)
         }
-        views.append(contentsOf: [NSStackView(views: [label("每章片头"),intro,label("秒"),setIntro]),
-                                  NSStackView(views: [label("每章片尾"),outro,label("秒"),setOutro]),
-                                  guidance, separator(),NSStackView(views: [save,clear])])
+        for i in tracks.indices {
+            let field = i == 0 ? intro : outro
+            let pick = i == 0 ? setIntro : setOutro
+            let heading = label(i == 0 ? "每章片头" : "每章片尾")
+            heading.font = .systemFont(ofSize: 15,weight: .semibold)
+            heading.textColor = Palette.ink
+            let head = NSStackView(views: [heading,NSView(),down[i],field,label("秒"),up[i]])
+            head.spacing = 6
+            head.widthAnchor.constraint(equalToConstant: 290).isActive = true
+            views.append(contentsOf: [head,tracks[i]])
+            if !pick.isHidden { views.append(pick) }
+        }
+        views.append(contentsOf: [guidance,NSStackView(views: [clear,save])])
         present(popup, from: self, views: views)
+    }
+    @objc private func moveSkip(_ bar: NSSlider) {
+        let field = bar.tag == 0 ? intro : outro
+        field.stringValue = String(Int(bar.doubleValue.rounded()))
+        showGuidance()
+    }
+    @objc private func stepSkip(_ sender: NSButton) {
+        let i = sender.tag
+        let n = tracks[i].integerValue + (sender === up[i] ? 1 : -1)
+        tracks[i].integerValue = min(180,max(0,n))
+        moveSkip(tracks[i])
     }
     private func showGuidance() {
         let a = Int64(intro.stringValue), b = Int64(outro.stringValue)
+        for (i,field) in [intro,outro].enumerated() {
+            guard let n = Int(field.stringValue), (0...180).contains(n) else { continue }
+            tracks[i].integerValue = n
+            down[i].isEnabled = n > 0
+            up[i].isEnabled = n < 180
+        }
         if let a, let b, (0...180).contains(a), (0...180).contains(b) {
             if let duration, (a+b)*1000 >= duration {
                 guidance.textColor = .systemOrange
@@ -424,6 +475,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         open()
         intro.stringValue = "1"
         outro.stringValue = "1"
+        showGuidance()
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "skip") { done.resume() }
         }
@@ -686,6 +738,7 @@ final class RateButton: DeskButton {
     private let current = label("")
     private let note = label("")
     private var shortcuts: [DeskButton] = []
+    private var wheelTicks: CGFloat = 0
     private let slower = option("−",nil,nil)
     private let faster = option("+",nil,nil)
     private let separate = NSButton(checkboxWithTitle: "本书单独记忆倍速", target: nil, action: nil)
@@ -727,10 +780,11 @@ final class RateButton: DeskButton {
         }
         separate.target = self
         separate.action = #selector(scope)
-        for n: UInt32 in [75,100,125,150,200,300] {
+        for n: UInt32 in [75,100,110,120,125,130,140,150,175,200,250,300] {
             let b = option(Self.name(n),self,#selector(selectPreset(_:)))
             b.tag = Int(n)
-            b.widthAnchor.constraint(equalToConstant: 91).isActive = true
+            b.inset = 5
+            b.widthAnchor.constraint(equalToConstant: 67).isActive = true
             shortcuts.append(b)
         }
     }
@@ -758,7 +812,7 @@ final class RateButton: DeskButton {
         editing = value
         title = Self.name(value.percent > 0 ? value.percent : 100)
         selected = value.independent != 0
-        toolTip = (value.independent != 0 ? "本书独立倍速 " : "默认倍速 ") + title
+        toolTip = (value.independent != 0 ? "本书独立倍速 " : "默认倍速 ") + title + " · 滚轮微调"
         setAccessibilityValue(toolTip ?? title)
         separate.state = value.independent != 0 ? .on : .off
         note.stringValue = value.independent != 0 ?
@@ -772,9 +826,14 @@ final class RateButton: DeskButton {
         refresh()
         guard editing.token != 0 else { return }
         let row = NSStackView(views:[slower,current,faster])
-        let first = NSStackView(views: Array(shortcuts.prefix(3)))
-        let last = NSStackView(views: Array(shortcuts.suffix(3)))
-        present(popup, from: self, views: [label("播放倍速",heading:true), row, slider, first,last,separator(),separate,note])
+        var views: [NSView] = [label("播放倍速",heading:true),row,slider,separate]
+        for i in stride(from: 0, to: shortcuts.count, by: 4) {
+            let options = NSStackView(views: Array(shortcuts.dropFirst(i).prefix(4)))
+            options.spacing = 7
+            views.append(options)
+        }
+        views.append(contentsOf: [separator(),note])
+        present(popup, from: self, views: views)
     }
     func dismiss() { popup.close() }
     func preview() async {
@@ -784,6 +843,18 @@ final class RateButton: DeskButton {
             snapshot(popup.contentViewController?.view.window, "rate") { done.resume() }
         }
         dismiss()
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard isEnabled, event.momentumPhase.isEmpty, rate.token != 0 else { return }
+        if event.phase == .began { wheelTicks = 0 }
+        wheelTicks += event.scrollingDeltaY / (event.hasPreciseScrollingDeltas ? 18 : 1)
+        let steps = Int(wheelTicks)
+        guard steps != 0 else { return }
+        wheelTicks -= CGFloat(steps)
+        refresh()
+        let next = UInt32(min(300,max(50,slider.integerValue + steps*5)))
+        title = Self.name(next)
+        apply(next,delay: true)
     }
     @objc private func scope() {
         apply(UInt32(slider.integerValue), mode: separate.state == .on ? 1 : 2)

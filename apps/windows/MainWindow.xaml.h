@@ -344,6 +344,7 @@ private:
     void showRates(AudRate selected, AudRate playing);
     void applyRate(AudRate current, bool transport, uint32_t value, int mode);
     void stepRate(int step);
+    int rateWheel_{};
     void fillRates(AudRate rate);
     bool rateTransport_{}, settingRate_{};
     AudRate selectionRate_{}, transportRate_{}, editingRate_{};

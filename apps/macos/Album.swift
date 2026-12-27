@@ -33,7 +33,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private(set) var follows: Bool
     private lazy var mini = DeskButton(title: "迷你播放器", target: self, action: #selector(showMini), kind: .plain, glyph: "picture-in-picture")
     private lazy var love = DeskButton(title: "收藏当前音频", target: self, action: #selector(likeCurrent), kind: .plain, glyph: "heart")
-    private lazy var effects = DeskButton(title: "音效", target: self, action: #selector(chooseSound), kind: .plain, glyph: "sliders")
+    private lazy var effects = DeskButton(title: "音效", target: self, action: #selector(chooseSound), kind: .soft, glyph: "equalizer")
     private lazy var more = DeskButton(title: "更多", target: self, action: #selector(moreTools), kind: .plain, glyph: "more-horizontal")
     private lazy var instant = DeskButton(title: "在播放处加书签", target: self, action: #selector(markNow), kind: .plain, glyph: "bookmark")
     private lazy var marks = DeskButton(title: "书签", target: self, action: #selector(bookmarks), kind: .plain, glyph: "notebook")
@@ -133,7 +133,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         if narrowLayout != narrow {
             narrowLayout = narrow
             directory.smallWidth(narrow)
-            for item in [skip, timer, actionsButton] {
+            for item in [timer, actionsButton] {
                 item.iconOnly = narrow
             }
         }
@@ -141,7 +141,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         back.frame = NSRect(x: pad-9, y: headerY, width: 108, height: 34)
         var right = w-pad
         for b in [more, syncButton, effects, marks, love, skip, timer] as [DeskButton] where !b.isHidden {
-            let width: CGFloat = b === skip && !narrow ? min(206,b.intrinsicContentSize.width) :
+            let width: CGFloat = b === effects ? 78 : b === skip ? min(narrow ? 117 : 206,b.intrinsicContentSize.width) :
                                b === timer && !narrow ? min(139,b.intrinsicContentSize.width) : 34
             right -= width
             b.frame = NSRect(x: right, y: headerY, width: width, height: 34)
@@ -335,12 +335,15 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         status.textColor = .secondaryLabelColor
         play.iconSize = 21
         back.inset = 9
-        for button in [mini, love, instant, marks, effects, more, previousChapter, nextChapter, rewind, advance, stop, play] {
+        for button in [mini, love, instant, marks, more, previousChapter, nextChapter, rewind, advance, stop, play] {
             button.setAccessibilityLabel(button.title)
             button.toolTip = button.title
             button.iconOnly = true
             button.inset = 0
         }
+        effects.inset = 9
+        effects.gap = 6
+        effects.toolTip = "音效与快节奏"
         stop.iconSize = 15
         for button in [rewind,advance,previousChapter,nextChapter] { button.iconSize = 20 }
         instant.toolTip = "在播放处加书签 (⌘⌥B)"

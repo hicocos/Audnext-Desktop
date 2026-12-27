@@ -710,8 +710,10 @@ void MainWindow::sizeAlbum(double width, double height) {
     AlbumAux().Spacing(narrow ? 1 : 4);
     for (auto const& button : {StopAudio(),VolumeButton(),AddInstant(),RepeatButton(),MiniButton()})
         button.Width(narrow ? 32 : 35);
-    for (auto const& label : {ReverseLabel(), LocateLabel(), JumpLabel(), ChapterActionsLabel(), SkipLabel()})
+    for (auto const& label : {ReverseLabel(), LocateLabel(), JumpLabel(), ChapterActionsLabel()})
         label.Visibility(showLabels);
+    SkipLabel().MaxWidth(narrow ? 87 : 184);
+    SkipLabel().Visibility(width<670 ? Visibility::Collapsed : Visibility::Visible);
     SleepLabel().Visibility(width < 760 ? Visibility::Collapsed : Visibility::Visible);
     AlbumBody().ColumnSpacing(narrow ? 18 : 26);
     AlbumHeader().Width(side);

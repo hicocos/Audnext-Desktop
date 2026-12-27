@@ -292,8 +292,8 @@ impl Reader {
         }
         let mut p = Panel {
             title: format!("音效  ·  {}", PRESETS[self.sound.choice].1),
-            note: "立即生效，按账号记住本机选择。快节奏会缩短较长的静音，保留人声两侧的停顿。"
-                .into(),
+            flags: 69,
+            note: "点选音效立即试听。快节奏缩短较长的静音，可与音效一起使用。".into(),
             actions: vec![
                 Cmd::new(
                     if self.sound.fast {
@@ -304,25 +304,20 @@ impl Reader {
                     "sound.fast",
                 )
                 .arg(i64::from(!self.sound.fast)),
+                Cmd::new("恢复原声", "sound.select").key(PRESETS[0].0),
             ],
             ..Default::default()
         };
         for (i, &(id, label, tip)) in PRESETS.iter().enumerate() {
+            let selected = self.sound.choice == i;
+            let mut pick = Cmd::new(label, "sound.select").key(id);
+            pick.tone = if selected { "selected" } else { "" };
+            pick.hint = tip;
             p.rows.push(Entry {
                 title: label.into(),
                 info: tip.into(),
-                flags: i32::from(self.sound.choice == i),
-                actions: vec![
-                    Cmd::new(
-                        if self.sound.choice == i {
-                            "✓ 使用中"
-                        } else {
-                            "使用"
-                        },
-                        "sound.select",
-                    )
-                    .key(id),
-                ],
+                flags: i32::from(selected),
+                actions: vec![pick],
                 ..Default::default()
             });
         }
