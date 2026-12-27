@@ -96,6 +96,10 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         return true;
     }
     if (login) return false;
+    if (NowDirectory().IsOpen()) {
+        if (key==Key::Escape || key==Key::L) { NowDirectory().Hide(); return true; }
+        if (key==Key::F) { DirectorySearch().Focus(FocusState::Keyboard); DirectorySearch().SelectAll(); return true; }
+    }
     const bool album = !compact_ && AlbumView().Visibility()==Visibility::Visible;
     switch (key) {
     case Key::I:
@@ -157,6 +161,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::Down: audio(Action::Control,5); break;
     case Key::M: setCompact(!compact_); break;
     case Key::L:
+        if (!album && !compact_) { openDirectory(); break; }
         if (!album || !follows_) return false;
         if (room_) followRoom();
         else if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
@@ -262,6 +267,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
 }
 
 void MainWindow::setupTransport() {
+    setupDirectory();
     setupRates();
     setupTimeline(NowSeek(),true);
     setupTimeline(SeekBar(),false);
@@ -324,8 +330,8 @@ void MainWindow::layoutTransport() {
     DockSound().HorizontalAlignment(HorizontalAlignment::Right);
     ExpandPlayer().Visibility(stacked ? Visibility::Visible : Visibility::Collapsed);
     DockWindow().Margin(stacked ? Thickness{0,0,0,0} : Thickness{1,0,0,0});
-    for (auto control : {NowStop(),NowVolume(),NowTimer(),NowLike(),NowMark(),NowMini()})
-        control.Width(tight ? 31 : 35);
+    for (auto control : {NowStop(),NowVolume(),NowTimer(),NowLike(),NowMark(),NowMini(),NowDirectoryButton()})
+        control.Width(tight ? 28 : 35);
     TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
     TransportGrid().Background(compact_ ? desk::color(playing_.tint,24) : desk::color(0,0));
 }
@@ -412,6 +418,7 @@ void MainWindow::skipSeconds(int direction) {
 }
 
 void MainWindow::clearTransport() {
+    clearDirectory();
     if (compact_) setCompact(false);
     timer_.Stop();
     scrub_.Stop();
@@ -445,6 +452,7 @@ void MainWindow::renderTransport() {
     if (previewBar_ && (!show || playing_.key!=scrubKey_ || transportStart()!=scrubFrom_ || transportEnd()!=scrubTo_))
         clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+    updateDirectory(show && !compact_);
     if (active && !timer_.IsRunning()) timer_.Start();
     else if (!active) timer_.Stop();
     if (!show) return;

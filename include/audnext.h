@@ -207,6 +207,9 @@ AudDelivery aud_reader_delivery(const AudReader *reader);
 int32_t aud_reader_substituted(const AudReader *reader); // active local fallback after an online outage
 // Chapter selections apply the intro rule. Explicit seek positions are exact.
 int32_t aud_reader_chapter(AudReader *reader, int64_t at, int32_t probe);
+// Transport only. Pass the playing album's text field 4 and a zero-based
+// original chapter index. Keeps pause state, checks edition, rejects queues.
+int32_t aud_reader_seek_playing_chapter(AudReader *reader, const char *key, uint32_t index);
 // Caption snapshots and every nested string belong to the caller until free.
 // 0 opens current album key (arg -1 remembered / 0 whole book / 1 current track).
 // Other operations require the token of the most recent snapshot.

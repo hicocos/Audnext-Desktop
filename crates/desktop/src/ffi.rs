@@ -839,6 +839,19 @@ extern "C" fn aud_reader_chapter(client: Option<&mut Client>, at: i64, probe: i3
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_seek_playing_chapter(
+    client: Option<&mut Client>,
+    key: *const c_char,
+    index: u32,
+) -> i32 {
+    i32::from(
+        client
+            .and_then(|c| c.call(|r| r.seek_playing_chapter(unsafe { input(key)? }, index)))
+            .is_some(),
+    )
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_visit_panel(
     client: Option<&mut Client>,
     action: *const c_char,

@@ -1151,6 +1151,60 @@
                         <Button x:Name="NowMini" Style="{StaticResource IconAction}" AutomationProperties.Name="迷你播放器" ToolTipService.ToolTip="迷你播放器">
                             <BitmapIcon UriSource="ms-appx:///Controls/picture-in-picture.png" Width="18" Height="18"/>
                         </Button>
+                        <Button x:Name="NowDirectoryButton" Style="{StaticResource IconAction}" Visibility="Collapsed"
+                                AutomationProperties.Name="正在收听的目录" ToolTipService.ToolTip="正在收听的目录 (Ctrl+L)">
+                            <BitmapIcon UriSource="ms-appx:///Controls/playlist.png" Width="19" Height="19"/>
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout x:Name="NowDirectory" Placement="TopEdgeAlignedRight" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                    <StackPanel x:Name="DirectoryPanel" Background="{ThemeResource DeskPaper}" Width="380" Padding="16" Spacing="11">
+                                        <Grid ColumnSpacing="14">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <Border Background="{ThemeResource DeskChip}" Height="60" CornerRadius="8">
+                                                <Grid>
+                                                    <BitmapIcon UriSource="ms-appx:///Controls/book-open.png" Width="21" Height="21" Foreground="{ThemeResource DeskMuted}"/>
+                                                    <Image x:Name="DirectoryCover" Stretch="UniformToFill"/>
+                                                </Grid>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                                <TextBlock x:Name="DirectoryTitle" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="DirectoryStatus" Style="{StaticResource Note}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="DirectorySearch" AutomationProperties.Name="搜索正在收听的章节" CornerRadius="18"
+                                                     PlaceholderText="搜章名、序号或范围" MaxLength="120" Background="{ThemeResource DeskChip}"
+                                                     BorderBrush="Transparent" BorderThickness="1" Padding="34,7,10,7"/>
+                                            <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
+                                                        HorizontalAlignment="Left" IsHitTestVisible="False" Margin="12,0,0,0"/>
+                                            <Button x:Name="DirectoryLocate" Grid.Column="1" Style="{StaticResource SoftAction}" Padding="10,7"
+                                                    ToolTipService.ToolTip="清除搜索，回到正在收听的章节">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="16" Height="16"/>
+                                                    <TextBlock Text="定位"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+                                        <Grid>
+                                            <StackPanel x:Name="DirectoryResults" Spacing="3"/>
+                                            <TextBlock x:Name="DirectoryEmpty" Text="没有匹配章节" Style="{StaticResource Note}" Visibility="Collapsed"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Grid>
+                                            <TextBlock x:Name="DirectoryCount" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="5,0"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Right">
+                                                <Button x:Name="DirectoryPrevious" Style="{StaticResource IconAction}" AutomationProperties.Name="上一页" ToolTipService.ToolTip="上一页">
+                                                    <BitmapIcon UriSource="ms-appx:///Controls/chevron-left.png" Width="15" Height="15"/>
+                                                </Button>
+                                                <Button x:Name="DirectoryNext" Style="{StaticResource IconAction}" AutomationProperties.Name="下一页" ToolTipService.ToolTip="下一页">
+                                                    <BitmapIcon UriSource="ms-appx:///Controls/chevron-right.png" Width="15" Height="15"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                        </Button>
                         <ToggleButton x:Name="PinMini" Visibility="Collapsed" Padding="8" Width="35" Height="35" CornerRadius="18" BorderThickness="0"
                                       AutomationProperties.Name="窗口置顶" ToolTipService.ToolTip="窗口置顶">
                             <BitmapIcon UriSource="ms-appx:///Controls/pin.png" Width="17" Height="17"/>

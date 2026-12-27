@@ -1404,7 +1404,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             if player.active { player.toggle() }
             else { panel?.shortcut("play") }
         case 1 where window.isKeyWindow: panel?.shortcut("time")
-        case 2 where window.isKeyWindow: panel?.shortcut("locate")
+        case 2 where window.isKeyWindow:
+            if let panel { panel.shortcut("locate") }
+            else { dock.openChapters() }
         case 3 where window.isKeyWindow && !demo && loginView.isHidden:
             if let panel { panel.shortcut("marks") }
             else { libraryTools.show(window, action: "notebook") }
@@ -2281,6 +2283,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 try? await Task.sleep(nanoseconds: 25_000_000)
             }
             guard player.status.state == 3, !browser.isHidden else { exit(118) }
+            await dock.previewChapters()
+            guard player.status.state == 3, panel == nil, selectedBook == 0 else { exit(120) }
             openAlbum()
         }
     }

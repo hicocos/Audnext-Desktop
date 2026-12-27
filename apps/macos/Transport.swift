@@ -25,6 +25,7 @@ final class PlaybackController {
     private(set) var heart = AudHeart(token: 0, state: -2)
     private var savingHeart: UInt64?
     private var marking: Task<Void,Never>?
+    private var chapterSelection: Task<Void,Never>?
     private var lastMark: (key: String, until: TimeInterval, text: String)?
     var markNotice: String? {
         guard let mark = lastMark, album?.key == mark.key, mark.until > ProcessInfo.processInfo.systemUptime else { return nil }
@@ -100,6 +101,8 @@ final class PlaybackController {
         jump = 15
         heart = AudHeart(token: 0, state: -2)
         savingHeart = nil
+        chapterSelection?.cancel()
+        chapterSelection = nil
         marking?.cancel()
         marking = nil
         lastMark = nil
@@ -326,6 +329,19 @@ final class PlaybackController {
         }
         seek(at)
     }
+    func choosePlayingChapter(_ book: Album, _ index: UInt32) {
+        guard album?.token == book.token, active, queue.total == 0 else { return }
+        chapterSelection?.cancel()
+        chapterSelection = Task { [weak self, shelf] in
+            do {
+                guard self?.album?.token == book.token else { return }
+                try await shelf.seekPlayingChapter(book.key, index)
+            } catch {
+                guard !Task.isCancelled, self?.album?.token == book.token else { return }
+                self?.likeError(error)
+            }
+        }
+    }
     func seek(_ value: Int64) {
         command(3, at: min(max(0, value), max(0, status.duration - 1)))
     }
@@ -358,6 +374,8 @@ final class TransportView: NSView {
     private lazy var instant = button("bookmark", "在播放处加书签 (⌘⌥B)", #selector(markNow))
     private lazy var full = button("expand", "展开播放器", #selector(expand))
     private lazy var mini = button("picture-in-picture", "迷你播放器", #selector(openMini))
+    private lazy var directory = button("playlist", "正在收听的目录 (⌘L)", #selector(openChapters))
+    private lazy var chapterPopup = NowChapters(player)
     override var isFlipped: Bool { true }
 
     init(_ player: PlaybackController, compact: Bool) {
@@ -400,8 +418,9 @@ final class TransportView: NSView {
         pin.selected = true
         pin.isHidden = !compact
         mini.isHidden = compact
+        directory.isHidden = compact
         for v: NSView in [cover, name, chapter, clock, position, previous, earlier, play, later, next,
-                          stop, instant, speed, timer, level, love, mini, pin, full] {
+                          stop, instant, speed, timer, level, love, mini, pin, full, directory] {
             addSubview(v)
         }
     }
@@ -415,7 +434,7 @@ final class TransportView: NSView {
         let gap: CGFloat = compact ? 42 : w < 860 ? 39 : 48
         let y: CGFloat = compact ? bounds.height - 37 : 53
         let side: CGFloat = compact || w >= 860 ? 35 : 31
-        let right: [DeskButton] = compact ? [full, pin, love, instant] : [mini, stop, instant, love, level, timer, speed]
+        let right: [DeskButton] = compact ? [full, pin, love, instant] : [directory, mini, stop, instant, love, level, timer, speed]
         var edge = w-pad
         func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
@@ -493,6 +512,13 @@ final class TransportView: NSView {
         let pos = player.transportPosition
         let row = album.chapterIndex(at: pos)
         let current = row.map { album.chapters[$0] }
+        if !compact {
+            let hide = player.queue.total == 0 && album.chapters.isEmpty
+            if directory.isHidden != hide { directory.isHidden = hide; needsLayout = true }
+            let tip = player.queue.total > 0 ? "播放队列 (⌘L)" : "正在收听的目录 (⌘L)"
+            if directory.toolTip != tip { directory.toolTip = tip; directory.setAccessibilityLabel(tip) }
+            chapterPopup.refresh(row ?? -1)
+        }
         let track = current?.name ?? ""
         let episode = player.queue.track != 0
         previous.toolTip = episode ? "队列上一项" : "上一章"
@@ -552,7 +578,17 @@ final class TransportView: NSView {
         let at = player.transportStart + offset
         player.seek(min(at,player.transportEnd - 1))
     }
-    @objc private func openMini() { player.showMini() }
+    @objc func openChapters() {
+        guard !compact, !isHiddenOrHasHiddenAncestor, player.active else { return }
+        if player.queue.total > 0 { player.tools("order.current") }
+        else { chapterPopup.show(from: directory) }
+    }
+    func previewChapters() async { await chapterPopup.preview(from: directory) }
+    override func viewDidHide() {
+        super.viewDidHide()
+        if !compact { chapterPopup.dismiss() }
+    }
+    @objc private func openMini() { chapterPopup.dismiss(); player.showMini() }
     @objc private func expand() { player.showFull() }
     @objc func togglePin() {
         guard let window else { return }
@@ -565,6 +601,7 @@ final class TransportView: NSView {
         pin.setAccessibilityLabel(label)
     }
     func clear() {
+        chapterPopup.dismiss()
         speed.dismiss()
         timer.dismiss()
         level.dismiss()

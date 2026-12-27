@@ -1223,6 +1223,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             else if (name == L"rate") co_await bitmap.RenderAsync(RateContent());
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
+            else if (name == L"directory") co_await bitmap.RenderAsync(DirectoryPanel());
             else co_await bitmap.RenderAsync(Root());
             auto buffer = co_await bitmap.GetPixelsAsync();
             auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buffer);
@@ -1304,6 +1305,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"quick") {
         inlineProbe_=InlineProbe::Pausing;
         openBook(rows_.front().id,true);
+    }
+    else if (name == L"directory") {
+        DirectorySearch().Text(L"2");
+        filterDirectory();
+        if (directoryMatches_.size()!=1 || directoryMatches_[0]!=1 || selectedBook()!=0 || audio_.state!=3)
+            ExitProcess(119);
+        NowDirectory().Hide();
+        inlineProbe_=InlineProbe::Done;
+        openAlbum();
     }
     else if (name == L"catalog") openAlbum();
     else if (name == L"skip") saveSkip();

@@ -1201,6 +1201,26 @@ impl Reader {
         }
         self.start(to, probe)
     }
+    // The shelf's popover belongs to the transport. A different album may be
+    // selected for browsing, so never consult or replace the detail selection.
+    pub fn seek_playing_chapter(&mut self, key: &str, index: u32) -> Result<()> {
+        if !matches!(self.status()?.state, 1..=3) || self.queue().total != 0 {
+            return Err("播放内容已变化，请重新打开目录");
+        }
+        let book = &self.playing.as_ref().ok_or("当前没有播放任务")?.album;
+        let layout = book.timeline.as_ref().ok_or(INVALID_PAGE)?;
+        if key != format!("{}/{}", book.item_id, layout.media_version_id) {
+            return Err("播放内容已变化，请重新打开目录");
+        }
+        let at = album::chapters(layout)
+            .get(index as usize)
+            .ok_or(INVALID_PAGE)?
+            .1;
+        let rule = self.skip_store()?.get(book.item_id)?.rule();
+        let to = crate::audio::assist::chapter_target(layout, rule, at);
+        self.control(3, to)
+    }
+
     pub fn sync_info(&self, global: bool) -> Result<(crate::progress::Info, String)> {
         let (mut info, text) = self.sync.as_ref().ok_or(SIGN_IN)?.info(if global {
             None

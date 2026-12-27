@@ -17,7 +17,7 @@ import zlib
 
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer", "series", "narrow", "seek", "focus", "toolsearch", "empty", "quick", "saved"):
+    for name in ("login", "download", "shelf", "player", "background", "mini", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "catalog", "inbox", "tools", "account", "points", "storage", "listen", "sound", "playback", "transfers", "access", "appearance", "night", "compact", "recent", "shortcuts", "sync", "notebook", "nightplayer", "series", "narrow", "seek", "directory", "focus", "toolsearch", "empty", "quick", "saved"):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
         if png.is_file():
@@ -157,6 +157,7 @@ def check_api(lib, folder, server, item, media):
     play = method("reader_play", num, ptr, ms, num)
     control = method("reader_control", num, ptr, num, ms)
     start_row = method("reader_play_shelf", ptr, ptr, text, num)
+    seek_chapter = method("reader_seek_playing_chapter", num, ptr, text, num)
     audio = method("reader_status", Status, ptr)
     options = method("reader_timer_options", TimerOptions, ptr)
     arm = method("reader_set_sleep", num, ptr, num, num, num, num)
@@ -379,9 +380,17 @@ def check_api(lib, folder, server, item, media):
         assert not start_row(client, b"bbbbbbbb-bbbb-4bbb-bbbb-000000000000", 1)
         playing = start_row(client, item, 1)
         assert playing and not method("reader_is_current", num, ptr)(client)
+        now_key = method("album_text", text, ptr, num)(playing, 4)
         method("album_free", None, ptr)(playing)
         wait(lambda: audio(client).audible > 0)
         assert control(client, 1, 0) and control(client, 3, 4500)
+        wait(lambda: audio(client).position == 4500)
+        assert not seek_chapter(client, now_key + b"-stale", 1)
+        assert not seek_chapter(client, now_key, 2) and audio(client).position == 4500
+        assert seek_chapter(client, now_key, 1)
+        wait(lambda: 8000 <= audio(client).position < 9001)
+        assert audio(client).state == 3 and not method("reader_is_current", num, ptr)(client)
+        assert control(client, 3, 4500)
         wait(lambda: audio(client).position == 4500)
         assert not read(3, "missing") and not start_row(client, item, 1)
         assert audio(client).state == 3 and audio(client).position == 4500

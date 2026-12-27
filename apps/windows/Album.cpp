@@ -426,7 +426,9 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         fail();
     } else if (job.action == Action::Play && !aud_reader_play(reader, job.at, job.probe)) {
         fail();
-    } else if (job.action == Action::Control && !aud_reader_control(reader, job.command, job.at)) {
+    } else if (job.action == Action::Control && !(job.operation=="playing.chapter"
+                   ? aud_reader_seek_playing_chapter(reader,job.item.c_str(),job.index)
+                   : aud_reader_control(reader,job.command,job.at))) {
         fail();
         if (!result.signedOut) result.audio = aud_reader_status(reader);
     } else {
@@ -953,8 +955,9 @@ void MainWindow::checkPlayer(AudStatus value) {
             inlineProbe_=InlineProbe::Snapshot;
             snapshot(L"quick");
         } else if (inlineProbe_==InlineProbe::Pausing && value.state==3) {
-            inlineProbe_=InlineProbe::Done;
-            openAlbum();
+            inlineProbe_=InlineProbe::Snapshot;
+            openDirectory();
+            snapshot(L"directory");
         }
         return;
     }

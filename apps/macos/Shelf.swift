@@ -427,6 +427,11 @@ extension Shelf {
         return rule
     }
 
+    func seekPlayingChapter(_ key: String, _ index: UInt32) throws {
+        try Task.checkCancellation()
+        guard aud_reader_seek_playing_chapter(reader, key, index) == 1 else { throw failure() }
+    }
+
     func control(_ action: Int32, _ at: Int64 = 0) throws {
         guard aud_reader_control(reader, action, at) == 1 else { throw failure() }
     }
