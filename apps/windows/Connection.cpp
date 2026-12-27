@@ -122,6 +122,7 @@ winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect, bool accountAccess
 
 void MainWindow::requestPanel(std::string operation, std::string key, std::string value, int64_t arg) {
     if (busy_) return;
+    hideHistory();
     Request job;
     job.action = Action::Panel;
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
@@ -375,6 +376,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     } else if (p.navigate == "library") {
         closeLibrary();
         searchOrigin_.reset();
+        contributor_.reset();
         ScopeLabel().Text(winrt::to_hstring(p.title));
         if (currentSection() == AUD_SHELF || currentSection() == AUD_DOWNLOADS) {
             switching_ = true;

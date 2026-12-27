@@ -38,7 +38,7 @@ struct Segment {
 }
 
 struct GlassTabs {
-    std::array<Segment,5> segments;
+    std::array<Segment,6> segments;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -70,7 +70,7 @@ void MainWindow::setupTabs() {
         };
         bar.Loaded(layout);
         bar.SizeChanged(layout);
-        if (group>=3) {
+        if (group==3 || group==4) {
             bar.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
             AlbumView().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
             AlbumDirectory().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
@@ -183,6 +183,7 @@ void MainWindow::setupTabs() {
     bind(2,SortStrip(),SortStripLens(),{ByRelevance(),ByTitle(),ByRecent()});
     bind(3,AlbumTabs(),AlbumTabsLens(),{ChapterTab(),SynopsisTab()});
     bind(4,RoomTabs(),RoomTabsLens(),{RoomTextTab(),RoomChapterTab()});
+    bind(5,ProgressModes(),ProgressLens(),{AnyProgress(),NotStarted(),InProgress(),CompletedBooks()});
 }
 
 void MainWindow::refreshTabs() {
@@ -208,7 +209,16 @@ void MainWindow::commitTab(size_t group,int index) {
         selectTab(group,item.selected);
         return;
     }
-    if (group==4) {
+    if (composing_ && (group==1 || group==2 || group==5)) {
+        selectTab(group,item.selected);
+        return;
+    }
+    if (group==5) {
+        if (currentSection()!=AUD_CATALOG || searchMode_ || ProgressModes().Visibility()!=Visibility::Visible) return;
+        filters_=static_cast<uint32_t>(index);
+        selectTab(group,index);
+        request(0);
+    } else if (group==4) {
         if (!room_ || RoomTabs().Visibility()!=Visibility::Visible) return;
         roomText_=index==0;
         followRoom();
@@ -237,9 +247,9 @@ void MainWindow::drawTab(size_t group,bool layout) {
     auto& item=tabs_->segments[group];
     if (!glassLayout() || compact_ || item.selected<0 || !item.bar.IsLoaded() || item.bar.ActualWidth()<10 ||
         (group==0 && HomeHeading().Visibility()!=Visibility::Visible) ||
-        ((group==1 || group==2) && CatalogBar().Visibility()!=Visibility::Visible) ||
+        ((group==1 || group==2 || group==5) && CatalogBar().Visibility()!=Visibility::Visible) ||
         (group==2 && OrderBar().Visibility()!=Visibility::Visible) ||
-        (group<3 && BrowserView().Visibility()!=Visibility::Visible) ||
+        ((group<3 || group==5) && BrowserView().Visibility()!=Visibility::Visible) ||
         (group==4 && (AlbumView().Visibility()!=Visibility::Visible || !room_)) ||
         (group==3 && (AlbumView().Visibility()!=Visibility::Visible || room_ || AlbumDirectory().Visibility()!=Visibility::Visible)) ||
         item.bar.Visibility()!=Visibility::Visible ||

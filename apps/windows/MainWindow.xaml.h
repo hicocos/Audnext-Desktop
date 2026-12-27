@@ -12,19 +12,26 @@ struct GlassCounters;
 struct GlassPresets;
 struct RoomMotion;
 struct CoverTransition;
+struct FinderMotion;
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, ReadSkip, Panel, Like, Volume, Repeat, Captions, Display, Sound };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, ReadSkip, Panel, Like, Volume, Repeat, Captions, Display, Sound, Hints };
     struct SearchOrigin {
         int section{};
         uint32_t page{},mode{},filter{},local{};
         std::string book,feature;
         bool series{};
     };
+    struct Contributor {
+        std::string id, name, query;
+        uint32_t mode{}, page{}, filters{};
+    };
     struct Request {
+        std::string person;
+        uint32_t personMode{};
         std::optional<SearchOrigin> returning;
         Action action{Action::Page};
         uint64_t serial{};
@@ -59,6 +66,8 @@ private:
         bool quickPlay{};
         uint32_t group{};
         int64_t duration{};
+        bool portrait{};
+        std::vector<AudTextMatch> titleMatches, creditMatches;
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
@@ -295,6 +304,21 @@ private:
     void editSearch();
     void changeSearch(uint32_t mode, hstring const& term, bool submit);
     void searchControls();
+    std::optional<Contributor> contributor_;
+    std::shared_ptr<FinderMotion> finder_;
+    void setupFinder();
+    void refreshFinder(bool sweep=false);
+    void paintFinder(AudFinderLight state,bool animating);
+    void layoutCatalog();
+    void showHistory(bool explicitRequest);
+    void fillHistory(Request const& job,Result const& result);
+    void hideHistory();
+    bool moveInHistory(Windows::System::VirtualKey key);
+    void openContributor(size_t row);
+    void returnToPeople();
+    bool leaveSearchLayer();
+    void revealResults(int direction);
+    void markMatch(Microsoft::UI::Xaml::Controls::TextBlock const& label,std::vector<AudTextMatch> const& marks);
     void rememberSearch();
     void endSearch();
     void focusFirstResult();

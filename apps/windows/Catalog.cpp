@@ -1,0 +1,385 @@
+#include "pch.h"
+#include "MainWindow.xaml.h"
+#include "GlassMotion.h"
+#include "Interface.h"
+#include <cmath>
+#include <winrt/Microsoft.UI.Xaml.Documents.h>
+#include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
+
+namespace winrt::Audnext::implementation {
+using namespace Microsoft::UI::Xaml;
+using namespace Microsoft::UI::Xaml::Controls;
+using namespace std::chrono_literals;
+using Key = Windows::System::VirtualKey;
+
+struct FinderMotion {
+    motion::Spring focus, pointer, brightness;
+    motion::Clock::time_point tick{}, wave{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
+    double target{};
+    bool inside{}, requested{};
+    uint64_t ticket{};
+    std::vector<Button> choices;
+};
+
+namespace {
+bool within(DependencyObject target, FrameworkElement const& view) {
+    while (target) {
+        if (target==view) return true;
+        target=Media::VisualTreeHelper::GetParent(target);
+    }
+    return false;
+}
+
+void enter(FrameworkElement const& view,float x,float y,int delay=0) {
+    using namespace Media::Animation;
+    view.TranslationTransition(nullptr);
+    view.OpacityTransition(nullptr);
+    view.Translation({x,y,0});
+    view.Opacity(0.40);
+    Vector3Transition motion;
+    motion.Duration(std::chrono::milliseconds(230+delay));
+    ScalarTransition fade;
+    fade.Duration(std::chrono::milliseconds(150+delay));
+    view.TranslationTransition(motion);
+    view.OpacityTransition(fade);
+    view.Translation({0,0,0});
+    view.Opacity(1);
+}
+}
+
+void MainWindow::setupFinder() {
+    finder_=std::make_shared<FinderMotion>();
+    auto weak=get_weak();
+    finder_->timer=Root().DispatcherQueue().CreateTimer();
+    finder_->timer.Interval(16ms);
+    finder_->timer.Tick([weak](auto&& timer,auto&&) {
+        if (auto self=weak.get()) self->refreshFinder();
+        else timer.Stop();
+    });
+    auto track=[weak](auto&&, auto&& e) {
+        if (auto self=weak.get();self && self->glassMoves() && self->usesGlass()) {
+            auto& f=*self->finder_;
+            auto view=self->FindWell();
+            f.target=std::clamp(e.GetCurrentPoint(view).Position().X/std::max(1.,view.ActualWidth()),0.,1.);
+            if (!f.inside && f.brightness.value<0.02) f.pointer={f.target,0.};
+            f.inside=true;
+            if (!f.timer.IsRunning()) self->refreshFinder();
+        }
+    };
+    FindWell().PointerEntered(track);
+    FindWell().AddHandler(UIElement::PointerMovedEvent(),box_value<Input::PointerEventHandler>(track),true);
+    FindWell().PointerExited([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) { self->finder_->inside=false; self->refreshFinder(); }
+    });
+    SearchBox().GotFocus([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->refreshFinder(true);
+    });
+    SearchBox().LostFocus([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->refreshFinder();
+    });
+    SearchBox().TextChanged([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->refreshFinder();
+    });
+    FindWell().SizeChanged([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) { self->layoutCatalog(); self->refreshFinder(); }
+    });
+    ShelfContent().SizeChanged([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->layoutCatalog();
+    });
+    BrowserView().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
+        if (auto self=weak.get();self && self->BrowserView().Visibility()!=Visibility::Visible) {
+            self->finder_->inside=false;
+            self->hideHistory();
+            self->refreshFinder();
+        }
+    });
+    Root().AddHandler(UIElement::PointerPressedEvent(),box_value<Input::PointerEventHandler>(
+        [weak](auto&&,Input::PointerRoutedEventArgs const& e) {
+            auto self=weak.get();
+            if (!self || self->BrowserView().Visibility()!=Visibility::Visible) return;
+            auto from=e.OriginalSource().try_as<DependencyObject>();
+            if (within(from,self->FindWell())) {
+                if (e.GetCurrentPoint(self->Root()).Properties().IsLeftButtonPressed()) self->showHistory(false);
+            } else if (!within(from,self->FindPalette()) && !within(from,self->SearchHistory())) {
+                self->hideHistory();
+            }
+        }),true);
+    ManageHistory().Click([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->requestPanel("search.history",{},{},self->currentSection()==AUD_DOWNLOADS ? 1:0);
+    });
+    FindPalette().KeyDown([weak](auto&&,auto&& e) {
+        if (auto self=weak.get();self && self->moveInHistory(e.Key())) e.Handled(true);
+    });
+    Root().GotFocus([weak](auto&&,RoutedEventArgs const& e) {
+        auto self=weak.get();
+        if (!self || !self->finder_->requested) return;
+        auto next=e.OriginalSource().try_as<DependencyObject>();
+        if (!within(next,self->FindWell()) && !within(next,self->FindPalette()) && !within(next,self->SearchHistory()))
+            self->hideHistory();
+    });
+    Activated([weak](auto&&,auto&& args) {
+        if (auto self=weak.get();self && args.WindowActivationState()==WindowActivationState::Deactivated) {
+            self->finder_->inside=false;
+            self->hideHistory();
+            self->refreshFinder();
+        }
+    });
+}
+
+void MainWindow::refreshFinder(bool sweep) {
+    if (!finder_) return;
+    auto& f=*finder_;
+    if (!glass_ || !FindWell().IsLoaded() || BrowserView().Visibility()!=Visibility::Visible ||
+        compact_ || FindWell().ActualWidth()<40) {
+        f.timer.Stop();
+        f.tick=f.wave={};
+        return;
+    }
+    const bool focused=SearchBox().FocusState()!=FocusState::Unfocused;
+    const bool hint=SearchBox().Text().empty() && FindWell().ActualWidth()>=345 && !focused;
+    FindHint().Visibility(hint ? Visibility::Visible:Visibility::Collapsed);
+    const bool moves=usesGlass() && glassMoves();
+    if (sweep && moves) f.wave=motion::Clock::now();
+    auto dt=motion::elapsed(f.tick);
+    bool live=f.focus.step(focused?1:0,dt,moves,AUD_SPRING_CONTROL);
+    live|=f.brightness.step(f.inside?1:0,dt,moves,f.inside ? AUD_SPRING_LIGHT:AUD_SPRING_LEAVE);
+    live|=f.pointer.step(f.target,dt,moves && f.inside,AUD_SPRING_LIGHT);
+    float wave=0;
+    if (f.wave!=motion::Clock::time_point{}) {
+        wave=std::chrono::duration<float>(motion::Clock::now()-f.wave).count()/0.47f;
+        if (!moves || wave>=1) { wave=0; f.wave={}; }
+        else live=true;
+    }
+    auto phase=moves ? static_cast<float>(f.focus.value):0.f;
+    FindGlyph().CenterPoint({9,9,0});
+    FindGlyph().Scale({1+0.10f*phase,1+0.10f*phase,1});
+    FindGlyph().Rotation(-8.f*phase);
+    if (usesGlass()) paintFinder({static_cast<float>(f.focus.value),static_cast<float>(f.pointer.value),
+                                  static_cast<float>(f.brightness.value),wave},live);
+    else FindFace().BorderThickness(focused ? Thickness{2,2,2,2}:Thickness{1,1,1,1});
+    if (live) { if (!f.timer.IsRunning()) f.timer.Start(); }
+    else { f.timer.Stop(); f.tick={}; }
+}
+
+void MainWindow::layoutCatalog() {
+    if (!finder_) return;
+    double width=BrowseHeader().ActualWidth();
+    if (width<80) return;
+    const bool two=width<702;
+    bool filters=ProgressModes().Visibility()==Visibility::Visible;
+    const bool local=LocalOptions().Visibility()==Visibility::Visible;
+    Grid::SetRow(ProgressModes(),two ? 1:0);
+    Grid::SetColumn(ProgressModes(),two ? 0:1);
+    Grid::SetColumnSpan(ProgressModes(),two ? 3:1);
+    ProgressModes().HorizontalAlignment(two||OrderBar().Visibility()!=Visibility::Visible ?
+        HorizontalAlignment::Left : HorizontalAlignment::Center);
+    const bool wrapLocal=local && SearchModes().Visibility()==Visibility::Visible && width<603;
+    Grid::SetRow(LocalOptions(),wrapLocal?1:0);
+    Grid::SetColumn(LocalOptions(),wrapLocal?0:1);
+    Grid::SetColumnSpan(LocalOptions(),wrapLocal?3:2);
+    LocalOptions().HorizontalAlignment(wrapLocal ? HorizontalAlignment::Left:HorizontalAlignment::Right);
+    CatalogBar().RowSpacing((two && filters) || wrapLocal ? 7:0);
+    if (finder_->requested && FindWell().IsLoaded() && FindWell().ActualWidth()>0) {
+        auto source=FindWell().TransformToVisual(ShelfContent()).TransformPoint({});
+        auto pad=ShelfContent().Padding();
+        double w=std::min(width,std::clamp(FindWell().ActualWidth()+16.,336.,446.));
+        double x=std::clamp(source.X-pad.Left-8.,0.,width-w);
+        FindPalette().Width(w);
+        FindPalette().Margin({x,-11,0,0});
+    }
+    queueGlass();
+}
+
+void MainWindow::openContributor(size_t row) {
+    if (busy_ || !people_ || !ReloadButton().IsEnabled() || row>=rows_.size() || contributor_) return;
+    auto const& r=rows_[row];
+    contributor_=Contributor{r.id,r.title,winrt::to_string(SearchBox().Text()),people_,index_,filters_};
+    switching_=true;
+    SearchBox().Text(L"");
+    switching_=false;
+    filters_=searchMode_=0;
+    request(0);
+}
+
+void MainWindow::returnToPeople() {
+    if (busy_ || !contributor_) return;
+    auto origin=std::move(*contributor_);
+    contributor_.reset();
+    searchMode_=origin.mode;
+    filters_=origin.filters;
+    switching_=true;
+    SearchBox().Text(winrt::to_hstring(origin.query));
+    switching_=false;
+    returning_=SearchOrigin{AUD_CATALOG,origin.page,origin.mode,origin.filters,localFilter_,origin.id,{},false};
+    request(origin.page);
+}
+
+bool MainWindow::leaveSearchLayer() {
+    if (finder_ && finder_->requested) {
+        hideHistory();
+        SearchBox().Focus(FocusState::Keyboard);
+    } else if (contributor_) {
+        if (!SearchBox().Text().empty()) SearchBox().Text(L"");
+        else returnToPeople();
+    } else if (searchOrigin_) endSearch();
+    else return false;
+    return true;
+}
+
+void MainWindow::showHistory(bool explicitRequest) {
+    if (!finder_ || busy_ || demo_ || contributor_ || composing_ || compact_ ||
+        BrowserView().Visibility()!=Visibility::Visible || LibraryOverlay().Visibility()==Visibility::Visible ||
+        (!explicitRequest && !SearchBox().Text().empty()) || finder_->requested) return;
+    finder_->requested=true;
+    Request read;
+    read.action=Action::Hints;
+    read.proof=++finder_->ticket;
+    read.operation="search.history";
+    read.at=currentSection()==AUD_DOWNLOADS ? 1:0;
+    enqueue(std::move(read));
+}
+
+void MainWindow::hideHistory() {
+    if (!finder_ || !finder_->requested) return;
+    ++finder_->ticket;
+    finder_->requested=false;
+    finder_->choices.clear();
+    FindPalette().Visibility(Visibility::Collapsed);
+    FindHistoryRows().Children().Clear();
+    FindRoutes().Children().Clear();
+    FindRoutes().ColumnDefinitions().Clear();
+    FindPaletteTitle().Text(L"");
+    FindHistoryHint().Text(L"");
+    queueGlass();
+}
+
+void MainWindow::fillHistory(Request const& job,Result const& result) {
+    if (!finder_ || !finder_->requested || job.proof!=finder_->ticket) return;
+    if (busy_ || composing_ || !result.error.empty() || (currentSection()==AUD_DOWNLOADS)!=(job.at!=0) ||
+        BrowserView().Visibility()!=Visibility::Visible || LibraryOverlay().Visibility()==Visibility::Visible) {
+        hideHistory();
+        if (!result.error.empty()) Status().Text(winrt::to_hstring(result.error));
+        return;
+    }
+    auto& choices=finder_->choices;
+    auto weak=get_weak();
+    auto const& p=result.panel;
+    FindPaletteTitle().Text(winrt::to_hstring(p.title));
+    auto count=static_cast<size_t>(std::clamp((ShelfContent().ActualHeight()-250.)/43.,1.,5.));
+    for (auto const& row:p.rows) {
+        if (row.actions.empty() || row.actions.front().action!="search.choose") continue;
+        Button option;
+        option.Style(desk::style(L"Quiet"));
+        option.HorizontalAlignment(HorizontalAlignment::Stretch);
+        option.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+        option.CornerRadius({13,13,13,13});
+        option.Padding({10,4,10,4});
+        option.Height(39);
+        Grid content;
+        content.ColumnSpacing(11);
+        for (int i=0;i<4;++i) {
+            ColumnDefinition column;
+            if (i!=1) column.Width({1,GridUnitType::Auto});
+            content.ColumnDefinitions().Append(column);
+        }
+        auto clock=desk::icon(L"history",15);
+        clock.Opacity(0.72);
+        content.Children().Append(clock);
+        TextBlock term,scope;
+        term.Text(winrt::to_hstring(row.title));
+        term.TextTrimming(TextTrimming::CharacterEllipsis);
+        scope.Style(desk::style(L"Note"));
+        scope.Text(winrt::to_hstring(row.info));
+        Grid::SetColumn(term,1);
+        Grid::SetColumn(scope,2);
+        content.Children().Append(term);
+        content.Children().Append(scope);
+        auto next=desk::icon(L"chevron-right",13);
+        Grid::SetColumn(next,3);
+        content.Children().Append(next);
+        option.Content(content);
+        desk::tip(option,term.Text()+L" · "+scope.Text());
+        option.Click([weak,command=row.actions.front()](auto&&,auto&&) {
+            if (auto self=weak.get()) self->requestPanel(command.action,command.key,{},command.arg);
+        });
+        FindHistoryRows().Children().Append(option);
+        choices.push_back(option);
+        if (choices.size()>=count) break;
+    }
+    bool empty=choices.empty();
+    FindHistoryHint().Visibility(empty?Visibility::Visible:Visibility::Collapsed);
+    if (empty) FindHistoryHint().Text(p.rows.empty() ? winrt::to_hstring(p.note) : L"按回车或打开搜索结果后，关键词会出现在这里。");
+    FindSeparator().Visibility(offline_ ? Visibility::Collapsed:Visibility::Visible);
+    FindRoutes().Visibility(offline_ ? Visibility::Collapsed:Visibility::Visible);
+    if (!offline_) {
+        for (auto [label,mode]: std::vector<std::pair<wchar_t const*,uint32_t>>{
+            {L"书目",0},{L"作者",256},{L"演播者",512},{L"本机",3}}) {
+            Button route;
+            route.Style(desk::style(usesGlass()?L"GlassChoice":L"SoftAction"));
+            route.Content(box_value(hstring(label)));
+            route.FontSize(13);
+            route.Padding({2,5,2,5});
+            route.HorizontalAlignment(HorizontalAlignment::Stretch);
+            Grid::SetColumn(route,static_cast<int>(FindRoutes().ColumnDefinitions().Size()));
+            FindRoutes().ColumnDefinitions().Append(ColumnDefinition{});
+            desk::tip(route,hstring(L"搜索 · ")+label);
+            route.Click([weak,mode](auto&&,auto&&) {
+                if (auto self=weak.get()) {
+                    self->changeSearch(mode,self->SearchBox().Text(),false);
+                    self->SearchBox().Focus(FocusState::Keyboard);
+                }
+            });
+            FindRoutes().Children().Append(route);
+            choices.push_back(route);
+        }
+    }
+    layoutCatalog();
+    FindPalette().Visibility(Visibility::Visible);
+    if (glassMoves()) enter(FindPalette(),0,-8);
+    queueGlass();
+}
+
+bool MainWindow::moveInHistory(Key key) {
+    if (!finder_ || !finder_->requested) return false;
+    if (key==Key::Escape) return leaveSearchLayer();
+    if (key!=Key::Down && key!=Key::Up && key!=Key::Left && key!=Key::Right) return false;
+    auto& choices=finder_->choices;
+    int n=static_cast<int>(choices.size());
+    if (!n) return false;
+    int i=-1;
+    for (int k=0;k<n;++k) if (choices[k].FocusState()!=FocusState::Unfocused) i=k;
+    if (key==Key::Left || key==Key::Right) {
+        const int routes=static_cast<int>(FindRoutes().Children().Size());
+        if (!routes || i<n-routes) return false;
+        i=n-routes+((i-(n-routes)+(key==Key::Right ? 1:-1)+routes)%routes);
+    } else if (key==Key::Up && i<0) return false;
+    else i+=key==Key::Down ? 1:-1;
+    if (i<0) SearchBox().Focus(FocusState::Keyboard);
+    else choices[std::min(n-1,i)].Focus(FocusState::Keyboard);
+    return true;
+}
+
+void MainWindow::markMatch(TextBlock const& label,std::vector<AudTextMatch> const& marks) {
+    using namespace Microsoft::UI::Xaml::Documents;
+    label.TextHighlighters().Clear();
+    if (marks.empty()) return;
+    TextHighlighter highlighter;
+    // A self-contained pair also works as a cell changes appearance while
+    // scrolling or under the selected-row lens.
+    const bool dark=Root().ActualTheme()==ElementTheme::Dark;
+    highlighter.Background(desk::color(dark ? 0x704B12:0xFFE49A));
+    highlighter.Foreground(desk::color(dark ? 0xFFF4D5:0x503004));
+    for (auto const& span:marks) {
+        if (span.start+span.length<=label.Text().size())
+            highlighter.Ranges().Append({static_cast<int32_t>(span.start),static_cast<int32_t>(span.length)});
+    }
+    if (highlighter.Ranges().Size()) label.TextHighlighters().Append(highlighter);
+}
+
+void MainWindow::revealResults(int direction) {
+    if (!glassMoves() || ResultsPort().ActualHeight()<1) return;
+    enter(ResultsPort(),direction*16.f,direction ? 0.f:9.f);
+}
+}

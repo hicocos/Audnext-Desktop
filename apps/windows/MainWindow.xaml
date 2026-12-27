@@ -307,52 +307,49 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <Grid ColumnSpacing="7">
+                <Grid ColumnSpacing="7" x:Name="BrowseHeader">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition x:Name="HeadingWidth" Width="*"/><ColumnDefinition x:Name="SearchWidth" Width="2*" MaxWidth="325"/>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition x:Name="SearchWidth" Width="*"/>
                         <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="Heading" Text="我的书架" FontSize="25" FontWeight="Bold" Foreground="{ThemeResource DeskInk}" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"/>
-                    <Grid Grid.Column="1" ColumnSpacing="4">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <Button x:Name="ReturnSearch" Style="{StaticResource IconAction}" Visibility="Collapsed"
                                 AutomationProperties.Name="结束搜索" ToolTipService.ToolTip="结束搜索，返回原来的书架 (Esc)">
                             <BitmapIcon UriSource="ms-appx:///Controls/arrow-left.png" Width="17" Height="17"/>
                         </Button>
-                        <Grid Grid.Column="1" VerticalAlignment="Center">
-                            <TextBox x:Name="SearchBox" PlaceholderForeground="{ThemeResource DeskHint}" MinHeight="37" Padding="37,7,10,7" CornerRadius="18" MaxLength="3000"
-                                     PlaceholderText="搜索书名、作者或演播者" Background="{ThemeResource DeskChip}" BorderThickness="1" BorderBrush="Transparent"
+                        <TextBlock x:Name="Heading" Text="我的书架" FontSize="25" FontWeight="Bold" Foreground="{ThemeResource DeskInk}"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="125"/>
+                    </StackPanel>
+                    <Grid Grid.Column="1" ColumnSpacing="4" Margin="7,0,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid x:Name="FindWell" VerticalAlignment="Center" Height="42" MaxWidth="492">
+                            <Border x:Name="FindFace" CornerRadius="21" Background="{ThemeResource DeskChip}" IsHitTestVisible="False"/>
+                            <TextBox x:Name="SearchBox" PlaceholderForeground="{ThemeResource DeskHint}" Padding="41,10,9,8" CornerRadius="20" MaxLength="3000"
+                                     PlaceholderText="搜索书名、作者或演播者" Background="Transparent" BorderThickness="0" BorderBrush="Transparent"
                                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
-                                     AutomationProperties.Name="搜索书名、作者或演播者" ToolTipService.ToolTip="搜索书名、作者或粘贴本站分享链接 (Ctrl+F)"/>
-                            <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
-                                        HorizontalAlignment="Left" IsHitTestVisible="False" Margin="13,0,0,0"/>
+                                     AutomationProperties.Name="搜索书名、作者或演播者" ToolTipService.ToolTip="搜索书名、作者或粘贴本站分享链接 (Ctrl+F)">
+                                <TextBox.Resources>
+                                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
+                                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
+                                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent"/>
+                                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent"/>
+                                </TextBox.Resources>
+                            </TextBox>
+                            <BitmapIcon x:Name="FindGlyph" UriSource="ms-appx:///Controls/search.png" Width="18" Height="18" Foreground="{ThemeResource DeskMuted}"
+                                        HorizontalAlignment="Left" IsHitTestVisible="False" Margin="15,0,0,0"/>
+                            <Border x:Name="FindHint" CornerRadius="6" Padding="6,1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Margin="0,0,16,0" BorderThickness="1" BorderBrush="{ThemeResource DeskLine}" Background="{ThemeResource DeskChip}"
+                                    IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw">
+                                <TextBlock Text="Ctrl F" FontSize="11" Foreground="{ThemeResource DeskMuted}"/>
+                            </Border>
                         </Grid>
-                        <Button x:Name="SearchHistory" Grid.Column="2" Style="{StaticResource IconAction}"
+                        <Button x:Name="SearchHistory" Grid.Column="1" Style="{StaticResource IconAction}"
                                 AutomationProperties.Name="最近搜索" ToolTipService.ToolTip="最近搜索">
                             <BitmapIcon UriSource="ms-appx:///Controls/history.png" Width="17" Height="17"/>
                         </Button>
                     </Grid>
                     <Button x:Name="TransferButton" Style="{StaticResource SoftAction}" Content="下载管理" Visibility="Collapsed" Grid.Column="2" VerticalAlignment="Center"
                             ToolTipService.ToolTip="暂停、续传、优先下载和更新离线许可"/>
-                    <Button x:Name="FilterButton" Style="{StaticResource SoftAction}" Content="筛选" VerticalAlignment="Center" Grid.Column="2">
-                        <Button.Flyout>
-                            <Flyout x:Name="CatalogFilters">
-                                <StackPanel Width="248" Spacing="14">
-                                    <TextBlock Text="筛选收听进度" Style="{StaticResource SubtitleTextBlockStyle}"/>
-                                    <ComboBox Header="收听进度" x:Name="FilterProgress" SelectedIndex="0" HorizontalAlignment="Stretch">
-                                        <ComboBoxItem Content="全部"/><ComboBoxItem Content="未开始"/>
-                                        <ComboBoxItem Content="在听"/><ComboBoxItem Content="已听完"/>
-                                    </ComboBox>
-                                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                                        <Button x:Name="ResetFilter" Style="{StaticResource Quiet}" Content="重置"/>
-                                        <Button x:Name="ApplyFilter" Content="查看结果" Style="{StaticResource CallToAction}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-
                     <Button Grid.Column="3" x:Name="LayoutButton" Style="{StaticResource IconAction}" Visibility="Collapsed"
                             AutomationProperties.Name="切换列表和封面网格" VerticalAlignment="Center">
                         <BitmapIcon x:Name="LayoutGlyph" UriSource="ms-appx:///Controls/grid.png" Width="17" Height="17"/>
@@ -369,52 +366,71 @@
                         </StackPanel>
                     </Button>
                 </Grid>
-                <ScrollViewer Grid.Row="1" x:Name="CatalogBar" Visibility="Collapsed"
-                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
-                              HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
-                    <StackPanel Orientation="Horizontal" Spacing="18">
-                        <Grid x:Name="SearchModes" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="搜索范围">
+                <Grid Grid.Row="1" x:Name="CatalogBar" Visibility="Collapsed" RowSpacing="0" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Button x:Name="PersonBack" Style="{StaticResource GlassChoice}" MinHeight="34" Padding="11,3,14,3"
+                            MaxWidth="220" HorizontalAlignment="Left" Visibility="Collapsed">
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <BitmapIcon UriSource="ms-appx:///Controls/chevron-left.png" Width="14" Height="14"/>
+                            <TextBlock x:Name="PersonName" Grid.Column="1" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                        </Grid>
+                    </Button>
+                    <Grid x:Name="SearchModes" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="搜索范围">
+                        <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                            <Border x:Name="SearchModesLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                        </Canvas>
+                        <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                            <ToggleButton x:Name="FindBooks" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书目"/>
+                            <ToggleButton x:Name="FindAuthors" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="作者"/>
+                            <ToggleButton x:Name="FindNarrators" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="演播者"/>
+                            <ToggleButton x:Name="FindLocal" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid x:Name="ProgressModes" Grid.Column="1" HorizontalAlignment="Center" Height="34" CornerRadius="17"
+                          VerticalAlignment="Center" AutomationProperties.Name="收听进度筛选" Visibility="Collapsed">
+                        <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                            <Border x:Name="ProgressLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                        </Canvas>
+                        <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                            <ToggleButton x:Name="AnyProgress" Height="30" MinHeight="0" Padding="10,1" Style="{StaticResource ShelfChoice}" Content="全部" ToolTipService.ToolTip="全部收听进度"/>
+                            <ToggleButton x:Name="NotStarted" Height="30" MinHeight="0" Padding="10,1" Style="{StaticResource ShelfChoice}" Content="未开始"/>
+                            <ToggleButton x:Name="InProgress" Height="30" MinHeight="0" Padding="10,1" Style="{StaticResource ShelfChoice}" Content="在听"/>
+                            <ToggleButton x:Name="CompletedBooks" Height="30" MinHeight="0" Padding="10,1" Style="{StaticResource ShelfChoice}" Content="已听完"/>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel x:Name="LocalOptions" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Right" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="状态" VerticalAlignment="Center" Opacity="0.76"/>
+                        <ComboBox x:Name="LocalFilter" MinWidth="124" SelectedIndex="0" AutomationProperties.Name="下载状态筛选">
+                            <ComboBoxItem Content="全部下载"/><ComboBoxItem Content="可离线收听"/>
+                            <ComboBoxItem Content="下载任务"/><ComboBoxItem Content="需处理"/>
+                            <ComboBoxItem Content="3 天内到期"/>
+                            <ComboBoxItem Content="本机可接着听"/><ComboBoxItem Content="本机未开始"/>
+                            <ComboBoxItem Content="本机已播至结尾"/>
+                        </ComboBox>
+                        <TextBlock Text="排序" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.76"/>
+                        <ComboBox x:Name="LocalOrder" MinWidth="112" SelectedIndex="0" AutomationProperties.Name="本机下载排序">
+                            <ComboBoxItem Content="最近添加"/><ComboBoxItem Content="占用空间"/>
+                            <ComboBoxItem Content="许可到期"/><ComboBoxItem Content="书名"/>
+                            <ComboBoxItem Content="最近收听"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel x:Name="OrderBar" Grid.Column="2" HorizontalAlignment="Right" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
+                        <Grid x:Name="SortStrip" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="书目排序">
                             <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                <Border x:Name="SearchModesLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                                <Border x:Name="SortStripLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
                             </Canvas>
                             <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
-                                <ToggleButton x:Name="FindBooks" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书目"/>
-                                <ToggleButton x:Name="FindAuthors" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="作者"/>
-                                <ToggleButton x:Name="FindNarrators" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="演播者"/>
-                                <ToggleButton x:Name="FindLocal" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                                <ToggleButton x:Name="ByRelevance" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="相关度" Visibility="Collapsed"/>
+                                <ToggleButton x:Name="ByTitle" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书名"/>
+                                <ToggleButton x:Name="ByRecent" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
                             </StackPanel>
                         </Grid>
-                        <StackPanel x:Name="LocalOptions" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="状态" VerticalAlignment="Center" Opacity="0.76"/>
-                            <ComboBox x:Name="LocalFilter" MinWidth="124" SelectedIndex="0" AutomationProperties.Name="下载状态筛选">
-                                <ComboBoxItem Content="全部下载"/><ComboBoxItem Content="可离线收听"/>
-                                <ComboBoxItem Content="下载任务"/><ComboBoxItem Content="需处理"/>
-                                <ComboBoxItem Content="3 天内到期"/>
-                                <ComboBoxItem Content="本机可接着听"/><ComboBoxItem Content="本机未开始"/>
-                                <ComboBoxItem Content="本机已播至结尾"/>
-                            </ComboBox>
-                            <TextBlock Text="排序" VerticalAlignment="Center" Margin="8,0,0,0" Opacity="0.76"/>
-                            <ComboBox x:Name="LocalOrder" MinWidth="112" SelectedIndex="0" AutomationProperties.Name="本机下载排序">
-                                <ComboBoxItem Content="最近添加"/><ComboBoxItem Content="占用空间"/>
-                                <ComboBoxItem Content="许可到期"/><ComboBoxItem Content="书名"/>
-                                <ComboBoxItem Content="最近收听"/>
-                            </ComboBox>
-                        </StackPanel>
-                        <StackPanel x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
-                            <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>
-                            <Grid x:Name="SortStrip" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="书目排序">
-                                <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                    <Border x:Name="SortStripLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
-                                </Canvas>
-                                <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
-                                    <ToggleButton x:Name="ByRelevance" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="相关度" Visibility="Collapsed"/>
-                                    <ToggleButton x:Name="ByTitle" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="书名"/>
-                                    <ToggleButton x:Name="ByRecent" Height="30" MinHeight="0" Padding="11,1" Style="{StaticResource ShelfChoice}" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
                     </StackPanel>
-                </ScrollViewer>
+                </Grid>
                 <StackPanel Grid.Row="1" x:Name="HomeStack" Spacing="11">
                     <Border x:Name="ContinuePanel" CornerRadius="18" Visibility="Collapsed" Background="#103C48" Height="192">
                         <Grid>
@@ -525,7 +541,7 @@
                         </Button>
                     </Grid>
                 </StackPanel>
-                <Border Grid.Row="2" CornerRadius="10">
+                <Border Grid.Row="2" CornerRadius="12" x:Name="ResultsPort">
                     <Grid>
                         <Canvas x:Name="BookRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         <Canvas x:Name="GridRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
@@ -582,6 +598,24 @@
                         </Button>
                     </StackPanel>
                 </Grid>
+                <!-- A light-dismissed child of the browser keeps the native
+                     editor, IME and keyboard focus in this window. -->
+                <Border x:Name="FindPalette" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed" Padding="21,18,21,20"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource DeskPaper}" CornerRadius="24">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="FindPaletteTitle" Foreground="{ThemeResource DeskInk}" Margin="8,0,0,0" Text="最近搜索" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="15"/>
+                            <Button x:Name="ManageHistory" Grid.Column="1" Style="{StaticResource Quiet}" FontSize="13"
+                                    Content="管理" Foreground="{ThemeResource DeskAccent}" AutomationProperties.Name="管理搜索历史"/>
+                        </Grid>
+                        <StackPanel x:Name="FindHistoryRows" Spacing="2"/>
+                        <TextBlock x:Name="FindHistoryHint" Margin="8,1,8,6" TextWrapping="Wrap" Style="{StaticResource Note}" Visibility="Collapsed"/>
+                        <Border x:Name="FindSeparator" Height="1" Background="{ThemeResource DeskRule}" Margin="8,1"/>
+                        <Grid x:Name="FindRoutes" ColumnSpacing="4"/>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Grid>
         <Grid x:Name="AlbumView" Grid.Row="1" Background="{ThemeResource DeskPaper}" Visibility="Collapsed" Padding="27,14,27,16" RowSpacing="13">

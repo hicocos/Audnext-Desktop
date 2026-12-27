@@ -190,6 +190,7 @@ MainWindow::MainWindow() {
     setupLibrary();
     setupShelf();
     setupGlass();
+    setupFinder();
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {
@@ -273,7 +274,7 @@ void MainWindow::enqueue(Request job) {
             job.action == Action::Skip || job.action == Action::ReadSkip ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
             job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions || job.action == Action::Display ||
-            job.action == Action::Sound) {
+            job.action == Action::Sound || job.action == Action::Hints) {
             job.serial = serial_;
             if (job.action == Action::Volume && !transportPending_.empty() &&
                 transportPending_.back().action == Action::Volume) transportPending_.pop_back();
@@ -352,6 +353,8 @@ void MainWindow::openOffline() {
 void MainWindow::showLogin(hstring const& message) {
     dismissSound();
     showListening({});
+    hideHistory();
+    contributor_.reset();
     searchOrigin_.reset();
     returning_.reset();
     composing_=nullptr;
@@ -419,6 +422,8 @@ void MainWindow::logout() {
 }
 
 void MainWindow::openBrowser(bool demo, bool offline) {
+    hideHistory();
+    contributor_.reset();
     searchOrigin_.reset();
     returning_.reset();
     focusResults_=false;
@@ -529,6 +534,8 @@ void MainWindow::selectSection(int section) {
     }
     moveGlassSelection(true);
     if (switching_ || busy_ || demo_ || offline_ || BrowserView().Visibility()!=Visibility::Visible) return;
+    hideHistory();
+    contributor_.reset();
     searchOrigin_.reset();
     focusResults_=false;
     switching_ = true;
@@ -545,7 +552,8 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     job.returning=std::move(returning_);
     returning_.reset();
     if (job.returning) job.item=job.returning->book;
-    ReturnSearch().Visibility(searchOrigin_ ? Visibility::Visible : Visibility::Collapsed);
+    hideHistory();
+    ReturnSearch().Visibility(searchOrigin_ && !contributor_ ? Visibility::Visible : Visibility::Collapsed);
     if (preserve) {
         int selected=selectedBook();
         if (selected>=0 && static_cast<size_t>(selected)<rows_.size()) job.item=rows_[selected].id;
@@ -577,10 +585,9 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
         const wchar_t* labels[]{L"专辑收藏", L"在听", L"书库", L"本机下载", L"首页"};
         Heading().Text(labels[job.section < 5 ? job.section : 0]);
     }
-    if (searchOrigin_) Heading().Text(job.section==AUD_DOWNLOADS ? L"本机搜索" : L"搜索");
+    if (contributor_) Heading().Text(L"作品");
+    else if (searchOrigin_) Heading().Text(job.section==AUD_DOWNLOADS ? L"本机搜索" : L"搜索");
     else if (offline_) Heading().Text(L"离线书架");
-    FilterButton().Style(desk::style(filters_ ? L"PanelSelected" : L"SoftAction"));
-    FilterButton().Content(box_value(hstring(filters_ ? L"已筛选" : L"筛选")));
     if (job.section != AUD_CATALOG) OrderBar().Visibility(Visibility::Collapsed);
     OrderBar().IsHitTestVisible(false);
     LocalFilter().IsEnabled(false);
@@ -588,9 +595,11 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     job.options = (job.section == AUD_CATALOG ? filters_ | order | searchMode_ :
         job.section == AUD_DOWNLOADS ? localFilter_ | order : order & 1024u) | (fresh ? 8 : 0);
     job.index = index;
+    if (job.returning && index && job.section!=AUD_DOWNLOADS) job.options |= AUD_RETURN_PAGE;
+    if (contributor_) { job.person=contributor_->id; job.personMode=contributor_->mode; }
     job.query = winrt::to_string(SearchBox().Text());
     job.editing = editing;
-    Status().Text(L"正在读取书架…");
+    Status().Text(job.query.empty() ? L"正在读取书架…" : L"正在搜索…");
     enqueue(std::move(job));
 }
 
@@ -630,6 +639,7 @@ void MainWindow::favorite() {
     job.section = static_cast<uint32_t>(currentSection());
     job.options = job.section == AUD_CATALOG ? filters_ | 32u : 0;
     job.index = job.section == AUD_SHELF ? 0 : index_;
+    if (contributor_) { job.person=contributor_->id; job.personMode=contributor_->mode; }
     job.query = winrt::to_string(SearchBox().Text());
     busy_ = true;
     Sections().IsHitTestVisible(false);
@@ -660,7 +670,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (!aud_reader_like(reader,job.proof,job.save)) fail();
         return result;
     }
-    if (job.action == Action::Sound) return executePanel(reader,job);
+    if (job.action == Action::Sound || job.action == Action::Hints) return executePanel(reader,job);
     if (job.action == Action::Panel) {
         if (job.item.find('\0')!=std::string::npos || job.query.find('\0')!=std::string::npos)
             result.error="输入包含无效字符";
@@ -743,6 +753,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     }
     std::unique_ptr<AudPage, decltype(&aud_page_free)> page{
         job.demo ? aud_search(shelf, job.query.c_str(), job.index * pageSize, pageSize + 1)
+                 : !job.person.empty() ? aud_reader_works(reader, job.personMode, job.person.c_str(), job.query.c_str(), job.index, job.options)
                  : aud_reader_browse(reader, job.section, job.query.c_str(), job.index, job.options),
         aud_page_free};
     if (!page) {
@@ -768,13 +779,27 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         result.rows.push_back({id ? id : "", aud_page_title(page.get(), i),
                                aud_page_author(page.get(), i), aud_page_favorite(page.get(), i), aud_page_progress(page.get(),i),
                                aud_page_quick_play(page.get(),i) != 0,aud_page_home_group(page.get(),i),
-                               aud_page_duration(page.get(),i)});
+                               aud_page_duration(page.get(),i),aud_page_portrait(page.get(),i)!=0,{},{}});
+        auto& row=result.rows.back();
+        for (uint32_t field=0;field<2;++field) {
+            auto& target=field ? row.creditMatches:row.titleMatches;
+            for (uint32_t ordinal=0;ordinal<16;++ordinal) {
+                auto mark=aud_page_match(page.get(),i,field,ordinal);
+                if (!mark.length) break;
+                target.push_back(mark);
+            }
+        }
     }
     return result;
 }
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (job.action==Action::Hints) {
+        if (result.signedOut) showLogin(winrt::to_hstring(result.error));
+        else fillHistory(job,result);
+        return;
+    }
     if (result.pins && bookmarkTimes_!=*result.pins) {
         bookmarkTimes_=*result.pins;
         ++bookmarkRevision_;
@@ -1217,7 +1242,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         AudioFavorites().Visibility(result.tracks ? Visibility::Visible : Visibility::Collapsed);
     }
     if (job.section == AUD_HOME && !retained) presentHome(result,job.returning);
-    index_ = job.section==AUD_CATALOG ? result.pageIndex : job.index;
+    const auto previousIndex=index_;
+    index_ = job.demo ? job.index:result.pageIndex;
     if (job.section == AUD_DOWNLOADS && rows_.empty() && index_ > 0) { request(index_ - 1); return; }
     if (retained) {
         selectionChanged();
@@ -1231,7 +1257,10 @@ void MainWindow::display(Request const& job, Result const& result) {
                 if (rows_[i].id==job.item) { restore=static_cast<int>(i); break; }
         }
         addRows(restore);
+        if (job.section==AUD_CATALOG || searchOrigin_)
+            revealResults(job.returning || index_<previousIndex ? -1 : index_>previousIndex ? 1 : 0);
     }
+    layoutCatalog();
     const auto pagination = index_ > 0 || result.more || job.section == AUD_DOWNLOADS ? Visibility::Visible : Visibility::Collapsed;
     Previous().Visibility(pagination);
     Next().Visibility(pagination);
@@ -1297,7 +1326,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 ExitProcess(60);
             if (offlineSmoke_ && inlineProbe_ == InlineProbe::Returned && job.query.empty() &&
                 (searchOrigin_ || selectedBook()!=0)) ExitProcess(115);
-            BookList().SelectedIndex(0);
+            if (grid_) BookGrid().SelectedIndex(0); else BookList().SelectedIndex(0);
             if (offlineSmoke_ && inlineProbe_ == InlineProbe::Initial) {
                 inlineProbe_=InlineProbe::Empty;
                 SearchBox().Text(L"未收录的示例");
@@ -1835,7 +1864,7 @@ void MainWindow::checkOnline() {
         break;
     case 2:
         if (rows_[0].favorite != 0) ExitProcess(42);
-        BookList().SelectedIndex(0);
+        if (grid_) BookGrid().SelectedIndex(0); else BookList().SelectedIndex(0);
         favorite();
         break;
     case 3:
@@ -1852,7 +1881,7 @@ void MainWindow::checkOnline() {
         break;
     case 6:
         if (Previous().IsEnabled() || rows_[0].title != "森林来信") ExitProcess(46);
-        BookList().SelectedIndex(0);
+        if (grid_) BookGrid().SelectedIndex(0); else BookList().SelectedIndex(0);
         openAlbum();
         break;
     default: ExitProcess(47);

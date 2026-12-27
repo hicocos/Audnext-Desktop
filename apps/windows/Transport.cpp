@@ -136,7 +136,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         toggleRoom();
         return true;
     case Key::Escape:
-        if (!compact_ && !album && searchOrigin_) { endSearch(); return true; }
+        if (!compact_ && !album && leaveSearchLayer()) return true;
         if (!album) return false;
         if (room_) exitRoom(roomEditor_);
         else if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
@@ -149,7 +149,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (room_) exitRoom(roomReading_ || roomEditor_);
         if (CaptionPanel().Visibility() == Visibility::Visible) { CaptionSearch().Focus(FocusState::Keyboard); CaptionSearch().SelectAll(); }
         else if (album) { if (readingNotes_) albumPage(false); ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
-        else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
+        else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); showHistory(false); }
         return true;
     case Key::K:
         if (demo_) return false;

@@ -5,6 +5,7 @@
 #include "MainWindow.xaml.h"
 #include "Interface.h"
 #include <cmath>
+#include <cstring>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -64,7 +65,7 @@ winrt::fire_and_forget MainWindow::showImage(Image image, std::vector<uint8_t> b
 }
 
 void MainWindow::loadCover(uint32_t row, uint64_t serial) {
-    if (people_ || serial != serial_ || row >= rows_.size() || row >= covers_.size()) return;
+    if (serial != serial_ || row >= rows_.size() || row >= covers_.size() || (people_ && !rows_[row].portrait)) return;
     if (covers_[row].Source()) { paintSleeve(row); return; }
     Request job;
     job.action = Action::Thumbnail;
@@ -72,7 +73,7 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     job.index = row;
     job.item = rows_[row].id;
     for (auto const& cached:featureImages_) {
-        if (cached.id!=job.item) continue;
+        if (people_ || cached.id!=job.item) continue;
         setSleeve(row,cached.png);
         covers_[row].Source(cached.image);
         paintSleeve(row);
@@ -130,6 +131,40 @@ Grid bookplate(std::string const& id, hstring const& title, bool tile,double ban
     }
     plate.Children().Append(symbol);
     return plate;
+}
+
+Grid personPlate(std::string const& id,hstring const& name,bool clear) {
+    Grid circle;
+    uint32_t seed=2166136261u;
+    for (unsigned char c:id) seed=(seed^c)*16777619u;
+    circle.Background(desk::color(0x155C65));
+    if (clear) {
+        std::unique_ptr<AudImage,decltype(&aud_image_free)> raw(aud_glass_portrait(seed),aud_image_free);
+        if (raw && aud_image_size(raw.get())==144*144*4) {
+            Media::Imaging::WriteableBitmap bitmap(144,144);
+            std::memcpy(bitmap.PixelBuffer().data(),aud_image_bytes(raw.get()),aud_image_size(raw.get()));
+            bitmap.Invalidate();
+            Media::ImageBrush fill;
+            fill.ImageSource(bitmap);
+            fill.Stretch(Media::Stretch::Fill);
+            circle.Background(fill);
+        }
+    }
+    std::wstring_view label{name};
+    auto start=label.find_first_not_of(L" \t\r\n");
+    if (start!=std::wstring_view::npos) {
+        const bool pair=label[start]>=0xD800 && label[start]<=0xDBFF;
+        TextBlock initial;
+        initial.Text(hstring(label.substr(start,pair ? 2:1)));
+        initial.FontSize(21);
+        initial.FontWeight({600});
+        initial.Foreground(desk::color(0xFFFFFF));
+        initial.HorizontalAlignment(HorizontalAlignment::Center);
+        initial.VerticalAlignment(VerticalAlignment::Center);
+        initial.Margin({0,0,0,2});
+        circle.Children().Append(initial);
+    }
+    return circle;
 }
 }
 
@@ -293,7 +328,11 @@ void MainWindow::updateShelfPositions(bool restore) {
         const bool active=isCurrent(book.id);
         if (!active && !restore) continue;
         const auto text=active ? line:winrt::to_hstring(book.subtitle);
-        if (view.detail.Text()!=text) view.detail.Text(text);
+        if (view.detail.Text()!=text) {
+            view.detail.TextHighlighters().Clear();
+            view.detail.Text(text);
+            if (!active) markMatch(view.detail,book.creditMatches);
+        }
         if (restore) view.detail.FontWeight({static_cast<uint16_t>(active ? 600:400)});
         const auto meta=winrt::to_hstring(book.subtitle);
         const auto hint=active ? (meta.empty() ? summary:meta+L"\n"+summary):meta;
@@ -519,7 +558,7 @@ void MainWindow::addRows(int selection) {
         if (!demo_) {
             Image cover;
             cover.Width(grid_ ? coverWidth : 54);
-            cover.Height(grid_ ? coverHeight : 64);
+            cover.Height(grid_ ? coverHeight : people_ ? 54:64);
             cover.Loaded([weak = get_weak(), i](auto&& sender, auto&&) {
                 if (auto window = weak.get(); window && i<window->covers_.size() && window->covers_[i]==sender)
                     window->loadCover(i, window->serial_);
@@ -528,13 +567,12 @@ void MainWindow::addRows(int selection) {
             frame.CornerRadius({8,8,8,8});
             frame.Background(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{24,84,145,164}));
             Grid layers;
-            auto blank = bookplate(row.id, name, grid_);
+            auto blank = people_ ? personPlate(row.id,name,usesGlass()):bookplate(row.id, name, grid_);
             if (people_) {
-                blank.Children().Clear();
-                FontIcon icon;
-                icon.Glyph(people_==256 ? L"\uE77B" : L"\uE720");
-                icon.Foreground(Microsoft::UI::Xaml::Media::SolidColorBrush(Windows::UI::Color{255,255,255,255}));
-                blank.Children().Append(icon);
+                frame.Width(54);
+                frame.Height(54);
+                frame.CornerRadius({27,27,27,27});
+                frame.Background(nullptr);
             }
             // The image can still be decoding after its bytes arrive.
             // Retain the bookplate until WinUI can actually paint the cover.
@@ -553,6 +591,28 @@ void MainWindow::addRows(int selection) {
             frame.Child(layers);
             if (people_) {
                 line.Children().Append(frame);
+                ColumnDefinition actionColumn;
+                actionColumn.Width({1,GridUnitType::Auto});
+                line.ColumnDefinitions().Append(actionColumn);
+                Button open;
+                open.Style(desk::style(usesGlass() ? L"GlassChoice":L"SoftAction"));
+                StackPanel link;
+                link.Orientation(Orientation::Horizontal);
+                link.Spacing(5);
+                TextBlock caption;
+                caption.Text(L"查看作品");
+                caption.FontSize(13);
+                link.Children().Append(caption);
+                link.Children().Append(desk::icon(L"chevron-right",13));
+                open.Content(link);
+                open.Margin({0,0,12,0});
+                desk::tip(open,L"查看作品 · "+name);
+                open.Click([weak=get_weak(),i,serial=serial_,id=row.id](auto&&,auto&&) {
+                    if (auto self=weak.get();self && self->serial_==serial && i<self->rows_.size() &&
+                        self->rows_[i].id==id) self->openContributor(i);
+                });
+                Grid::SetColumn(open,2);
+                line.Children().Append(open);
             } else {
                 // One mount moves the shadow, bevel, artwork and controls
                 // together. Only the inner frame clips to the jacket.
@@ -621,6 +681,8 @@ void MainWindow::addRows(int selection) {
         subtitle.FontSize(readingSize(grid_ ? 12 : 13));
         subtitle.Style(desk::style(L"Note"));
         subtitle.Opacity(1);
+        markMatch(title,row.titleMatches);
+        if (!people_) markMatch(subtitle,row.creditMatches);
         text.Children().Append(title);
         text.Children().Append(subtitle);
         const bool showMeter = row.progress>0 && row.progress<10000;
@@ -969,7 +1031,7 @@ void MainWindow::setupPlayback() {
 void MainWindow::openAlbum() {
     auto row = selectedBook();
     if (busy_ || demo_ || !ReloadButton().IsEnabled() || row < 0 || static_cast<size_t>(row) >= rows_.size()) return;
-    if (people_) requestPanel("search.works", rows_[row].id);
+    if (people_) openContributor(static_cast<size_t>(row));
     else openBook(rows_[row].id,false);
 }
 

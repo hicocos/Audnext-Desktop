@@ -107,7 +107,7 @@ void MainWindow::setupShelf() {
         case EmptyIntent::Transfers: requestPanel("transfers"); break;
         case EmptyIntent::Login: if (offline_ || demo_) logout(); break;
         case EmptyIntent::Reset:
-            searchOrigin_.reset();
+            if (!contributor_) searchOrigin_.reset();
             filters_=localFilter_=searchMode_=0;
             switching_=true;
             SearchBox().Text(L"");
@@ -135,7 +135,7 @@ void MainWindow::setupShelf() {
         const bool narrow=size.Width<880;
         layoutRail();
         const bool stacked=size.Width<700 || (narrow && !railCompact_ && size.Height>=580);
-        SearchWidth().MaxWidth(narrow ? 310 : 372);
+        layoutCatalog();
         Heading().FontSize(narrow ? 22 : 25);
         Grid::SetColumnSpan(Status(),stacked ? 2 : 1);
         Grid::SetColumnSpan(Pager(),stacked ? 2 : 1);
@@ -178,10 +178,12 @@ void MainWindow::setupShelf() {
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_ && featured_->quickPlay && ReloadButton().IsEnabled())openBook(featured_->id,true);});
     ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false,true);});
     SearchHistory().Click([this](auto&&,auto&&) {
-        requestPanel("search.history",{},{},currentSection()==AUD_DOWNLOADS ? 1 : 0);
+        if (FindPalette().Visibility()==Visibility::Visible) hideHistory();
+        else showHistory(true);
     });
     SearchBox().KeyDown([this](auto&&,auto&& args) {
         if (busy_ || demo_ || composing_) return;
+        if (moveInHistory(args.Key())) { args.Handled(true); return; }
         if (args.Key()==Windows::System::VirtualKey::Down) {
             args.Handled(true);
             if (ReloadButton().IsEnabled()) focusFirstResult();
@@ -190,7 +192,9 @@ void MainWindow::setupShelf() {
         }
         if (args.Key()!=Windows::System::VirtualKey::Enter) return;
         args.Handled(true);
-        changeSearch(currentSection()==AUD_DOWNLOADS ? 3 : searchMode_, SearchBox().Text(), true);
+        refreshFinder(true);
+        if (contributor_) request(0);
+        else changeSearch(currentSection()==AUD_DOWNLOADS ? 3 : searchMode_, SearchBox().Text(), true);
     });
     LocalFilter().SelectionChanged([this](auto&&, auto&&) {
         auto selected = LocalFilter().SelectedIndex();
@@ -203,25 +207,7 @@ void MainWindow::setupShelf() {
         if (showingLocal_ || busy_ || currentSection()!=AUD_DOWNLOADS || selected<0) return;
         request(0,false,false,64u | (selected==4 ? 128u : static_cast<uint32_t>(selected)<<4));
     });
-    CatalogFilters().Opening([this](auto&&,auto&&) {
-        FilterProgress().SelectedIndex(static_cast<int>(filters_&3));
-    });
-    auto apply=[this](uint32_t options) {
-        if (busy_) return;
-        CatalogFilters().Hide();
-        filters_ = options;
-        searchMode_ = 0;
-        switching_ = true;
-        if (currentSection()==AUD_DOWNLOADS) SearchBox().Text(L"");
-        selectSection(AUD_CATALOG);
-        switching_ = false;
-        request(0,false,true);
-    };
-    ApplyFilter().Click([this,apply](auto&&,auto&&) {
-        if (FilterProgress().SelectedIndex()>=0)
-            apply(static_cast<uint32_t>(FilterProgress().SelectedIndex()));
-    });
-    ResetFilter().Click([apply](auto&&,auto&&){apply(0);});
+    PersonBack().Click([this](auto&&,auto&&){ returnToPeople(); });
 }
 
 // A composition may include multiple changes and may also be cancelled.
@@ -248,6 +234,9 @@ void MainWindow::editSearch() {
     if (busy_) { searchPending_=true; return; }
     searchPending_=false;
     focusResults_=false;
+    hideHistory();
+    if (contributor_ && winrt::to_string(SearchBox().Text()).find("://")!=std::string::npos) contributor_.reset();
+    if (contributor_) { request(0,!SearchBox().Text().empty()); return; }
     if (SearchBox().Text().empty() && searchOrigin_) { endSearch(); return; }
     if (!SearchBox().Text().empty()) rememberSearch();
     if (!demo_ && currentSection()!=AUD_CATALOG && currentSection()!=AUD_DOWNLOADS) {
@@ -261,6 +250,7 @@ void MainWindow::editSearch() {
 
 void MainWindow::changeSearch(uint32_t mode, hstring const& term, bool submit) {
     if (busy_ || demo_ || (offline_ && mode!=3)) { searchControls(); return; }
+    contributor_.reset();
     if (!term.empty()) rememberSearch();
     switching_=true;
     searchMode_=mode==256 || mode==512 ? mode : 0;
@@ -310,7 +300,7 @@ void MainWindow::waitForShelf(hstring const& note) {
     ShelfProgress().IsActive(true);
     EmptyPlate().Visibility(Visibility::Collapsed);
     EmptyButton().Visibility(Visibility::Collapsed);
-    EmptyTitle().Text(L"正在读取书架…");
+    EmptyTitle().Text(SearchBox().Text().empty() ? L"正在读取书架…" : L"正在搜索…");
     EmptyText().Text(note);
     EmptyText().Visibility(note.empty()?Visibility::Collapsed:Visibility::Visible);
 }
@@ -353,19 +343,25 @@ void MainWindow::searchControls() {
     const bool catalog=currentSection()==AUD_CATALOG;
     const bool link=winrt::to_string(SearchBox().Text()).find("://")!=std::string::npos;
     if (link) searchMode_=0;
-    SearchHistory().Visibility(demo_ ? Visibility::Collapsed : Visibility::Visible);
+    SearchHistory().Visibility(demo_ || contributor_ ? Visibility::Collapsed : Visibility::Visible);
     bool modes = !demo_ && !offline_ && !link && (catalog || (local && !SearchBox().Text().empty()));
     CatalogBar().Visibility(modes || (!demo_ && local) ? Visibility::Visible : Visibility::Collapsed);
-    SearchModes().Visibility(modes ? Visibility::Visible : Visibility::Collapsed);
+    SearchModes().Visibility(modes && !contributor_ ? Visibility::Visible : Visibility::Collapsed);
+    PersonBack().Visibility(contributor_ ? Visibility::Visible:Visibility::Collapsed);
+    PersonName().Text(contributor_ ? winrt::to_hstring(contributor_->name):L"");
+    if (contributor_) desk::tip(PersonBack(),hstring(contributor_->mode==256 ? L"返回作者列表 · ":L"返回演播者列表 · ")+PersonName().Text());
     LocalOptions().Visibility(!demo_ && local ? Visibility::Visible : Visibility::Collapsed);
     selectTab(1,local ? 3:searchMode_==256 ? 1:searchMode_==512 ? 2:0);
     const bool persons=catalog && searchMode_!=0;
     if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
-    FilterButton().Visibility(demo_ || !catalog || persons || link ? Visibility::Collapsed : Visibility::Visible);
+    ProgressModes().Visibility(demo_ || !catalog || persons || link ? Visibility::Collapsed : Visibility::Visible);
+    selectTab(5,static_cast<int>(filters_ & 3));
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);
-    if (!demo_) SearchBox().PlaceholderText(local ? L"搜索本机书名、作者、演播或系列" :
+    if (!demo_) SearchBox().PlaceholderText(contributor_ ? L"在此人的作品中搜索" : local ? L"搜索本机书名、作者、演播或系列" :
         catalog && searchMode_==256 ? L"搜索作者" : catalog && searchMode_==512 ? L"搜索演播者" :
         L"搜书名、作者或粘贴书籍链接");
+    layoutCatalog();
+    refreshFinder();
 }
 
 void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {

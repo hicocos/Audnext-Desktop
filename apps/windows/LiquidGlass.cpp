@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category, sampleLens };
+                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category, sampleLens, browseTrack, finderSheet, scopeLens };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -323,6 +323,10 @@ struct GlassState {
     }
     uint64_t revision{}, popup{}, rowImage{};
     std::array<Scene,4> sources;
+    Media::Imaging::WriteableBitmap findBitmap{nullptr};
+    AudGlassLens findSpec{};
+    AudFinderLight findLight{};
+    std::weak_ptr<AudGlassScene> findScene;
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     std::vector<Layer> priorControls;
@@ -420,7 +424,7 @@ void MainWindow::setupGlass() {
     AlbumView().ActualThemeChanged(changed);
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
     for (FrameworkElement const& view: std::vector<FrameworkElement>{
-        Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), SearchBox(), HomeShortcuts(), ContinuePanel(),
+        Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), FindWell(), FindPalette(), ProgressModes(), HomeShortcuts(), ContinuePanel(),
         AlbumView(), AlbumToolPlate(), AlbumHeader(), NotesGlass(), DownloadButton(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), DockWindow(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
@@ -1448,7 +1452,15 @@ void MainWindow::updateMaterial() {
     SolidRail().Visibility(solid ? Visibility::Visible:Visibility::Collapsed);
     SolidPlayer().Visibility(solid ? TransportBar().Visibility():Visibility::Collapsed);
     Sidebar().Background(enabled ? transparent:railFill);
-    SearchBox().Background(clear ? transparent:chip);
+    FindFace().BorderBrush(edge);
+    FindFace().BorderThickness(clear ? Thickness{}:Thickness{1,1,1,1});
+    if (!clear) {
+        g.findBitmap=nullptr;
+        g.findScene.reset();
+        FindFace().Background(chip);
+    }
+    FindPalette().Background(paper);
+    refreshFinder();
     if (!clear) ChapterQuery().Background(railFill);
     AlbumView().Background(clear ? transparent:solid ?
         desk::color(AlbumView().ActualTheme()==ElementTheme::Dark ? 0x0B151F:0xEBF3F6):playerPaper);
@@ -1479,7 +1491,7 @@ void MainWindow::updateMaterial() {
         input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
         input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
-    for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
+    for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),PersonBack(),EmptyButton(),
          DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),
          CountOne(),CountTwo(),CountThree(),CountFive(),CountTen(),
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),DownloadButton(),
@@ -1626,6 +1638,39 @@ void MainWindow::tickReadout() {
     SeekHint().Opacity(std::min(1.f,p*1.3f));
 }
 
+// One reusable texture for the moving lens. Wallpaper coordinates are
+// always taken from the settled editor, independent of the results below.
+void MainWindow::paintFinder(AudFinderLight state,bool animating) {
+    auto& g=*glass_;
+    const bool dark=Root().ActualTheme()==ElementTheme::Dark;
+    auto field=FindFace();
+    auto const& source=g.sources[dark ? 1:0];
+    if (!source || !visible(field) || !field.XamlRoot()) return;
+    auto point=field.TransformToVisual(Root()).TransformPoint({});
+    const float scale=animating ? 1.f:static_cast<float>(std::min(2.,field.XamlRoot().RasterizationScale()));
+    AudGlassLens spec{static_cast<uint32_t>(std::round(field.ActualWidth()*scale)),
+        static_cast<uint32_t>(std::round(field.ActualHeight()*scale)),scale,point.X,point.Y,
+        static_cast<float>(Root().ActualWidth()),static_cast<float>(Root().ActualHeight()),21,0,10,dark?1u:0u};
+    if (g.findBitmap && g.findScene.lock()==source && !std::memcmp(&spec,&g.findSpec,sizeof(spec)) &&
+        !std::memcmp(&state,&g.findLight,sizeof(state))) return;
+    Pixels pixels(aud_glass_finder(source.get(),spec,state),aud_image_free);
+    if (!pixels) return;
+    if (!g.findBitmap || spec.width!=g.findSpec.width || spec.height!=g.findSpec.height) {
+        g.findBitmap=Media::Imaging::WriteableBitmap(spec.width,spec.height);
+        ImageBrush texture;
+        texture.ImageSource(g.findBitmap);
+        texture.Stretch(Media::Stretch::Fill);
+        field.Background(texture);
+    }
+    auto bytes=g.findBitmap.PixelBuffer();
+    if (bytes.Length()!=aud_image_size(pixels.get())) return;
+    std::memcpy(bytes.data(),aud_image_bytes(pixels.get()),bytes.Length());
+    g.findBitmap.Invalidate();
+    g.findSpec=spec;
+    g.findLight=state;
+    g.findScene=source;
+}
+
 Media::Brush MainWindow::tabBrush(Grid const& bar,double x,double width) {
     const bool dark=bar.ActualTheme()==ElementTheme::Dark;
     const auto mode=bar==RoomTabs() ? 2u:dark ? 1u:0u;
@@ -1639,7 +1684,7 @@ Media::Brush MainWindow::tabBrush(Grid const& bar,double x,double width) {
         const auto scale=static_cast<float>(std::min(2.,bar.XamlRoot().RasterizationScale()));
         AudGlassLens spec{static_cast<uint32_t>(std::round(width*scale)),static_cast<uint32_t>(std::round(30*scale)),
             scale,at.X,at.Y,static_cast<float>(surface.ActualWidth()),static_cast<float>(surface.ActualHeight()),
-            15,0,selection,dark ? 1u:0u};
+            15,0,bar==SearchModes() || bar==ProgressModes() || bar==SortStrip() ? scopeLens:selection,dark ? 1u:0u};
         Pixels pixels(aud_glass_render(scene.get(),spec),aud_image_free);
         if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) return brush;
     }
@@ -1872,12 +1917,15 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         } else {
             if (books) {
                 add(Sidebar(),page,rail,26,8);
-                add(SearchBox(),page,field,18);
+                refreshFinder();
+                if (visible(FindPalette())) add(FindPalette(),page,finderSheet,22,8);
                 moveGlassSelection(false);
                 if (visible(HomeHeading())) add(FeedStrip(),page,control,17);
                 if (visible(CatalogBar())) {
-                    add(SearchModes(),page,control,17);
-                    if (visible(OrderBar())) add(SortStrip(),page,control,17);
+                    add(SearchModes(),page,browseTrack,17);
+                    add(ProgressModes(),page,browseTrack,17);
+                    if (visible(OrderBar())) add(SortStrip(),page,browseTrack,17);
+                    drawTab(5);
                 }
                 for (size_t i=0;i<3;++i) drawTab(i);
                 if (visible(HomeShortcuts())) {
