@@ -695,7 +695,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if self.currentSection == 0 || self.currentSection == 3 {
                     self.currentSection = 4
                     self.search.stringValue = ""
-                    self.search.placeholderString = "搜书名、作者或粘贴书籍链接"
+                    self.search.entryHint = "搜书名、作者或粘贴书籍链接"
                 }
                 self.load(0, fresh: true)
             }
@@ -1395,7 +1395,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         recentSearches.isHidden = demo
         currentSection = offline ? 3 : (demo ? 0 : 4)
         sections.setLabel("本机下载", forSegment: 4)
-        search.placeholderString = demo ? "搜索书名或作者" : (offline ? "搜索本机书名、作者、演播或系列" : "搜书名、作者或粘贴书籍链接")
+        search.entryHint = demo ? "搜索书名或作者" : (offline ? "搜索本机书名、作者、演播或系列" : "搜书名、作者或粘贴书籍链接")
         search.stringValue = ""
         search.isEnabled = true
         sections.isEnabled = true
@@ -1591,7 +1591,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
         filterButton.isHidden = demo || !catalog || searchMode != 0 || link
         if !demo {
-            search.placeholderString = local ? "搜索本机书名、作者、演播或系列" :
+            search.entryHint = local ? "搜索本机书名、作者、演播或系列" :
                 (catalog && searchMode == 256 ? "搜索作者" :
                     (catalog && searchMode == 512 ? "搜索演播者" : "搜书名、作者或粘贴书籍链接"))
         }
@@ -1649,7 +1649,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         focusResults = false
         searchMode = 0
         search.stringValue = ""
-        search.placeholderString = currentSection == 3 ? "搜索本机书名、作者、演播或系列" : "搜书名、作者或粘贴书籍链接"
+        search.entryHint = currentSection == 3 ? "搜索本机书名、作者、演播或系列" : "搜书名、作者或粘贴书籍链接"
         load(0)
     }
 

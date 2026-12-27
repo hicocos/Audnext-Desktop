@@ -742,7 +742,9 @@ final class RateButton: DeskButton {
     private var wheelTicks: CGFloat = 0
     private let slower = option("−",nil,nil)
     private let faster = option("+",nil,nil)
-    private let separate = NSButton(checkboxWithTitle: "本书单独记忆倍速", target: nil, action: nil)
+    private let separate = NSSwitch()
+    private weak var presetGrid: GlassChoiceGrid?
+    var bookTitle = ""
     private var editing = AudRate()
     private var pending: Task<Void,Never>?
     var changed: () -> Void = {}
@@ -779,11 +781,14 @@ final class RateButton: DeskButton {
             button.tag = n
             button.setAccessibilityLabel(n == 5 ? "加速 0.05 倍" : "减速 0.05 倍")
         }
+        separate.setAccessibilityLabel("本书单独记忆倍速")
         separate.target = self
         separate.action = #selector(scope)
         for n: UInt32 in [75,100,110,120,125,130,140,150,175,200,250,300] {
             let b = option(Self.name(n),self,#selector(selectPreset(_:)))
             b.tag = Int(n)
+            b.selectionBehind = true
+            b.setAccessibilityRole(.radioButton)
             b.inset = 5
             b.widthAnchor.constraint(equalToConstant: 67).isActive = true
             shortcuts.append(b)
@@ -796,7 +801,11 @@ final class RateButton: DeskButton {
         slider.integerValue = Int(value)
         slower.isEnabled = value > 50
         faster.isEnabled = value < 300
-        for b in shortcuts { b.selected = b.tag == Int(value) }
+        for b in shortcuts {
+            b.selected = b.tag == Int(value)
+            b.setAccessibilityValue(b.selected ? 1 : 0)
+        }
+        presetGrid?.select(shortcuts.first(where: { $0.selected }))
     }
 
     func refresh() {
@@ -827,19 +836,42 @@ final class RateButton: DeskButton {
         refresh()
         guard editing.token != 0 else { return }
         let row = NSStackView(views:[slower,current,faster])
-        var views: [NSView] = [label("播放倍速",heading:true),row,slider,separate]
+        var views: [NSView] = [label("播放倍速",heading:true)]
+        if player.active, player.selectionRate.token != 0, player.selectionRate.token != player.transportRate.token {
+            let title = transport ? "正在播放 · " + (player.album?.title ?? "") : "当前专辑 · " + bookTitle
+            let context = NSTextField(labelWithString: title)
+            context.lineBreakMode = .byTruncatingTail
+            context.textColor = Palette.accent
+            context.toolTip = title
+            context.widthAnchor.constraint(equalToConstant: 290).isActive = true
+            views.append(context)
+        }
+        let hint = label("本书单独记忆倍速")
+        hint.textColor = Palette.ink
+        let toggle = NSStackView(views: [hint,NSView(),separate])
+        toggle.alignment = .centerY
+        toggle.widthAnchor.constraint(equalToConstant: 290).isActive = true
+        let grid = GlassChoiceGrid()
+        grid.orientation = .vertical
+        grid.spacing = 8
         for i in stride(from: 0, to: shortcuts.count, by: 4) {
             let options = NSStackView(views: Array(shortcuts.dropFirst(i).prefix(4)))
-            options.spacing = 7
-            views.append(options)
+            options.spacing = 8
+            grid.addArrangedSubview(options)
         }
-        views.append(contentsOf: [separator(),note])
+        presetGrid = grid
+        grid.select(shortcuts.first(where: { $0.selected }),animate: false)
+        views.append(contentsOf: [row,slider,toggle,grid,separator(),note])
         present(popup, from: self, views: views)
     }
     func dismiss() { popup.close() }
     func preview() async {
         popup.animates = false
         open()
+        // Exercise two consecutive choices without changing audio settings.
+        showDraft(100)
+        try? await Task.sleep(nanoseconds: 65_000_000)
+        showDraft(editing.percent)
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "rate") { done.resume() }
         }

@@ -70,7 +70,9 @@ private final class CommandButton: DeskButton {
             return
         }
         if destination && command.action == "sound.select" {
-            if Glass.clear {
+            if Glass.enabled && selectionBehind && selected {
+                drawGlint()
+            } else if Glass.clear {
                 Glass.card(self, selected: selected, hot: hovering || isHighlighted)
                 drawGlint()
             } else {
@@ -150,6 +152,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
     private var toolGroups: [Group] = []
     private var selectedGroup = ""
+    private var soundKey: String?
     private let categories = NSScrollView()
     private let tabs = NSStackView()
     private var bodyLeading: NSLayoutConstraint!
@@ -435,6 +438,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         backdrop.reset()
         filter.stringValue = ""
         selectedGroup = ""
+        soundKey = nil
         clear()
         dismissed()
     }
@@ -1025,8 +1029,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         } else {
             actions(data.actions, in: list, width: 604)
         }
+        if data.flags != 69 { soundKey = nil }
         if data.flags == 69 {
-            let grid = NSStackView()
+            let grid = GlassChoiceGrid()
+            var old, current: CommandButton?
             grid.orientation = .vertical
             grid.alignment = .leading
             grid.spacing = 8
@@ -1038,12 +1044,17 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     let choice = CommandButton(cmd,self,#selector(performCommand(_:)),menu: true)
                     choice.widthAnchor.constraint(equalToConstant: 199).isActive = true
                     choice.controlHeight = 57
+                    choice.selectionBehind = true
+                    if soundKey == cmd.key { old = choice }
+                    if choice.selected { current = choice }
                     choice.setAccessibilityValue(choice.selected ? "使用中" : "")
                     strip.addArrangedSubview(choice)
                 }
                 grid.addArrangedSubview(strip)
             }
             list.addArrangedSubview(grid)
+            grid.select(current, from: old)
+            soundKey = current?.command.key
         }
         var plotted = false
         for item in data.rows where data.flags != 69 {

@@ -594,6 +594,58 @@ void MainWindow::updateMaterial() {
     queueGlass();
 }
 
+// The ring never participates in hit testing. Keep the native checked
+// state, keyboard focus and Narrator's value separate from its movement.
+void MainWindow::movePreset(Border const& ring, int columns, int previous, int selected) {
+    if (!glassLayout() || selected<0) {
+        ring.Visibility(Visibility::Collapsed);
+        return;
+    }
+    ring.Visibility(Visibility::Visible);
+    ring.CornerRadius({16,16,16,16});
+    ring.BorderThickness({1.25,1.25,1.25,1.25});
+    ring.BorderBrush(desk::color(0x159982,156));
+    ring.Background(desk::color(0x3AD8AD,16));
+    Grid::SetColumn(ring,selected%columns);
+    Grid::SetRow(ring,selected/columns);
+    if (previous<0 || previous==selected || !glass_->moving) {
+        ring.RenderTransform(nullptr);
+        return;
+    }
+    // A sound choice arrives with a new preset grid. Resolve its dimensions
+    // after layout. The speed picker can be retargeted while already moving.
+    auto animate=[weak=get_weak(),columns,previous,selected](Border const& view) {
+        auto self=weak.get();
+        if (!self || !self->glassLayout() || !self->glass_->moving || !visible(view)) return;
+        using namespace Media::Animation;
+        auto old=view.RenderTransform().try_as<Media::TranslateTransform>();
+        const auto dx=(previous%columns-selected%columns)*(view.ActualWidth()+8)+(old ? old.X():0.);
+        const auto dy=(previous/columns-selected/columns)*(view.ActualHeight()+8)+(old ? old.Y():0.);
+        Media::TranslateTransform offset;
+        view.RenderTransform(offset);
+        Storyboard movement;
+        auto axis=[&](wchar_t const* key,double distance) {
+            if (std::abs(distance)<0.01) return;
+            DoubleAnimation curve;
+            curve.From(distance);
+            curve.To(0.);
+            curve.Duration(DurationHelper::FromTimeSpan(310ms));
+            BackEase spring;
+            spring.Amplitude(0.23);
+            spring.EasingMode(EasingMode::EaseOut);
+            curve.EasingFunction(spring);
+            Storyboard::SetTarget(curve,offset);
+            Storyboard::SetTargetProperty(curve,key);
+            movement.Children().Append(curve);
+        };
+        axis(L"X",dx);
+        axis(L"Y",dy);
+        if (movement.Children().Size()) movement.Begin();
+    };
+    if (ring.IsLoaded()) animate(ring);
+    else ring.Loaded([animate](auto&& sender,auto&&) { animate(sender.template as<Border>()); });
+}
+
 void MainWindow::moveGlassSelection(bool animate) {
     if (!glass_ || !glass_->selectionTimer) return;
     auto& state=*glass_;

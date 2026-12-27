@@ -23,14 +23,22 @@ void MainWindow::ratePreview(uint32_t value) {
     RateText().Text(rateName(value));
     RateDown().IsEnabled(value>50);
     RateUp().IsEnabled(value<300);
-    for (size_t i=0;i<rateButtons_.size();++i) rateButtons_[i].IsChecked(presets[i]==value);
+    int selected=-1;
+    for (size_t i=0;i<rateButtons_.size();++i) {
+        rateButtons_[i].IsChecked(presets[i]==value);
+        if (presets[i]==value) selected=static_cast<int>(i);
+    }
+    if (rateChoice_!=selected || settingRate_) {
+        movePreset(RateHighlight(),4,RateOptions().IsOpen() && !settingRate_ ? rateChoice_:-1,selected);
+        rateChoice_=selected;
+    }
 }
 
 void MainWindow::fillRates(AudRate rate) {
     editingRate_=rate;
     settingRate_=true;
     RateSlider().Value(rate.percent);
-    RateSeparate().IsChecked(rate.independent!=0);
+    RateSeparate().IsOn(rate.independent!=0);
     ratePreview(rate.percent);
     RateHint().Text(rate.independent ?
         hstring(L"仅调整本书。关闭后恢复默认倍速 ")+rateName(rate.standard) :
@@ -80,6 +88,27 @@ void MainWindow::stepRate(int step) {
     applyRate(rate,transport,static_cast<uint32_t>(next),rate.independent);
 }
 
+// A different album can be open over the playing book. The sender,
+// never the visibility of the detail page, determines which rate to edit.
+void MainWindow::openRates(bool transport) {
+    auto rate=transport ? transportRate_ : selectionRate_;
+    if (!rate.token || (transport && !activePlayer())) return;
+    if (rateTask_.IsRunning() && editingRate_.token!=rate.token) {
+        if (busy_) return;
+        rateTask_.Stop();
+        applyRate(editingRate_,rateTransport_,static_cast<uint32_t>(RateSlider().Value()),editingRate_.independent);
+    }
+    rateTransport_=transport;
+    const bool different=activePlayer() && selectionRate_.token && selectionRate_.token!=transportRate_.token;
+    RateContext().Visibility(different ? Visibility::Visible:Visibility::Collapsed);
+    const auto context=different ? hstring(transport ? L"正在播放 · ":L"当前专辑 · ")+
+        winrt::to_hstring(transport ? playing_.title:album_.title):hstring{};
+    RateContext().Text(context);
+    ToolTipService::SetToolTip(RateContext(),different ? box_value(context):nullptr);
+    if (!rateTask_.IsRunning()) fillRates(rate);
+    RateOptions().ShowAt(transport ? NowSpeed() : PlaybackSpeed());
+}
+
 void MainWindow::setupRates() {
     rateTask_=Root().DispatcherQueue().CreateTimer();
     rateTask_.Interval(std::chrono::milliseconds(135));
@@ -110,17 +139,13 @@ void MainWindow::setupRates() {
             RateSlider().Value(value);
         });
     }
-    StackPanel line{nullptr};
     for (size_t i=0;i<std::size(presets);++i) {
-        if (i%4==0) {
-            line=StackPanel();
-            line.Orientation(Orientation::Horizontal);
-            line.Spacing(6);
-            RatePresets().Children().Append(line);
-        }
         Primitives::ToggleButton b;
         b.Style(desk::style(L"ShelfChoice"));
-        b.Width(68);
+        b.HorizontalAlignment(HorizontalAlignment::Stretch);
+        b.Padding({4,5,4,5});
+        Grid::SetColumn(b,static_cast<int>(i%4));
+        Grid::SetRow(b,static_cast<int>(i/4));
         b.Content(box_value(rateName(presets[i])));
         b.Click([weak=get_weak(),i](auto&&,auto&&) {
             if (auto self=weak.get()) {
@@ -129,13 +154,10 @@ void MainWindow::setupRates() {
             }
         });
         rateButtons_.push_back(b);
-        line.Children().Append(b);
+        RatePresets().Children().Append(b);
     }
-    NowSpeed().Click([this](auto&&,auto&&){if (activePlayer()) RateOptions().ShowAt(NowSpeed());});
-    RateOptions().Opening([this](auto&&,auto&&) {
-        rateTransport_=compact_ || AlbumView().Visibility()!=Visibility::Visible;
-        fillRates(rateTransport_ ? transportRate_ : selectionRate_);
-    });
+    NowSpeed().Click([this](auto&&,auto&&) { openRates(true); });
+    PlaybackSpeed().Click([this](auto&&,auto&&) { openRates(false); });
     RateDown().Click([this](auto&&,auto&&) { RateSlider().Value(RateSlider().Value()-5); });
     RateUp().Click([this](auto&&,auto&&) { RateSlider().Value(RateSlider().Value()+5); });
     RateSlider().ValueChanged([this](auto&&,auto&&) {
@@ -144,10 +166,15 @@ void MainWindow::setupRates() {
         rateTask_.Stop();
         rateTask_.Start();
     });
-    RateSeparate().Click([this](auto&&,auto&&) {
+    RateOptions().Closed([this](auto&&,auto&&) {
+        RateContext().Text(L"");
+        ToolTipService::SetToolTip(RateContext(),nullptr);
+    });
+    RateSeparate().Toggled([this](auto&&,auto&&) {
+        if (settingRate_) return;
         if (busy_) {fillRates(editingRate_);return;}
         rateTask_.Stop();
-        bool separate=RateSeparate().IsChecked().Value();
+        bool separate=RateSeparate().IsOn();
         applyRate(editingRate_,rateTransport_,static_cast<uint32_t>(RateSlider().Value()),separate ? 1 : 2);
     });
 }

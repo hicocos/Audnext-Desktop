@@ -1206,6 +1206,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if ((offlineSmoke_ || downloadSmoke_) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
+            if (name==L"rate") {
+                co_await winrt::resume_after(std::chrono::milliseconds(90));
+                co_await ui;
+                if (!RateOptions().IsOpen() || rateTransport_ || !editingRate_.token) ExitProcess(123);
+                // The preset marker is independent from the audio command.
+                ratePreview(100);
+                co_await winrt::resume_after(std::chrono::milliseconds(65));
+                co_await ui;
+                ratePreview(editingRate_.percent);
+            }
             co_await winrt::resume_after(std::chrono::milliseconds(400));
             co_await ui;
             // The synthetic home has four real covers and one title plate.
@@ -1346,7 +1356,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"notebook") requestPanel("transfers");
     else if (name == L"saved") {
         closeLibrary();
-        RateOptions().ShowAt(PlaybackSpeed());
+        openRates(false);
         snapshot(L"rate");
     }
     else if (name == L"rate") {

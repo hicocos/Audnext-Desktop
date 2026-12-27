@@ -113,11 +113,11 @@
                             </StackPanel>
                         </Button>
                     </Grid>
-                    <TextBox x:Name="SiteBox" AutomationProperties.Name="站点地址" PlaceholderText="https://books.example.org"
+                    <TextBox x:Name="SiteBox" PlaceholderForeground="{ThemeResource DeskHint}" AutomationProperties.Name="站点地址" PlaceholderText="https://books.example.org"
                              IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" MinHeight="42" FontSize="15"
                              CornerRadius="9" Padding="13,9" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="{ThemeResource DeskLine}" Margin="0,0,0,7"/>
                     <TextBlock Text="账号" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBox x:Name="AccountBox" AutomationProperties.Name="账号" PlaceholderText="输入用户名" MaxLength="128"
+                    <TextBox x:Name="AccountBox" PlaceholderForeground="{ThemeResource DeskHint}" AutomationProperties.Name="账号" PlaceholderText="输入用户名" MaxLength="128"
                              IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" MinHeight="42" FontSize="15"
                              CornerRadius="9" Padding="13,9" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="{ThemeResource DeskLine}" Margin="0,0,0,7"/>
                     <TextBlock Text="密码" FontSize="13" FontWeight="SemiBold"/>
@@ -314,7 +314,7 @@
                             <BitmapIcon UriSource="ms-appx:///Controls/arrow-left.png" Width="17" Height="17"/>
                         </Button>
                         <Grid Grid.Column="1" VerticalAlignment="Center">
-                            <TextBox x:Name="SearchBox" MinHeight="37" Padding="37,7,10,7" CornerRadius="18" MaxLength="3000"
+                            <TextBox x:Name="SearchBox" PlaceholderForeground="{ThemeResource DeskHint}" MinHeight="37" Padding="37,7,10,7" CornerRadius="18" MaxLength="3000"
                                      PlaceholderText="搜索书名、作者或演播者" Background="{ThemeResource DeskChip}" BorderThickness="1" BorderBrush="Transparent"
                                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                      AutomationProperties.Name="搜索书名、作者或演播者" ToolTipService.ToolTip="搜索书名、作者或粘贴本站分享链接 (Ctrl+F)"/>
@@ -770,7 +770,7 @@
                             <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="ChapterQuery" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
+                        <TextBox x:Name="ChapterQuery" PlaceholderForeground="{ThemeResource DeskHint}" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
                                  CornerRadius="17" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="35,7,12,7"
                                  ToolTipService.ToolTip="输入标题、序号或范围，如 1,5-12"/>
                         <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="15" Height="15" HorizontalAlignment="Left"
@@ -869,7 +869,7 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <TextBox x:Name="CaptionSearch" Grid.Column="1" CornerRadius="16" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="13,6" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
+                    <TextBox x:Name="CaptionSearch" PlaceholderForeground="{ThemeResource DeskHint}" Grid.Column="1" CornerRadius="16" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="13,6" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
                     <ComboBox Grid.Column="2" x:Name="CaptionSize" SelectedIndex="1" Width="84" AutomationProperties.Name="字幕字号">
                         <ComboBoxItem Content="小字"/><ComboBoxItem Content="标准"/>
                         <ComboBoxItem Content="大字"/><ComboBoxItem Content="特大"/>
@@ -998,10 +998,11 @@
                 </StackPanel>
                 <StackPanel x:Name="AlbumAux" Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <Button x:Name="PlaybackSpeed" Style="{StaticResource SoftAction}" Padding="5,3" CornerRadius="15" Width="60" Height="30" Content="1×" AutomationProperties.Name="播放倍速">
-                        <Button.Flyout>
+                        <FlyoutBase.AttachedFlyout>
                             <Flyout x:Name="RateOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
                                 <StackPanel x:Name="RateContent" Background="{ThemeResource DeskPaper}" Width="330" Padding="18,16" Spacing="12">
                                     <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                    <TextBlock x:Name="RateContext" Foreground="{ThemeResource DeskAccent}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                                     <Grid>
                                         <Button x:Name="RateDown" Style="{StaticResource SoftAction}" Content="−" FontSize="20" HorizontalAlignment="Left"
                                                 AutomationProperties.Name="减速 0.05 倍"/>
@@ -1013,13 +1014,26 @@
                                     <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5"
                                             Value="100" SmallChange="5" LargeChange="25" IsThumbToolTipEnabled="False"
                                             AutomationProperties.Name="倍速百分比"/>
-                                    <StackPanel x:Name="RatePresets" Spacing="7"/>
+                                    <Grid>
+                                        <TextBlock Text="本书单独记忆倍速" VerticalAlignment="Center"/>
+                                        <ToggleSwitch x:Name="RateSeparate" AutomationProperties.Name="本书单独记忆倍速"
+                                                      HorizontalAlignment="Right" MinWidth="0" OnContent="" OffContent=""/>
+                                    </Grid>
+                                    <Grid x:Name="RatePresets" ColumnSpacing="8" RowSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Border x:Name="RateHighlight" Visibility="Collapsed" Canvas.ZIndex="1"
+                                                IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                    </Grid>
                                     <Border Height="1" Background="{ThemeResource DeskRule}"/>
-                                    <CheckBox x:Name="RateSeparate" Content="本书单独记忆倍速"/>
                                     <TextBlock x:Name="RateHint" Opacity="0.78" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 </StackPanel>
                             </Flyout>
-                        </Button.Flyout>
+                        </FlyoutBase.AttachedFlyout>
                     </Button>
                     <Button x:Name="VolumeButton" Style="{StaticResource IconAction}" AutomationProperties.Name="应用音量与输出设备" ToolTipService.ToolTip="应用音量与输出设备">
                         <Grid>
@@ -1234,7 +1248,7 @@
                                         </Grid>
                                         <Grid ColumnSpacing="8">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <TextBox x:Name="DirectorySearch" AutomationProperties.Name="搜索正在收听的章节" CornerRadius="18"
+                                            <TextBox x:Name="DirectorySearch" PlaceholderForeground="{ThemeResource DeskHint}" AutomationProperties.Name="搜索正在收听的章节" CornerRadius="18"
                                                      PlaceholderText="搜章名、序号或范围" MaxLength="120" Background="{ThemeResource DeskChip}"
                                                      BorderBrush="Transparent" BorderThickness="1" Padding="34,7,10,7"/>
                                             <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
@@ -1321,7 +1335,7 @@
                             <TextBlock Grid.Column="1" x:Name="LibraryTitle" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </Grid>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <TextBox x:Name="ToolFilter" Visibility="Collapsed" Width="248" PlaceholderText="查找设置和功能  Ctrl+K"
+                            <TextBox x:Name="ToolFilter" PlaceholderForeground="{ThemeResource DeskHint}" Visibility="Collapsed" Width="248" PlaceholderText="查找设置和功能  Ctrl+K"
                                      Background="{ThemeResource DeskRail}" CornerRadius="17" Padding="14,6" AutomationProperties.Name="查找设置和功能" MaxLength="80"/>
                             <ProgressRing x:Name="LibraryWait" Width="22" Height="22" IsActive="False"/>
                         </StackPanel>

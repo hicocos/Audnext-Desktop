@@ -174,7 +174,8 @@ void MainWindow::setupListeningTools() {
             content.Resources().Insert(brush.Key(),brush.Value());
         popup.Opening([weak=get_weak(),panel=content](auto&&,auto&&) {
             if (auto self=weak.get()) {
-                const auto inAlbum=!self->compact_ && self->AlbumView().Visibility()==Visibility::Visible;
+                const bool dock=panel==self->RateContent() && self->rateTransport_;
+                const auto inAlbum=!dock && !self->compact_ && self->AlbumView().Visibility()==Visibility::Visible;
                 panel.RequestedTheme(inAlbum ? self->AlbumView().ActualTheme() : self->Root().ActualTheme());
             }
         });

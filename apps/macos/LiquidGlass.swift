@@ -106,9 +106,21 @@ enum Glass {
 private final class GlassScroller: NSScroller {
     override class var isCompatibleWithOverlayScrollers: Bool { true }
     override var isOpaque: Bool { false }
+    // Legacy scrollers normally paint a white slot in updateLayer(). Use
+    // normal drawing instead, leaving native overlay fade and tracking alone.
+    override var wantsUpdateLayer: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard Glass.enabled else { super.draw(dirtyRect); return }
+        guard Glass.enabled, scrollerStyle == .legacy else { super.draw(dirtyRect); return }
+        drawKnob()
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
+        if !Glass.enabled || scrollerStyle != .legacy { super.drawKnobSlot(in: slotRect, highlight: flag) }
+    }
+
+    override func drawKnob() {
+        guard Glass.enabled, scrollerStyle == .legacy else { super.drawKnob(); return }
         let knob = rect(for: .knob)
         guard isEnabled, knob.height > 0, bounds.width > 0 else { return }
         let held = hitPart == .knob
@@ -125,8 +137,8 @@ extension NSScrollView {
         drawsBackground = false
         hasVerticalScroller = true
         autohidesScrollers = true
-        verticalScroller = GlassScroller(frame: NSRect(x: 0, y: 0, width: 15, height: 100))
         scrollerStyle = NSScroller.preferredScrollerStyle
+        verticalScroller = GlassScroller(frame: NSRect(x: 0, y: 0, width: 15, height: 100))
     }
 }
 
@@ -592,5 +604,48 @@ final class GlassSpring {
         tick = nil
         value = destination
         velocity = 0
+    }
+}
+
+/// A single highlight moves behind a group of real buttons. Measure in the
+/// actual stack so AppKit can flip rows, scroll and resize without drift.
+final class GlassChoiceGrid: NSStackView {
+    private weak var origin: DeskButton?
+    private weak var target: DeskButton?
+    private let fraction = GlassSpring()
+    var radius: CGFloat = 16
+
+    func select(_ button: DeskButton?, from previous: DeskButton? = nil, animate: Bool = true) {
+        guard target !== button || previous != nil else { return }
+        origin = previous ?? target
+        target = button
+        let move = animate && origin != nil && origin !== button && button != nil
+        fraction.set(move ? 0 : 1, in: self, animate: false)
+        if move { fraction.set(1, in: self) }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard Glass.enabled, let target, !target.bounds.isEmpty else { return }
+        var rect = convert(target.bounds, from: target)
+        if let origin, Glass.moves, fraction.value != 1, !origin.bounds.isEmpty {
+            let start = convert(origin.bounds, from: origin)
+            let t = fraction.value
+            let stretch = max(0, 4*t*(1-t))
+            rect.origin.x += (start.minX-rect.minX)*(1-t)
+            rect.origin.y += (start.minY-rect.minY)*(1-t)
+            rect = rect.insetBy(dx: -min(5,abs(start.midX-rect.midX)*0.08)*stretch,
+                                dy: -min(3,abs(start.midY-rect.midY)*0.08)*stretch)
+        }
+        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.6, dy: 0.6), xRadius: radius, yRadius: radius)
+        Palette.soft.setFill()
+        path.fill()
+        if Glass.clear {
+            let wash = Palette.mint.withAlphaComponent(Glass.dark(self) ? 0.10 : 0.34)
+            NSGradient(starting: wash, ending: wash.withAlphaComponent(0))?.draw(in: path, angle: 90)
+        }
+        Palette.accent.withAlphaComponent(Glass.dark(self) ? 0.6 : 0.47).setStroke()
+        path.stroke()
     }
 }

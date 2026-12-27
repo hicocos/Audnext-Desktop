@@ -22,6 +22,7 @@ enum Palette {
     static let chip = pair(0xF0F4F6, 0x23303A)
     static let ink = pair(0x142B38, 0xEFF5F7)
     static let secondary = pair(0x31505F, 0xC0D1D9)
+    static let hint = pair(0x486270, 0xAAC1CB)
     static let rule = pair(0xE4EBED, 0x2B3942)
     static let line = pair(0xCFDCDF, 0x3E505B)
     static let accent = pair(0x065B53, 0x69E1C7)

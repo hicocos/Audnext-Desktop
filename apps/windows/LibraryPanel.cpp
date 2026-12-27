@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.UI.Text.h>
 #include "MainWindow.xaml.h"
@@ -206,6 +207,7 @@ void MainWindow::setupLibrary() {
     });
 }
 void MainWindow::closeLibrary() {
+    soundChoice_=-1;
     clearTransferView();
     batchActive_=stopBatch_=false;
     LibraryClose().Content(box_value(hstring(L"完成")));
@@ -557,9 +559,11 @@ void MainWindow::renderLibrary(PanelData const& data) {
         LibraryRows().Children().Append(profile);
         showImage(photo,data.picture);
     } else appendActions(LibraryRows(), data.actions);
+    if (data.flags!=69) soundChoice_=-1;
     if (data.flags==69) {
         Grid presets;
-        presets.ColumnSpacing(9);
+        int selected=-1;
+        presets.ColumnSpacing(8);
         presets.RowSpacing(8);
         const int columns=Root().ActualWidth()<690 ? 2 : 3;
         for (int col=0;col<columns;++col) presets.ColumnDefinitions().Append(ColumnDefinition());
@@ -574,13 +578,8 @@ void MainWindow::renderLibrary(PanelData const& data) {
             b.Padding({12,6,12,6});
             b.MinHeight(56);
             b.Height(56);
-            if (usesGlass()) {
-                b.CornerRadius({16,16,16,16});
-                if (row.flags==1) {
-                    b.BorderBrush(desk::color(0x159982,147));
-                    b.BorderThickness({1,1,1,1});
-                }
-            }
+            if (row.flags==1) selected=i;
+            if (glassLayout()) b.CornerRadius({16,16,16,16});
             StackPanel labels;
             labels.Spacing(3);
             TextBlock name,tip;
@@ -601,6 +600,14 @@ void MainWindow::renderLibrary(PanelData const& data) {
             presets.Children().Append(b);
             ++i;
         }
+        if (glassLayout() && selected>=0) {
+            Border ring;
+            ring.IsHitTestVisible(false);
+            Automation::AutomationProperties::SetAccessibilityView(ring,Automation::Peers::AccessibilityView::Raw);
+            presets.Children().Append(ring);
+            movePreset(ring,columns,soundChoice_,selected);
+        }
+        soundChoice_=selected;
         LibraryRows().Children().Append(presets);
     }
     bool plotted = false;

@@ -17,6 +17,18 @@ final class CoastView: NSView {
     }
 }
 
+extension NSTextField {
+    /// The standard translucent placeholder can disappear over a bright
+    /// fold or a dark player. Keep the hint adaptive while editing.
+    var entryHint: String {
+        get { placeholderAttributedString?.string ?? "" }
+        set {
+            placeholderAttributedString = NSAttributedString(string: newValue, attributes: [
+                .font: font ?? NSFont.systemFont(ofSize: 14), .foregroundColor: Palette.hint])
+        }
+    }
+}
+
 extension NSSearchField {
     var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() == true }
 }
@@ -30,7 +42,6 @@ final class EntryField: NSView {
         self.field = field
         searching = field is NSSearchField
         super.init(frame: .zero)
-        field.placeholderString = hint
         field.setAccessibilityLabel(name)
         field.isBezeled = false
         field.drawsBackground = false
@@ -38,6 +49,7 @@ final class EntryField: NSView {
         field.focusRingType = .none
         field.font = .systemFont(ofSize: searching ? 14 : 15)
         field.textColor = Palette.ink
+        field.entryHint = hint
         field.translatesAutoresizingMaskIntoConstraints = false
         addSubview(field)
         NSLayoutConstraint.activate([

@@ -359,7 +359,10 @@ private:
     AudDownload download_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer progressTimer_{nullptr};
     void setupRates();
+    void openRates(bool transport);
     void ratePreview(uint32_t value);
+    void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected);
+    int rateChoice_{-1}, soundChoice_{-1};
     void showRates(AudRate selected, AudRate playing);
     void applyRate(AudRate current, bool transport, uint32_t value, int mode);
     void stepRate(int step);

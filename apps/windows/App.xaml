@@ -19,6 +19,7 @@
                     <SolidColorBrush x:Key="DeskChip" Color="#F0F4F6"/>
                     <SolidColorBrush x:Key="DeskInk" Color="#142B38"/>
                     <SolidColorBrush x:Key="DeskMuted" Color="#31505F"/>
+                    <SolidColorBrush x:Key="DeskHint" Color="#486270"/>
                     <SolidColorBrush x:Key="DeskRule" Color="#E4EBED"/>
                     <SolidColorBrush x:Key="DeskLine" Color="#CFDCDF"/>
                     <SolidColorBrush x:Key="DeskAccent" Color="#065B53"/>
@@ -52,6 +53,7 @@
                     <SolidColorBrush x:Key="DeskChip" Color="#23303A"/>
                     <SolidColorBrush x:Key="DeskInk" Color="#EFF5F7"/>
                     <SolidColorBrush x:Key="DeskMuted" Color="#C0D1D9"/>
+                    <SolidColorBrush x:Key="DeskHint" Color="#AAC1CB"/>
                     <SolidColorBrush x:Key="DeskRule" Color="#2B3942"/>
                     <SolidColorBrush x:Key="DeskLine" Color="#3E505B"/>
                     <SolidColorBrush x:Key="DeskAccent" Color="#69E1C7"/>
@@ -85,6 +87,7 @@
                     <SolidColorBrush x:Key="DeskChip" Color="{ThemeResource SystemColorWindowColor}"/>
                     <SolidColorBrush x:Key="DeskInk" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     <SolidColorBrush x:Key="DeskMuted" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="DeskHint" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     <SolidColorBrush x:Key="DeskRule" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     <SolidColorBrush x:Key="DeskLine" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     <SolidColorBrush x:Key="DeskAccent" Color="{ThemeResource SystemColorHotlightColor}"/>
