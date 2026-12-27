@@ -238,6 +238,7 @@ private:
     std::shared_ptr<GlassState> glass_;
     void setupGlass();
     void closeGlass();
+    void updateGlassFrame();
     bool glassLayout() const;
     bool usesGlass() const;
     void positionCover(Microsoft::UI::Xaml::Controls::Border const& cover, bool hover);

@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "Interface.h"
+#include <dwmapi.h>
+#include <microsoft.ui.xaml.window.h>
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
@@ -85,6 +87,7 @@ struct GlassState {
     double navY{}, navGoal{}, navSpeed{};
     Button selected{nullptr};
     bool enabled{}, clear{}, moving{}, started{}, closed{}, preview{}, contrast{};
+    COLORREF caption=DWMWA_COLOR_DEFAULT;
     ElementTheme theme=ElementTheme::Default;
     ElementTheme playerTheme=ElementTheme::Default;
     Media::SolidColorBrush paper(bool dark) const {
@@ -99,6 +102,7 @@ struct GlassState {
     Scene room;
     std::vector<uint8_t> roomPng;
     FrameworkElement lit{nullptr};
+    event_token litUnloaded{};
     Point pointer{}, goal{};
     double brightness{},velocity{},press{},pressure{},speed{};
     bool outside{};
@@ -164,6 +168,7 @@ void MainWindow::setupGlass() {
     g.redraw.Interval(30ms);
     g.redraw.Tick([weak](auto&&,auto&&) {
         if (auto self=weak.get(); self && self->glassLayout()) {
+            self->updateGlassFrame();
             if (self->usesGlass()) self->drawGlass();
             else self->moveGlassSelection(false);
         }
@@ -194,7 +199,12 @@ void MainWindow::setupGlass() {
         AlbumView(), AlbumToolPlate(), AlbumHeader(), DeckPlate(), TransportBar(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
-        view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
+        view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
+            if (auto self=weak.get()) {
+                self->clearReflection();
+                self->queueGlass();
+            }
+        });
     }
     TransportBar().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get(); self && self->glassLayout() && !self->usesGlass())
@@ -354,6 +364,32 @@ bool MainWindow::usesGlass() const {
     return glass_ && glass_->clear && !glass_->closed;
 }
 
+// Keep the native frame for snap layouts, system menus and dragging. The
+// compositor ignores unsupported attributes on older versions of Windows.
+void MainWindow::updateGlassFrame() {
+    if (!glass_ || glass_->closed) return;
+    auto& state=*glass_;
+    const bool login=LoginView().Visibility()==Visibility::Visible;
+    const bool album=!compact_ && AlbumView().Visibility()==Visibility::Visible;
+    const bool focus=album && room_;
+    const bool dark=login || focus || (album ? AlbumView().ActualTheme():Root().ActualTheme())==ElementTheme::Dark;
+    const bool tint=state.enabled && (!login || state.clear);
+    const COLORREF color=!tint ? DWMWA_COLOR_DEFAULT :
+        login ? RGB(44,80,96) : focus ? RGB(27,53,75) :
+        state.clear ? (dark ? RGB(18,45,69):RGB(199,232,242)) :
+                      (dark ? RGB(11,21,31):RGB(235,243,246));
+    if (color==state.caption) return;
+    auto native=get_strong().try_as<::IWindowNative>();
+    HWND window{};
+    if (!native || FAILED(native->get_WindowHandle(&window)) || !window) return;
+    state.caption=color;
+    const BOOL immersive=tint && dark;
+    const COLORREF text=!tint ? DWMWA_COLOR_DEFAULT : dark ? RGB(242,250,255):RGB(20,46,61);
+    DwmSetWindowAttribute(window,DWMWA_USE_IMMERSIVE_DARK_MODE,&immersive,sizeof(immersive));
+    DwmSetWindowAttribute(window,DWMWA_CAPTION_COLOR,&color,sizeof(color));
+    DwmSetWindowAttribute(window,DWMWA_TEXT_COLOR,&text,sizeof(text));
+}
+
 void MainWindow::positionCover(Border const& cover, bool hover) {
     if (!usesGlass()) {
         cover.TranslationTransition(nullptr);
@@ -382,7 +418,11 @@ void MainWindow::clearReflection() {
     if (!glass_) return;
     auto& g=*glass_;
     if (g.motion) g.motion.Stop();
-    if (g.lit) g.lit.Scale({1,1,1});
+    if (g.lit) {
+        if (g.litUnloaded.value) g.lit.Unloaded(g.litUnloaded);
+        g.litUnloaded={};
+        g.lit.Scale({1,1,1});
+    }
     g.lit=nullptr;
     g.press=g.speed=g.velocity=g.brightness=g.pressure=0;
     Reflection().Visibility(Visibility::Collapsed);
@@ -422,6 +462,9 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
     if (view!=g.lit) {
         clearReflection();
         g.lit=view;
+        g.litUnloaded=view.Unloaded([weak=get_weak()](auto&&,auto&&) {
+            if (auto self=weak.get()) self->clearReflection();
+        });
         g.pointer=pos;
     }
     g.goal=pos;
@@ -472,6 +515,7 @@ void MainWindow::updateMaterial() {
     if (g.started && !change) { queueGlass(); return; }
     g.started=true;
     g.clear=clear;
+    updateGlassFrame();
     moveGlassSelection(false);
     ++g.revision;
     ++g.popup;
@@ -748,8 +792,15 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (album) AlbumView().Background(wallpaper(tone));
             LoginScene().Background(nullptr);
             LoginPlate().Background(nullptr);
-            g.wallpapers[2]=nullptr;
-            g.sources[2].reset();
+        }
+        if (login) PaperScene().Background(nullptr);
+        if (!album) AlbumView().Background(nullptr);
+        // Release the previous full-resolution wallpaper, including the
+        // sign-in illustration, once the replacement has reached the UI.
+        for (size_t i=0; i<needed.size(); ++i) {
+            if (needed[i] || (i==3 && !login)) continue;
+            g.wallpapers[i]=nullptr;
+            g.sources[i].reset();
         }
         for (auto const& old:g.layers) {
             if (old.spec.role==selection && std::none_of(layers.begin(),layers.end(),[&](auto const& layer){

@@ -132,10 +132,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         let detail = NSStackView(views: [notice, apply, discard])
         let bar = NSStackView(views: [follow, jump, tools, align, earlier, later, reset])
         bar.spacing = 5
-        scroll.hasVerticalScroller = true
-        scroll.scrollerStyle = .overlay
-        scroll.drawsBackground = false
-        scroll.autohidesScrollers = true
+        scroll.prepareVerticalList()
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 12
         scroll.layer?.masksToBounds = true

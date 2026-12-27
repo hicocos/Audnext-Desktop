@@ -220,10 +220,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             view.translatesAutoresizingMaskIntoConstraints = false
         }
         categories.contentView = TopAlignedClip(frame: .zero)
-        categories.hasVerticalScroller = true
-        categories.autohidesScrollers = true
-        categories.scrollerStyle = .overlay
-        categories.drawsBackground = false
+        categories.prepareVerticalList()
         categories.isHidden = true
         tabs.orientation = .vertical
         tabs.spacing = 5
@@ -232,10 +229,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         tabs.translatesAutoresizingMaskIntoConstraints = false
         categories.documentView = tabs
         scroll.contentView = TopAlignedClip(frame: .zero)
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.drawsBackground = false
-        scroll.scrollerStyle = .overlay
+        scroll.prepareVerticalList()
         list.orientation = .vertical
         list.alignment = .leading
         list.spacing = 11

@@ -224,6 +224,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         window.contentMinSize = NSSize(width: 740, height: 540)
         window.center()
         let root = LibraryBackground(frame: window.contentLayoutRect)
+        root.signInOverlay = loginView
         window.contentView = root
         let content = body
         for view in [content, dock] {
@@ -358,11 +359,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let tone = player.timerOptions.night == 1 ? NSAppearance(named: .darkAqua) : nil
         window.appearance = panel == nil ? nil : tone
         mini.appearance = tone
+        Glass.titlebar(window)
+        Glass.titlebar(mini)
     }
 
     private func openMini() {
         guard player.active else { return }
         small.render()
+        Glass.titlebar(mini)
         mini.makeKeyAndOrderFront(nil)
         window.orderOut(nil)
     }
@@ -624,12 +628,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         returnSearch.toolTip = "结束搜索，返回原来的书架 (Esc)"
         returnSearch.setAccessibilityLabel("结束搜索")
         let scroll = shelfScroll
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        scroll.prepareVerticalList()
         table.style = .plain
         table.backgroundColor = .clear
-        scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 12
         scroll.layer?.masksToBounds = true
@@ -654,11 +655,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard let self, self.grid, !self.transitioning, self.retry.isEnabled, self.panel == nil, self.books.indices.contains(row) else { return }
             self.loadAlbum(self.books[row].id)
         }
-        coverScroll.drawsBackground = false
         wall.backgroundColors = [.clear]
-        coverScroll.hasVerticalScroller = true
-        coverScroll.autohidesScrollers = true
-        coverScroll.scrollerStyle = .overlay
+        coverScroll.prepareVerticalList()
         coverScroll.wantsLayer = true
         coverScroll.layer?.cornerRadius = 12
         coverScroll.layer?.masksToBounds = true
@@ -767,10 +765,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         NSLayoutConstraint.activate(widths)
         let clip = NSScrollView()
         clip.contentView = TopAlignedClip(frame: .zero)
-        clip.drawsBackground = false
-        clip.hasVerticalScroller = true
-        clip.autohidesScrollers = true
-        clip.scrollerStyle = .overlay
+        clip.prepareVerticalList()
         let doc = TopAlignedList()
         doc.translatesAutoresizingMaskIntoConstraints = false
         clip.documentView = doc
@@ -1197,6 +1192,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         busyLogin(false)
         browser.isHidden = true
         loginView.isHidden = false
+        Glass.titlebar(window)
         books.removeAll()
         layoutTask?.cancel()
         wall.reloadData()
@@ -1373,6 +1369,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         password.stringValue = ""
         user.stringValue = ""
         loginView.isHidden = true
+        Glass.titlebar(window)
+        Glass.releaseLoginScene()
+        window.contentView?.needsDisplay = true
         browser.isHidden = false
         heading.stringValue = demo ? "示例书架" : (offline ? "离线书架" : "我的书架")
         identity.stringValue = offline ? "本机下载 · 离线模式" : "示例书架 · 本地索引"

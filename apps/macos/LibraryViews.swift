@@ -13,6 +13,7 @@ final class ListeningTable: NSTableView {
 }
 
 final class ReaderWindow: NSWindow {
+    var immersive = false { didSet { if oldValue != immersive { Glass.titlebar(self) } } }
     var space: () -> Bool = { false }
     var escape: () -> Bool = { false }
     override func sendEvent(_ event: NSEvent) {
@@ -55,7 +56,14 @@ final class DownloadMeter: NSView {
 // Draw the same adaptive base in the window and in cached view snapshots.
 final class LibraryBackground: NSView, GlassSource {
     var login = false
+    weak var signInOverlay: NSView?
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if window?.contentView === self { Glass.titlebar(window) }
+        needsDisplay = true
+    }
     var glassPlane: GlassPlane? {
+        if signInOverlay?.isHidden == false { return nil }
         if !login { return Glass.wallpaper(self) }
         guard let scene = Glass.scene(2) else { return nil }
         let scale = max(bounds.width / CGFloat(scene.image.width), bounds.height / CGFloat(scene.image.height))

@@ -136,6 +136,12 @@ class DeskButton: NSButton {
         super.mouseDown(with: event)
         feedback.track(self, event: hovering ? event : nil)
     }
+    override func viewDidHide() {
+        super.viewDidHide()
+        feedback.stop()
+        lens.clear()
+        hovering = false
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { feedback.stop(); lens.clear(); hovering = false }

@@ -41,14 +41,38 @@ enum Glass {
             view.subviews.forEach(redraw)
         }
         for window in NSApp.windows {
-            if let root = window.contentView, root is GlassSource { redraw(root) }
+            if let root = window.contentView, root is GlassSource {
+                if !(root is GlassSheet) { titlebar(window) }
+                redraw(root)
+            }
         }
     }
+    // Keep the standard traffic lights and drag region. Only tint the
+    // background already present under the system title bar.
+    static func titlebar(_ window: NSWindow?) {
+        guard let window, let root = window.contentView else { return }
+        let signingIn = (root as? LibraryBackground)?.signInOverlay?.isHidden == false
+        let focus = (window as? ReaderWindow)?.immersive == true
+        let active = enabled && (!signingIn || clear)
+        window.titlebarAppearsTransparent = active
+        window.titlebarSeparatorStyle = active ? .none : .automatic
+        window.titleVisibility = active && (signingIn || focus) ? .hidden : .visible
+        if active {
+            if signingIn { window.backgroundColor = Palette.color(0x2C5060) }
+            else if focus { window.backgroundColor = Palette.color(0x1B354B) }
+            else if solid { window.backgroundColor = Palette.canvas }
+            else { window.backgroundColor = Palette.color(dark(root) ? 0x122D45 : 0xC7E8F2) }
+        } else { window.backgroundColor = .windowBackgroundColor }
+    }
+
     private static let scenes: NSCache<NSNumber, GlassScene> = {
         let cache = NSCache<NSNumber, GlassScene>()
-        cache.totalCostLimit = 80 * 1024 * 1024
+        cache.totalCostLimit = 42 * 1024 * 1024
         return cache
     }()
+    static func releaseLoginScene() {
+        scenes.removeObject(forKey: NSNumber(value: 2))
+    }
     static func scene(_ id: UInt32) -> GlassScene? {
         guard clear else { return nil }
         let key = NSNumber(value: id)
@@ -76,21 +100,59 @@ enum Glass {
     }
 }
 
+/// Keep the system scroll hit zone, page jumps and thumb tracking. On a
+/// transparent list, an always-visible scrollbar should not add a second
+/// opaque column next to the floating sidebar or through the sheet.
+private final class GlassScroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.enabled else { super.draw(dirtyRect); return }
+        let knob = rect(for: .knob)
+        guard isEnabled, knob.height > 0, bounds.width > 0 else { return }
+        let held = hitPart == .knob
+        let width = min(bounds.width, held ? 7 : 5)
+        let shape = NSRect(x: bounds.midX - width / 2, y: knob.minY,
+                           width: width, height: knob.height)
+        Palette.ink.withAlphaComponent(held ? 0.71 : 0.49).setFill()
+        NSBezierPath(roundedRect: shape, xRadius: width / 2, yRadius: width / 2).fill()
+    }
+}
+
+extension NSScrollView {
+    func prepareVerticalList() {
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        verticalScroller = GlassScroller(frame: NSRect(x: 0, y: 0, width: 15, height: 100))
+        scrollerStyle = NSScroller.preferredScrollerStyle
+    }
+}
+
 /// The immutable Rust scene is retained while a worker is sampling it.
 /// No access to AppKit or the reader happens on the rendering queue.
 final class GlassScene: @unchecked Sendable {
-    let raw: OpaquePointer
+    /// The provider can outlive the view or cache entry. Both retain this
+    /// immutable backing store, which releases the Rust scene exactly once.
+    private final class Storage: @unchecked Sendable {
+        let raw: OpaquePointer
+        init(_ scene: OpaquePointer) { raw = scene }
+        deinit { aud_glass_free(raw) }
+    }
+    private let storage: Storage
     let id = UUID()
     let image: CGImage
-    var cost: Int { image.width * image.height * 9 }
+    var cost: Int { image.width * image.height * 5 }
 
     init?(_ scene: OpaquePointer?) {
         guard let scene else { return nil }
+        let store = Storage(scene)
         var w: UInt32 = 0, h: UInt32 = 0
         let pixels = aud_glass_pixels(scene, &w, &h)
-        guard let image = Self.image(pixels, w, h) else { aud_glass_free(scene); return nil }
+        guard let image = Self.image(pixels, w, h, owner: store) else { return nil }
         self.image = image
-        raw = scene
+        storage = store
     }
     convenience init?(album data: Data?) {
         guard let data, data.count < 32*1024*1024 else { return nil }
@@ -98,11 +160,21 @@ final class GlassScene: @unchecked Sendable {
             aud_glass_scene(5, bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count), 0, 0)
         })
     }
-    deinit { aud_glass_free(raw) }
 
-    private static func image(_ pixels: OpaquePointer?, _ w: UInt32, _ h: UInt32) -> CGImage? {
-        guard let pixels, let bytes = aud_image_bytes(pixels),
-              let provider = CGDataProvider(data: Data(bytes: bytes, count: Int(aud_image_size(pixels))) as CFData),
+    private static func image(_ pixels: OpaquePointer?, _ w: UInt32, _ h: UInt32,
+                              owner: Storage? = nil) -> CGImage? {
+        guard let pixels, let bytes = aud_image_bytes(pixels) else { return nil }
+        let length = Int(aud_image_size(pixels))
+        let data: NSData
+        if let owner {
+            // Immutable NSData retains the source instead of duplicating
+            // each large wallpaper. Small rendered patches are owned copies.
+            data = NSData(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), length: length,
+                          deallocator: { _,_ in withExtendedLifetime(owner) {} })
+        } else {
+            data = NSData(bytes: bytes, length: length)
+        }
+        guard let provider = CGDataProvider(data: data as CFData),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         return CGImage(width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: Int(w) * 4, space: space,
@@ -117,7 +189,7 @@ final class GlassScene: @unchecked Sendable {
     }
 
     func render(_ spec: AudGlassLens) -> CGImage? {
-        guard let pixels = aud_glass_render(raw, spec) else { return nil }
+        guard let pixels = aud_glass_render(storage.raw, spec) else { return nil }
         defer { aud_image_free(pixels) }
         return Self.image(pixels, spec.width, spec.height)
     }

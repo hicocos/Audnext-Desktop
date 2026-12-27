@@ -290,10 +290,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
         artwork.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(showInfo)))
         artwork.toolTip = fullInfo.toolTip
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
-        scroll.drawsBackground = false
+        scroll.prepareVerticalList()
         chapters.style = .plain
         chapters.backgroundColor = .clear
         chapters.headerView = nil
@@ -687,6 +684,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         focusButton.selected = true
         focusButton.toolTip = "退出专注 (Esc)"
         room.isHidden = false
+        (window as? ReaderWindow)?.immersive = true
         refreshRoom(force: true)
         window?.makeFirstResponder(self)
         needsDisplay = true
@@ -694,6 +692,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     private func leaveFocus(editor: Bool) {
+        (window as? ReaderWindow)?.immersive = false
         room.end()
         appearance = nil
         focusButton.title = "专注收听"
@@ -862,6 +861,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func cancelTasks() {
+        (window as? ReaderWindow)?.immersive = false
         slider.clearPreview()
         captions.end()
         room.end()
