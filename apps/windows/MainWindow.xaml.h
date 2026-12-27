@@ -176,6 +176,23 @@ private:
         bool changing{};
     };
     std::vector<PreferenceRow> settings_;
+    struct ReadingScale {
+        Microsoft::UI::Xaml::Controls::StackPanel root{nullptr};
+        Microsoft::UI::Xaml::Controls::Border host{nullptr},track{nullptr},ring{nullptr};
+        Microsoft::UI::Xaml::Controls::Slider slider{nullptr};
+        Microsoft::UI::Xaml::Controls::TextBlock title{nullptr},value{nullptr},sample{nullptr},hint{nullptr};
+        Microsoft::UI::Xaml::Controls::Canvas digits{nullptr};
+        Microsoft::UI::Xaml::Controls::Button less{nullptr},more{nullptr};
+        std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> keys;
+        int original{100},draft{100},selected{-1};
+        uint64_t revision{};
+        bool changing{},held{};
+    } readingScale_;
+    void setupReadingScale();
+    void detachReadingScale();
+    bool appendReadingScale(Microsoft::UI::Xaml::Controls::StackPanel const& card, PanelEntry const& row);
+    void previewReadingScale(int value,bool animate=true);
+    void commitReadingScale();
     size_t settingRows_{};
     bool appendPreference(Microsoft::UI::Xaml::Controls::StackPanel const& content, PanelEntry const& entry);
     void showPreference(PreferenceRow& row);
@@ -565,6 +582,7 @@ private:
     std::shared_ptr<GlassCounters> counters_;
     void setupCounters();
     void updateCounter(bool rate,uint32_t value,bool animate=true);
+    void displayCounter(size_t index,uint32_t value,bool animate);
     void setupRates();
     void chooseRate(size_t index);
     void openRates(bool transport);

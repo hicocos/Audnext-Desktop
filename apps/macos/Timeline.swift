@@ -327,6 +327,25 @@ final class Timeline: NSSlider {
 final class MixerSlider: NSSlider {
     var graduations: UInt32 = 20
     private(set) var trackingPointer = false
+    var endedTracking: (() -> Void)?
+    var keyboardStep: Double = 0
+    override func keyDown(with event: NSEvent) {
+        guard keyboardStep > 0, isEnabled, !trackingPointer,
+              event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else {
+            super.keyDown(with: event)
+            return
+        }
+        let next: Double
+        switch event.keyCode {
+        case 123,125: next = doubleValue - keyboardStep
+        case 124,126: next = doubleValue + keyboardStep
+        case 115: next = minValue
+        case 119: next = maxValue
+        default: super.keyDown(with: event); return
+        }
+        doubleValue = min(maxValue,max(minValue,next))
+        _ = sendAction(action,to:target)
+    }
     private var tracking: NSTrackingArea?
     fileprivate var pointed = false
 
@@ -354,7 +373,7 @@ final class MixerSlider: NSSlider {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         trackingPointer = true
-        defer { trackingPointer = false }
+        defer { trackingPointer = false; endedTracking?() }
         (cell as? TrackCell)?.held(true, in: self)
         super.mouseDown(with: event)
         (cell as? TrackCell)?.held(false, in: self)
@@ -563,6 +582,7 @@ private final class TrackCell: NSSliderCell {
         let mixer = slider as? MixerSlider
         let cue = slider as? CueRail
         let hovered = pressed || time?.emphasized == true || mixer?.pointed == true ||
+            (mixer != nil && slider.window?.firstResponder === slider) ||
             cue?.pointed != nil || (cue != nil && slider.window?.firstResponder === slider)
         emphasis.set(hovered ? 1 : 0, in: slider, curve: AUD_SPRING_LIGHT)
         follow.set(fraction, in: slider, animate: pressed)

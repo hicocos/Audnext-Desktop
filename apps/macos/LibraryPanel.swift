@@ -170,6 +170,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var selectedGroup = ""
     private var soundControls: SoundSettings?
     private var preferences = [String:PreferenceRow]()
+    private var readingScale: ReadingScale?
     private var rowCount = 0
     private let categories = NSScrollView()
     private let tabs = GlassChoiceGrid()
@@ -367,6 +368,15 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 filter.stringValue = ""
                 filterTools(top: true)
             }
+            if op == "appearance" {
+                guard let readingScale, readingScale.draft == 100 else { exit(165) }
+                readingScale.preview(120)
+                guard readingScale.draft == 120, ReadingStyle.current.percent == 100 else { exit(166) }
+                readingScale.restore(.init(y: scroll.contentView.bounds.height * 0.50, key: nil),in: scroll)
+                await withCheckedContinuation { done in snapshot(sheet, "readingscale") { done.resume() } }
+                readingScale.revert()
+                guard readingScale.draft == 100 else { exit(167) }
+            }
             if op == "playback" {
                 guard let jump = preferences["playback.jump"], let auto = preferences["playback.next"] else { exit(156) }
                 for (operation,number) in [("playback.jump",30),("playback.next",0),("playback.jump",15),("playback.next",1)] {
@@ -513,6 +523,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         meters.removeAll()
         totals.removeAll()
         soundControls = nil
+        readingScale = nil
         preferences.removeAll()
         rowCount = 0
         tabs.select(nil, animate: false)
@@ -567,7 +578,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
-        editingPreference = preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound."))
+        editingPreference = preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound.")) ||
+            (readingScale != nil && action == "appearance.font")
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
@@ -647,13 +659,18 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 } else if !data.navigate.isEmpty {
                     dismiss()
                     navigate(data)
-                } else if !refreshPreferences(data, changed: action) { render(data) }
+                } else if !refreshPreferences(data, changed: action) {
+                    let anchor = action == "appearance.font" ? readingScale?.anchor : nil
+                    render(data)
+                    if let anchor { readingScale?.restore(anchor, in: scroll) }
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 endBatch()
                 running = false
                 if (error as? ShelfError)?.signedOut == true { dismiss(); failed(error); return }
                 soundControls?.restoreSwitch()
+                if action == "appearance.font" { readingScale?.revert() }
                 if let option = preferences[action] { option.update(option.entry) }
                 note.textColor = .systemRed
                 note.stringValue = (error as? ShelfError)?.message ?? "读取失败，请重试"
@@ -1147,7 +1164,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         clear()
         rowCount = data.rows.count
         let tools = data.flags == 61
-        let isSettings = data.rows.contains { (70...72).contains($0.flags) }
+        let isSettings = data.rows.contains { (70...73).contains($0.flags) }
         filterBox.isHidden = !tools
         categories.isHidden = !tools
         if tools {
@@ -1205,6 +1222,16 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             box.spacing = 8
             box.edgeInsets = NSEdgeInsets(top: 15, left: 17, bottom: 15, right: 17)
             box.widthAnchor.constraint(equalToConstant: 614).isActive = true
+            if let scale = ReadingScale(item, in: box) {
+                scale.apply = { [weak self, weak scale] value in
+                    guard let self, let scale, !running, readingScale === scale, sheet.sheetParent != nil else { return false }
+                    request("appearance.font", key: "", value: "", arg: value)
+                    return true
+                }
+                readingScale = scale
+                list.addArrangedSubview(box)
+                continue
+            }
             if PreferenceRow.accepts(item) {
                 let setting = PreferenceRow(item, in: box)
                 setting.perform = { [weak self, weak setting] command in

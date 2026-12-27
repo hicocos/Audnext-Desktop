@@ -240,6 +240,7 @@ void MainWindow::setupLibrary() {
 }
 void MainWindow::closeLibrary() {
     settingsSound_={};
+    detachReadingScale();
     clearTransferView();
     batchActive_=stopBatch_=false;
     LibraryClose().Content(box_value(hstring(L"完成")));
@@ -522,6 +523,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
     settingCards_.clear();
     settings_.clear();
     settingsSound_={};
+    detachReadingScale();
     settingRows_=data.rows.size();
     const bool tools=data.flags==61;
     Categories().Children().Clear();
@@ -530,7 +532,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
     ToolSearchWell().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
     ToolFilter().Visibility(ToolSearchWell().Visibility());
     const bool appearance=std::any_of(data.rows.begin(),data.rows.end(),[](auto const& row) {
-        return row.flags>=70 && row.flags<=72;
+        return row.flags>=70 && row.flags<=73;
     });
     ToolFilter().Width(Root().ActualWidth()<660 ? 165 : 248);
     LibraryTitle().Text(winrt::to_hstring(data.title));
@@ -685,7 +687,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
             field.Opacity(opacity);
             content.Children().Append(field);
         };
-        if (appendPreference(content,row)) {
+        if (appendPreference(content,row) || appendReadingScale(content,row)) {
             card.Child(content);
             LibraryRows().Children().Append(card);
             continue;

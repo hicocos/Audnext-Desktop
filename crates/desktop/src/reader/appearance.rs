@@ -276,7 +276,9 @@ impl Reader {
                     self.timer_options.night != 0,
                 ),
                 Entry {
-                    title: format!("阅读字号  ·  {}%", v.percent),
+                    title: "阅读字号".into(),
+                    flags: Entry::READING_SCALE,
+                    at: i64::from(v.percent),
                     detail: "晨光穿过树林，远处传来一声汽笛。".into(),
                     info: "调整书架、专辑目录、简介和面板正文。字幕字号在跟读页单独设置。".into(),
                     actions: size,

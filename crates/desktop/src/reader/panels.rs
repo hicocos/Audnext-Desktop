@@ -55,6 +55,7 @@ impl Entry {
     // a single reversible action. Confirmation actions stay separate.
     pub const SWITCH: i32 = 71;
     pub const SEGMENTS: i32 = 72;
+    pub const READING_SCALE: i32 = 73;
 
     pub fn toggle(title: &str, info: &str, action: &str, on: bool) -> Self {
         let verb = if on { "关闭" } else { "开启" };

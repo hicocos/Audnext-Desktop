@@ -106,6 +106,7 @@
     <ClCompile Include="ContinueCard.cpp" />
     <ClCompile Include="LibraryPanel.cpp" />
     <ClCompile Include="PreferenceRow.cpp" />
+    <ClCompile Include="ReadingScale.cpp" />
     <ClCompile Include="SettingsMotion.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>

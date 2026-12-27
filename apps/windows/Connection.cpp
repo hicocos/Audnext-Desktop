@@ -127,7 +127,8 @@ void MainWindow::requestPanel(std::string operation, std::string key, std::strin
     if (operation != "accounts" && operation != "accounts.remove" && operation != "network") {
         if (LibraryOverlay().Visibility() == Visibility::Visible)
             job.panelOffset = static_cast<int64_t>(LibraryScroll().VerticalOffset());
-        if (!preferenceFor(operation) && !(settingsSound_.ring && operation.starts_with("sound."))) {
+        if (!preferenceFor(operation) && !(settingsSound_.ring && operation.starts_with("sound.")) &&
+            !(readingScale_.host && operation=="appearance.font")) {
             LibraryWait().IsActive(true);
             LibraryRows().IsHitTestVisible(false);
         }
@@ -284,6 +285,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         message.Text(winrt::to_hstring(result.error));
         if (auto setting=preferenceFor(job.operation)) showPreference(*setting);
         if (job.operation.starts_with("sound.")) restoreSoundPanel();
+        if (readingScale_.host && job.operation=="appearance.font") previewReadingScale(readingScale_.original,false);
         if (job.operation == "network") lanGrant_ = 0;
         return;
     }
@@ -389,7 +391,25 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         }
         const bool updated=(job.operation.starts_with("sound.") && updateSoundPanel(p)) ||
             refreshPreferences(p,job.operation);
-        if (!updated) renderLibrary(p);
+        if (!updated) {
+            // The cloud command includes the exact confirmed text size.
+            // Rebuild that command and preserve the local handle position.
+            auto& scale=readingScale_;
+            const bool anchor=job.operation=="appearance.font" && scale.host && scale.slider.IsLoaded();
+            const auto offset=anchor ? scale.slider.TransformToVisual(LibraryScroll()).TransformPoint({}).Y:0.f;
+            Control focus{nullptr};
+            if (anchor) {
+                for (Control const& key:std::vector<Control>{scale.slider,scale.less,scale.more})
+                    if (key.FocusState()==FocusState::Keyboard) focus=key;
+                for (auto const& key:scale.keys) if (key.FocusState()==FocusState::Keyboard) focus=key;
+            }
+            renderLibrary(p);
+            if (anchor && scale.host && scale.slider.IsLoaded()) {
+                if (focus && focus.IsEnabled()) focus.Focus(FocusState::Keyboard);
+                const auto y=scale.slider.TransformToVisual(LibraryScroll()).TransformPoint({}).Y;
+                LibraryScroll().ScrollToVerticalOffset(std::max(0.,LibraryScroll().VerticalOffset()+y-offset));
+            }
+        }
         if (downloadSmoke_) {
             if (job.operation=="sound.select") {
                 if (!updated || p.previous!="播放设置") ExitProcess(163);
@@ -418,7 +438,9 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 return;
             }
             if (job.operation == "appearance.theme") {
-                requestPanel("appearance.font",{},{},120);
+                if (!readingScale_.host || readingScale_.draft!=100) ExitProcess(165);
+                previewReadingScale(120);
+                commitReadingScale();
                 return;
             }
             if (job.operation == "appearance.font") {

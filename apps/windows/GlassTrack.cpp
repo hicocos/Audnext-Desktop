@@ -73,7 +73,7 @@ struct TrimControl {
 
 struct GlassTracks {
     TrimControl trim;
-    std::array<Track,8> items;
+    std::array<Track,9> items;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -144,6 +144,7 @@ void MainWindow::setupTracks() {
     setup(5,OutroSlider(),OutroSliderTrack(),36);
     setup(6,JumpSlider(),JumpSliderTrack(),4);
     setup(7,RoomScrub(),RoomScrubTrack(),0);
+    setup(8,readingScale_.slider,readingScale_.track,14);
     auto rail=SkipRail();
     ToolTipService::SetToolTip(rail,box_value(hstring(L"拖动左端调片头，右端调片尾。竖线是打开面板时的位置。")));
     rail.Loaded([weak](auto&&,auto&&) { if (auto self=weak.get()) self->guideSkip(); });

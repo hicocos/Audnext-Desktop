@@ -1475,7 +1475,19 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"recent") requestPanel("home.edit");
     else if (name == L"shortcuts") requestPanel("sync.center");
     else if (name == L"sync") requestPanel("appearance");
-    else if (name == L"appearance") requestPanel("appearance.theme",{},{},2);
+    else if (name == L"appearance") {
+        if (!readingScale_.host || readingScale_.draft!=100) ExitProcess(165);
+        previewReadingScale(120);
+        if (readingScale_.draft!=120 || style_.percent!=100 || readingScale_.selected!=2) ExitProcess(166);
+        auto y=readingScale_.slider.TransformToVisual(LibraryRows()).TransformPoint({}).Y;
+        LibraryScroll().ScrollToVerticalOffset(std::max(0.,y-LibraryScroll().ViewportHeight()/2));
+        snapshot(L"readingscale");
+    }
+    else if (name == L"readingscale") {
+        previewReadingScale(readingScale_.original,false);
+        if (readingScale_.draft!=100) ExitProcess(167);
+        requestPanel("appearance.theme",{},{},2);
+    }
     else if (name == L"night") requestPanel("appearance.reset");
     else if (name == L"empty") {
         inlineProbe_=InlineProbe::Returned;

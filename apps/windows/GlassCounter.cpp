@@ -80,7 +80,7 @@ struct Counter {
 }
 
 struct GlassCounters {
-    std::array<Counter,2> rows;
+    std::array<Counter,3> rows;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -88,6 +88,7 @@ void MainWindow::setupCounters() {
     counters_=std::make_shared<GlassCounters>();
     counters_->rows[0].init(RateDigits(),RateText(),true);
     counters_->rows[1].init(VolumeDigits(),VolumeText(),false);
+    counters_->rows[2].init(readingScale_.digits,readingScale_.value,false);
     auto timer=Root().DispatcherQueue().CreateTimer();
     counters_->timer=timer;
     timer.Interval(std::chrono::milliseconds(16));
@@ -104,10 +105,15 @@ void MainWindow::setupCounters() {
 }
 
 void MainWindow::updateCounter(bool rate,uint32_t value,bool animate) {
-    if (!counters_) return;
-    auto& row=counters_->rows[rate ? 0:1];
+    displayCounter(rate ? 0:1,value,animate);
+}
+
+void MainWindow::displayCounter(size_t index,uint32_t value,bool animate) {
+    if (!counters_ || index>=counters_->rows.size()) return;
+    const bool rate=index==0;
+    auto& row=counters_->rows[index];
     if (row.value==static_cast<int>(value) && animate) return;
-    value=std::min(value,rate ? 300u:100u);
+    value=std::min(value,rate ? 300u:index==2 ? 150u:100u);
     wchar_t number[12]{};
     if (rate) swprintf_s(number,L"%u.%02u×",value/100,value%100);
     else swprintf_s(number,L"%3u%%",value);
