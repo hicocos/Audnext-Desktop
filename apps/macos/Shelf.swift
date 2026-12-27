@@ -9,6 +9,13 @@ struct Book: Sendable {
     let quickPlay: Bool
     let group: UInt32
     let duration: Int64
+    let portrait: Bool
+    let titleMatches, creditMatches: [NSRange]
+}
+
+struct CatalogContributor: Sendable {
+    let id, name, query: String
+    let mode, page, filters: UInt32
 }
 
 struct BookPage: Sendable {
@@ -151,13 +158,20 @@ actor Shelf {
         guard aud_reader_favorite(reader, id, enabled ? 1 : 0) == 1 else { throw failure() }
     }
 
-    func page(_ query: String, index: UInt32 = 0, section: UInt32? = nil, options: UInt32 = 0) throws -> BookPage {
+    func page(_ query: String, index: UInt32 = 0, section: UInt32? = nil, options: UInt32 = 0,
+              contributor: CatalogContributor? = nil) throws -> BookPage {
         try Task.checkCancellation()
         guard !query.utf8.contains(0) else { throw ShelfError(message: "搜索文字包含无效字符") }
         let page: OpaquePointer
         if let section {
             selection = nil
-            guard let result = aud_reader_browse(reader, section, query, index, options) else { throw failure() }
+            let loaded: OpaquePointer?
+            if let contributor, section == 2 {
+                loaded = aud_reader_works(reader, contributor.mode, contributor.id, query, index, options)
+            } else {
+                loaded = aud_reader_browse(reader, section, query, index, options)
+            }
+            guard let result = loaded else { throw failure() }
             page = result
         } else {
             if demo == nil { demo = aud_shelf_demo(Self.bookCount) }
@@ -178,11 +192,21 @@ actor Shelf {
                 guard section == nil else { throw ShelfError(message: "书目编号无效") }
                 id = String(aud_page_id(page, row))
             }
+            func matches(_ field: UInt32) -> [NSRange] {
+                var ranges: [NSRange] = []
+                for i in 0..<UInt32(16) {
+                    let span = aud_page_match(page, row, field, i)
+                    if span.length == 0 { break }
+                    ranges.append(NSRange(location: Int(span.start), length: Int(span.length)))
+                }
+                return ranges
+            }
             let state = aud_page_favorite(page, row)
             return Book(id: id, title: String(cString: title), subtitle: String(cString: author),
                         favorite: state < 0 ? nil : state == 1, progress: aud_page_progress(page, row),
                         quickPlay: aud_page_quick_play(page, row) == 1, group: aud_page_home_group(page,row),
-                        duration: aud_page_duration(page, row))
+                        duration: aud_page_duration(page, row), portrait: aud_page_portrait(page,row) != 0,
+                        titleMatches: matches(0), creditMatches: matches(1))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
         return BookPage(style: aud_reader_display(reader), miniOptions: aud_reader_mini_options(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),

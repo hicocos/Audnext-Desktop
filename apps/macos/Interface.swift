@@ -25,6 +25,8 @@ enum Palette {
     static let canvas = pair(0xEBF3F6, 0x0B151F)
     static let paper = pair(0xFFFFFF, 0x151C22)
     static let rail = pair(0xF4F7F8, 0x10171D)
+    static let matchPaper = pair(0xFFE49A,0x704B12)
+    static let matchInk = pair(0x503004,0xFFF4D5)
     static let chip = pair(0xF0F4F6, 0x23303A)
     static let ink = pair(0x142B38, 0xEFF5F7)
     static let secondary = pair(0x31505F, 0xC0D1D9)
@@ -88,6 +90,7 @@ class DeskButton: NSButton {
     var radius: CGFloat = 9 { didSet { needsDisplay = true } }
     var iconOnly = false { didSet { if iconOnly != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
     var leading = false
+    var trailingInset: CGFloat = 0
     var hovering = false { didSet { needsDisplay = true } }
     private var tracking: NSTrackingArea?
     private let feedback = GlassFeedback()
@@ -309,7 +312,7 @@ class DeskButton: NSButton {
         let start = left + occupied
         if !label.isEmpty {
             (label as NSString).draw(in: NSRect(x: start, y: floor(baseline - size.height / 2),
-                                    width: max(0, bounds.width - padding - start), height: ceil(size.height)),
+                                    width: max(0, bounds.width - padding - start - trailingInset), height: ceil(size.height)),
                                     withAttributes: attributes)
         }
     }

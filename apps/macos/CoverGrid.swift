@@ -180,12 +180,12 @@ final class CoverTile: NSCollectionViewItem {
         subtitle.font = .systemFont(ofSize: ReadingStyle.text(12))
         plate.layer?.backgroundColor = Palette.bookplate(book.id).cgColor
         printTitle.stringValue = book.title
-        name.stringValue = book.title
+        name.displayMatches(book.title,ranges:book.titleMatches)
         updateProgress(book)
         show(cover)
     }
     func updateProgress(_ book: Book) {
-        subtitle.stringValue = book.subtitle
+        subtitle.displayMatches(book.subtitle,ranges:book.creditMatches)
         meter.isHidden = book.progress <= 0 || book.progress >= 10000
         meter.fraction = CGFloat(max(0, book.progress)) / 10000
         surface.toolTip = book.title + "\n" + book.subtitle

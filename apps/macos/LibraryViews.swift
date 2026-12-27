@@ -15,9 +15,13 @@ final class ListeningTable: NSTableView {
 final class ReaderWindow: NSWindow {
     var immersive = false { didSet { if oldValue != immersive { Glass.titlebar(self) } } }
     var roomActivity: () -> Void = {}
+    var catalogEvent: (NSEvent) -> Bool = { _ in false }
     var space: () -> Bool = { false }
     var escape: () -> Bool = { false }
     override func sendEvent(_ event: NSEvent) {
+        if !immersive, isKeyWindow, attachedSheet == nil,
+           [.leftMouseDown,.rightMouseDown,.keyDown,.scrollWheel].contains(event.type),
+           catalogEvent(event) { return }
         if immersive {
             switch event.type {
             case .mouseMoved,.leftMouseDown,.leftMouseUp,.leftMouseDragged,.rightMouseDown,.scrollWheel,.keyDown:
@@ -232,7 +236,7 @@ final class BookActions: NSObject {
         live = active ? (state == 3 ? "已暂停" : state == 1 ? "缓冲中" : "正在听") : ""
         detail?.textColor = active ? Palette.accent:Palette.secondary
         if !active {
-            detail?.stringValue = book.subtitle
+            detail?.displayMatches(book.subtitle,ranges:book.creditMatches)
             detail?.toolTip = book.subtitle
             meter?.isHidden = book.progress <= 0 || book.progress >= 10000
             meter?.fraction = CGFloat(max(0, book.progress)) / 10000
@@ -362,7 +366,7 @@ final class BookCell: NSTableCellView {
         completion.fraction = CGFloat(max(0, book.progress)) / 10000
         time.isHidden = book.duration <= 0
         time.stringValue = book.duration > 0 ? timestamp(book.duration) : ""
-        detail.stringValue = book.subtitle
+        detail.displayMatches(book.subtitle,ranges:book.creditMatches)
         detail.toolTip = book.subtitle
         needsLayout = true
     }

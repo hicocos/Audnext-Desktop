@@ -148,6 +148,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var lists = DeskButton(title: "书单", target: self, action: #selector(openLists), kind: .rail, glyph: "playlist", height: 37, size: 14)
     private lazy var favoriteTracks = DeskButton(title: "收藏音频", target: self, action: #selector(openTracks), kind: .rail, glyph: "audio-lines", height: 37, size: 14)
     private let sortControl = ShelfChoices([])
+    private let progressModes = ShelfChoices(["全部","未开始","在听","已听完"])
+    private var progressLeft: NSLayoutConstraint!
+    private var progressTop: NSLayoutConstraint!
+    private var localTop: NSLayoutConstraint!
+    private lazy var personBack = DeskButton(title:"返回",target:self,action:#selector(returnToPeople),
+                                              kind:.soft,glyph:"chevron-left",height:34,size:13)
+    private var contributor: CatalogContributor?
+    private lazy var finder = CatalogField(search)
+    private let history = SearchPalette(frame:.zero)
     private let searchModes = ShelfChoices(["书目","作者","演播者","本机"])
     private let materials = MaterialButton()
     private let shelfMaterial = MaterialButton()
@@ -174,7 +183,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let localOrder = NSPopUpButton(frame: .zero, pullsDown: false)
     private let localOptions = NSStackView()
     private lazy var transferButton = DeskButton(title: "下载管理", target: self, action: #selector(showTransfers), kind: .soft, glyph: nil, height: 34, size: 13)
-    private lazy var filterButton = DeskButton(title: "筛选", target: self, action: #selector(filterCatalog), kind: .soft, glyph: "filter", height: 34, size: 13)
     private lazy var exitButton = DeskButton(title: "退出登录", target: self, action: #selector(logout), kind: .plain, glyph: nil, height: 27, size: 12)
     private lazy var favorite = DeskButton(title: "加入收藏", target: self, action: #selector(setFavorite), kind: .soft, glyph: "heart", height: 34, size: 13)
 
@@ -226,8 +234,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         window.escape = { [weak self] in
             guard let self else { return false }
             if let panel { panel.shortcut("back"); return true }
-            if searchOrigin != nil && !transitioning { endSearch(); return true }
-            return false
+            return leaveSearchLayer()
         }
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 540)
@@ -343,7 +350,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     func windowDidResize(_ notification: Notification) {
         guard let resized = notification.object as? NSWindow, resized === window else { return }
+        history.dismiss()
         adjustRail()
+        sizeCatalog()
         sizeHome()
     }
 
@@ -351,6 +360,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard window.isKeyWindow, !browser.isHidden, window.attachedSheet == nil else { return }
         railCompact.toggle()
         adjustRail(force: true)
+        sizeCatalog()
         sizeHome()
     }
 
@@ -658,7 +668,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         identity.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         search.delegate = self
         search.controlSize = .large
-        let finder = EntryField(search, name: "搜索书目或分享链接", hint: "搜书名、作者或粘贴书籍链接")
+        connectHistory()
         sections.target = self
         sections.action = #selector(changeSection)
         empty.perform = { [weak self] action in self?.performEmpty(action) }
@@ -751,7 +761,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 return
             }
             if data.navigate == "library" {
+                self.history.dismiss()
                 self.searchOrigin = nil
+                self.contributor = nil
                 self.scopes.title = data.title
                 if self.currentSection == 0 || self.currentSection == 3 {
                     self.currentSection = 4
@@ -883,6 +895,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         recentSearches.imagePosition = .imageOnly
         recentSearches.toolTip = "最近搜索"
         recentSearches.setAccessibilityLabel("最近搜索")
+        progressModes.target = self
+        progressModes.action = #selector(filterCatalog)
+        progressModes.setAccessibilityLabel("收听进度筛选")
+        progressModes.isHidden = true
+        for bar in [progressModes,sortControl,searchModes] { bar.catalog = true }
+        personBack.isHidden = true
+        personBack.iconSize = 14
+        personBack.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         searchModes.target = self
         searchModes.action = #selector(selectScope)
         searchModes.setAccessibilityLabel("搜索范围")
@@ -896,7 +916,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         shelfMaterial.action = #selector(appearanceOptions)
         shelfMaterial.setAccessibilityLabel("外观与阅读")
         shelfMaterial.toolTip = "外观与阅读 (⌘,)"
-        let controls = NSStackView(views: [recentSearches,syncButton,filterButton,transferButton,layoutButton,shelfMaterial,bell])
+        let controls = NSStackView(views: [recentSearches,syncButton,transferButton,layoutButton,shelfMaterial,bell])
         controls.spacing = 5
         sortControl.target = self
         sortControl.action = #selector(orderBooks)
@@ -918,11 +938,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         localOptions.isHidden = true
         let pageTitle = NSStackView(views: [returnSearch,heading])
         pageTitle.spacing = 5
-        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
+        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, progressModes, personBack, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
         }
+        browser.addSubview(history)
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.lineBreakMode = .byTruncatingTail
         featuredCard.isHidden = true
@@ -978,7 +999,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.exitButton.setAccessibilityLabel(self.exitButton.title)
             self.identity.isHidden = compact || (!self.demo && !self.offline)
         }
-        let searchWidth = finder.widthAnchor.constraint(equalToConstant: 324)
+        progressLeft = progressModes.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor)
+        progressTop = progressModes.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18)
+        localTop = localOptions.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18)
+        let searchWidth = finder.widthAnchor.constraint(equalToConstant: 492)
         searchWidth.priority = .init(246)
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: browser.leadingAnchor),
@@ -1019,11 +1043,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             featuredCard.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             featuredHeight,
             searchModes.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
-            searchModes.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
+            searchModes.centerYAnchor.constraint(equalTo: featuredCard.topAnchor,constant:18),
+            personBack.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),
+            personBack.centerYAnchor.constraint(equalTo:searchModes.centerYAnchor),
+            personBack.widthAnchor.constraint(lessThanOrEqualToConstant:220),
+            progressLeft, progressTop,
             sortControl.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            sortControl.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
+            sortControl.centerYAnchor.constraint(equalTo: searchModes.centerYAnchor),
             localOptions.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            localOptions.centerYAnchor.constraint(equalTo: featuredCard.centerYAnchor),
+            localTop,
             scroll.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             homeButtons.topAnchor.constraint(equalTo: featuredCard.bottomAnchor),
@@ -1264,6 +1292,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func showLogin(_ message: String = "") {
         clearCoverSource()
         loadingNotice?.cancel()
+        history.dismiss()
+        contributor = nil
+        personBack.title = ""
+        personBack.toolTip = nil
         searchOrigin = nil
         focusResults = false
         empty.clear()
@@ -1438,6 +1470,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
+        history.dismiss()
+        contributor = nil
         searchOrigin = nil
         focusResults = false
         self.demo = demo
@@ -1525,7 +1559,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     @objc private func find() {
         guard window.isKeyWindow, window.attachedSheet == nil, !transitioning || panel != nil else { return }
         if let panel { panel.shortcut("find") }
-        else if !browser.isHidden { window.makeFirstResponder(search); search.selectText(nil) }
+        else if !browser.isHidden {
+            window.makeFirstResponder(search)
+            search.selectText(nil)
+            showHistory(explicit:false)
+            finder.sweep()
+        }
     }
     @objc private func playbackShortcut(_ item: NSMenuItem) {
         if item.tag == 14 && libraryTools.focusTools() { return }
@@ -1534,7 +1573,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 15 where window.isKeyWindow: panel?.shortcut("focus")
         case 16 where window.isKeyWindow:
             if let panel { panel.shortcut("back") }
-            else if searchOrigin != nil { endSearch() }
+            else { _ = leaveSearchLayer() }
         case 14 where !demo && loginView.isHidden: player.tools("tools")
         case 0:
             if window.isKeyWindow, window.immersive, let panel { panel.shortcut("play") }
@@ -1580,16 +1619,107 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private var searchOptions: [UInt32] { [0, 256, 512, 3] }
 
+    private func connectHistory() {
+        history.onManage = { [weak self] in
+            guard let self, !transitioning else { return }
+            libraryTools.show(window, action:"search.history",arg:currentSection == 3 ? 1:0)
+        }
+        history.onScope = { [weak self] mode in
+            guard let self else { return }
+            chooseScope(mode)
+            window.makeFirstResponder(search)
+        }
+        history.onChoice = { [weak self] text,mode in
+            guard let self, !transitioning, !browser.isHidden else { return }
+            search.stringValue = text
+            chooseScope(mode,submit:true)
+            finder.sweep()
+        }
+        history.onFailure = { [weak self] error in
+            if (error as? ShelfError)?.signedOut == true { self?.handleError(error) }
+            else { self?.status.stringValue = (error as? ShelfError)?.message ?? "无法读取最近搜索" }
+        }
+        window.catalogEvent = { [weak self] event in
+            guard let self, !browser.isHidden, !demo, !transitioning, panel == nil else { return false }
+            if event.type == .keyDown {
+                if search.isComposing {
+                    history.dismiss()
+                    return false
+                }
+                guard history.requested else { return false }
+                if event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty &&
+                    history.handle(event.keyCode) { return true }
+                if event.keyCode == 48 || event.modifierFlags.contains(.command) { history.dismiss() }
+                return false
+            }
+            let inside = { (view: NSView) -> Bool in
+                !view.isHiddenOrHasHiddenAncestor && view.bounds.contains(view.convert(event.locationInWindow,from:nil))
+            }
+            if event.type == .leftMouseDown, inside(finder) {
+                showHistory(explicit:false)
+            } else if !inside(history) && !inside(recentSearches) {
+                history.dismiss()
+            }
+            return false
+        }
+    }
+    func windowDidResignKey(_ notification: Notification) {
+        if let resigned = notification.object as? NSWindow, resigned === window {
+            history.dismiss()
+            finder.needsDisplay = true
+        }
+    }
+    private func showHistory(explicit: Bool) {
+        guard !demo, !transitioning, !browser.isHidden, contributor == nil, !search.isComposing,
+              explicit || search.stringValue.isEmpty, window.attachedSheet == nil else { return }
+        history.show(shelf,under:finder,local:currentSection == 3,offline:offline)
+    }
+
+    private func openContributor(_ row: Int) {
+        guard !transitioning, contributor == nil, !browser.isHidden, window.attachedSheet == nil,
+              retry.isEnabled, peopleMode != 0, books.indices.contains(row) else { return }
+        let name = books[row]
+        contributor = CatalogContributor(id:name.id,name:name.title,query:search.stringValue,
+                                         mode:peopleMode,page:pageIndex,filters:catalogOptions)
+        searchMode = 0
+        catalogOptions = 0
+        search.stringValue = ""
+        load(0)
+    }
+    @objc private func returnToPeople() {
+        guard let who = contributor, !transitioning, !browser.isHidden else { return }
+        contributor = nil
+        searchMode = who.mode
+        catalogOptions = who.filters
+        search.stringValue = who.query
+        let origin = SearchOrigin(section:2,page:who.page,book:who.id,feature:nil,series:false,
+                                  mode:who.mode,progress:who.filters,local:localFilter)
+        load(who.page,returning:origin)
+    }
+    private func leaveSearchLayer() -> Bool {
+        guard !transitioning, !browser.isHidden, !search.isComposing else { return false }
+        if history.requested { history.dismiss() }
+        else if contributor != nil {
+            if search.stringValue.isEmpty { returnToPeople() }
+            else {
+                search.stringValue = ""
+                load(0)
+            }
+        } else if searchOrigin != nil { endSearch() }
+        else { return false }
+        return true
+    }
+
     @objc private func openHistory() {
-        guard !demo, !transitioning else { return }
-        libraryTools.show(window, action: "search.history", arg: currentSection == 3 ? 1 : 0)
+        if history.requested { history.dismiss() }
+        else { showHistory(explicit:true) }
     }
     @objc private func selectScope() {
         guard searchOptions.indices.contains(searchModes.selectedSegment) else { return }
         chooseScope(searchOptions[searchModes.selectedSegment])
     }
     private func rememberSearchOrigin() {
-        guard !demo, searchOrigin == nil, !search.stringValue.isEmpty else { return }
+        guard !demo, contributor == nil, searchOrigin == nil, !search.stringValue.isEmpty else { return }
         let id = books.indices.contains(selectedBook) ? books[selectedBook].id : nil
         searchOrigin = SearchOrigin(section: currentSection, page: pageIndex, book: id, feature: featured?.id,
                                     series: seriesPage, mode: searchMode, progress: catalogOptions, local: localFilter)
@@ -1614,7 +1744,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !transitioning, !browser.isHidden, panel == nil else { return }
         switch intent {
         case .reset:
-            searchOrigin = nil
+            if contributor == nil { searchOrigin = nil }
             search.stringValue = ""
             catalogOptions = 0
             searchMode = 0
@@ -1660,7 +1790,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func chooseScope(_ mode: UInt32, submit: Bool = false) {
-        guard !transitioning, !demo, !offline || mode == 3 else { return }
+        guard !transitioning, !demo, !search.isComposing, !offline || mode == 3 else { return }
+        contributor = nil
         rememberSearchOrigin()
         searchMode = mode == 3 ? 0 : mode
         currentSection = mode == 3 ? 3 : 2
@@ -1668,17 +1799,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard control === search, !demo, !textView.hasMarkedText() else { return false }
-        if commandSelector == #selector(NSResponder.cancelOperation(_:)), searchOrigin != nil {
-            endSearch()
-            return true
-        }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)), leaveSearchLayer() { return true }
         if commandSelector == #selector(NSResponder.moveDown(_:)) {
             if retry.isEnabled { selectFirstSearchResult() }
             else { focusResults = true }
             return true
         }
         guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
-        chooseScope(currentSection == 3 ? 3 : searchMode, submit: true)
+        finder.sweep()
+        if contributor != nil { load(0) }
+        else { chooseScope(currentSection == 3 ? 3 : searchMode, submit: true) }
         return true
     }
     private func configureSearch(_ query: String) {
@@ -1686,18 +1816,30 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let catalog = currentSection == 2
         let link = query.contains("://")
         if link { searchMode = 0 }
-        searchModes.isHidden = demo || offline || link || !(catalog || (local && !query.isEmpty))
+        recentSearches.isHidden = demo || contributor != nil
+        personBack.isHidden = contributor == nil
+        personBack.title = contributor?.name ?? ""
+        if let who = contributor {
+            personBack.toolTip = (who.mode == 256 ? "返回作者列表 · ":"返回演播者列表 · ") + who.name
+            personBack.setAccessibilityLabel(personBack.toolTip)
+        } else {
+            personBack.toolTip = nil
+            personBack.setAccessibilityLabel(nil)
+        }
+        searchModes.isHidden = demo || offline || link || contributor != nil || !(catalog || (local && !query.isEmpty))
         searchModes.selectedSegment = local ? 3 : (searchOptions.firstIndex(of: searchMode) ?? 0)
         searchModes.isEnabled = !transitioning
         if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
-        filterButton.isHidden = demo || !catalog || searchMode != 0 || link
+        progressModes.isHidden = demo || !catalog || searchMode != 0 || link
+        progressModes.selectedSegment = Int(catalogOptions & 3)
         if !demo {
-            search.entryHint = local ? "搜索本机书名、作者、演播或系列" :
+            search.entryHint = contributor != nil ? "在此人的作品中搜索" : local ? "搜索本机书名、作者、演播或系列" :
                 (catalog && searchMode == 256 ? "搜索作者" :
                     (catalog && searchMode == 512 ? "搜索演播者" : "搜书名、作者或粘贴书籍链接"))
         }
         localOptions.isHidden = demo || !local
-        if !searchModes.isHidden || !localOptions.isHidden { featuredHeight.constant = 38 }
+        finder.needsDisplay = true
+        sizeCatalog()
     }
     @objc private func changeLocalView(_ sender: NSPopUpButton) {
         guard currentSection == 3, !demo, !transitioning, sender.indexOfSelectedItem >= 0 else { return }
@@ -1724,28 +1866,37 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         sortControl.selectedSegment = sortKeys.firstIndex(of: page.order) ?? 0
         sortControl.isHidden = choices.count < 2
         sortControl.isEnabled = true
-        featuredHeight.constant = searchModes.isHidden ? 0 : 38
+        sizeCatalog()
+    }
+
+    private func sizeCatalog() {
+        guard let featuredHeight, let progressTop, let progressLeft, let localTop,
+              !demo, [2,3].contains(currentSection) else { return }
+        let width = window.contentLayoutRect.width - (railCompact ? 76:200) - 45
+        let wrap = !progressModes.isHidden && width < 710
+        let wrapLocal = !localOptions.isHidden && !searchModes.isHidden && width < 560
+        let orderWidth: CGFloat = sortControl.isHidden ? 0:max(128,sortControl.fittingSize.width)
+        let offset = floor((width - 247 + 225 - orderWidth) * 0.5)
+        progressLeft.constant = wrap ? 0:max(234,offset)
+        progressTop.constant = wrap ? 59:18
+        localTop.constant = wrapLocal ? 59:18
+        let visible = !searchModes.isHidden || !personBack.isHidden || !localOptions.isHidden
+        featuredHeight.constant = visible ? (wrap || wrapLocal ? 82:41):0
     }
 
     @objc private func filterCatalog() {
-        guard !transitioning else { return }
-        let dialog = NSAlert()
-        dialog.messageText = "筛选收听进度"
-        let progress = NSPopUpButton(frame: NSRect(x:0,y:0,width:240,height:28), pullsDown: false)
-        progress.addItems(withTitles: ["全部进度", "未开始", "在听", "已听完"])
-        progress.selectItem(at: Int(catalogOptions & 3))
-        dialog.accessoryView = progress
-        dialog.addButton(withTitle: "查看结果")
-        dialog.addButton(withTitle: "取消")
-        dialog.addButton(withTitle: "重置")
-        let answer = dialog.runModal()
-        guard answer == .alertFirstButtonReturn || answer == .alertThirdButtonReturn else { return }
-        catalogOptions = answer == .alertThirdButtonReturn ? 0 : UInt32(progress.indexOfSelectedItem)
-        searchMode = 0
-        currentSection = 2
-        load(0, fresh: true)
+        let selected = progressModes.selectedSegment
+        guard !transitioning, !search.isComposing, currentSection == 2, searchMode == 0,
+              (0...3).contains(selected) else {
+            progressModes.selectedSegment = Int(catalogOptions & 3)
+            return
+        }
+        catalogOptions = UInt32(selected)
+        load(0)
     }
+
     @objc private func changeSection() {
+        contributor = nil
         searchOrigin = nil
         focusResults = false
         searchMode = 0
@@ -1757,6 +1908,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     func controlTextDidChange(_ notification: Notification) {
         guard !browser.isHidden, !transitioning, !search.isComposing else { return }
         focusResults = false
+        if contributor != nil && search.stringValue.contains("://") { contributor = nil }
+        if contributor != nil { load(0,editing:!search.stringValue.isEmpty); return }
         if search.stringValue.isEmpty && searchOrigin != nil { finishSearch(keepEditing: true); return }
         rememberSearchOrigin()
         if !demo && currentSection != 3 { currentSection = 2 }
@@ -1781,7 +1934,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let row = selectedBook
         guard !demo, !transitioning, retry.isEnabled, panel == nil, books.indices.contains(row) else { return }
         if peopleMode != 0 {
-            libraryTools.show(window, action: "search.works", key: books[row].id)
+            openContributor(row)
         } else {
             loadAlbum(books[row].id)
         }
@@ -1985,7 +2138,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             // new page failed. Only a successful page confirms the order.
             sortControl.isHidden = true
             sortControl.isEnabled = true
-            if !searchModes.isHidden { featuredHeight.constant = 38 }
+            sizeCatalog()
             retry.isEnabled = true
             status.stringValue = message
             status.toolTip = message
@@ -2023,7 +2176,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         request?.cancel()
         transfers?.cancel()
         loadingNotice?.cancel()
-        returnSearch.isHidden = searchOrigin == nil
+        history.dismiss()
+        returnSearch.isHidden = searchOrigin == nil || contributor != nil
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let section = demo ? nil : UInt32(max(0, currentSection))
         let id = preserve && books.indices.contains(selectedBook) ? books[selectedBook].id : origin?.book
@@ -2043,18 +2197,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         configureSearch(query)
         let applied: UInt32 = section == 2 ? catalogOptions | order | searchMode :
             (section == 3 ? localFilter | order : order & 1024)
-        let filters: UInt32 = applied | (fresh ? 8 : 0)
+        let restoreTrail = origin != nil && index > 0 && section != 3
+        let filters: UInt32 = applied | (fresh ? 8 : 0) | (restoreTrail ? UInt32(AUD_RETURN_PAGE):0)
+        let person = contributor
         transferButton.isHidden = demo || (currentSection != 3 && currentSection != 1)
         transferButton.title = currentSection == 1 ? "管理记录" : "下载管理"
         transferButton.toolTip = currentSection == 1 ? "管理在听和已听完的书目" : "暂停、续传、优先下载和更新离线许可"
         if !demo && !offline { heading.stringValue = ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
-        filterButton.title = catalogOptions == 0 ? "筛选" : "已筛选"
-        filterButton.selected = catalogOptions != 0
-        if !returnSearch.isHidden { heading.stringValue = currentSection == 3 ? "本机搜索" : "搜索" }
+        if contributor != nil { heading.stringValue = "作品" }
+        else if !returnSearch.isHidden { heading.stringValue = currentSection == 3 ? "本机搜索" : "搜索" }
         else if offline { heading.stringValue = "离线书架" }
         sortControl.isEnabled = false
         status.toolTip = nil
-        status.stringValue = "正在读取书架…"
+        status.stringValue = query.isEmpty ? "正在读取书架…" : "正在搜索…"
         if !preserve {
             loadingNotice = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: editing ? 460_000_000 : 230_000_000)
@@ -2072,7 +2227,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     empty.wait(preview.note)
                     if !preview.title.isEmpty { status.stringValue = preview.title }
                 }
-                let page = try await shelf.page(query, index: index, section: section, options: filters)
+                let page = try await shelf.page(query, index: index, section: section, options: filters, contributor:person)
                 try Task.checkCancellation()
                 loadingNotice?.cancel()
                 empty.clear()
@@ -2089,6 +2244,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     lockPage()
                     configureSearch(query)
                 }
+                let previousIndex = pageIndex
                 pageToken = page.token
                 pageIndex = page.index
                 peopleMode = page.people
@@ -2120,6 +2276,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if section == 4 { populateHome(returning: homeOrigin) }
                     let restore = id.flatMap { chosen in books.firstIndex(where: { $0.id == chosen }) }
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
+                    if section == 2 || searchOrigin != nil {
+                        let direction = origin != nil || pageIndex < previousIndex ? -1:pageIndex > previousIndex ? 1:0
+                        revealCatalog(grid ? coverScroll:shelfScroll,direction:direction)
+                    }
                 }
                 back.isEnabled = pageIndex > 0
                 hadNextPage = page.hasNext
@@ -2404,7 +2564,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func requestCover(_ row: Int) {
-        guard peopleMode == 0, !demo, !transitioning, books.indices.contains(row) else { return }
+        guard !demo, !transitioning, books.indices.contains(row), peopleMode == 0 || books[row].portrait else { return }
         let id = books[row].id
         guard thumbnails[id] == nil else { return }
         requestImage(id)
@@ -2434,7 +2594,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 }
                 for row in rows {
                     if grid { wall.tile(row)?.show(item) }
-                    else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
+                    else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ContributorCell {
+                        v.show(cover)
+                    } else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
                         v.art.display(item)
                     }
                 }
@@ -2520,18 +2682,25 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let key = tableColumn?.identifier, books.indices.contains(row) else { return nil }
-        let cell = tableView.makeView(withIdentifier: key, owner: self) as? BookCell ?? BookCell(key: key)
         let book = books[row]
+        if peopleMode != 0 {
+            let cell = tableView.makeView(withIdentifier: ContributorCell.key, owner:self) as? ContributorCell ?? ContributorCell(frame:.zero)
+            cell.display(book,image:thumbnails[book.id]?.image) { [weak self,id = book.id] in
+                guard let self, self.books.indices.contains(row), self.books[row].id == id else { return }
+                self.openContributor(row)
+            }
+            requestCover(row)
+            return cell
+        }
+        let cell = tableView.makeView(withIdentifier: key, owner: self) as? BookCell ?? BookCell(key: key)
         cell.name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
         cell.detail.font = .systemFont(ofSize: ReadingStyle.text(13))
-        cell.name.stringValue = book.title
+        cell.name.displayMatches(book.title,ranges:book.titleMatches)
         cell.name.toolTip = book.title
         cell.updateProgress(book)
         bind(cell.actions, to: row)
         cell.art.isHidden = demo
-        if peopleMode != 0 {
-            cell.art.display(nil,symbol:NSImage(systemSymbolName: peopleMode == 256 ? "person.crop.circle" : "mic.circle", accessibilityDescription: nil))
-        } else if !demo && !grid {
+        if !demo && !grid {
             cell.art.display(thumbnails[book.id],symbol:NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil))
             requestCover(row)
         } else { cell.art.display(nil) }

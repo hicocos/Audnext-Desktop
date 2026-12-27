@@ -152,6 +152,7 @@ final class ShelfChoices: NSControl {
     private var start: CGFloat = 0
     private var sliding = false
     private let pointSize: CGFloat
+    var catalog = false
 
     var selectedSegment = -1 {
         didSet {
@@ -231,7 +232,7 @@ final class ShelfChoices: NSControl {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard Glass.enabled, !bounds.isEmpty else { return }
-        track.draw(self, as: .control, radius: bounds.height/2)
+        track.draw(self, as: catalog ? .browseTrack:.control, radius: bounds.height/2)
         guard buttons.indices.contains(selectedSegment) else { return }
         if targetRect.isEmpty { align(animate: false) }
         guard !targetRect.isEmpty else { return }
@@ -239,7 +240,7 @@ final class ShelfChoices: NSControl {
         let rect = NSRect(x: left.value-stretch,y: targetRect.minY,width: width.value+2*stretch,
                           height: targetRect.height).intersection(bounds)
         guard rect.width >= 1 else { return }
-        if !marker.draw(self,rect:rect,as:.selection,radius:rect.height/2) {
+        if !marker.draw(self,rect:rect,as:catalog ? .scopeLens:.selection,radius:rect.height/2) {
             Palette.soft.setFill()
             NSBezierPath(roundedRect:rect,xRadius:rect.height/2,yRadius:rect.height/2).fill()
         }

@@ -9,7 +9,7 @@ enum Glass {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
         case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset, highlight
         case albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory
-        case settingsRail, settingsCard, category, sample
+        case settingsRail, settingsCard, category, sample, browseTrack, finderSheet, scopeLens
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -45,7 +45,7 @@ enum Glass {
             view.needsLayout = true
             if view is GlassSwitch { view.superview?.invalidateIntrinsicContentSize() }
             if !moves {
-                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal"] {
+                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal","audnext.catalog.arrival"] {
                     view.layer?.removeAnimation(forKey:key)
                 }
             }
@@ -290,6 +290,18 @@ final class GlassScene: @unchecked Sendable {
         GlassScene(aud_glass_banner(storage.raw, cover?.storage.raw, ratio, dark ? 1:0))
     }
 
+    func finder(_ spec: AudGlassLens, _ light: AudFinderLight) -> CGImage? {
+        guard let pixels = aud_glass_finder(storage.raw, spec, light) else { return nil }
+        defer { aud_image_free(pixels) }
+        return Self.image(pixels, spec.width, spec.height)
+    }
+
+    static func portrait(_ seed: UInt32) -> CGImage? {
+        guard let pixels = aud_glass_portrait(seed) else { return nil }
+        defer { aud_image_free(pixels) }
+        return Self.image(pixels,144,144)
+    }
+
     func render(_ spec: AudGlassLens) -> CGImage? {
         guard let pixels = aud_glass_render(storage.raw, spec) else { return nil }
         defer { aud_image_free(pixels) }
@@ -345,13 +357,13 @@ final class GlassLens {
             guard Glass.enabled else { return false }
             let color: NSColor
             switch role {
-            case .selection, .selectedItem, .category: color = Palette.soft
+            case .selection, .selectedItem, .category, .scopeLens: color = Palette.soft
             case .reading: color = Palette.color(0x143D45)
             case .previewLine: color = Palette.color(0x233852)
             case .primary, .playKey, .coverKey: color = Palette.primary
             case .inverse: color = Palette.nightInk
-            case .control, .field: color = Palette.rail
-            case .album, .player, .rail, .miniature: color = Palette.paper
+            case .control, .field, .browseTrack: color = Palette.rail
+            case .album, .player, .rail, .miniature, .finderSheet: color = Palette.paper
             case .thumb, .sheet, .sample, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset, .highlight, .albumLight, .roomLight, .crossing, .soundLight, .accessory, .settingsCard, .settingsRail: return false
             }
             let edge = inset + 0.5
