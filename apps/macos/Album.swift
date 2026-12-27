@@ -755,7 +755,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     func showMessage(_ text: String) { status.stringValue = text; status.toolTip = text }
     @objc private func likeCurrent() { controller.likeCurrent() }
     @objc private func openQueue() { controller.tools("order.current") }
-    @objc private func chooseSound() { controller.tools("sound") }
+    @objc private func chooseSound() { controller.sound.open(from: effects) }
     @objc private func showInfo() { controller.tools("album.description") }
 
     @objc private func cycleTime() {
@@ -871,6 +871,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     func cancelTasks() {
         (window as? ReaderWindow)?.immersive = false
         slider.clearPreview()
+        controller.sound.dismiss()
         captions.end()
         room.end()
         skip.reset()

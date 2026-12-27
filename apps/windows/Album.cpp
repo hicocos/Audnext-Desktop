@@ -670,6 +670,7 @@ void MainWindow::openAlbum() {
 }
 
 void MainWindow::resetAlbum() {
+    dismissSound();
     for (auto const& menu : {JumpOptions(),SkipOptions(),SleepOptions(),RemoveFlyout(),RemoveCaptionsFlyout()})
         if (menu.IsOpen()) menu.Hide();
     closeCaptions();

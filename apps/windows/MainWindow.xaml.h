@@ -10,7 +10,7 @@ struct MainWindow : MainWindowT<MainWindow> {
 
 private:
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
-                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, ReadSkip, Panel, Like, Volume, Repeat, Captions, Display };
+                        Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, ReadSkip, Panel, Like, Volume, Repeat, Captions, Display, Sound };
     struct SearchOrigin {
         int section{};
         uint32_t page{},mode{},filter{},local{};
@@ -296,12 +296,26 @@ private:
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
     void readPlayingSkip();
-    void openSound();
+    struct SoundState {
+        uint32_t generation{};
+        uint64_t revision{};
+        bool dock{}, setting{}, confirmedFast{};
+        int choice{-1}, confirmed{-1};
+        std::string original;
+        std::vector<PanelCommand> commands;
+        std::vector<Microsoft::UI::Xaml::Controls::Primitives::ToggleButton> buttons;
+    } sound_;
+    void setupSound();
+    void openSound(bool dock);
+    void dismissSound();
+    void requestSound(std::string operation, std::string key={}, bool fast=false);
+    void displaySound(Request const& job, Result const& result);
+    void chooseSound(int index);
+    void showSoundChoice(int index,bool fast,bool animate=true);
     void renderSkipLabel();
     void presentRule(AudSkip value, uint64_t transportToken);
     uint64_t skipToken_{};
     AudSkip draftRule_{};
-    bool resumeMiniAfterSound_{};
     int64_t sampleDuration_{}, sampleIntro_{}, sampleOutro_{};
     void sampleSkip();
     void guideSkip();

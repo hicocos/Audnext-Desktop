@@ -200,13 +200,6 @@ void MainWindow::updateHeart() {
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(LikeTrack(), label);
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(NowLike(), label);
 }
-void MainWindow::openSound() {
-    if (busy_ || (compact_ && !activePlayer())) return;
-    resumeMiniAfterSound_=compact_;
-    if (compact_) setCompact(false);
-    requestPanel("sound");
-}
-
 void MainWindow::setupListeningTools() {
     // Flyouts live in their own popup trees. Let the native sliders, toggles
     // and check boxes see the same palette as the rest of the window.
@@ -216,7 +209,8 @@ void MainWindow::setupListeningTools() {
         popup.Opening([weak=get_weak(),panel=content](auto&&,auto&&) {
             if (auto self=weak.get()) {
                 const bool dock=(panel==self->RateContent() && self->rateTransport_) ||
-                                (panel==self->SkipContent() && self->skipToken_);
+                                (panel==self->SkipContent() && self->skipToken_) ||
+                                (panel==self->SoundContent() && self->sound_.dock);
                 const auto inAlbum=!dock && !self->compact_ && self->AlbumView().Visibility()==Visibility::Visible;
                 panel.RequestedTheme(inAlbum ? self->AlbumView().ActualTheme() : self->Root().ActualTheme());
             }
@@ -228,8 +222,8 @@ void MainWindow::setupListeningTools() {
     prepare(SkipOptions(),SkipContent());
     prepare(RepeatOptions(),RepeatContent());
     prepare(NowDirectory(),DirectoryPanel());
-    ChooseSound().Click([this](auto&&,auto&&) { openSound(); });
-    NowEffects().Click([this](auto&&,auto&&) { openSound(); });
+    prepare(SoundOptions(),SoundContent());
+    setupSound();
     auto like = [this](auto&&,auto&&) {
         if (busy_ || !heart_.token) return;
         Request job;

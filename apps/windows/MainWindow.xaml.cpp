@@ -114,7 +114,7 @@ MainWindow::MainWindow() {
                 result.homeLinks=executePanel(reader.get(),links).panel.actions;
             }
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
-                job.action != Action::Display &&
+                job.action != Action::Display && job.action != Action::Sound &&
                 job.action > Action::Offline) {
                 if (job.action != Action::Poll && job.action != Action::Volume) {
                     result.progress = aud_reader_progress(reader.get(), 1);
@@ -260,7 +260,8 @@ void MainWindow::enqueue(Request job) {
             job.action == Action::Control || job.action == Action::Speed ||
             job.action == Action::Skip || job.action == Action::ReadSkip ||
             job.action == Action::Sync || job.action == Action::SleepTimer || job.action == Action::Panel || job.action == Action::Like ||
-            job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions || job.action == Action::Display) {
+            job.action == Action::Volume || job.action == Action::Repeat || job.action == Action::Captions || job.action == Action::Display ||
+            job.action == Action::Sound) {
             job.serial = serial_;
             if (job.action == Action::Volume && !transportPending_.empty() &&
                 transportPending_.back().action == Action::Volume) transportPending_.pop_back();
@@ -337,7 +338,7 @@ void MainWindow::openOffline() {
 }
 
 void MainWindow::showLogin(hstring const& message) {
-    resumeMiniAfterSound_=false;
+    dismissSound();
     searchOrigin_.reset();
     returning_.reset();
     composing_=nullptr;
@@ -640,6 +641,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         if (!aud_reader_like(reader,job.proof,job.save)) fail();
         return result;
     }
+    if (job.action == Action::Sound) return executePanel(reader,job);
     if (job.action == Action::Panel) {
         if (job.item.find('\0')!=std::string::npos || job.query.find('\0')!=std::string::npos)
             result.error="输入包含无效字符";
@@ -754,6 +756,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (job.action == Action::Sound) { displaySound(job,result); return; }
     if (job.action == Action::Display) {
         if (result.timerOptions.minutes) showTimerOptions(result.timerOptions);
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
@@ -1261,6 +1264,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             if (name == L"timer") co_await bitmap.RenderAsync(SleepContent());
             else if (name == L"skip" || name == L"miniskip") co_await bitmap.RenderAsync(SkipContent());
             else if (name == L"rate") co_await bitmap.RenderAsync(RateContent());
+            else if (name == L"minisound") co_await bitmap.RenderAsync(SoundContent());
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
             else if (name == L"directory") co_await bitmap.RenderAsync(DirectoryPanel());
@@ -1455,7 +1459,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"mini" && offlineSmoke_) readPlayingSkip();
     else if (name == L"miniskip") {
         SkipOptions().Hide();
-        openSound();
+        openSound(true);
+    }
+    else if (name == L"minisound") {
+        if (!compact_ || !SoundOptions().IsOpen() || !activePlayer() || !SoundFast().IsOn()) ExitProcess(125);
+        chooseSound(0);
     }
     else if (name == L"mini") expandPlayer();
 }

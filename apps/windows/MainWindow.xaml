@@ -689,6 +689,41 @@
                         <BitmapIcon UriSource="ms-appx:///Controls/notebook.png" Width="18" Height="18"/>
                     </Button>
                     <Button x:Name="ChooseSound" CornerRadius="18" Style="{StaticResource SoftAction}" Padding="10,6" AutomationProperties.Name="音效和快节奏" ToolTipService.ToolTip="音效和快节奏">
+                        <FlyoutBase.AttachedFlyout>
+                            <Flyout x:Name="SoundOptions" ShouldConstrainToRootBounds="False" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                <StackPanel x:Name="SoundContent" Width="342" Padding="18,16" Spacing="10" Background="{ThemeResource DeskPaper}">
+                                    <StackPanel Spacing="3">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <BitmapIcon UriSource="ms-appx:///Controls/equalizer.png" Width="20" Height="20" Foreground="{ThemeResource DeskAccent}"/>
+                                            <TextBlock x:Name="SoundTitle" Grid.Column="1" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                                            <Button x:Name="SoundOriginal" Grid.Column="2" Content="恢复原声" Style="{StaticResource SoftAction}"
+                                                    Height="30" FontSize="13" Padding="12,2" CornerRadius="15"/>
+                                        </Grid>
+                                        <TextBlock x:Name="SoundHint" Foreground="{ThemeResource DeskMuted}" FontSize="13"
+                                                   TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                    <Grid x:Name="SoundChoices" ColumnSpacing="8" RowSpacing="8">
+                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                        <Border x:Name="SoundRing" Visibility="Collapsed" Canvas.ZIndex="1"
+                                                IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{ThemeResource DeskRule}"/>
+                                    <Grid>
+                                        <StackPanel Spacing="3">
+                                            <TextBlock Text="快节奏" FontWeight="SemiBold"/>
+                                            <TextBlock Text="缩短较长的静音，可与音效一起使用" FontSize="12" Foreground="{ThemeResource DeskMuted}"/>
+                                        </StackPanel>
+                                        <ToggleSwitch x:Name="SoundFast" AutomationProperties.Name="快节奏" HorizontalAlignment="Right"
+                                                      MinWidth="0" OnContent="" OffContent="" VerticalAlignment="Center"
+                                                      AutomationProperties.HelpText="缩短较长的静音，可与音效一起使用"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Flyout>
+                        </FlyoutBase.AttachedFlyout>
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <BitmapIcon UriSource="ms-appx:///Controls/equalizer.png" Width="17" Height="17"/>
                             <TextBlock Text="音效"/>

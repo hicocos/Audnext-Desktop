@@ -204,7 +204,7 @@ void MainWindow::setupGlass() {
     });
     for (auto const& [flyout,panel]:std::vector<std::pair<Flyout,StackPanel>>{
         {SleepOptions(),SleepContent()},{SkipOptions(),SkipContent()},{RateOptions(),RateContent()},
-        {VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()}}) {
+        {SoundOptions(),SoundContent()},{VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()}}) {
         auto target=winrt::make_weak(panel);
         flyout.Opened([weak,target](auto&&,auto&&) {
             if (auto self=weak.get()) {

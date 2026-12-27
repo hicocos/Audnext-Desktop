@@ -383,6 +383,7 @@ void MainWindow::setCompact(bool value) {
     clearPreview();
     SkipOptions().Hide();
     RateOptions().Hide();
+    dismissSound();
     compact_ = value;
     showTimerOptions(timerOptions_);
     if (value) {
@@ -481,7 +482,7 @@ void MainWindow::acknowledgeSkip(int direction,int64_t before,int64_t after) {
 }
 
 void MainWindow::clearTransport() {
-    resumeMiniAfterSound_=false;
+    dismissSound();
     if (skipToken_) SkipOptions().Hide();
     clearDirectory();
     if (compact_) setCompact(false);

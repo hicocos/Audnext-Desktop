@@ -45,7 +45,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var small = TransportView(player, compact: true)
     private var bottom: NSLayoutConstraint!
     private var backgroundTest = false
-    private var resumeMiniAfterSound = false
     private var checkedEmptySearch = false
     private var lastFrames: UInt64 = 0
     private lazy var mini: NSWindow = {
@@ -262,7 +261,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         player.tools = { [weak self] action in
             guard let self else { return }
-            resumeMiniAfterSound = action == "sound" && mini.isVisible
             if self.mini.isVisible { self.showMain() }
             self.libraryTools.show(self.window, action: action)
         }
@@ -379,6 +377,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func openMini() {
         guard player.active else { return }
+        player.sound.dismiss()
         dock.dismissSkip()
         small.render()
         Glass.titlebar(mini)
@@ -387,6 +386,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showMain() {
+        player.sound.dismiss()
         small.dismissSkip()
         window.makeKeyAndOrderFront(nil)
         mini.orderOut(nil)
@@ -740,10 +740,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         libraryTools.failed = { [weak self] error in self?.handleError(error) }
         libraryTools.dismissed = { [weak self] in
             guard let self else { return }
-            if resumeMiniAfterSound {
-                resumeMiniAfterSound = false
-                if player.active && !disconnecting && loginView.isHidden { openMini() }
-            }
             self.monitorBadge()
             if self.libraryTools.recordsEdited && [1,4].contains(self.currentSection) && !self.browser.isHidden {
                 self.load(0, fresh:true)
@@ -1192,7 +1188,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showLogin(_ message: String = "") {
-        resumeMiniAfterSound = false
         loadingNotice?.cancel()
         searchOrigin = nil
         focusResults = false
@@ -2411,10 +2406,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
             if verifyOffline {
                 await small.previewSkip()
-                small.editSound()
-                await libraryTools.finishSoundPreview()
-                await until { mini.isVisible && !window.isVisible && window.attachedSheet == nil }
-                guard player.active, !resumeMiniAfterSound else { exit(126) }
+                let playing = player.album?.token
+                await small.previewSound()
+                guard mini.isVisible, !window.isVisible, window.attachedSheet == nil, player.active,
+                      player.album?.token == playing, player.status.audible > lastFrames else { exit(126) }
             }
             expandPlayer()
         }

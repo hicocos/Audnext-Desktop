@@ -241,10 +241,6 @@ void MainWindow::closeLibrary() {
         BrowserView().Visibility()==Visibility::Visible) request(0,false,true);
     downloadsEdited_=false;
     recordsEdited_=false;
-    if (resumeMiniAfterSound_) {
-        resumeMiniAfterSound_=false;
-        if (activePlayer() && LoginView().Visibility()!=Visibility::Visible) setCompact(true);
-    }
 }
 void MainWindow::updateBadge(PanelData const& data) {
     ReadingLabel().Text(data.next.empty() ? L"我的收听" : L"我的收听 · 更新");

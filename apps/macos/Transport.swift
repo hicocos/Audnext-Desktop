@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class PlaybackController {
     let shelf: Shelf
+    lazy var sound = SoundPicker(self)
     var display: (AudStatus) -> Void = { _ in }
     var failure: (Error) -> Void = { _ in }
     var showMini: () -> Void = {}
@@ -95,6 +96,7 @@ final class PlaybackController {
     init(_ shelf: Shelf) { self.shelf = shelf }
 
     func reset(keepPreferences: Bool = false) {
+        sound.dismiss()
         session = UUID()
         mediaKeys.clear()
         mediaPublic = false
@@ -619,8 +621,10 @@ final class TransportView: NSView, GlassSource {
 
     @objc func editSound() {
         guard player.active else { return }
-        player.tools("sound")
+        player.sound.open(from: effects)
     }
+
+    func previewSound() async { await player.sound.preview(from: effects) }
 
     @objc private func editSkip() {
         dismissSkip()
