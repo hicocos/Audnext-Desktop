@@ -55,7 +55,9 @@ void MainWindow::showSleep(AudSleep s) {
     SleepHint().Text(hint);
     desk::tip(SleepButton(),s.mode ? hint : hstring(L"定时关闭"));
     desk::tip(NowTimer(),s.mode ? hint : hstring(L"定时关闭"));
-    NowTimer().Background(desk::color(0x20BA9A,s.mode==1 || s.mode==2 ? 42 : 0));
+    auto indicator=desk::color(0x20BA9A,s.mode==1 || s.mode==2 ? 42:0);
+    NowTimer().Background(indicator);
+    SleepButton().Background(indicator);
     auto extra = hstring(s.mode == 2 ? (queue_.track ? L"再听一集" : L"再听一章") : L"延长 5 分钟");
     auto canExtend = s.mode == 1 || (s.mode == 2 && (queue_.track ? queue_.can_extend != 0 : s.end_ms < audio_.duration));
     QuickChapter().Text(queue_.track ? L"本集结束" : L"本章结束");
@@ -198,6 +200,13 @@ void MainWindow::updateHeart() {
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(LikeTrack(), label);
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(NowLike(), label);
 }
+void MainWindow::openSound() {
+    if (busy_ || (compact_ && !activePlayer())) return;
+    resumeMiniAfterSound_=compact_;
+    if (compact_) setCompact(false);
+    requestPanel("sound");
+}
+
 void MainWindow::setupListeningTools() {
     // Flyouts live in their own popup trees. Let the native sliders, toggles
     // and check boxes see the same palette as the rest of the window.
@@ -219,13 +228,8 @@ void MainWindow::setupListeningTools() {
     prepare(SkipOptions(),SkipContent());
     prepare(RepeatOptions(),RepeatContent());
     prepare(NowDirectory(),DirectoryPanel());
-    ChooseSound().Click([this](auto&&,auto&&){requestPanel("sound");});
-    NowEffects().Click([this](auto&&,auto&&) {
-        if (busy_ || !activePlayer()) return;
-        resumeMiniAfterSound_=compact_;
-        if (compact_) setCompact(false);
-        requestPanel("sound");
-    });
+    ChooseSound().Click([this](auto&&,auto&&) { openSound(); });
+    NowEffects().Click([this](auto&&,auto&&) { openSound(); });
     auto like = [this](auto&&,auto&&) {
         if (busy_ || !heart_.token) return;
         Request job;

@@ -1356,6 +1356,8 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         openBook(rows_.front().id,true);
     }
     else if (name == L"quick") {
+        if (NowSkip().ActualWidth()<70 || NowEffects().ActualWidth()<44) ExitProcess(127);
+        AppWindow().MoveAndResize(normalBounds_);
         inlineProbe_=InlineProbe::Pausing;
         openBook(rows_.front().id,true);
     }
@@ -1438,10 +1440,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         remote(Windows::Media::SystemMediaTransportControlsButton::Pause);
     }
     else if (name == L"mini" && offlineSmoke_) readPlayingSkip();
-    else if (name == L"mini" || name == L"miniskip") {
+    else if (name == L"miniskip") {
         SkipOptions().Hide();
-        expandPlayer();
+        openSound();
     }
+    else if (name == L"mini") expandPlayer();
 }
 
 void MainWindow::checkOnline() {

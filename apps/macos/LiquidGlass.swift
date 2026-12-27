@@ -27,6 +27,11 @@ enum Glass {
     static var moves: Bool {
         enabled && flags & AUD_MATERIAL_STILL == 0 && (preview || !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
+    // Re-evaluate on every opening, including after the user switches motion
+    // back on. Snapshot runs present without a native popover transition.
+    static var popoverMotion: Bool {
+        moves && !preview && !CommandLine.arguments.contains("--site-smoke")
+    }
     static func dark(_ view: NSView) -> Bool {
         view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
@@ -525,7 +530,8 @@ final class GlassSheet: NSView, GlassSource {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { reset() }
+        if let window { window.acceptsMouseMovedEvents = true }
+        else { reset() }
     }
 
     static func wrap(_ content: NSView, from button: NSButton) -> NSView {

@@ -977,6 +977,11 @@ void MainWindow::checkPlayer(AudStatus value) {
             if (rows_.empty() || !isCurrent(rows_.front().id) || selectedBook()!=0 || SearchBox().Text()!=L"森林" ||
                 BrowserView().Visibility()!=Visibility::Visible || TransportBar().Visibility()!=Visibility::Visible) ExitProcess(117);
             inlineProbe_=InlineProbe::Snapshot;
+            const auto point=AppWindow().Position();
+            const auto bounds=AppWindow().Size();
+            normalBounds_={point.X,point.Y,bounds.Width,bounds.Height};
+            const auto scale=Root().XamlRoot().RasterizationScale();
+            AppWindow().Resize({static_cast<int32_t>(784*scale),static_cast<int32_t>(585*scale)});
             snapshot(L"quick");
         } else if (inlineProbe_==InlineProbe::Pausing && value.state==3) {
             inlineProbe_=InlineProbe::Snapshot;

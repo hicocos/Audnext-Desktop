@@ -121,7 +121,7 @@ Primitives::Thumb horizontalThumb(DependencyObject const& node) {
 
 // The slider still owns focus, capture, track clicks, keyboard and touch.
 // Shape changes are post-layout transforms, with no change to media time.
-void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, bool hovering=false) {
+void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, bool hovering=false, bool ensure=false) {
     if (!slider.IsLoaded()) return;
     auto grip=horizontalThumb(slider);
     if (!grip) return;
@@ -140,6 +140,7 @@ void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, b
     }
     if (!source) return;
     auto resource=Application::Current().Resources().Lookup(box_value(hstring(L"GlassThumb")));
+    if (ensure && grip.BorderBrush()==source) return;
     grip.BorderBrush(source);
     grip.Template(resource.as<ControlTemplate>());
     grip.CenterPoint({9,9,0});
@@ -574,7 +575,7 @@ void MainWindow::updateMaterial() {
         input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
-         DetailButton(),FavoriteButton(),After15(),After30(),After60(),ApplyChapters(),ApplyCount(),
+         DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),ApplyChapters(),ApplyCount(),
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),ChooseSound(),DownloadButton(),
          ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),RoomSource(),
          RoomLocate(),PlaybackSpeed(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
@@ -587,6 +588,8 @@ void MainWindow::updateMaterial() {
         button.Style(preset);
     ScopeButton().Background(clear ? desk::color(0xFFFFFF,dark?24:164):paper);
     ScopeButton().BorderBrush(clear ? desk::color(0xFFFFFF,dark?45:190):edge);
+    for (auto const& button:{SleepButton(),SkipButton()})
+        button.CornerRadius(enabled ? CornerRadius{17,17,17,17}:CornerRadius{9,9,9,9});
     SignIn().CornerRadius(enabled ? CornerRadius{22,22,22,22}:CornerRadius{10,10,10,10});
     AlbumHeader().CornerRadius(enabled ? CornerRadius{26,26,26,26}:CornerRadius{19,19,19,19});
     if (visible(TransportBar())) layoutTransport();
@@ -813,6 +816,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
             }
             if (album) {
+                if (visible(SeekBar())) styleSlider(g,SeekBar(),false,false,true);
                 const auto stage=plane(AlbumView(),room ? room:scenes[tone]);
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
@@ -825,6 +829,9 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(ToggleAudio(),stage,primary,24);
             }
             if (visible(TransportBar())) {
+                // A previously collapsed slider can receive its first template
+                // after Loaded. Ensure its optical thumb is ready before paint.
+                styleSlider(g,NowSeek(),false,false,true);
                 add(TransportBar(),page,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
                 add(NowToggle(),page,primary,24);
             }

@@ -51,7 +51,7 @@ private func present(_ popup: NSPopover, from button: NSButton, views: [NSView])
     stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
     stack.frame.size = NSSize(width: 328, height: stack.fittingSize.height)
     content.view = GlassSheet.wrap(stack, from: button)
-    if !Glass.moves { popup.animates = false }
+    popup.animates = Glass.popoverMotion
     popup.behavior = .transient
     popup.contentViewController = content
     popup.contentSize = stack.frame.size
@@ -254,7 +254,6 @@ final class SleepButton: DeskButton {
 
     func checkTimer() async {
         guard isEnabled, player.active else { exit(80) }
-        popup.animates = false
         open()
         finish.state = .on
         fade.selectItem(withTag: 5)
@@ -514,7 +513,6 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
 
     func checkRule() async {
         guard isEnabled, !isHidden else { exit(82) }
-        popup.animates = false
         open()
         intro.stringValue = "1"
         outro.stringValue = "1"
@@ -595,7 +593,6 @@ final class VolumeButton: DeskButton {
     }
     func dismiss() { popup.close() }
     func preview() async {
-        popup.animates = false
         open()
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "volume") { done.resume() }
@@ -735,7 +732,6 @@ final class RepeatButton: DeskButton {
             NSStackView(views: [label("播放次数"), times]), note, separator(), NSStackView(views: [start, end])])
     }
     func preview() async {
-        popup.animates = false
         open()
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "repeat") { done.resume() }
@@ -908,7 +904,6 @@ final class RateButton: DeskButton {
     }
     func dismiss() { popup.close() }
     func preview() async {
-        popup.animates = false
         open()
         // Exercise two consecutive choices without changing audio settings.
         showDraft(100)

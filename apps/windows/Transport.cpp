@@ -331,6 +331,7 @@ void MainWindow::layoutTransport() {
     NowSeek().Margin(stacked ? Thickness{0,5,0,4} : Thickness{-7,-3,-7,0});
     Grid::SetRow(TransportActions(),stacked ? 2 : 1);
     TransportActions().Spacing(stacked ? 7 : tight ? 4 : 11);
+    TransportActions().Margin(stacked ? Thickness{}:Thickness{0,0,tight ? 9.0:15.0,0});
     Grid::SetColumn(DockTools(),stacked ? 0 : 2);
     Grid::SetColumnSpan(DockTools(),stacked ? 3 : 1);
     Grid::SetRow(DockTools(),stacked ? 0 : 1);

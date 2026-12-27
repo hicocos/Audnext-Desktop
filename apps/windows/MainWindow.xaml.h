@@ -284,6 +284,7 @@ private:
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
     void readPlayingSkip();
+    void openSound();
     void renderSkipLabel();
     void presentRule(AudSkip value, uint64_t transportToken);
     uint64_t skipToken_{};

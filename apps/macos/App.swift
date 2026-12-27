@@ -52,6 +52,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 506, height: 192),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         value.title = "Audnext · 迷你播放器"
+        value.acceptsMouseMovedEvents = true
         value.isReleasedWhenClosed = false
         value.level = .floating
         value.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -206,6 +207,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         installMenu()
         window.title = "Audnext"
+        window.acceptsMouseMovedEvents = true
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         window.delegate = self
@@ -2355,7 +2357,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             }
             guard player.isPlayingBook(id), player.status.audible > 0, panel == nil,
                   !dock.isHidden, search.stringValue == "森林", selectedBook == 0 else { exit(117) }
+            let bounds = window.frame
+            window.setContentSize(NSSize(width: 768, height: 546))
             await withCheckedContinuation { done in snapshot(window, "quick") { done.resume() } }
+            window.setFrame(bounds, display: true)
             resumeSelection()
             for _ in 0..<150 where player.status.state != 3 {
                 try? await Task.sleep(nanoseconds: 25_000_000)
@@ -2398,7 +2403,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             await until { player.status.state == 2 && player.status.audible > lastFrames }
             guard player.sleep.mode == 1, player.sleep.seconds > 1740 else { exit(85) }
             await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
-            if verifyOffline { await small.previewSkip() }
+            if verifyOffline {
+                await small.previewSkip()
+                small.editSound()
+                await libraryTools.finishSoundPreview()
+                await until { mini.isVisible && !window.isVisible && window.attachedSheet == nil }
+                guard player.active, !resumeMiniAfterSound else { exit(126) }
+            }
             expandPlayer()
         }
     }

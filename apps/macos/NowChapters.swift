@@ -82,7 +82,7 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
         place(next,332,height-44,34,34)
         let content = NSViewController()
         content.view = GlassSheet.wrap(canvas, from: button)
-        if !Glass.moves { popup.animates = false }
+        popup.animates = Glass.popoverMotion
         popup.contentViewController = content
         popup.contentSize = canvas.frame.size
         reset()
@@ -190,7 +190,6 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
     }
 
     func preview(from button: NSButton) async {
-        popup.animates = false
         show(from: button)
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "directory") { done.resume() }

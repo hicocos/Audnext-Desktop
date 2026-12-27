@@ -135,7 +135,16 @@ class DeskButton: NSButton {
     override func mouseDown(with event: NSEvent) {
         if isEnabled { feedback.track(self, event: event, down: true) }
         super.mouseDown(with: event)
-        feedback.track(self, event: hovering ? event : nil)
+        // Tracking may have ended off the button, or the action may have
+        // opened a sheet, changed the page or disabled this control.
+        guard let window, window.isKeyWindow, isEnabled, !isHiddenOrHasHiddenAncestor else {
+            hovering = false
+            feedback.stop()
+            return
+        }
+        hovering = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        let release = NSApp.currentEvent
+        feedback.track(self, event: hovering ? (release?.window === window ? release : event) : nil)
     }
     override func viewDidHide() {
         super.viewDidHide()

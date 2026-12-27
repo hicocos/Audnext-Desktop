@@ -283,6 +283,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         request(action, key: key, value: value, arg: arg)
     }
 
+    func finishSoundPreview() async {
+        guard CommandLine.arguments.contains("--offline-smoke") else { return }
+        await task?.value
+        guard soundKey != nil, sheet.sheetParent != nil, !running else { exit(125) }
+        closeRequested()
+    }
+
     func previewAccess(_ parent: NSWindow, address: String, username: String) async throws {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         let panel = try await shelf.panel("access.open", key: address, value: username, scroll: -1)

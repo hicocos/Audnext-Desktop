@@ -475,7 +475,7 @@ final class TransportView: NSView, GlassSource {
             edge -= 62
             speed.frame = NSRect(x: edge, y: y-15, width: 58, height: 30)
         }
-        let center = compact ? round(w/2) : min(round(w/2), edge - 2*gap - 27)
+        let center = compact ? round(w/2) : min(round(w/2), edge - 2*gap - 35)
         for (index, control) in [previous, earlier, play, later, next].enumerated() {
             place(control, center+CGFloat(index-2)*gap, y, control === play ? size : 36)
         }
@@ -609,7 +609,7 @@ final class TransportView: NSView, GlassSource {
         speed.refresh()
     }
 
-    @objc private func editSound() {
+    @objc func editSound() {
         guard player.active else { return }
         player.tools("sound")
     }

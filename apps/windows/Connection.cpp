@@ -276,6 +276,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         LoginView().Visibility() == Visibility::Visible ? LoginStatus() :
         AlbumView().Visibility() == Visibility::Visible ? PlayerStatus() : Status();
     if (!result.error.empty()) {
+        if (job.operation=="sound") resumeMiniAfterSound_=false;
         if (downloadSmoke_) ExitProcess(92);
         message.Visibility(Visibility::Visible);
         message.Text(winrt::to_hstring(result.error));
@@ -383,6 +384,13 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             if (AlbumView().Visibility()==Visibility::Visible) renderStatus(AudStatus{});
         }
         renderLibrary(p);
+        if (offlineSmoke_ && resumeMiniAfterSound_) {
+            if (compact_ || p.flags!=69 || p.rows.size()!=14 || !activePlayer()) ExitProcess(125);
+            closeLibrary();
+            if (!compact_ || resumeMiniAfterSound_) ExitProcess(126);
+            expandPlayer();
+            return;
+        }
         if (downloadSmoke_) {
             if (p.rows.empty()) ExitProcess(93);
             if (job.operation == "panel.back") {
