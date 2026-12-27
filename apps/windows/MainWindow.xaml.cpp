@@ -1453,7 +1453,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"playback") {
         auto state=preferenceFor("playback.jump");
         if (!state || state->keys.size()!=5 || state->selected!=2) ExitProcess(156);
-        state->keys[3].Focus(FocusState::Keyboard);
+        state->keys[3].Focus(Microsoft::UI::Xaml::FocusState::Keyboard);
         requestPanel("playback.jump",{},{},30);
     }
     else if (name == L"playbackchoices") requestPanel("playback.jump",{},{},15);
