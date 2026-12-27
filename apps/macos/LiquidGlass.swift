@@ -595,7 +595,7 @@ final class GlassSheet: NSView, GlassSource {
               let rep = root.bitmapImageRepForCachingDisplay(in: rect) else { return }
         root.cacheDisplay(in: rect, to: rep)
         guard let snapshot = rep.cgImage else { return }
-        capture = Task { [weak self] in
+        capture = Task { @MainActor [weak self] in
             let scene = await Task.detached(priority: .userInitiated) { () -> GlassScene? in
                 let scale = min(1, 1440 / CGFloat(max(snapshot.width, snapshot.height)))
                 let w = max(1, Int(CGFloat(snapshot.width) * scale))
@@ -611,12 +611,11 @@ final class GlassSheet: NSView, GlassSource {
             guard !Task.isCancelled, Glass.clear else { return }
             self?.backdrop = scene
             self?.needsDisplay = true
-            if let self, floating {
-                func redrawPresets(_ node: NSView) {
-                    if node is GlassChoiceGrid { node.needsDisplay = true }
-                    else { node.subviews.forEach(redrawPresets) }
-                }
-                redrawPresets(self)
+            guard let self, self.floating else { return }
+            var pending = self.subviews
+            while let view = pending.popLast() {
+                if view is GlassChoiceGrid { view.needsDisplay = true }
+                else { pending.append(contentsOf: view.subviews) }
             }
         }
     }
