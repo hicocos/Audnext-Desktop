@@ -203,7 +203,7 @@ impl Reader {
         }
     }
     pub(super) fn about(&self, op: &str, key: &str, arg: i64) -> Result<Panel> {
-        let mut note = "Windows 与 macOS 开发版 · 仅检查公开仓库的桌面正式版".to_string();
+        let mut note = "Windows 与 macOS · 仅检查公开仓库的桌面正式版".to_string();
         match op {
             "about.help" => return Ok(help(self.offline)),
             "about.auto" => self.prefer("update.auto", if arg == 1 { "1" } else { "0" })?,
