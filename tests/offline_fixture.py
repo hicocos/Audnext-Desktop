@@ -115,6 +115,10 @@ def run(program, folder, server, env, item, media):
         env["AUDNEXT_TEST_TRANSPARENCY"] = "1"
         try:
             subprocess.run([program, "--download-smoke"], env=env, check=True, timeout=60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            previews = [p for p in folder.iterdir() if p.suffix in (".png", ".bgra")]
+            print("Completed synthetic window scenes:", [p.stem for p in sorted(previews, key=lambda p: p.stat().st_mtime)])
+            raise
         finally:
             print("Test login, file ranges, sessions, closes, sign-outs:",
                   server.logins, len(server.parts), server.starts, server.closes, server.logouts, flush=True)

@@ -31,9 +31,14 @@ void enter(FrameworkElement const& view, double distance) {
         animation.Children().Append(a);
     };
     if (distance) {
-        Media::TranslateTransform shift;
-        view.RenderTransform(shift);
-        curve(shift,L"X",distance,0.,270ms);
+        // Use the same composition property as the live drag. Combining
+        // RenderTransform with Translation/Scale on one element is illegal.
+        view.TranslationTransition(nullptr);
+        view.Translation({static_cast<float>(distance),0,0});
+        Vector3Transition settle;
+        settle.Duration(270ms);
+        view.TranslationTransition(settle);
+        view.Translation({0,0,0});
     }
     curve(view,L"Opacity",0.32,1.,190ms);
     animation.Begin();
@@ -163,7 +168,9 @@ void MainWindow::moveTurn(Windows::Foundation::Point point) {
         Vector3Transition motion;
         motion.Duration(200ms);
         card.TranslationTransition(motion);
-        card.ScaleTransition(motion);
+        Vector3Transition expand;
+        expand.Duration(200ms);
+        card.ScaleTransition(expand);
         card.CenterPoint({106,37,0});
     }
     card.Opacity(1);
@@ -202,7 +209,7 @@ void MainWindow::finishTurn(bool commit,bool animate) {
     card.Translation({12.f*turn.direction,0,0});
     card.Scale({0.93f,0.82f,1});
     shiftFeature(0,animate && !step);
-    if (turn.held && !commit) ContinuePanel().ReleasePointerCaptures();
+    if (turn.held && !commit && turn.pointer && ContinuePanel().IsLoaded()) ContinuePanel().ReleasePointerCaptures();
     if (step) changeFeature(step);
 }
 
