@@ -696,6 +696,8 @@ private:
     void markChapter(int32_t original, bool playing);
     void jumpToTime();
     void setJumpMode(bool local);
+    void adjacentJump(int step);
+    int32_t jumpChapterAt(int64_t at) const;
     void previewJump(int64_t time,bool typing=false);
     void openJumpAt(Microsoft::UI::Xaml::Controls::Button const& anchor,int32_t chapter);
     struct JumpPreview {

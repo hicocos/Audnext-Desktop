@@ -1304,7 +1304,12 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 previewJump(locator_.length/2);
                 setJumpMode(false);
                 if (!ApplyJump().IsEnabled() || locator_.at!=12000) ExitProcess(138);
+                previewJump(2125);
                 setJumpMode(true);
+                if (locator_.index!=0 || locator_.at!=2125 || JumpSlider().Value()!=2125 || JumpPrevious().IsEnabled()) ExitProcess(142);
+                adjacentJump(1);
+                if (locator_.index!=1 || locator_.at!=8000 || JumpNext().IsEnabled()) ExitProcess(142);
+                previewJump(locator_.length/2);
                 if (JumpSlider().Value()!=4000 || locator_.at!=12000) ExitProcess(138);
             }
             if (name==L"focusroll") {

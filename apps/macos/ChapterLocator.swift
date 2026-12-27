@@ -5,11 +5,13 @@ import AppKit
 @MainActor
 final class ChapterLocator: NSObject, NSTextFieldDelegate {
     private let album: Album
-    private let index: Int?
+    private var index: Int?
     private let sheet = NSPopover()
     private let body = TopAlignedList(frame:NSRect(x:0,y:0,width:350,height:274))
     private let scope = ShelfChoices(["全书","章内"])
     private let title = NSTextField(labelWithString:"")
+    private let previous = DeskButton(title:"预览上一章",target:nil,action:nil,kind:.round,glyph:"chevron-left")
+    private let next = DeskButton(title:"预览下一章",target:nil,action:nil,kind:.round,glyph:"chevron-right")
     private let field = NSTextField()
     private let total = NSTextField(labelWithString:"")
     private let hint = NSTextField(labelWithString:"")
@@ -42,7 +44,17 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         heading.textColor = Palette.ink
         heading.frame = NSRect(x:18,y:20,width:180,height:24)
         scope.frame = NSRect(x:214,y:14,width:118,height:33)
-        title.frame = NSRect(x:18,y:55,width:314,height:21)
+        title.frame = NSRect(x:18,y:55,width:album.chapters.count>1 ? 242:314,height:21)
+        for (i,button) in [previous,next].enumerated() {
+            button.frame = NSRect(x:267+CGFloat(i)*34,y:49,width:31,height:30)
+            button.iconOnly = true
+            button.iconSize = 15
+            button.target = self
+            button.tag = i == 0 ? -1:1
+            button.action = #selector(adjacent(_:))
+            button.toolTip = button.title+"，确认后定位"
+            button.setAccessibilityLabel(button.title)
+        }
         title.font = .systemFont(ofSize:14,weight:.medium)
         title.textColor = Palette.ink
         title.lineBreakMode = .byTruncatingTail
@@ -84,7 +96,7 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         cancel.keyEquivalent = "\u{1b}"
         accept.frame = NSRect(x:231,y:222,width:101,height:34)
         accept.keyEquivalent = "\r"
-        for v:NSView in [heading,scope,title,field,total,slider,choices,hint,cancel,accept] { body.addSubview(v) }
+        for v:NSView in [heading,scope,title,previous,next,field,total,slider,choices,hint,cancel,accept] { body.addSubview(v) }
         selected = min(max(0,current),max(0,album.duration-1))
         changeScope()
     }
@@ -111,6 +123,17 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         let at = selected-offset
         show(at>=0 && at<length ? at:0)
     }
+    @objc private func adjacent(_ sender:NSButton) {
+        guard let index else { return }
+        let to = index+sender.tag
+        guard album.chapters.indices.contains(to) else { return }
+        let destination = album.chapters[to]
+        guard destination.offset >= 0, destination.offset < destination.end, destination.end <= album.duration else { return }
+        self.index = to
+        selected = destination.offset
+        changeScope()
+        Glass.reveal(title,from:CGFloat(sender.tag)*12)
+    }
     @objc private func scrub() { show(Int64(slider.doubleValue.rounded())) }
     @objc private func preset(_ sender: NSButton) { show(length*Int64(sender.tag)/4) }
 
@@ -123,16 +146,31 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
             if !typing { field.stringValue = clock(time) }
             if !slider.trackingPointer { slider.doubleValue = Double(time) }
             slider.setAccessibilityValue(clock(time))
-            let number = local ? index:album.chapterIndex(at:selected)
-            if let number {
+            // A book-wide scrub can cross any number of chapters. Follow
+            // the preview so a subsequent scope change preserves its time.
+            if !local {
+                index = album.chapterIndex(at:selected).flatMap { i in
+                    let c = album.chapters[i]
+                    return c.offset >= 0 && selected < c.end && c.end <= album.duration ? i:nil
+                }
+                scope.isHidden = index == nil
+            }
+            previous.isHidden = index == nil || album.chapters.count<2
+            next.isHidden = previous.isHidden
+            previous.isEnabled = (index ?? 0) > 0
+            next.isEnabled = (index ?? album.chapters.count)+1 < album.chapters.count
+            if let number = index {
                 title.stringValue = "第 \(number+1) 章  ·  "+album.chapters[number].name
             } else { title.stringValue = album.title }
             title.toolTip = title.stringValue
-            hint.stringValue = local ? "全书位置  "+preciseTime(selected)+"  ·  距章末  "+clock(length-time) :
-                "可输入秒数、分:秒或时:分:秒，精确到毫秒"
+            if let chapter {
+                let position = local ? "全书位置  "+preciseTime(selected) : "章内位置  "+clock(selected-chapter.offset)
+                hint.stringValue = position+"  ·  距章末  "+clock(chapter.end-selected)
+            } else { hint.stringValue = "可输入秒数、分:秒或时:分:秒，精确到毫秒" }
         } else {
             hint.stringValue = "请输入 0 至 "+clock(length)+" 之间的时间，不含终点。"
         }
+        hint.toolTip = hint.stringValue
         let choice = valid ? options.first { length*Int64($0.tag)/4 == time }:nil
         for option in options { option.selected = option === choice }
         choices.select(choice)
@@ -170,8 +208,13 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         scope.selectedSegment = 0
         changeScope()
         guard selected == 12_000 else { exit(138) }
+        show(2_125)
         scope.selectedSegment = 1
         changeScope()
+        guard index == 0, selected == 2_125, slider.doubleValue == 2_125, !previous.isEnabled else { exit(142) }
+        adjacent(next)
+        guard index == 1, selected == 8_000, !next.isEnabled else { exit(142) }
+        preset(options[2])
         await withCheckedContinuation { done in
             snapshot(sheet.contentViewController?.view.window,"chapterlocator") { done.resume() }
         }

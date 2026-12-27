@@ -48,6 +48,36 @@ void MainWindow::openJumpAt(Button const& anchor,int32_t chapter) {
     JumpOptions().ShowAt(anchor);
 }
 
+int32_t MainWindow::jumpChapterAt(int64_t at) const {
+    const auto& chapters=album_.chapters;
+    const auto next=std::upper_bound(chapters.begin(),chapters.end(),at,
+        [](int64_t position,Chapter const& c){return position<c.offset;});
+    if (next==chapters.begin()) return -1;
+    const auto& c=*(next-1);
+    return c.offset>=0 && at<c.end && c.end<=album_.duration ? static_cast<int32_t>(next-chapters.begin())-1:-1;
+}
+
+void MainWindow::adjacentJump(int step) {
+    auto& j=locator_;
+    if (!j.showing || j.changing || j.key!=album_.key || j.index<0 || busy_) return;
+    const auto index=j.index+step;
+    if (index<0 || static_cast<size_t>(index)>=album_.chapters.size()) return;
+    const auto& next=album_.chapters[index];
+    if (next.offset<0 || next.end<=next.offset || next.end>album_.duration) return;
+    j.index=index;
+    j.at=next.offset;
+    setJumpMode(j.mode==1);
+    if (glassMoves()) {
+        auto title=JumpTitle();
+        title.TranslationTransition(nullptr);
+        title.Translation({12.f*step,0,0});
+        Vector3Transition slide;
+        slide.Duration(std::chrono::milliseconds(225));
+        title.TranslationTransition(slide);
+        title.Translation({0,0,0});
+    }
+}
+
 void MainWindow::setJumpMode(bool local) {
     auto& j=locator_;
     if (!j.showing || j.key!=album_.key || album_.duration<=0) return;
@@ -86,17 +116,25 @@ void MainWindow::previewJump(int64_t time,bool typing) {
         j.at=j.start+time;
         if (!typing) JumpTarget().Text(jumpClock(time));
         if (JumpSlider().Value()!=static_cast<double>(time)) JumpSlider().Value(static_cast<double>(time));
-        int32_t index=j.index;
-        if (j.mode==0) {
-            const auto chapter=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),j.at,
-                [](int64_t at,Chapter const& c){return at<c.offset;});
-            index=static_cast<int32_t>(chapter-album_.chapters.begin())-1;
+        // Bind the next scope switch to the displayed chapter, even when
+        // the book-wide thumb has moved far from the original selection.
+        if (j.mode==0) j.index=jumpChapterAt(j.at);
+        const auto index=j.index;
+        const bool chapter=index>=0 && static_cast<size_t>(index)<album_.chapters.size();
+        JumpModes().Visibility(chapter ? Visibility::Visible:Visibility::Collapsed);
+        JumpChapters().Visibility(chapter && album_.chapters.size()>1 ? Visibility::Visible:Visibility::Collapsed);
+        JumpPrevious().IsEnabled(chapter && index>0);
+        JumpNext().IsEnabled(chapter && static_cast<size_t>(index+1)<album_.chapters.size());
+        if (chapter) {
+            auto const& c=album_.chapters[index];
+            JumpTitle().Text(hstring(L"第 "+std::to_wstring(index+1)+L" 章  ·  ")+winrt::to_hstring(c.name));
+            const auto clock=j.mode==1 ? L"全书位置  "+jumpClock(j.at):L"章内位置  "+jumpClock(j.at-c.offset);
+            JumpHint().Text(clock+L"  ·  距章末  "+jumpClock(c.end-j.at));
+        } else {
+            JumpTitle().Text(AlbumTitle().Text());
+            JumpHint().Text(L"可输入秒数、分:秒或时:分:秒，精确到毫秒");
         }
-        JumpTitle().Text(index>=0 && static_cast<size_t>(index)<album_.chapters.size() ?
-            hstring(L"第 "+std::to_wstring(index+1)+L" 章  ·  ")+winrt::to_hstring(album_.chapters[index].name):AlbumTitle().Text());
         ToolTipService::SetToolTip(JumpTitle(),box_value(JumpTitle().Text()));
-        JumpHint().Text(j.mode==1 ? L"全书位置  "+jumpClock(j.at)+L"  ·  距章末  "+jumpClock(j.length-time):
-            std::wstring(L"可输入秒数、分:秒或时:分:秒，精确到毫秒"));
         JumpHint().ClearValue(TextBlock::ForegroundProperty());
         JumpHint().Opacity(0.8);
     } else {
@@ -192,11 +230,7 @@ void MainWindow::setupChapters() {
             else if (!roomReading_ && static_cast<size_t>(roomManual_)<album_.chapters.size())
                 locator_.at=album_.chapters[roomManual_].offset;
         }
-        if (locator_.index<0) {
-            auto found=std::upper_bound(album_.chapters.begin(),album_.chapters.end(),locator_.at,
-                [](int64_t at,Chapter const& c){return at<c.offset;});
-            locator_.index=static_cast<int32_t>(found-album_.chapters.begin())-1;
-        }
+        if (locator_.index<0) locator_.index=jumpChapterAt(locator_.at);
         JumpContent().RequestedTheme(room_ ? ElementTheme::Dark : AlbumView().RequestedTheme());
         for (auto const& key:{JumpBook(),JumpChapter(),JumpStart(),JumpQuarter(),JumpHalf(),JumpThreeQuarters()})
             key.Style(desk::style(glassLayout() ? L"GlassPreset":L"ShelfChoice"));
@@ -218,6 +252,8 @@ void MainWindow::setupChapters() {
         movePreset(JumpPointRing(),4,-1,-1);
         movePreset(JumpModeRing(),2,-1,-1);
     });
+    JumpPrevious().Click([this](auto&&,auto&&){ adjacentJump(-1); });
+    JumpNext().Click([this](auto&&,auto&&){ adjacentJump(1); });
     JumpBook().Click([this](auto&&,auto&&){ setJumpMode(false); });
     JumpChapter().Click([this](auto&&,auto&&){ setJumpMode(true); });
     int position=0;

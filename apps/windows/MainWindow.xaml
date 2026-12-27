@@ -983,7 +983,20 @@
                                                     <ToggleButton Grid.Column="1" x:Name="JumpChapter" Style="{StaticResource ShelfChoice}" Content="章内" HorizontalAlignment="Stretch" Padding="8,3"/>
                                                 </Grid>
                                             </Grid>
-                                            <TextBlock x:Name="JumpTitle" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="Medium"/>
+                                            <Grid ColumnSpacing="9">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="JumpTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="Medium"/>
+                                                <StackPanel x:Name="JumpChapters" Grid.Column="1" Orientation="Horizontal" Spacing="3">
+                                                    <Button x:Name="JumpPrevious" Style="{StaticResource IconAction}" Width="31" Height="30" MinHeight="0" Padding="0"
+                                                            ToolTipService.ToolTip="预览上一章，确认后定位" AutomationProperties.Name="预览上一章">
+                                                        <BitmapIcon UriSource="ms-appx:///Controls/chevron-left.png" Width="15" Height="15"/>
+                                                    </Button>
+                                                    <Button x:Name="JumpNext" Style="{StaticResource IconAction}" Width="31" Height="30" MinHeight="0" Padding="0"
+                                                            ToolTipService.ToolTip="预览下一章，确认后定位" AutomationProperties.Name="预览下一章">
+                                                        <BitmapIcon UriSource="ms-appx:///Controls/chevron-right.png" Width="15" Height="15"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                 <TextBox x:Name="JumpTarget" PlaceholderText="时:分:秒" FontFamily="Consolas" FontSize="17" MaxLength="24"
