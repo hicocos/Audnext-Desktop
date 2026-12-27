@@ -204,6 +204,7 @@ typedef struct AudGlassLens {
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
 // return the caller keeps the standard native appearance.
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
+AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
 typedef struct AudStatus {
     int32_t state; // -1 error, 0 stopped, 1 loading, 2 playing, 3 paused, 4 ended

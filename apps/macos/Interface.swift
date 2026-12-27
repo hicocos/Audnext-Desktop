@@ -153,6 +153,9 @@ class DeskButton: NSButton {
         let r = glassRadius
         return NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
     }
+    func drawGlint() {
+        feedback.shine(outline, radius: glassRadius, dark: Glass.dark(self))
+    }
     override func drawFocusRingMask() { outline.fill() }
     override var focusRingMaskBounds: NSRect { bounds }
     override func draw(_ dirtyRect: NSRect) {

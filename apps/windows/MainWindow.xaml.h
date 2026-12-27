@@ -244,6 +244,8 @@ private:
     winrt::fire_and_forget glassPopup(Microsoft::UI::Xaml::FrameworkElement target);
     void glassPointer(Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const& args, int mode);
     void clearReflection();
+    void moveGlassSelection(bool animate);
+    void paintGlassSelection();
     AudDisplay style_{0,100,124,0,1};
     void applyStyle(AudDisplay data, bool refresh);
     void rememberDisplay(int32_t kind, uint32_t value);

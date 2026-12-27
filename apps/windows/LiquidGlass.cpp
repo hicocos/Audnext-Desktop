@@ -81,9 +81,13 @@ struct GlassState {
     event_token contrast{}, advanced{}, animations{};
     Timer redraw{nullptr};
     Timer motion{nullptr};
+    Timer selectionTimer{nullptr};
+    double navY{}, navGoal{}, navSpeed{};
+    Button selected{nullptr};
     bool clear{}, moving{}, started{}, closed{}, preview{};
     uint64_t revision{}, popup{};
     std::array<Scene,4> sources;
+    std::array<Brush,2> thumbs{nullptr,nullptr};
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     Scene room;
@@ -93,6 +97,52 @@ struct GlassState {
     double brightness{},velocity{},press{},pressure{},speed{};
     bool outside{};
 };
+
+namespace {
+Primitives::Thumb horizontalThumb(DependencyObject const& node) {
+    for (int i=0, count=Media::VisualTreeHelper::GetChildrenCount(node); i<count; ++i) {
+        auto child=Media::VisualTreeHelper::GetChild(node,i);
+        auto grip=child.try_as<Primitives::Thumb>();
+        if (grip && grip.Name()==L"HorizontalThumb") return grip;
+        if (auto found=horizontalThumb(child)) return found;
+    }
+    return nullptr;
+}
+
+// The slider still owns focus, capture, track clicks, keyboard and touch.
+// Shape changes are post-layout transforms, with no change to media time.
+void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, bool hovering=false) {
+    if (!slider.IsLoaded()) return;
+    auto grip=horizontalThumb(slider);
+    if (!grip) return;
+    if (!state.clear || !slider.IsEnabled()) {
+        grip.ScaleTransition(nullptr);
+        grip.Scale({1,1,1});
+        grip.ClearValue(Control::BorderBrushProperty());
+        grip.ClearValue(Control::TemplateProperty());
+        return;
+    }
+    const uint32_t dark=slider.ActualTheme()==ElementTheme::Dark ? 1:0;
+    auto& source=state.thumbs[dark];
+    if (!source) {
+        Pixels pixels(aud_glass_thumb(dark),aud_image_free);
+        source=imageBrush(pixels.get(),72,44);
+    }
+    if (!source) return;
+    auto resource=Application::Current().Resources().Lookup(box_value(hstring(L"GlassThumb")));
+    grip.BorderBrush(source);
+    grip.Template(resource.as<ControlTemplate>());
+    grip.CenterPoint({9,9,0});
+    if (state.moving && !grip.ScaleTransition()) {
+        Vector3Transition transition;
+        transition.Duration(155ms);
+        grip.ScaleTransition(transition);
+    }
+    if (!state.moving) grip.ScaleTransition(nullptr);
+    const float x=dragging || grip.IsDragging() ? 1.38f : hovering ? 1.06f:0.88f;
+    grip.Scale({x, x>1 ? 1.f:0.88f,1});
+}
+}
 
 void MainWindow::setupGlass() {
     glass_=std::make_shared<GlassState>();
@@ -172,7 +222,7 @@ void MainWindow::setupGlass() {
     for (auto const& [event,mode]:std::vector<std::pair<RoutedEvent,int>>{
         {UIElement::PointerMovedEvent(),0}, {UIElement::PointerPressedEvent(),1},
         {UIElement::PointerReleasedEvent(),2}, {UIElement::PointerCanceledEvent(),3}}) {
-        Root().AddHandler(event,Input::PointerEventHandler([weak,mode](auto&&,auto&& args) {
+        Root().AddHandler(event,box_value<Input::PointerEventHandler>([weak,mode](auto&&,auto&& args) {
             if (auto self=weak.get()) self->glassPointer(args,mode);
         }),true);
     }
@@ -182,6 +232,28 @@ void MainWindow::setupGlass() {
     Activated([weak](auto&&,auto&& args) {
         if (auto self=weak.get(); self && args.WindowActivationState()==WindowActivationState::Deactivated)
             self->clearReflection();
+    });
+    for (auto const& slider : {SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()}) {
+        auto rest=[weak](auto&& sender,auto&&) {
+            if (auto self=weak.get()) styleSlider(*self->glass_,sender.template as<Slider>());
+        };
+        slider.Loaded(rest);
+        slider.IsEnabledChanged(rest);
+        slider.ActualThemeChanged(rest);
+        slider.PointerEntered([weak](auto&& sender,auto&&) {
+            if (auto self=weak.get()) styleSlider(*self->glass_,sender.template as<Slider>(),false,true);
+        });
+        slider.PointerExited(rest);
+        slider.PointerCaptureLost(rest);
+        slider.AddHandler(UIElement::PointerPressedEvent(),box_value<Input::PointerEventHandler>([weak](auto&& sender,auto&&) {
+            if (auto self=weak.get()) styleSlider(*self->glass_,sender.template as<Slider>(),true);
+        }),true);
+        slider.AddHandler(UIElement::PointerReleasedEvent(),box_value<Input::PointerEventHandler>(rest),true);
+    }
+    g.selectionTimer=ui.CreateTimer();
+    g.selectionTimer.Interval(16ms);
+    g.selectionTimer.Tick([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) self->paintGlassSelection();
     });
     g.motion=ui.CreateTimer();
     g.motion.Interval(16ms);
@@ -231,6 +303,7 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    g.selectionTimer.Stop();
     g.redraw.Stop();
     clearReflection();
     ++g.popup;
@@ -314,11 +387,18 @@ void MainWindow::updateMaterial() {
     MaterialRule().Visibility(toggles);
     ReduceTransparency().Visibility(toggles);
     ReduceMotion().Visibility(toggles);
+    const bool change=g.clear!=clear || g.moving!=motion;
     g.moving=motion;
+    if (change) {
+        g.clear=clear;
+        for (auto const& slider:{SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()})
+            styleSlider(g,slider);
+    }
     if (!motion) clearReflection();
-    if (g.started && g.clear==clear) { queueGlass(); return; }
+    if (g.started && !change) { queueGlass(); return; }
     g.started=true;
     g.clear=clear;
+    moveGlassSelection(false);
     ++g.revision;
     ++g.popup;
     const auto dark=Root().ActualTheme()==ElementTheme::Dark;
@@ -364,6 +444,77 @@ void MainWindow::updateMaterial() {
     if (visible(TransportBar())) layoutTransport();
     if (visible(LibraryOverlay())) glassPopup(LibraryPlate());
     queueGlass();
+}
+
+void MainWindow::moveGlassSelection(bool animate) {
+    if (!glass_ || !glass_->selectionTimer) return;
+    auto& state=*glass_;
+    const bool enabled=usesGlass() && visible(Sections()) && visible(BrowserView()) && !compact_;
+    if (!enabled) {
+        state.selectionTimer.Stop();
+        state.selected=nullptr;
+        NavLens().Visibility(Visibility::Collapsed);
+    }
+    Button active{nullptr};
+    int index=0;
+    for (auto const& button : {NavShelf(),NavListening(),NavCatalog(),NavDownloads(),NavHome()}) {
+        if (enabled && index==currentSection()) {
+            button.Background(desk::color(0,0));
+            active=button;
+        } else button.ClearValue(Control::BackgroundProperty());
+        ++index;
+    }
+    if (!active || !visible(active)) return;
+    const auto offset=active.TransformToVisual(Sections()).TransformPoint({});
+    if (state.selected==active && state.selectionTimer.IsRunning() && state.moving) return;
+    const auto slide=animate && state.moving && state.selected && state.selected!=active;
+    state.navGoal=offset.Y;
+    state.selected=active;
+    if (slide) state.selectionTimer.Start();
+    else {
+        state.navSpeed=0;
+        state.navY=state.navGoal;
+        state.selectionTimer.Stop();
+    }
+    paintGlassSelection();
+}
+
+void MainWindow::paintGlassSelection() {
+    auto& g=*glass_;
+    if (!usesGlass() || !visible(g.selected) || !visible(Sections()) ||
+        BrowserView().Visibility()!=Visibility::Visible || compact_) {
+        g.selectionTimer.Stop();
+        NavLens().Visibility(Visibility::Collapsed);
+        return;
+    }
+    if (g.selectionTimer.IsRunning()) {
+        g.navSpeed=0.52*g.navSpeed + (g.navGoal-g.navY)*0.126;
+        g.navY+=g.navSpeed;
+        if (!g.moving || std::abs(g.navSpeed)+std::abs(g.navGoal-g.navY)<0.075) {
+            g.navY=g.navGoal;
+            g.navSpeed=0;
+            g.selectionTimer.Stop();
+        }
+    }
+    auto h=g.selected.ActualHeight();
+    auto stretch=std::min(4.,std::abs(g.navSpeed)*0.24);
+    auto y=g.navY-stretch;
+    NavLens().Width(g.selected.ActualWidth());
+    NavLens().Height(h+stretch*2);
+    NavLens().Visibility(Visibility::Visible);
+    Canvas::SetTop(NavLens(),y);
+    auto scene=g.sources[Root().ActualTheme()==ElementTheme::Dark ? 1:0];
+    if (scene) {
+        auto point=Sections().TransformToVisual(Root()).TransformPoint({0,static_cast<float>(y)});
+        Plane plate{scene,0,0,static_cast<float>(Root().ActualWidth()),static_cast<float>(Root().ActualHeight())};
+        auto spec=geometry(g.selected,point,plate,selection,static_cast<float>(h/2));
+        Pixels pixels(aud_glass_render(scene.get(),spec),aud_image_free);
+        if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) {
+            NavLens().Background(brush);
+            return;
+        }
+    }
+    NavLens().Background(desk::color(0x20BA9A,56));
 }
 
 // Geometry and XAML brushes are UI-thread objects. Only immutable scenes, the
@@ -440,10 +591,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (books) {
                 add(Sidebar(),page,rail,26,8);
                 add(SearchBox(),page,field,18);
-                int i=0;
-                for (auto const& button : {NavShelf(),NavListening(),NavCatalog(),NavDownloads(),NavHome()}) {
-                    if (i++==currentSection()) add(button,page,selection,20);
-                }
+                moveGlassSelection(false);
                 if (visible(HomeShortcuts())) {
                     for (auto const& child : HomeButtons().Children()) {
                         auto button=child.as<Button>();

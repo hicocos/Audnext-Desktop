@@ -32,8 +32,13 @@ private final class CommandButton: DeskButton {
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
         if destination && command.action == "sound.select" {
-            (selected ? Palette.soft : hovering || isHighlighted ? Palette.hover : Palette.rail).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 11,yRadius: 11).fill()
+            if Glass.clear {
+                Glass.card(self, selected: selected, hot: hovering || isHighlighted)
+                drawGlint()
+            } else {
+                (selected ? Palette.soft : hovering || isHighlighted ? Palette.hover : Palette.rail).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: 11,yRadius: 11).fill()
+            }
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byTruncatingTail
             let label = (selected ? "✓  " : "") + title
@@ -45,8 +50,13 @@ private final class CommandButton: DeskButton {
         }
         guard destination else { super.draw(dirtyRect); return }
         let hot = (hovering || isHighlighted) && isEnabled
-        (hot ? Palette.hover : Palette.rail).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        if Glass.clear {
+            Glass.card(self, hot: hot)
+            drawGlint()
+        } else {
+            (hot ? Palette.hover : Palette.rail).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        }
         let center = bounds.midY
         let mark = NSRect(x: 13, y: center-17, width: 34, height: 34)
         Palette.soft.setFill()
@@ -74,8 +84,12 @@ private final class CommandButton: DeskButton {
 private final class PanelCard: NSStackView {
     var highlighted = false
     override func draw(_ dirtyRect: NSRect) {
-        (highlighted ? Palette.soft : Palette.rail).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 13, yRadius: 13).fill()
+        if Glass.clear {
+            Glass.card(self, selected: highlighted)
+        } else {
+            (highlighted ? Palette.soft : Palette.rail).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 13, yRadius: 13).fill()
+        }
     }
 }
 

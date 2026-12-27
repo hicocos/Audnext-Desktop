@@ -505,6 +505,7 @@ void MainWindow::selectSection(int section) {
         button.Style(active ? selected : ordinary);
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetItemStatus(button, active ? L"已选中" : L"");
     }
+    moveGlassSelection(true);
     if (switching_ || busy_ || demo_ || offline_ || BrowserView().Visibility()!=Visibility::Visible) return;
     searchOrigin_.reset();
     focusResults_=false;

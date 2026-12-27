@@ -81,7 +81,9 @@ final class Timeline: NSSlider {
         guard isEnabled else { return }
         let key = mediaKey
         dragging = true
+        (cell as? TrackCell)?.held(true, in: self)
         super.mouseDown(with: event)
+        (cell as? TrackCell)?.held(false, in: self)
         dragging = false
         let destination = Int64(doubleValue)
         clearPreview()
@@ -159,9 +161,23 @@ final class MixerSlider: NSSlider {
     }
     required init?(coder: NSCoder) { return nil }
     override var intrinsicContentSize: NSSize { NSSize(width: 100, height: 23) }
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        (cell as? TrackCell)?.held(true, in: self)
+        super.mouseDown(with: event)
+        (cell as? TrackCell)?.held(false, in: self)
+    }
 }
 
 private final class TrackCell: NSSliderCell {
+    private static let day = GlassScene.thumb(false)
+    private static let night = GlassScene.thumb(true)
+    private let opening = GlassSpring()
+    func held(_ pressed: Bool, in slider: NSSlider) {
+        opening.set(pressed ? 1 : 0, in: slider)
+        slider.needsDisplay = true
+    }
+
     override func drawBar(inside rect: NSRect, flipped: Bool) {
         guard let slider = controlView as? NSSlider else { return }
         let inset = CGFloat(knobThickness) / 2
@@ -186,6 +202,15 @@ private final class TrackCell: NSSliderCell {
     }
     override func drawKnob(_ rect: NSRect) {
         guard let slider = controlView as? NSSlider else { return }
+        if Glass.clear, isEnabled, let lens = Glass.dark(slider) ? Self.night : Self.day {
+            let active = (slider as? Timeline)?.emphasized != false
+            let base: CGFloat = active ? 24 : 20
+            let w = base + (36 - base) * opening.value
+            let h = min(slider.bounds.height, (active ? 19 : 16) + 3 * opening.value)
+            let frame = NSRect(x: rect.midX - w/2, y: slider.bounds.midY - h/2, width: w, height: h)
+            Glass.paint(lens, in: frame)
+            return
+        }
         let radius: CGFloat = (slider as? Timeline)?.emphasized != false ? 6.5 : 4.5
         let dot = NSRect(x: rect.midX-radius, y: slider.bounds.midY-radius, width: 2*radius, height: 2*radius)
         Palette.accent.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()

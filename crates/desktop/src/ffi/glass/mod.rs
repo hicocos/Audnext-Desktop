@@ -205,6 +205,45 @@ extern "C" fn aud_glass_render(scene: Option<&Scene>, lens: Lens) -> *mut Image 
         .map_or(null_mut(), |image| Box::into_raw(Box::new(image)))
 }
 
+/// At the centre of the native thumb the two track colours meet. Rebuild
+/// that small patch at 2x and refract it with the same optics as the page.
+/// Its local geometry is invariant along a linear track, so clients only
+/// need one texture per colour scheme, never a bitmap for every audio tick.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_thumb(dark: u32) -> *mut Image {
+    let (paper, accent, line) = if dark == 1 {
+        ([107, 96, 74], [188, 217, 95], [141, 124, 89])
+    } else {
+        ([248, 250, 248], [107, 120, 8], [218, 202, 161])
+    };
+    let mut data = Vec::with_capacity(72 * 44 * 4);
+    for y in 0..44 {
+        for x in 0..72 {
+            let color = if (18..26).contains(&y) {
+                if x < 36 { accent } else { line }
+            } else {
+                paper
+            };
+            data.extend_from_slice(&color);
+            data.push(255);
+        }
+    }
+    let scene = Scene::new(Level::new(72, 44, data));
+    let spec = Lens {
+        width: 72,
+        height: 44,
+        scale: 2.,
+        scene_width: 36.,
+        scene_height: 22.,
+        radius: 9.,
+        inset: 2.,
+        role: 9,
+        dark,
+        ..Lens::default()
+    };
+    aud_glass_render(Some(&scene), spec)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

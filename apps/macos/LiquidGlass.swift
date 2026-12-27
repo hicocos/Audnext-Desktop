@@ -45,7 +45,7 @@ enum Glass {
     }
     private static let scenes: NSCache<NSNumber, GlassScene> = {
         let cache = NSCache<NSNumber, GlassScene>()
-        cache.totalCostLimit = 60 * 1024 * 1024
+        cache.totalCostLimit = 80 * 1024 * 1024
         return cache
     }()
     static func scene(_ id: UInt32) -> GlassScene? {
@@ -59,6 +59,15 @@ enum Glass {
     static func paint(_ image: CGImage, in rect: NSRect) {
         NSImage(cgImage: image, size: rect.size).draw(in: rect, from: .zero, operation: .sourceOver,
             fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+    }
+    static func card(_ view: NSView, selected: Bool = false, hot: Bool = false) {
+        let path = NSBezierPath(roundedRect: view.bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
+        let night = dark(view)
+        let fill: CGFloat = night ? (hot ? 0.16 : 0.076) : (hot ? 0.87 : 0.58)
+        (selected ? Palette.soft.withAlphaComponent(0.91) : .white.withAlphaComponent(fill)).setFill()
+        path.fill()
+        (selected ? Palette.accent.withAlphaComponent(0.55) : .white.withAlphaComponent(night ? 0.15 : 0.71)).setStroke()
+        path.stroke()
     }
     static func wallpaper(_ view: NSView) -> GlassPlane? {
         guard let scene = scene(dark(view) ? 1 : 0) else { return nil }
@@ -100,6 +109,12 @@ final class GlassScene: @unchecked Sendable {
                            .union(.byteOrder32Little),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+    static func thumb(_ dark: Bool) -> CGImage? {
+        guard let image = aud_glass_thumb(dark ? 1 : 0) else { return nil }
+        defer { aud_image_free(image) }
+        return Self.image(image, 72, 44)
+    }
+
     func render(_ spec: AudGlassLens) -> CGImage? {
         guard let pixels = aud_glass_render(raw, spec) else { return nil }
         defer { aud_image_free(pixels) }
@@ -160,6 +175,9 @@ final class GlassLens {
                 owner = parent
             } else { break }
         }
+        // A control on an already frosted sheet tints the sheet itself.
+        // Sampling the original page again would expose sharp cover fragments.
+        if owner is GlassSheet && view !== owner && role != .primary { return false }
         guard let plane, !plane.frame.isEmpty, frame.width > 2, frame.height > 2 else { return false }
         var local = owner.convert(frame, from: view)
         local.origin.x -= plane.frame.minX
@@ -414,5 +432,49 @@ final class GlassSheet: NSView, GlassSource {
 
     private func resetIfNeeded() {
         if backdrop != nil || capture != nil { reset() }
+    }
+}
+
+/// Interruptible scalar spring for a sliding selection or a held thumb.
+/// A timer is installed only between input and settling.
+@MainActor
+final class GlassSpring {
+    private var velocity: CGFloat = 0
+    private var tick: Timer?
+    private var lastTick = 0.0
+    private var destination: CGFloat = 0
+    private(set) var value: CGFloat = 0
+    func set(_ target: CGFloat, in view: NSView, animate: Bool = true) {
+        destination = target
+        if !animate || !Glass.moves || view.window == nil {
+            finish()
+            return
+        }
+        guard tick == nil, value != target else { return }
+        lastTick = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0/60, repeats: true) { [weak self, weak view] timer in
+            MainActor.assumeIsolated {
+                guard let self, let view else { timer.invalidate(); return }
+                let now = CACurrentMediaTime()
+                let dt = min(1.0/32,max(0.001,now - self.lastTick))
+                self.lastTick = now
+                self.velocity += ((self.destination - self.value)*492 - self.velocity*30) * dt
+                self.value += self.velocity * dt
+                if !Glass.moves || view.isHiddenOrHasHiddenAncestor || view.window == nil ||
+                    abs(self.velocity) + abs(self.destination - self.value) < 0.01 {
+                    self.finish()
+                }
+                view.needsDisplay = true
+            }
+        }
+        tick = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func finish() {
+        tick?.invalidate()
+        tick = nil
+        value = destination
+        velocity = 0
     }
 }

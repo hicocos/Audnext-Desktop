@@ -6,11 +6,14 @@ final class SectionPicker: NSControl {
     private let icons = ["home", "heart", "headphones", "library", "download"]
     private let list = NSStackView()
     private var entries: [DeskButton] = []
+    private let highlight = GlassLens()
+    private let position = GlassSpring()
+    private var targetFrame = NSRect.zero
     private let discover: DeskButton
     private let caption = NSTextField(labelWithString: "   我的书架")
     private var widths: [NSLayoutConstraint] = []
     var selectedSegment = 0 {
-        didSet { update() }
+        didSet { update(); moveSelection(animated: oldValue != selectedSegment) }
     }
     override var isEnabled: Bool {
         didSet { entries.forEach { $0.isEnabled = isEnabled } }
@@ -35,6 +38,7 @@ final class SectionPicker: NSControl {
             let b = DeskButton(title: titles[i], target: self, action: #selector(selectItem(_:)),
                                kind: .rail, glyph: icons[i], height: 37, size: 14)
             b.tag = i
+            b.selectionBehind = true
             let width = b.widthAnchor.constraint(equalToConstant: 170)
             width.isActive = true
             widths.append(width)
@@ -51,6 +55,33 @@ final class SectionPicker: NSControl {
         update()
     }
     required init?(coder: NSCoder) { return nil }
+    override func layout() {
+        super.layout()
+        moveSelection(animated: false)
+    }
+    private func moveSelection(animated: Bool) {
+        guard let item = entries.first(where: { $0.tag == selectedSegment }) else {
+            targetFrame = .zero
+            needsDisplay = true
+            return
+        }
+        let frame = item.convert(item.bounds, to: self)
+        if frame == targetFrame { return }
+        let move = animated && !targetFrame.isEmpty && !isHiddenOrHasHiddenAncestor
+        targetFrame = frame
+        position.set(frame.midY, in: self, animate: move)
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.clear, !targetFrame.isEmpty else { return }
+        let distance = position.value - targetFrame.midY
+        let stretch = min(4, abs(distance) * 0.09)
+        let frame = targetFrame.offsetBy(dx: 0, dy: distance).insetBy(dx: stretch*0.28, dy: -stretch)
+        if !highlight.draw(self, rect: frame, as: .selection, radius: frame.height/2) {
+            Palette.soft.setFill()
+            NSBezierPath(roundedRect: frame, xRadius: frame.height/2, yRadius: frame.height/2).fill()
+        }
+    }
     func resizeRail(compact: Bool, dense: Bool) {
         for width in widths { width.constant = compact ? 46 : 170 }
         caption.isHidden = compact

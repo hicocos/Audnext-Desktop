@@ -190,6 +190,10 @@
                                 <BitmapIcon x:Name="ScopeCompact" Grid.ColumnSpan="2" UriSource="ms-appx:///Controls/filter.png" Width="18" Height="18" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
+                        <Grid>
+                        <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                            <Border x:Name="NavLens" Visibility="Collapsed" CornerRadius="20" IsHitTestVisible="False"/>
+                        </Canvas>
                         <StackPanel x:Name="Sections" Spacing="3" AutomationProperties.Name="书架栏目">
                         <Button x:Name="NavHome" Style="{StaticResource NavAction}" AutomationProperties.Name="首页">
                             <StackPanel Orientation="Horizontal" Spacing="13">
@@ -229,6 +233,7 @@
                             </StackPanel>
                         </Button>
                         </StackPanel>
+                        </Grid>
                         <Button x:Name="ListShortcut" Style="{StaticResource NavAction}" AutomationProperties.Name="我的书单">
                             <StackPanel Orientation="Horizontal" Spacing="13">
                                 <BitmapIcon UriSource="ms-appx:///Controls/playlist.png" Width="18" Height="18"/>

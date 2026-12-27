@@ -88,7 +88,10 @@ final class SignInGlass: NSView {
     private let lens = GlassLens()
     override func draw(_ dirtyRect: NSRect) {
         guard Glass.clear else { lens.clear(); return }
-        let frame = visibleRect
+        // visibleRect can include drawing outside the view on macOS 14+.
+        // Constrain the refracting slab to the form, including short windows.
+        let frame = bounds.intersection(visibleRect)
+        guard !frame.isEmpty else { return }
         if !lens.draw(self, rect: frame, as: .login, radius: 32, inset: 9) {
             Palette.paper.setFill()
             NSBezierPath(roundedRect: frame.insetBy(dx: 9, dy: 9), xRadius: 32, yRadius: 32).fill()
