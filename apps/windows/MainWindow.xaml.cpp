@@ -1557,6 +1557,20 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 JumpSlider().Value()!=2700 || audio_.audible!=frames_) ExitProcess(138);
             JumpOptions().Hide();
         }
+        const auto point=AppWindow().Position();
+        const auto bounds=AppWindow().Size();
+        normalBounds_={point.X,point.Y,bounds.Width,bounds.Height};
+        const auto scale=Root().XamlRoot().RasterizationScale();
+        previewText_=style_.percent;
+        style_.percent=150;
+        AppWindow().Resize({static_cast<int32_t>(768*scale),static_cast<int32_t>(585*scale)});
+        browseRoom(1);
+        snapshot(L"focuscompact");
+    }
+    else if (name == L"focuscompact") {
+        if (roomManual_!=6 || audio_.audible!=frames_) ExitProcess(141);
+        style_.percent=previewText_;
+        AppWindow().MoveAndResize(normalBounds_);
         followRoom();
         if (roomManual_!=-1) ExitProcess(117);
         roomText_=false;

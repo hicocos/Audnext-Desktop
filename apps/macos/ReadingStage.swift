@@ -18,6 +18,9 @@ final class ReadingStage: NSView {
     private var origin = AudGlassSpring()
     private var emphasis = AudGlassSpring()
     private var focus = -1
+    private var buffer: [Line] = []
+    private var boundOrigin = -1
+    private var count = 0
     private var current = -1
     private var clock: Timer?
     private var last = 0.0
@@ -52,6 +55,9 @@ final class ReadingStage: NSView {
         focus = -1
         current = -1
         plan = AudGlassLines()
+        count = 0
+        buffer.removeAll()
+        boundOrigin = -1
         for row in rows { row.bind(nil) }
     }
 
@@ -60,6 +66,8 @@ final class ReadingStage: NSView {
 
     func place(in area: NSRect, count: Int, focus next: Int, current active: Int,
                preview: Bool, progress: CGFloat, source: (Int) -> Line) {
+        guard next >= 0, next < max(1,count) else { reset(); return }
+        if self.count != count { reset() }
         let layout = aud_glass_lines(area.width,area.height,ReadingStyle.current.percent,
                                      Int32(clamping:count),Int32(clamping:next))
         guard layout.visible > 0 else { reset(); return }
@@ -67,25 +75,22 @@ final class ReadingStage: NSView {
         let h = layout.stride*CGFloat(n)+layout.extra
         let glide = Glass.moves && !isHiddenOrHasHiddenAncestor && window?.isVisible == true &&
             focus >= 0 && plan.visible == layout.visible && plan.stride == layout.stride &&
-            abs(Double(next)-emphasis.value) <= 2.1 && abs(Double(first)-origin.value) <= 1.2
+            abs(Double(next)-emphasis.value) <= 5.25 && abs(Double(first)-origin.value) <= 5.25
         let unchanged = focus == next && current == active
         frame = NSRect(x:area.minX, y:round(area.midY-h/2), width:area.width, height:h)
         marker.frame = bounds
         current = active
         focus = next
         plan = layout
-        let lower = max(0,first-1), upper = min(max(1,count),first+n+1)
-        for row in rows {
-            if let old = row.item, !(lower..<upper).contains(old.index) { row.bind(nil) }
-        }
-        for i in lower..<upper {
-            let row = rows[i % rows.count]
-            row.bind(source(i))
-            row.active = i == active
-            row.chosen = i == next
-            row.isEnabled = count > 0
-        }
-        let chosen = count > 0 ? rows[next % rows.count].item:nil
+        self.count = count
+        boundOrigin = -1
+        // Retain only the small span crossed by a page gesture. Home, End
+        // and far seeks jump directly without walking a long transcript.
+        let prior = glide ? Int(origin.value.rounded()):first
+        let lower = max(0,min(prior,first)-1)
+        let upper = min(max(1,count),max(first,prior)+n+1)
+        buffer = (lower..<upper).map(source)
+        let chosen = count > 0 ? buffer[next-lower]:nil
         marker.select(chosen,at:CGFloat(next-first)*layout.stride,layout:layout,preview:preview)
         if let chosen, !preview, layout.foot>0, bounds.width>235 {
             rail.configure(index:chosen.index,start:chosen.start,end:chosen.end)
@@ -134,7 +139,24 @@ final class ReadingStage: NSView {
             stop()
         }
     }
+    private func bindRows() {
+        let first = max(0,Int(origin.value.rounded()))
+        guard boundOrigin != first else { return }
+        boundOrigin = first
+        let span = (first-1)..<(first+Int(plan.visible)+1)
+        for row in rows {
+            if let old = row.item, !span.contains(old.index) { row.bind(nil) }
+        }
+        for item in buffer where span.contains(item.index) {
+            let row = rows[item.index % rows.count]
+            row.bind(item)
+            row.active = item.index == current
+            row.chosen = item.index == focus
+            row.isEnabled = count > 0
+        }
+    }
     private func displayRows() {
+        bindRows()
         let distance = max(abs(emphasis.value-Double(focus)),abs(origin.value-Double(plan.first)))
         marker.move(to:(emphasis.value-origin.value)*plan.stride,
                     speed:(emphasis.velocity-origin.velocity)*plan.stride, remaining:distance)

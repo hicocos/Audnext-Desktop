@@ -474,7 +474,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
 
         7
         00:00:13,000 --> 00:00:14,200
-        海鸥在头顶盘旋。
+        海鸥在头顶盘旋，云影从岩石上滑过，沿着海岸越走越远。
 
         8
         00:00:14,300 --> 00:00:15,900

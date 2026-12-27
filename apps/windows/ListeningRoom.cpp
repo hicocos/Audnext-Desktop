@@ -30,7 +30,7 @@ struct RoomMotion {
     motion::Spring origin,emphasis,progress;
     motion::Clock::time_point last{};
     AudGlassLines plan{};
-    int focus{-1};
+    int focus{-1},boundOrigin{-1};
     bool preview{},active{},hasText{},arrange{};
     double width{},goal{};
     std::string token;
@@ -425,8 +425,16 @@ void MainWindow::followRoom() {
     renderRoom(true);
 }
 
+bool MainWindow::roomSourceMatches() const {
+    if (!room_ || !roomMotion_) return false;
+    const auto count=static_cast<size_t>(roomCount_);
+    if (!roomReading_) return count==album_.chapters.size();
+    return captions_ && !captions_->preview && captions_->token==roomMotion_->token &&
+        captions_->shift==roomMotion_->shift && captions_->lines.size()==count;
+}
+
 void MainWindow::sizeRoom(bool animate) {
-    if (!room_) return;
+    if (!roomSourceMatches()) return;
     const double w=RoomBody().ActualWidth(),h=RoomBody().ActualHeight();
     if (w<1 || h<1) return;
     const bool tight=w<815 || h<401;
@@ -442,13 +450,13 @@ void MainWindow::sizeRoom(bool animate) {
     RoomTitle().FontSize(tight?20:24);
     auto& m=*roomMotion_;
     const double width=RoomViewport().ActualWidth(),height=RoomViewport().ActualHeight();
-    if (width<1 || height<1 || (roomReading_ && (!captions_ || captions_->token!=m.token))) return;
+    if (width<1 || height<1) return;
     const auto focus=roomManual_>=0 ? roomManual_:roomAnchor_;
     const auto plan=aud_glass_lines(width,height,style_.percent,roomCount_,focus);
     if (!plan.visible) return;
     const bool glide=animate && glassMoves() && m.focus>=0 && plan.visible==m.plan.visible &&
-        plan.stride==m.plan.stride && std::abs(focus-m.emphasis.value)<=2.1 &&
-        std::abs(plan.first-m.origin.value)<=1.2;
+        plan.stride==m.plan.stride && std::abs(focus-m.emphasis.value)<=5.25 &&
+        std::abs(plan.first-m.origin.value)<=5.25;
     const bool preview=roomManual_>=0 || roomCurrent_<0;
     const auto goal=(focus-plan.first)*plan.stride+2;
     const bool geometry=m.width!=width || plan.stride!=m.plan.stride || plan.extra!=m.plan.extra ||
@@ -487,8 +495,27 @@ void MainWindow::sizeRoom(bool animate) {
         queueGlass();
     }
 
-    const int lower=std::max(0,plan.first-1);
-    const int upper=std::min(std::max(1,roomCount_),plan.first+plan.visible+1);
+    if (roomCount_ && focus>=0 && focus<roomCount_) {
+        const auto start=roomReading_ ? captions_->lines[focus].start:album_.chapters[focus].offset;
+        const auto end=roomReading_ ? captions_->lines[focus].end:album_.chapters[focus].end;
+        const auto first=cueTime(start,end>=3600000);
+        if (m.scrubAt<0) RoomStart().Text(first);
+        RoomEnd().Text(cueTime(end,end>=3600000));
+        if (!preview) configureRoomScrub(start,end);
+        RoomHintLabel().Text(L"从 "+first+L" 听");
+    }
+    m.boundOrigin=-1;
+    stepRoom();
+}
+
+// Bind the seven buttons around the presented viewport. A four-line
+// page gesture can reverse while the intermediate sentences are visible.
+void MainWindow::bindRoomLines(int first) {
+    auto& m=*roomMotion_;
+    if (first==m.boundOrigin) return;
+    m.boundOrigin=first;
+    const int lower=std::max(0,first-1);
+    const int upper=std::min(std::max(1,roomCount_),first+m.plan.visible+1);
     for (auto& row:roomLines_) {
         if (row.index<0 || (row.index>=lower && row.index<upper)) continue;
         ++row.revision;
@@ -498,7 +525,6 @@ void MainWindow::sizeRoom(bool animate) {
     for (int i=lower;i<upper;++i) {
         auto& row=roomLines_[i%lineCount];
         const int64_t at=!roomCount_ ? -1 : roomReading_ ? captions_->lines[i].start:album_.chapters[i].offset;
-        const int64_t end=!roomCount_ ? -1 : roomReading_ ? captions_->lines[i].end:album_.chapters[i].end;
         const auto title=!roomCount_ ? AlbumTitle().Text() :
             winrt::to_hstring(roomReading_ ? captions_->lines[i].text:album_.chapters[i].name);
         if (row.index!=i || row.time!=at || row.text.Text()!=title) {
@@ -512,20 +538,12 @@ void MainWindow::sizeRoom(bool animate) {
             row.advance=row.text.DesiredSize().Width/20.;
             desk::tip(row.button,roomCount_ ? L"从 "+cueTime(at,true)+L" 听 · "+title:title);
         }
-        row.button.Width(width);
-        row.button.IsTabStop(roomCount_ && i>=plan.first && i<plan.first+plan.visible);
+        row.button.Width(m.width);
+        row.button.IsTabStop(roomCount_ && i>=m.plan.first && i<m.plan.first+m.plan.visible);
         row.button.TabIndex(i+1);
         row.button.IsHitTestVisible(roomCount_>0);
         row.text.Foreground(desk::color(i==roomCurrent_ ? 0x97EBD7:0xFFFFFF));
-        if (roomCount_ && i==focus) {
-            const auto first=cueTime(at,end>=3600000);
-            if (m.scrubAt<0) RoomStart().Text(first);
-            RoomEnd().Text(cueTime(end,end>=3600000));
-            if (!preview) configureRoomScrub(at,end);
-            RoomHintLabel().Text(L"从 "+first+L" 听");
-        }
     }
-    stepRoom();
 }
 
 void MainWindow::roomProgress() {
@@ -541,7 +559,7 @@ void MainWindow::roomProgress() {
 // hit targets on the text, including when a scroll reverses mid-flight.
 void MainWindow::stepRoom() {
     auto& m=*roomMotion_;
-    if (!room_ || m.focus<0) { m.timer.Stop(); return; }
+    if (m.focus<0 || !roomSourceMatches()) { m.timer.Stop(); return; }
     if (!m.timer.IsRunning()) m.last={};
     const auto dt=motion::elapsed(m.last);
     const bool animate=glassMoves() && !compact_;
@@ -555,6 +573,7 @@ void MainWindow::stepRoom() {
     roomProgress();
     if (!arrange) return;
     m.arrange=false;
+    bindRoomLines(std::max(0,static_cast<int>(std::round(m.origin.value))));
     const auto y=(m.emphasis.value-m.origin.value)*m.plan.stride+2;
     const auto speed=(m.emphasis.speed-m.origin.speed)*m.plan.stride;
     const auto stretch=static_cast<float>(std::min(4.,std::abs(speed)*0.003));

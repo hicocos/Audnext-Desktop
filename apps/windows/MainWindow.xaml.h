@@ -626,6 +626,8 @@ private:
     void hideRoom();
     void sizeRoom(bool animate=false);
     void browseRoom(int steps);
+    bool roomSourceMatches() const;
+    void bindRoomLines(int first);
     void chooseRoom(int index);
     void roomProgress();
     void roomTrackPreview(float fraction);
@@ -726,6 +728,7 @@ private:
     bool polling_{};
     enum class InlineProbe { Initial, Empty, Returned, Playing, Snapshot, Pausing, Done };
     InlineProbe inlineProbe_{};
+    uint32_t previewText_{};
     int playerStep_{};
     uint64_t frames_{};
 

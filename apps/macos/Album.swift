@@ -1192,6 +1192,19 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     guard let roomLocator = self.locator else { exit(138) }
                     await roomLocator.checkRoomPreview()
                     guard focusing, room.browsedLine == 5, controller.status.audible == testFrames else { exit(138) }
+                    let normal = ReadingStyle.current
+                    let frame = window.frame
+                    var large = normal
+                    large.percent = 150
+                    _ = ReadingStyle.apply(large)
+                    window.setContentSize(NSSize(width:744,height:544))
+                    applyDisplay()
+                    room.browse(1)
+                    await withCheckedContinuation { done in snapshot(window,"focuscompact") { done.resume() } }
+                    guard room.browsedLine == 6, controller.status.audible == testFrames else { exit(141) }
+                    _ = ReadingStyle.apply(normal)
+                    window.setFrame(frame,display:true)
+                    applyDisplay()
                     room.follow()
                     guard room.browsedLine == nil else { exit(117) }
                     room.switchSource()
