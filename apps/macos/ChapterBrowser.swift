@@ -27,15 +27,15 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         heading.textColor = Palette.ink
         heading.lineBreakMode = .byTruncatingTail
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        searchWidth = search.widthAnchor.constraint(greaterThanOrEqualToConstant: 160)
+        search.controlSize = .large
+        let finder = EntryField(search, name: "搜索章节", hint: "搜章名、序号或范围")
+        searchWidth = finder.widthAnchor.constraint(greaterThanOrEqualToConstant: 160)
         searchWidth.priority = .defaultHigh
         searchWidth.isActive = true
-        search.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        finder.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        finder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        search.controlSize = .large
-        search.placeholderString = "搜章名、序号或范围"
         search.toolTip = "输入标题、序号或范围，如 1,5-12"
-        search.setAccessibilityLabel("搜索章节")
         search.delegate = self
         reverse.setButtonType(.pushOnPushOff)
         reverse.target = self
@@ -55,7 +55,7 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
             button.setContentHuggingPriority(.required, for: .horizontal)
         }
         group.setContentHuggingPriority(.required, for: .horizontal)
-        for view: NSView in [search, group, reverse, locate, jump] {
+        for view: NSView in [finder, group, reverse, locate, jump] {
             tools.addArrangedSubview(view)
         }
         tools.spacing = 6

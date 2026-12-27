@@ -71,8 +71,8 @@
                     <TextBlock Text="Audnext" Foreground="White" FontSize="25" FontWeight="Bold" VerticalAlignment="Center"/>
                 </StackPanel>
             </Grid>
-            <ScrollViewer Grid.Column="1" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="LoginForm" MaxWidth="370" Margin="24,22" Spacing="6" VerticalAlignment="Center">
+            <ScrollViewer Grid.Column="1" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="LoginForm" Width="370" Margin="18,22" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="登录站点" FontSize="29" FontWeight="Bold" Margin="0,0,0,1"/>
                     <TextBlock Text="连接你的有声书站点，在不同设备间接着听。" Style="{StaticResource Note}" Margin="0,0,0,12"/>
                     <Grid>
@@ -87,14 +87,14 @@
                     </Grid>
                     <TextBox x:Name="SiteBox" AutomationProperties.Name="站点地址" PlaceholderText="https://books.example.org"
                              IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" MinHeight="42" FontSize="15"
-                             CornerRadius="9" Padding="13,9" Background="{ThemeResource DeskRail}" Margin="0,0,0,7"/>
+                             CornerRadius="9" Padding="13,9" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="{ThemeResource DeskLine}" Margin="0,0,0,7"/>
                     <TextBlock Text="账号" FontSize="13" FontWeight="SemiBold"/>
                     <TextBox x:Name="AccountBox" AutomationProperties.Name="账号" PlaceholderText="输入用户名" MaxLength="128"
                              IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" MinHeight="42" FontSize="15"
-                             CornerRadius="9" Padding="13,9" Background="{ThemeResource DeskRail}" Margin="0,0,0,7"/>
+                             CornerRadius="9" Padding="13,9" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="{ThemeResource DeskLine}" Margin="0,0,0,7"/>
                     <TextBlock Text="密码" FontSize="13" FontWeight="SemiBold"/>
                     <PasswordBox x:Name="PasswordInput" AutomationProperties.Name="密码" PlaceholderText="输入密码" MaxLength="1024"
-                                 CornerRadius="9" MinHeight="42" Padding="13,9" Background="{ThemeResource DeskRail}" Margin="0,0,0,3"/>
+                                 CornerRadius="9" MinHeight="42" Padding="13,9" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="{ThemeResource DeskLine}" Margin="0,0,0,3"/>
                     <Grid Margin="0,0,0,6">
                         <StackPanel Orientation="Horizontal" Spacing="15">
                             <CheckBox x:Name="SaveAccount" MinWidth="0" Content="记住账号" ToolTipService.ToolTip="用 Windows 保护最近使用的账号和站点，不保存密码"/>
@@ -278,7 +278,7 @@
                         </Button>
                         <Grid Grid.Column="1" VerticalAlignment="Center">
                             <TextBox x:Name="SearchBox" MinHeight="37" Padding="37,7,10,7" CornerRadius="18" MaxLength="3000"
-                                     PlaceholderText="搜索书名、作者或演播者" Background="{ThemeResource DeskChip}" BorderThickness="0"
+                                     PlaceholderText="搜索书名、作者或演播者" Background="{ThemeResource DeskChip}" BorderThickness="1" BorderBrush="Transparent"
                                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                      AutomationProperties.Name="搜索书名、作者或演播者" ToolTipService.ToolTip="搜索书名、作者或粘贴本站分享链接 (Ctrl+F)"/>
                             <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
@@ -301,8 +301,8 @@
                                         <ComboBoxItem Content="在听"/><ComboBoxItem Content="已听完"/>
                                     </ComboBox>
                                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
-                                        <Button x:Name="ResetFilter" Content="重置"/>
-                                        <Button x:Name="ApplyFilter" Content="查看结果" Style="{StaticResource AccentButtonStyle}"/>
+                                        <Button x:Name="ResetFilter" Style="{StaticResource Quiet}" Content="重置"/>
+                                        <Button x:Name="ApplyFilter" Content="查看结果" Style="{StaticResource CallToAction}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Flyout>
@@ -326,10 +326,10 @@
                               HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
                     <StackPanel Orientation="Horizontal" Spacing="18">
                         <StackPanel x:Name="SearchModes" Orientation="Horizontal" Spacing="5">
-                            <ToggleButton x:Name="FindBooks" Content="书目"/>
-                            <ToggleButton x:Name="FindAuthors" Content="作者"/>
-                            <ToggleButton x:Name="FindNarrators" Content="演播者"/>
-                            <ToggleButton x:Name="FindLocal" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
+                            <ToggleButton x:Name="FindBooks" Style="{StaticResource ShelfChoice}" Content="书目"/>
+                            <ToggleButton x:Name="FindAuthors" Style="{StaticResource ShelfChoice}" Content="作者"/>
+                            <ToggleButton x:Name="FindNarrators" Style="{StaticResource ShelfChoice}" Content="演播者"/>
+                            <ToggleButton x:Name="FindLocal" Style="{StaticResource ShelfChoice}" Content="本机" ToolTipService.ToolTip="在本机下载中查找"/>
                         </StackPanel>
                         <StackPanel x:Name="LocalOptions" Visibility="Collapsed" Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="状态" VerticalAlignment="Center" Opacity="0.76"/>
@@ -349,9 +349,9 @@
                         </StackPanel>
                         <StackPanel x:Name="OrderBar" Visibility="Collapsed" Orientation="Horizontal" Spacing="5">
                             <TextBlock Text="排序" VerticalAlignment="Center" Opacity="0.76" Margin="0,0,4,0"/>
-                            <ToggleButton x:Name="ByRelevance" Content="相关度" Visibility="Collapsed"/>
-                            <ToggleButton x:Name="ByTitle" Content="书名"/>
-                            <ToggleButton x:Name="ByRecent" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
+                            <ToggleButton x:Name="ByRelevance" Style="{StaticResource ShelfChoice}" Content="相关度" Visibility="Collapsed"/>
+                            <ToggleButton x:Name="ByTitle" Style="{StaticResource ShelfChoice}" Content="书名"/>
+                            <ToggleButton x:Name="ByRecent" Style="{StaticResource ShelfChoice}" Content="最近入库" Visibility="Collapsed" ToolTipService.ToolTip="按首次入库时间从新到旧排列"/>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
@@ -527,9 +527,9 @@
                             <TextBlock x:Name="SleepLabel" Text="定时关闭"/>
                         </StackPanel>
                         <Button.Flyout>
-                            <Flyout x:Name="SleepOptions">
+                            <Flyout x:Name="SleepOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
                                 <ScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="SleepContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Spacing="12" Width="302" Padding="2,4,6,4">
+                                    <StackPanel x:Name="SleepContent" Background="{ThemeResource DeskPaper}" Spacing="12" Width="334" Padding="18,16,22,16">
                                         <Grid>
                                             <TextBlock Text="定时关闭" VerticalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                             <CheckBox x:Name="PlayerNight" Content="夜间播放器" HorizontalAlignment="Right"
@@ -577,7 +577,7 @@
                                             <Button x:Name="ExtendFifteen" Style="{StaticResource SoftAction}" Content="+15 分" Visibility="Collapsed" Padding="7,5"/>
                                             <Button x:Name="CancelSleep" Style="{StaticResource PanelRemove}" Content="取消定时"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="SleepError" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="SleepError" Foreground="{ThemeResource DeskDanger}" TextWrapping="Wrap" Visibility="Collapsed"/>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Flyout>
@@ -589,8 +589,8 @@
                             <TextBlock x:Name="SkipLabel" Text="片头片尾" MaxWidth="184" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <Button.Flyout>
-                            <Flyout x:Name="SkipOptions">
-                                <StackPanel x:Name="SkipContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="294" Spacing="14">
+                            <Flyout x:Name="SkipOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                <StackPanel x:Name="SkipContent" Background="{ThemeResource DeskPaper}" Width="330" Padding="18,16" Spacing="14">
                                     <TextBlock Text="跳过片头片尾" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <TextBlock x:Name="SkipHint" TextWrapping="Wrap" Style="{StaticResource Note}"/>
                                     <TextBlock x:Name="SkipSample" Foreground="{ThemeResource DeskAccent}" TextWrapping="Wrap" FontSize="13" Visibility="Collapsed"/>
@@ -713,7 +713,7 @@
                             <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="ChapterQuery" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
-                                 CornerRadius="17" Background="{ThemeResource DeskRail}" BorderThickness="0" Padding="35,7,12,7"
+                                 CornerRadius="17" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="35,7,12,7"
                                  ToolTipService.ToolTip="输入标题、序号或范围，如 1,5-12"/>
                         <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="15" Height="15" HorizontalAlignment="Left"
                                     IsHitTestVisible="False" Margin="13,0,0,0" Foreground="{ThemeResource DeskMuted}"/>
@@ -811,7 +811,7 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <TextBox x:Name="CaptionSearch" Grid.Column="1" CornerRadius="16" Background="{ThemeResource DeskRail}" BorderThickness="0" Padding="13,6" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
+                    <TextBox x:Name="CaptionSearch" Grid.Column="1" CornerRadius="16" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="13,6" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
                     <ComboBox Grid.Column="2" x:Name="CaptionSize" SelectedIndex="1" Width="84" AutomationProperties.Name="字幕字号">
                         <ComboBoxItem Content="小字"/><ComboBoxItem Content="标准"/>
                         <ComboBoxItem Content="大字"/><ComboBoxItem Content="特大"/>
@@ -940,8 +940,8 @@
                 <StackPanel x:Name="AlbumAux" Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <Button x:Name="PlaybackSpeed" Style="{StaticResource SoftAction}" Padding="5,3" CornerRadius="15" Width="60" Height="30" Content="1×" AutomationProperties.Name="播放倍速">
                         <Button.Flyout>
-                            <Flyout x:Name="RateOptions">
-                                <StackPanel x:Name="RateContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="294" Spacing="12">
+                            <Flyout x:Name="RateOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                <StackPanel x:Name="RateContent" Background="{ThemeResource DeskPaper}" Width="330" Padding="18,16" Spacing="12">
                                     <TextBlock Text="播放倍速" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                     <Grid>
                                         <Button x:Name="RateDown" Style="{StaticResource SoftAction}" Content="−" FontSize="20" HorizontalAlignment="Left"
@@ -951,10 +951,11 @@
                                         <Button x:Name="RateUp" Style="{StaticResource SoftAction}" Content="+" FontSize="20" HorizontalAlignment="Right"
                                                 AutomationProperties.Name="加速 0.05 倍"/>
                                     </Grid>
-                                    <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5" TickFrequency="25"
+                                    <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5"
                                             Value="100" SmallChange="5" LargeChange="25" IsThumbToolTipEnabled="False"
                                             AutomationProperties.Name="倍速百分比"/>
                                     <StackPanel x:Name="RatePresets" Spacing="7"/>
+                                    <Border Height="1" Background="{ThemeResource DeskRule}"/>
                                     <CheckBox x:Name="RateSeparate" Content="本书单独记忆倍速"/>
                                     <TextBlock x:Name="RateHint" Opacity="0.78" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 </StackPanel>
@@ -967,10 +968,10 @@
                             <TextBlock x:Name="VolumePreviewText" Foreground="{ThemeResource DeskAccent}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
                         </Grid>
                         <Button.Flyout>
-                            <Flyout x:Name="VolumeOptions">
-                                <StackPanel x:Name="VolumeContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="272" Spacing="10">
+                            <Flyout x:Name="VolumeOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                <StackPanel x:Name="VolumeContent" Background="{ThemeResource DeskPaper}" Width="308" Padding="18,16" Spacing="10">
                                     <TextBlock Text="音量与设备" FontSize="18" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="VolumeValue" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="VolumeValue" TextWrapping="Wrap" Foreground="{ThemeResource DeskMuted}" AutomationProperties.LiveSetting="Polite"/>
                                     <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
                                             AutomationProperties.Name="应用音量"/>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -985,8 +986,8 @@
                     <Button x:Name="RepeatButton" Style="{StaticResource IconAction}" AutomationProperties.Name="片段复听" ToolTipService.ToolTip="片段复听">
                         <BitmapIcon UriSource="ms-appx:///Controls/repeat.png" Width="18" Height="18"/>
                         <Button.Flyout>
-                            <Flyout x:Name="RepeatOptions">
-                                <StackPanel x:Name="RepeatContent" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Width="304" Spacing="12">
+                            <Flyout x:Name="RepeatOptions" FlyoutPresenterStyle="{StaticResource AudioPopover}">
+                                <StackPanel x:Name="RepeatContent" Background="{ThemeResource DeskPaper}" Width="340" Padding="18,16" Spacing="12">
                                     <TextBlock Text="片段复听" FontSize="18" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="RepeatChapter" Style="{StaticResource SoftAction}" Content="本章"/>

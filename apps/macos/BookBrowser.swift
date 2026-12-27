@@ -83,6 +83,72 @@ final class SectionPicker: NSControl {
     }
 }
 
+/// Single-choice buttons for search scope and sorting. Preserve arrow keys
+/// and expose the selected item to VoiceOver without replacing the text editor.
+@MainActor
+final class ShelfChoices: NSControl {
+    private final class Choice: DeskButton {
+        var move: (Int) -> Void = { _ in }
+        override func keyDown(with event: NSEvent) {
+            if event.modifierFlags.intersection([.control,.command,.option,.shift]).isEmpty {
+                if event.keyCode == 123 { move(-1); return }
+                if event.keyCode == 124 { move(1); return }
+            }
+            super.keyDown(with: event)
+        }
+    }
+    private let bar = NSStackView()
+    private var buttons: [Choice] = []
+    var selectedSegment = -1 {
+        didSet {
+            for item in buttons {
+                item.selected = item.tag == selectedSegment
+                item.setAccessibilityValue(item.selected ? 1 : 0)
+            }
+        }
+    }
+    override var isEnabled: Bool {
+        didSet { buttons.forEach { $0.isEnabled = isEnabled } }
+    }
+    init(_ labels: [String]) {
+        super.init(frame: .zero)
+        bar.spacing = 5
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bar.topAnchor.constraint(equalTo: topAnchor), bar.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        setLabels(labels)
+    }
+    required init?(coder: NSCoder) { return nil }
+    func setLabels(_ labels: [String]) {
+        if buttons.map({ $0.title }) == labels { return }
+        for button in buttons { bar.removeArrangedSubview(button); button.removeFromSuperview() }
+        buttons = labels.enumerated().map { index, label in
+            let item = Choice(title: label, target: self, action: #selector(pick(_:)), kind: .soft, height: 31)
+            item.tag = index
+            item.inset = 10
+            item.isEnabled = isEnabled
+            item.setAccessibilityRole(.radioButton)
+            item.move = { [weak self] delta in
+                guard let self, self.isEnabled, !self.buttons.isEmpty else { return }
+                let i = (index + delta + self.buttons.count) % self.buttons.count
+                let next = self.buttons[i]
+                self.window?.makeFirstResponder(next)
+                self.pick(next)
+            }
+            bar.addArrangedSubview(item)
+            return item
+        }
+    }
+    @objc private func pick(_ sender: NSButton) {
+        guard isEnabled, selectedSegment != sender.tag else { return }
+        selectedSegment = sender.tag
+        sendAction(action, to: target)
+    }
+}
+
 /// Crop to the cover frame while keeping the printed art in proportion.
 final class CoverArt: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }

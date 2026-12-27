@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -98,6 +99,7 @@ void MainWindow::setupRates() {
             RatePresets().Children().Append(line);
         }
         Primitives::ToggleButton b;
+        b.Style(desk::style(L"ShelfChoice"));
         b.Width(94);
         b.Content(box_value(rateName(presets[i])));
         b.Click([weak=get_weak(),i](auto&&,auto&&) {

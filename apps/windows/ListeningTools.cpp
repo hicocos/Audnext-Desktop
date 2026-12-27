@@ -167,6 +167,23 @@ void MainWindow::updateHeart() {
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(NowLike(), label);
 }
 void MainWindow::setupListeningTools() {
+    // Flyouts live in their own popup trees. Let the native sliders, toggles
+    // and check boxes see the same palette as the rest of the window.
+    auto prepare=[this](auto const& popup,auto const& content) {
+        for (auto const& brush : Root().Resources())
+            content.Resources().Insert(brush.Key(),brush.Value());
+        popup.Opening([weak=get_weak(),panel=content](auto&&,auto&&) {
+            if (auto self=weak.get()) {
+                const auto inAlbum=!self->compact_ && self->AlbumView().Visibility()==Visibility::Visible;
+                panel.RequestedTheme(inAlbum ? self->AlbumView().ActualTheme() : self->Root().ActualTheme());
+            }
+        });
+    };
+    prepare(SleepOptions(),SleepContent());
+    prepare(VolumeOptions(),VolumeContent());
+    prepare(RateOptions(),RateContent());
+    prepare(SkipOptions(),SkipContent());
+    prepare(RepeatOptions(),RepeatContent());
     ChooseSound().Click([this](auto&&,auto&&){requestPanel("sound");});
     auto like = [this](auto&&,auto&&) {
         if (busy_ || !heart_.token) return;

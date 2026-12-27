@@ -103,6 +103,20 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
+            <Style x:Key="AudioPopover" TargetType="FlyoutPresenter">
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="CornerRadius" Value="16"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource DeskLine}"/>
+                <Setter Property="Background" Value="{ThemeResource DeskPaper}"/>
+            </Style>
+            <Style x:Key="ShelfChoice" TargetType="ToggleButton">
+                <Setter Property="Padding" Value="12,5"/>
+                <Setter Property="CornerRadius" Value="9"/>
+                <Setter Property="Background" Value="{ThemeResource DeskChip}"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="{ThemeResource DeskInk}"/>
+                <Setter Property="FontSize" Value="14"/>
+            </Style>
             <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource DeskMuted}"/>
                 <Setter Property="Padding" Value="10,6"/>

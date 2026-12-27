@@ -110,13 +110,13 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         scope.setAccessibilityLabel("字幕对应范围")
         scope.target = self
         scope.action = #selector(switchScope)
-        search.placeholderString = "搜索字幕"
         search.delegate = self
         search.controlSize = .large
-        let preferred = search.widthAnchor.constraint(equalToConstant: 192)
+        let finder = EntryField(search, name: "搜索字幕", hint: "搜索字幕")
+        let preferred = finder.widthAnchor.constraint(equalToConstant: 192)
         preferred.priority = .defaultHigh
         preferred.isActive = true
-        search.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
+        finder.widthAnchor.constraint(greaterThanOrEqualToConstant: 104).isActive = true
         for (value,name) in [(14,"小字"),(17,"标准"),(20,"大字"),(24,"特大")] {
             size.addItem(withTitle: name)
             size.lastItem?.tag = value
@@ -128,7 +128,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         align.toolTip = "把选中句的开始时间对齐到现在，整份字幕一起平移"
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let heading = NSStackView(views: [back, title, scope, choose, remove, spacer, search, size])
+        let heading = NSStackView(views: [back, title, scope, choose, remove, spacer, finder, size])
         let detail = NSStackView(views: [notice, apply, discard])
         let bar = NSStackView(views: [follow, jump, tools, align, earlier, later, reset])
         bar.spacing = 5

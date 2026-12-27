@@ -75,6 +75,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let header = NSTextField(labelWithString: "")
     private let back = DeskButton(title: "", target: nil, action: nil, kind: .round, glyph: "arrow-left")
     private let filter = NSSearchField()
+    private lazy var filterBox = EntryField(filter, name: "查找设置和功能", hint: "查找设置和功能  ⌘K")
     private struct Group {
         let words: String
         let box: NSStackView
@@ -139,12 +140,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         back.keyEquivalentModifierMask = .command
         back.isHidden = true
         filter.delegate = self
-        filter.placeholderString = "查找设置和功能  ⌘K"
-        filter.setAccessibilityLabel("查找设置和功能")
-        filter.isHidden = true
-        filter.widthAnchor.constraint(equalToConstant: 237).isActive = true
         filter.controlSize = .large
-        let heading = NSStackView(views: [back,header,NSView(),spinner,filter])
+        filterBox.isHidden = true
+        filterBox.widthAnchor.constraint(equalToConstant: 245).isActive = true
+        let heading = NSStackView(views: [back,header,NSView(),spinner,filterBox])
         heading.distribution = .fill
         header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.alignment = .centerY
@@ -283,14 +282,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func focusTools() -> Bool {
-        guard sheet.sheetParent != nil, !filter.isHidden, !running else { return false }
+        guard sheet.sheetParent != nil, !filterBox.isHidden, !running else { return false }
         sheet.makeFirstResponder(filter)
         filter.selectText(nil)
         return true
     }
 
     private func filterTools(top: Bool, selecting: Bool = false) {
-        guard !filter.isHidden else { return }
+        guard !filterBox.isHidden else { return }
         let query = filter.stringValue.prefix(80).lowercased().split(whereSeparator: { $0.isWhitespace })
         let matches = toolGroups.filter { group in query.allSatisfy { group.words.contains($0) } }
         if query.isEmpty && !matches.contains(where: { $0.id == selectedGroup }) {
@@ -346,7 +345,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         categories.isHidden = true
         bodyLeading.constant = 0
         bodyWidth.constant = 614
-        filter.isHidden = true
+        filterBox.isHidden = true
         for v in list.arrangedSubviews { list.removeArrangedSubview(v); v.removeFromSuperview() }
     }
 
@@ -887,7 +886,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         note.textColor = Palette.secondary
         clear()
         let tools = data.flags == 61
-        filter.isHidden = !tools
+        filterBox.isHidden = !tools
         categories.isHidden = !tools
         if tools {
             bodyLeading.constant = 180

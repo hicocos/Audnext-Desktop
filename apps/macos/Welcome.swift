@@ -19,23 +19,25 @@ final class CoastView: NSView {
 final class EntryField: NSView {
     let field: NSTextField
     private var editing = false
+    private let searching: Bool
     init(_ field: NSTextField, name: String, hint: String) {
         self.field = field
+        searching = field is NSSearchField
         super.init(frame: .zero)
         field.placeholderString = hint
         field.setAccessibilityLabel(name)
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 15)
+        field.font = .systemFont(ofSize: searching ? 14 : 15)
         field.textColor = Palette.ink
         field.translatesAutoresizingMaskIntoConstraints = false
         addSubview(field)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 41),
+            heightAnchor.constraint(equalToConstant: searching ? 37 : 41),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
-            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12)
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: searching ? 9 : 14),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: searching ? -8 : -12)
         ])
         for event in [NSControl.textDidBeginEditingNotification, NSControl.textDidEndEditingNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(update(_:)), name: event, object: field)
@@ -48,10 +50,11 @@ final class EntryField: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         let focused = editing || field.currentEditor() != nil
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
-        (focused ? Palette.paper : Palette.rail).setFill()
+        let radius: CGFloat = searching ? 17.5 : 9
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
+        (focused ? Palette.paper : searching ? Palette.chip : Palette.rail).setFill()
         path.fill()
-        (focused ? Palette.accent : Palette.line).setStroke()
+        (focused ? Palette.accent : searching && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? Palette.chip : Palette.line).setStroke()
         path.lineWidth = focused ? 1.7 : 1
         path.stroke()
     }

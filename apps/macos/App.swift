@@ -143,9 +143,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var scopes = DeskButton(title: "全部书库", target: self, action: #selector(scopePicker), kind: .soft, glyph: "library", height: 35, size: 13)
     private lazy var lists = DeskButton(title: "书单", target: self, action: #selector(openLists), kind: .rail, glyph: "playlist", height: 37, size: 14)
     private lazy var favoriteTracks = DeskButton(title: "收藏音频", target: self, action: #selector(openTracks), kind: .rail, glyph: "audio-lines", height: 37, size: 14)
-    private let sortControl = NSSegmentedControl(frame: .zero)
-    private lazy var searchModes = NSSegmentedControl(labels: ["书目","作者","演播者","本机"],
-        trackingMode: .selectOne, target: self, action: #selector(selectScope))
+    private let sortControl = ShelfChoices([])
+    private let searchModes = ShelfChoices(["书目","作者","演播者","本机"])
     private lazy var recentSearches = DeskButton(title: "", target: self, action: #selector(openHistory), kind: .round, glyph: "history", height: 34, size: 13)
     private var searchMode: UInt32 = 0
     private var peopleMode: UInt32 = 0
@@ -317,12 +316,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     func windowDidResize(_ notification: Notification) {
         guard let resized = notification.object as? NSWindow, resized === window else { return }
-        let narrow = resized.contentLayoutRect.width < 920
         adjustRail()
         sizeHome()
-        for index in 0..<searchModes.segmentCount {
-            searchModes.setWidth(narrow ? (index == 2 ? 64 : 48) : 0, forSegment: index)
-        }
     }
 
     @objc private func toggleRail() {
@@ -596,6 +591,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         identity.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         search.delegate = self
         search.controlSize = .large
+        let finder = EntryField(search, name: "搜索书目或分享链接", hint: "搜书名、作者或粘贴书籍链接")
         sections.target = self
         sections.action = #selector(changeSection)
         empty.perform = { [weak self] action in self?.performEmpty(action) }
@@ -791,13 +787,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         recentSearches.imagePosition = .imageOnly
         recentSearches.toolTip = "最近搜索"
         recentSearches.setAccessibilityLabel("最近搜索")
-        searchModes.segmentStyle = .rounded
+        searchModes.target = self
+        searchModes.action = #selector(selectScope)
         searchModes.setAccessibilityLabel("搜索范围")
         searchModes.isHidden = true
         let controls = NSStackView(views: [recentSearches,syncButton,filterButton,transferButton,layoutButton,bell])
         controls.spacing = 5
-        sortControl.trackingMode = .selectOne
-        sortControl.segmentStyle = .rounded
         sortControl.target = self
         sortControl.action = #selector(orderBooks)
         sortControl.setAccessibilityLabel("书目排序")
@@ -809,6 +804,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         localOptions.orientation = .horizontal
         localOptions.spacing = 7
         for box in [localStatus, localOrder] {
+            box.controlSize = .large
+            box.font = .systemFont(ofSize: 13)
             box.target = self
             box.action = #selector(changeLocalView(_:))
             localOptions.addArrangedSubview(box)
@@ -816,7 +813,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         localOptions.isHidden = true
         let pageTitle = NSStackView(views: [returnSearch,heading])
         pageTitle.spacing = 5
-        let views: [NSView] = [pageTitle, search, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
+        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -876,7 +873,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.exitButton.setAccessibilityLabel(self.exitButton.title)
             self.identity.isHidden = compact || (!self.demo && !self.offline)
         }
-        let searchWidth = search.widthAnchor.constraint(equalToConstant: 324)
+        let searchWidth = finder.widthAnchor.constraint(equalToConstant: 324)
         searchWidth.priority = .init(246)
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: browser.leadingAnchor),
@@ -905,14 +902,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             footer.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
             footer.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -13),
             controls.trailingAnchor.constraint(equalTo: browser.trailingAnchor, constant: -22),
-            controls.centerYAnchor.constraint(equalTo: search.centerYAnchor),
+            controls.centerYAnchor.constraint(equalTo: finder.centerYAnchor),
             pageTitle.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 23),
-            pageTitle.centerYAnchor.constraint(equalTo: search.centerYAnchor),
-            pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: search.leadingAnchor, constant: -12),
-            search.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -10),
-            search.topAnchor.constraint(equalTo: browser.topAnchor, constant: 20),
-            searchWidth, search.widthAnchor.constraint(greaterThanOrEqualToConstant: 134),
-            featuredCard.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 14),
+            pageTitle.centerYAnchor.constraint(equalTo: finder.centerYAnchor),
+            pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: finder.leadingAnchor, constant: -12),
+            finder.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -10),
+            finder.topAnchor.constraint(equalTo: browser.topAnchor, constant: 16),
+            searchWidth, finder.widthAnchor.constraint(greaterThanOrEqualToConstant: 134),
+            featuredCard.topAnchor.constraint(equalTo: finder.bottomAnchor, constant: 13),
             featuredCard.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
             featuredCard.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             featuredHeight,
@@ -1539,7 +1536,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     (catalog && searchMode == 512 ? "搜索演播者" : "搜书名、作者或粘贴书籍链接"))
         }
         localOptions.isHidden = demo || !local
-        if !searchModes.isHidden || !localOptions.isHidden { featuredHeight.constant = 30 }
+        if !searchModes.isHidden || !localOptions.isHidden { featuredHeight.constant = 38 }
     }
     @objc private func changeLocalView(_ sender: NSPopUpButton) {
         guard currentSection == 3, !demo, !transitioning, sender.indexOfSelectedItem >= 0 else { return }
@@ -1562,15 +1559,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if searching { choices.insert(("相关度", 0), at: 0) }
         if page.recentSort { choices.append(("最近入库", 16)) }
         sortKeys = choices.map { $0.1 }
-        sortControl.segmentCount = choices.count
-        for (i, choice) in choices.enumerated() {
-            sortControl.setLabel(choice.0, forSegment: i)
-            sortControl.setWidth(choice.1 == 16 ? 94 : 76, forSegment: i)
-        }
+        sortControl.setLabels(choices.map { $0.0 })
         sortControl.selectedSegment = sortKeys.firstIndex(of: page.order) ?? 0
         sortControl.isHidden = choices.count < 2
         sortControl.isEnabled = true
-        featuredHeight.constant = searchModes.isHidden ? 0 : 30
+        featuredHeight.constant = searchModes.isHidden ? 0 : 38
     }
 
     @objc private func filterCatalog() {
@@ -1776,7 +1769,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         } else {
             lockPage()
             sortControl.isEnabled = true
-            if !searchModes.isHidden { featuredHeight.constant = 30 }
+            if !searchModes.isHidden { featuredHeight.constant = 38 }
             retry.isEnabled = true
             status.stringValue = message
             status.toolTip = message
