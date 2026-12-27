@@ -458,7 +458,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 }
                 let parent = try await shelf.panel("panel.back", scroll: 0)
                 guard parent.title == "播放设置" else { exit(95) }
-                render(parent)
+                render(parent,returning:true)
             }
         }
         dismiss()
@@ -805,7 +805,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     navigate(data)
                 } else if !refreshPreferences(data, changed: action) {
                     let anchor = action == "appearance.font" ? readingScale?.anchor : nil
-                    render(data)
+                    render(data,returning:action == "panel.back")
                     if let anchor { readingScale?.restore(anchor, in: scroll) }
                 }
             } catch {
@@ -1294,7 +1294,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         return true
     }
 
-    private func render(_ data: PanelData) {
+    private func render(_ data: PanelData, returning: Bool = false) {
+        let change = !rootRequest && header.stringValue != data.title &&
+            (returning || data.flags == 61 || data.previous?.isEmpty == false)
         rootRequest = false
         if data.flags == 41 { accessTicket = data.value }
         if fromMini && !batchActive { close.title = "回到小窗" }
@@ -1441,6 +1443,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let position = min(CGFloat(data.offset ?? 0), max(0, list.bounds.height - clip.bounds.height))
         clip.scroll(to: NSPoint(x: 0, y: position))
         scroll.reflectScrolledClipView(clip)
+        SettingsMotion.page(header:header,body:list,note:note,rail:tabs,returning:returning,animate:change)
         if tools {
             let shown = toolGroups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden }
             if let (target,arg) = toolFocus,

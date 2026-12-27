@@ -327,6 +327,7 @@ void MainWindow::openPlayerTool(PanelData const& data) {
 
 void MainWindow::closeLibrary(bool restoreMini) {
     const bool goBack=restoreMini && settingsFromMini_;
+    revealSettingsPage(false,false,false);
     settingsFromMini_=false;
     settingsSound_={};
     detachReadingScale();
@@ -601,7 +602,10 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
     if (options.Children().Size()) body.Children().Append(options);
 }
 
-void MainWindow::renderLibrary(PanelData const& data) {
+void MainWindow::renderLibrary(PanelData const& data,bool returning) {
+    const bool opening=LibraryOverlay().Visibility()!=Visibility::Visible;
+    const bool change=!opening && LibraryTitle().Text()!=winrt::to_hstring(data.title) &&
+        (returning || data.flags==61 || !data.previous.empty());
     clearTransferView();
     Workspace().IsHitTestVisible(false);
     TransportBar().IsHitTestVisible(false);
@@ -837,6 +841,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
     LibraryScroll().UpdateLayout();
     LibraryScroll().ScrollToVerticalOffset(static_cast<double>(data.offset));
     placeCategoryLens(false);
+    if (opening || change) revealSettingsPage(opening,returning,true);
     paintLibrary();
     if (tools && !data.offset) revealCategory(1);
     if (tools) {

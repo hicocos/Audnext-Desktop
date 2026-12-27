@@ -76,6 +76,16 @@ bool MainWindow::appendPreference(StackPanel const& content, PanelEntry const& e
         well.Children().Append(face);
         head.Children().Append(well);
         bindSwitch(input,face);
+        copy.Background(desk::color(0,0));
+        copy.Tapped([weak,ordinal,source=winrt::make_weak(input)](auto&&,auto&& event) {
+            auto self=weak.get();
+            auto key=source.get();
+            if (self && !self->busy_ && key && key.IsEnabled() && ordinal<self->settings_.size() &&
+                self->settings_[ordinal].toggle==key) {
+                key.IsOn(!key.IsOn());
+                event.Handled(true);
+            }
+        });
         input.Toggled([weak,ordinal](auto&& sender,auto&&) {
             auto self=weak.get();
             if (!self || ordinal>=self->settings_.size()) return;

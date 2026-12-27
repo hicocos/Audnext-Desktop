@@ -166,7 +166,8 @@ private:
     winrt::fire_and_forget verifyAccount(int32_t stage, std::string prompt);
     void setupAccount();
     void setupLibrary();
-    void renderLibrary(PanelData const& data);
+    void renderLibrary(PanelData const& data,bool returning=false);
+    void revealSettingsPage(bool opening,bool returning,bool animate);
     struct PreferenceRow {
         PanelEntry entry;
         Microsoft::UI::Xaml::Controls::TextBlock detail{nullptr};

@@ -188,6 +188,8 @@ void aud_image_free(AudImage *image);
 // Immutable optical background. Independent of the reader and thread-safe.
 // Embedded scenes 0 day, 1 night, 2 sign-in, 3 featured. For 4 pass tightly
 // packed, opaque BGRA8 and dimensions. For 5 pass a bounded cover or album backdrop PNG.
+// Source 6 takes the same input as 4 for application sheets and keeps only
+// a filtered pyramid. aud_glass_pixels returns its smaller, blurred base.
 // Input is copied during the call. Never sample text fields on the login page.
 typedef struct AudGlassScene AudGlassScene;
 AudGlassScene *aud_glass_scene(uint32_t source, const uint8_t *bytes, uint32_t size, uint32_t width, uint32_t height);

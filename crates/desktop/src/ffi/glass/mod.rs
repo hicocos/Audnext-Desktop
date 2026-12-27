@@ -105,6 +105,16 @@ impl Scene {
         Scene { base, soft, frost }
     }
 
+    // A settings sheet needs the colours of the covered page. Keep only
+    // the blur pyramid for its entire lifetime. A primary action or any
+    // future child lens cannot bring the underlying text back into focus.
+    fn window(level: Level) -> Self {
+        let base = level.half().half().blur(2);
+        let soft = base.half().blur(1);
+        let frost = base.half().blur(4);
+        Self { base, soft, frost }
+    }
+
     fn photo(bytes: &[u8], format: ImageFormat) -> Option<Self> {
         let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(bytes), format)
             .into_dimensions()
@@ -161,16 +171,17 @@ unsafe extern "C" fn aud_glass_scene(
             include_bytes!("../../../../../apps/assets/Bay.jpg"),
             ImageFormat::Jpeg,
         ),
-        4 | 5 if !bytes.is_null() && (1..=33_554_432).contains(&size) => {
+        4..=6 if !bytes.is_null() && (1..=33_554_432).contains(&size) => {
             let data = unsafe { std::slice::from_raw_parts(bytes, size as usize) };
             if source == 5 {
                 Scene::photo(data, ImageFormat::Png)
             } else if length(width, height) == Some(data.len()) {
-                Some(Scene::new(Level::new(
-                    width as usize,
-                    height as usize,
-                    data.to_vec(),
-                )))
+                let level = Level::new(width as usize, height as usize, data.to_vec());
+                Some(if source == 6 {
+                    Scene::window(level)
+                } else {
+                    Scene::new(level)
+                })
             } else {
                 None
             }
@@ -275,6 +286,40 @@ mod tests {
             .flat_map(|i| [if i % 12 < 6 { 235 } else { 15 }, 82, 43, 255])
             .collect();
         Scene::new(Level::new(w, h, data))
+    }
+
+    #[test]
+    fn a_window_retains_colour_but_no_full_resolution_layer() {
+        // Inverting one-pixel bars leaves the same filtered signal. This
+        // must hold for the primary key as well as the sheet's steep rim.
+        let capture = |phase| {
+            let pixels: Vec<u8> = (0..256 * 120)
+                .flat_map(|i| [if i % 2 == phase { 245 } else { 11 }, 83, 57, 255])
+                .collect();
+            let scene =
+                unsafe { aud_glass_scene(6, pixels.as_ptr(), pixels.len() as u32, 256, 120) };
+            assert!(!scene.is_null());
+            unsafe { Box::from_raw(scene) }
+        };
+        let a = capture(0);
+        let b = capture(1);
+        assert_eq!((a.base.width, a.base.height), (64, 30));
+        assert_eq!(&a.base.pixels.0[..4], &[128, 83, 57, 255]);
+        for role in [3, 6, 21, 33, 34] {
+            let lens = Lens {
+                width: 256,
+                height: 120,
+                scale: 1.,
+                scene_width: 256.,
+                scene_height: 120.,
+                radius: 19.,
+                role,
+                ..Lens::default()
+            };
+            let image = optics::render(&a, lens).unwrap();
+            assert!(image.0 == optics::render(&b, lens).unwrap().0);
+        }
+        assert!(unsafe { aud_glass_scene(6, [0; 4].as_ptr(), 4, 2, 1) }.is_null());
     }
 
     #[test]

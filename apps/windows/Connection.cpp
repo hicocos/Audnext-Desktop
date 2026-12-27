@@ -417,7 +417,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                     if (key.FocusState()==FocusState::Keyboard) focus=key;
                 for (auto const& key:scale.keys) if (key.FocusState()==FocusState::Keyboard) focus=key;
             }
-            renderLibrary(p);
+            renderLibrary(p,job.operation=="panel.back");
             if (anchor && scale.host && scale.slider.IsLoaded()) {
                 if (focus && focus.IsEnabled()) focus.Focus(FocusState::Keyboard);
                 const auto y=scale.slider.TransformToVisual(LibraryScroll()).TransformPoint({}).Y;

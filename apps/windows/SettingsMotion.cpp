@@ -111,4 +111,39 @@ void MainWindow::revealCategory(int direction) {
     }
     if (index) story.Begin();
 }
+
+// Move the newly arranged foreground, never a snapshot of the outgoing
+// page. An immediate direction change replaces the compositor transition.
+void MainWindow::revealSettingsPage(bool opening,bool returning,bool animate) {
+    auto place=[&](FrameworkElement const& target,float x,float y,int duration) {
+        target.TranslationTransition(nullptr);
+        target.OpacityTransition(nullptr);
+        bool move=animate && glassMoves() && target.Visibility()==Visibility::Visible;
+        if (!move) {
+            target.Translation({0,0,0});
+            target.Opacity(1);
+            return;
+        }
+        target.Translation({x,y,0});
+        target.Opacity(opening ? 0.55:0.37);
+        Vector3Transition shift;
+        shift.Duration(std::chrono::milliseconds(duration));
+        ScalarTransition fade;
+        fade.Duration(170ms);
+        target.TranslationTransition(shift);
+        target.OpacityTransition(fade);
+        target.Translation({0,0,0});
+        target.Opacity(1);
+    };
+    if (opening && animate) {
+        place(LibraryPlate(),0,11,270);
+        return;
+    }
+    const float side=returning ? -1.f:1.f;
+    if (!animate) place(LibraryPlate(),0,0,0);
+    place(LibraryTitle(),17*side,0,230);
+    place(LibraryNote(),17*side,0,240);
+    place(LibraryRows(),26*side,0,290);
+    place(CategoryTray(),12*side,0,260);
+}
 }

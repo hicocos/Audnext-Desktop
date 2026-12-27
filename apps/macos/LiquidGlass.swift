@@ -44,7 +44,11 @@ enum Glass {
             view.needsDisplay = true
             view.needsLayout = true
             if view is GlassSwitch { view.superview?.invalidateIntrinsicContentSize() }
-            if !moves { view.layer?.removeAnimation(forKey: "audnext.unfold") }
+            if !moves {
+                for key in ["audnext.unfold","audnext.settings.page","audnext.settings.arrival","audnext.mini.reveal"] {
+                    view.layer?.removeAnimation(forKey:key)
+                }
+            }
             view.subviews.forEach(redraw)
         }
         for window in NSApp.windows {
@@ -644,7 +648,7 @@ final class GlassSheet: NSView, GlassSource {
                 ctx.interpolationQuality = .high
                 ctx.draw(snapshot, in: CGRect(x: 0, y: 0, width: w, height: h))
                 guard let bytes = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-                return GlassScene(aud_glass_scene(4, bytes, UInt32(4*w*h), UInt32(w), UInt32(h)))
+                return GlassScene(aud_glass_scene(6, bytes, UInt32(4*w*h), UInt32(w), UInt32(h)))
             }.value
             guard !Task.isCancelled, Glass.clear else { return }
             self?.backdrop = scene

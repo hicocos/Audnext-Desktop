@@ -57,6 +57,7 @@ final class PreferenceRow: NSObject {
             strip.spacing = 6
             card.addArrangedSubview(strip)
             toggle = key
+            column.addGestureRecognizer(NSClickGestureRecognizer(target:self,action:#selector(tapDescription)))
         } else {
             card.addArrangedSubview(column)
             let strip = NSStackView()
@@ -109,6 +110,12 @@ final class PreferenceRow: NSObject {
             }
             grid?.select(choices.first { $0.selected }, animate: animate)
         }
+    }
+
+    @objc private func tapDescription() {
+        guard let toggle, toggle.isEnabled else { return }
+        toggle.state = toggle.state == .on ? .off : .on
+        change(toggle)
     }
 
     @objc private func change(_ sender: NSSwitch) {

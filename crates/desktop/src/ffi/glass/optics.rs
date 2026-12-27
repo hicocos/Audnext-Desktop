@@ -255,6 +255,79 @@ fn play_key(light: Bgr, x: f32, y: f32) -> Bgr {
     )
 }
 
+/// A shallow fold in a large sheet receives light from two sides. Resolve
+/// its normal in display points so a short popover and a full sheet bend
+/// the blurred page by the same distance. All texture comes from the
+/// already filtered levels, including on the far side of a window.
+struct Fold {
+    dx: f32,
+    dy: f32,
+    glint: f32,
+    pool: f32,
+}
+
+impl Fold {
+    fn under(x: f32, y: f32, w: f32, h: f32) -> Option<Self> {
+        let u = (x / w + 1.) * 0.5;
+        let v = (y / h + 1.) * 0.5;
+        // Keep the middle quiet. The lower sweep meets the near edge at
+        // a grazing angle, the smaller upper sweep lifts into the corner.
+        let top = v < 0.43;
+        let (distance, slope, weight) = if top {
+            let a = u - 0.45;
+            (v + 0.071 - 0.63 * a * a, 1.26 * a * h / w, 0.52)
+        } else {
+            let a = u - 0.20;
+            (v - 0.89 + 0.48 * a * a, -0.96 * a * h / w, 0.93)
+        };
+        let ny = 1. / (1. + slope * slope).sqrt();
+        let span = h.min(w).clamp(70., 315.);
+        let d = distance * 2. * h * ny;
+        if d.abs() >= 0.32 * span {
+            return None;
+        }
+        let fade = smooth((v - 0.43).abs() * 6.);
+        let z = d / (0.29 * span);
+        let inner = (1. - z * z).max(0.);
+        let rise = z * inner * inner;
+        let bend = offset(rise.abs() * 1.86, span * 0.23) * rise.signum() * ny;
+        let band = |at: f32, width: f32| (1. - ((d - at) / width).powi(2)).max(0.).powi(3);
+        let glaze = 0.29 * band(-0.028 * span, 0.19 * span)
+            + 0.27 * band(0., 0.069 * span)
+            + 0.39 * band(0., 0.014 * span + 0.75)
+            + 0.18 * band(-0.16 * span, 0.026 * span + 1.);
+        let pool = band(0.088 * span, 0.149 * span) + 0.35 * band(-0.10 * span, 0.22 * span);
+        Some(Self {
+            dx: slope * bend * fade,
+            dy: -bend * fade,
+            glint: weight * glaze * fade,
+            pool: weight * pool * fade,
+        })
+    }
+    fn shine(&self, base: Bgr, dark: bool, amount: f32) -> Bgr {
+        let ink = if dark {
+            [102., 80., 12.]
+        } else {
+            [209., 169., 72.]
+        };
+        let shade = mix(
+            base,
+            ink,
+            amount * self.pool * if dark { 0.30 } else { 0.23 },
+        );
+        let pearl = if dark {
+            [235., 223., 120.]
+        } else {
+            [255., 255., 247.]
+        };
+        mix(
+            shade,
+            pearl,
+            amount * self.glint * if dark { 0.18 } else { 0.69 },
+        )
+    }
+}
+
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     if lens.role == 28 {
         return crossing(&scene.base, lens);
@@ -434,7 +507,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let disc = lens.role == 15;
     let console = matches!(
         lens.role,
-        2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=34
+        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=34
     );
     let max_bevel = match lens.role {
         33 => 4.5,
@@ -507,6 +580,15 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             wash
         }
     };
+    let sheet = if w.min(h) < 48. || w.max(h) < 110. {
+        0.
+    } else {
+        match lens.role {
+            3 => 1.,
+            21 => 0.63,
+            _ => 0.,
+        }
+    };
     let stride = lens.width as usize * 4;
     for (j, line) in pixels.chunks_exact_mut(stride).enumerate() {
         let y = (j as f32 + 0.5) / lens.scale - h;
@@ -535,6 +617,18 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             if jacket && d >= bevel {
                 continue;
             }
+            let fold = if sheet > 0. {
+                Fold::under(x, y, w, h)
+            } else {
+                None
+            };
+            let (sx, sy) = fold
+                .as_ref()
+                .map_or((sx, sy), |ray| (sx + ray.dx * dx, sy + ray.dy * dy));
+            let finish = |color| {
+                fold.as_ref()
+                    .map_or(color, |ray| ray.shine(color, material.dark, sheet))
+            };
             // Most of a large panel is flat. It still refracts through
             // the centre magnification, but has no shoulder or edge lighting.
             if d >= bevel.max(2.) && d * lens.scale >= 0.5 {
@@ -544,7 +638,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 } else {
                     tint_sample(light, dye)
                 };
-                pack(px, mix(colour, [255.; 3], ambient * strength), 1.);
+                pack(px, finish(mix(colour, [255.; 3], ambient * strength)), 1.);
                 continue;
             }
             let mut coverage = (d * lens.scale + 0.5).clamp(0., 1.);
@@ -611,6 +705,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             };
             // A thin caustic, a recessed inner band and two lights grazing
             // opposite shoulders. Keep the reading plane calm at the centre.
+            surface = finish(surface);
             let side = nx * -0.51 + ny * -0.86;
             if console || disc {
                 // Reflection from a broad softbox breaks up the straight

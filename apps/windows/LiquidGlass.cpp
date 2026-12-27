@@ -1342,6 +1342,7 @@ void MainWindow::updateMaterial() {
         if (room_) sizeRoom();
     }
     if (!motion) {
+        revealSettingsPage(false,false,false);
         g.sheetMotion.finish();
         if (g.colour) g.colour.Stop();
         finishTurn();
@@ -2383,7 +2384,7 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resiz
                         static_cast<float>((height-target.ActualHeight())/2)};
             }
             co_await winrt::resume_background();
-            page={Scene(aud_glass_scene(4,pixels.data(),pixels.Length(),w,h),aud_glass_free),0,0,width,height};
+            page={Scene(aud_glass_scene(6,pixels.data(),pixels.Length(),w,h),aud_glass_free),0,0,width,height};
             co_await ui;
         }
         if (!page.scene || !usesGlass() || ticket!=generation || !visible(target)) co_return;
@@ -2394,7 +2395,7 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resiz
         Pixels result(aud_glass_render(page.scene.get(),spec),aud_image_free);
         Scene selectionSurface;
         if (grid && result) {
-            selectionSurface=Scene(aud_glass_scene(4,aud_image_bytes(result.get()),aud_image_size(result.get()),
+            selectionSurface=Scene(aud_glass_scene(6,aud_image_bytes(result.get()),aud_image_size(result.get()),
                 spec.width,spec.height),aud_glass_free);
         }
         co_await ui;
