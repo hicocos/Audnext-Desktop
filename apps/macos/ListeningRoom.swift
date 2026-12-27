@@ -36,11 +36,7 @@ final class ListeningRoom: NSView {
     private var lastID = ""
     private var focus: Int { min(max(0,count-1),browsing ?? anchor) }
     private var preview: Bool { browsing != nil || current < 0 }
-    private var progress: CGFloat {
-        guard !preview, current >= 0, current < count else { return 0 }
-        let begin = startTime(current)
-        return CGFloat(position-begin)/CGFloat(max(1,endTime(current)-begin))
-    }
+    private var progress: CGFloat = 0
     private var wheel: CGFloat = 0
     var hear: (_ time: Int64, _ caption: Bool) -> Void = { _,_ in }
     var manage: () -> Void = {}
@@ -198,7 +194,11 @@ final class ListeningRoom: NSView {
             if startTime(i) <= at { low = i+1 } else { high = i }
         }
         anchor = max(0,low-1)
-        current = !active || low == 0 || at >= endTime(anchor) ? -1 : anchor
+        let following = useText && low < count ? startTime(low) : -1
+        let fraction = active && low > 0 ?
+            aud_glass_cue_fraction(at,startTime(anchor),endTime(anchor),following) : -1
+        current = fraction < 0 ? -1:anchor
+        progress = preview ? 0:fraction
         let id = "\(useText):\(hasText):\(count):\(current):\(anchor):\(browsing ?? -1):\(active)"
         if !force && same && id == lastID {
             if !preview { reading.report(progress,animate:playing) }

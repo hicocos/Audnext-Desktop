@@ -22,6 +22,23 @@ struct Line {
     opacity: f64,
 }
 
+/// A short breath between two subtitle cues should not momentarily
+/// replace the glass progress control with a blue seek prompt. Hold
+/// the finished line at 100% in that gap, never extend its seek range.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_cue_fraction(at: i64, start: i64, end: i64, next: i64) -> f64 {
+    if at < start || end <= start || (next >= 0 && at >= next) {
+        return -1.;
+    }
+    if at < end {
+        return at.saturating_sub(start) as f64 / end.saturating_sub(start) as f64;
+    }
+    if next > end && next.saturating_sub(end) <= 750 {
+        return 1.;
+    }
+    -1.
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_glass_lines(
     width: f64,
@@ -89,6 +106,21 @@ extern "C" fn aud_glass_line(layout: Lines, index: i32, origin: f64, focus: f64)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn short_caption_gaps_hold_the_finished_line_until_the_next_cue() {
+        let cue = |at, next| aud_glass_cue_fraction(at, 1_000, 3_000, next);
+        assert_eq!(cue(999, 3_200), -1.);
+        assert_eq!(cue(1_000, 3_200), 0.);
+        assert_eq!(cue(2_000, 3_200), 0.5);
+        assert_eq!(cue(3_000, 3_200), 1.);
+        assert_eq!(cue(3_749, 3_750), 1.);
+        assert_eq!(cue(3_750, 3_750), -1.);
+        assert_eq!(cue(3_000, 3_751), -1.);
+        assert_eq!(cue(3_000, -1), -1.);
+        assert_eq!(cue(2_800, 2_800), -1.);
+        assert_eq!(aud_glass_cue_fraction(6, 6, 6, 7), -1.);
+    }
+
     #[test]
     fn lines_remain_contiguous_during_scroll_and_when_paging_to_either_end() {
         for height in [205., 294., 358., 454., 739.] {

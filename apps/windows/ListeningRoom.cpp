@@ -655,7 +655,10 @@ void MainWindow::renderRoom(bool force) {
         else high=i;
     }
     const int anchor=std::max(0,low-1);
-    const int current=!active || low==0 || at>=end(anchor) ? -1:anchor;
+    const auto following=text && low<count ? start(low):int64_t{-1};
+    const auto elapsed=active && low>0 ?
+        aud_glass_cue_fraction(at,start(anchor),end(anchor),following):-1.;
+    const int current=elapsed<0 ? -1:anchor;
     auto& m=*roomMotion_;
     const bool same=m.focus>=0 && count==roomCount_ && text==roomReading_ &&
         (!text || (captions_->token==m.token && captions_->shift==m.shift));
@@ -667,8 +670,7 @@ void MainWindow::renderRoom(bool force) {
         roomManual_=-1;
         wheel_=0;
     }
-    const auto fraction=current<0 || roomManual_>=0 ? 0.:std::clamp(
-        static_cast<double>(at-start(current))/std::max(int64_t{1},end(current)-start(current)),0.,1.);
+    const auto fraction=current<0 || roomManual_>=0 ? 0.:elapsed;
     const bool glide=same && current==roomCurrent_ && audio_.state==2 &&
         fraction>=m.goal && fraction-m.goal<0.32 && glassMoves();
     const bool moved=m.goal!=fraction || (!glide && m.progress.value!=fraction);

@@ -246,6 +246,9 @@ typedef struct AudGlassLines {
 typedef struct AudGlassLine {
     double top, height, weight, opacity;
 } AudGlassLine;
+// Presentation only. Pass the next caption start in ms, or -1 for
+// chapters and the last cue. Returns -1 outside the highlighted interval.
+double aud_glass_cue_fraction(int64_t at, int64_t start, int64_t end, int64_t next);
 AudGlassLines aud_glass_lines(double width, double height, uint32_t percent, int32_t count, int32_t focus);
 AudGlassLine aud_glass_line(AudGlassLines layout, int32_t index, double origin, double focus);
 
