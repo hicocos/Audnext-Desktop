@@ -241,7 +241,10 @@ extern "C" fn aud_glass_thumb(dark: u32) -> *mut Image {
         dark,
         ..Lens::default()
     };
-    aud_glass_render(Some(&scene), spec)
+    optics::render(&scene, spec).map_or(null_mut(), |mut image| {
+        optics::mark_thumb(&mut image, dark != 0);
+        Box::into_raw(Box::new(image))
+    })
 }
 
 #[cfg(test)]

@@ -78,7 +78,7 @@ AudGlassLens geometry(FrameworkElement const& view, Point origin, Plane const& p
 struct GlassState {
     Windows::UI::ViewManagement::UISettings ui{};
     Windows::UI::ViewManagement::AccessibilitySettings accessibility{};
-    event_token contrast{}, advanced{}, animations{};
+    event_token contrastToken{}, advanced{}, animations{};
     Timer redraw{nullptr};
     Timer motion{nullptr};
     Timer selectionTimer{nullptr};
@@ -173,7 +173,7 @@ void MainWindow::setupGlass() {
     };
     // Desktop systems can expose display settings without supporting
     // subscriptions from an unpackaged window. Recheck on activation too.
-    try { g.contrast=g.accessibility.HighContrastChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Contrast change observer",e.message()); }
+    try { g.contrastToken=g.accessibility.HighContrastChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Contrast change observer",e.message()); }
     try { g.advanced=g.ui.AdvancedEffectsEnabledChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Effects change observer",e.message()); }
     if (g.ui.try_as<Windows::UI::ViewManagement::IUISettings6>()) {
         try { g.animations=g.ui.AnimationsEnabledChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Motion change observer",e.message()); }
@@ -329,7 +329,7 @@ void MainWindow::closeGlass() {
     clearReflection();
     ++g.popup;
     ++g.revision;
-    if (g.contrast.value) g.accessibility.HighContrastChanged(g.contrast);
+    if (g.contrastToken.value) g.accessibility.HighContrastChanged(g.contrastToken);
     if (g.advanced.value) g.ui.AdvancedEffectsEnabledChanged(g.advanced);
     if (g.animations.value) g.ui.AnimationsEnabledChanged(g.animations);
     g.layers.clear();

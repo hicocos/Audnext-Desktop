@@ -153,15 +153,37 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
         soft = &scene.base;
     }
     let blur = material.blur.max(0.);
+    let sample = |u, v| {
+        if blur == 1. {
+            soft.sample(u, v)
+        } else if blur == 0. {
+            sharp.sample(u, v)
+        } else {
+            mix(sharp.sample(u, v), soft.sample(u, v), blur)
+        }
+    };
+    let tint_sample = |light: Bgr, amount: f32| {
+        let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
+        let saturated = mix([luma; 3], light, 1.19);
+        mix(saturated, tint, amount)
+    };
     let stride = lens.width as usize * 4;
     for (j, line) in pixels.chunks_exact_mut(stride).enumerate() {
         let y = (j as f32 + 0.5) / lens.scale - h;
         let sy = (lens.top + h + y * (1. - material.zoom)) * dy;
         let wash = (0.5 - y / (2. * h)).powi(3);
+        let ambient = 0.016 + wash * if lens.role == 6 { 0.134 } else { 0.059 };
         for (i, px) in line.chunks_exact_mut(4).enumerate() {
             let x = (i as f32 + 0.5) / lens.scale - w;
             let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
             let (d, nx, ny) = shoulder(x, y, w - lens.inset, h - lens.inset, radius);
+            // Most of a large panel is flat. It still refracts through
+            // the centre magnification, but has no shoulder or edge lighting.
+            if d >= bevel.max(2.) && d * lens.scale >= 0.5 {
+                let colour = tint_sample(sample(sx, sy), material.dye);
+                pack(px, mix(colour, [255.; 3], ambient * strength), 1.);
+                continue;
+            }
             let coverage = (d * lens.scale + 0.5).clamp(0., 1.);
             let shadow = if lens.inset > 0. && coverage < 1. {
                 let k = (1. + d / lens.inset).clamp(0., 1.);
@@ -181,13 +203,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
             let ry = ny * bend * dy;
             let u = sx - rx;
             let v = sy - ry;
-            let mut light = if blur == 1. {
-                soft.sample(u, v)
-            } else if blur == 0. {
-                sharp.sample(u, v)
-            } else {
-                mix(sharp.sample(u, v), soft.sample(u, v), blur)
-            };
+            let mut light = sample(u, v);
             // The steepest part reveals a sharper slice of the background,
             // including a subtle wavelength-dependent displacement.
             if slope > 0.2 {
@@ -197,9 +213,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
                 let clear = if lens.role == 3 { 0.29 } else { 0.77 };
                 light = mix(light, edge, clear * smooth((slope - 0.2) * 1.55));
             }
-            let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
-            let saturated = mix([luma; 3], light, 1.19);
-            let mut surface = mix(saturated, tint, material.dye * (1. - 0.45 * slope.powi(3)));
+            let mut surface = tint_sample(light, material.dye * (1. - 0.45 * slope.powi(3)));
             // A thin caustic, a recessed inner band and two lights grazing
             // opposite shoulders. Keep the reading plane calm at the centre.
             let side = nx * -0.51 + ny * -0.86;
@@ -207,8 +221,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
             let ring = smooth((slope - 0.15) * 2.25) * (1. - smooth((slope - 0.62) * 3.4));
             let shade_factor = ring * (0.014 + 0.044 * (1. - side) * 0.5);
             surface = mix(surface, [42., 33., 6.], shade_factor);
-            let light = 0.016
-                + wash * if lens.role == 6 { 0.134 } else { 0.059 }
+            let light = ambient
                 + slope.powi(4) * (0.048 + 0.31 * side.abs().powi(3))
                 + rim * (0.23 + 0.62 * side.abs() + 0.10 * side);
             surface = mix(surface, [255.; 3], (strength * light).min(0.96));
@@ -217,4 +230,33 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
         }
     }
     Some(Image(pixels))
+}
+
+/// A position marker at the optical axis keeps the current value readable
+/// on both bright paper and a dark listening room. It stays put as the sides
+/// of the thumb stretch horizontally.
+pub(super) fn mark_thumb(image: &mut Image, dark: bool) {
+    let ink = if dark {
+        [219., 244., 176.]
+    } else {
+        [89., 94., 4.]
+    };
+    for (i, pixel) in image.0.chunks_exact_mut(4).enumerate() {
+        if pixel[3] != 255 {
+            continue;
+        }
+        let x = (i % 72) as f32 * 0.5 + 0.25 - 18.;
+        let y = (i / 72) as f32 * 0.5 + 0.25 - 11.;
+        let (d, _, _) = shoulder(x, y, 16., 9., 9.);
+        let mark = (x * x + (y.abs() - 3.2).max(0.).powi(2)).sqrt();
+        let border = smooth((1.25 - d) * 1.45) * if dark { 0.65 } else { 0.44 };
+        let line = smooth((2.2 - mark) * 1.7);
+        let base = [pixel[0] as f32, pixel[1] as f32, pixel[2] as f32];
+        let fill = mix(
+            base,
+            if dark { [46., 42., 6.] } else { [255.; 3] },
+            smooth((2.95 - mark) * 1.6),
+        );
+        pack(pixel, mix(fill, ink, line.max(border)), 1.);
+    }
 }
