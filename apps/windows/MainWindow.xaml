@@ -145,19 +145,24 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="9" Margin="9,0,0,7">
-                        <Image Source="ms-appx:///Brand.png" Width="39" Height="39"/>
-                        <TextBlock Text="Audnext" FontWeight="Bold" FontSize="21" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <Image x:Name="RailLogo" Source="ms-appx:///Brand.png" Width="37" Height="37"/>
+                        <TextBlock x:Name="RailBrand" Text="Audnext" FontWeight="Bold" FontSize="21" VerticalAlignment="Center"/>
+                        <Button x:Name="SidebarToggle" Style="{StaticResource IconAction}" Width="30" Height="35"
+                                AutomationProperties.Name="收起侧栏" ToolTipService.ToolTip="收起侧栏">
+                            <BitmapIcon x:Name="RailGlyph" UriSource="ms-appx:///Controls/chevron-left.png" Width="15" Height="15"/>
+                        </Button>
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="3">
+                    <StackPanel x:Name="RailLinks" Spacing="3">
                         <Button x:Name="ScopeButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="3,0,3,12"
                                 AutomationProperties.Name="选择书库" ToolTipService.ToolTip="选择书库范围"
                                 Background="{ThemeResource DeskPaper}" BorderBrush="{ThemeResource DeskRule}" Padding="11,8">
                             <Grid ColumnSpacing="6">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="ScopeLabel" Text="全部书库" TextTrimming="CharacterEllipsis" FontSize="13"/>
-                                <FontIcon Grid.Column="1" Glyph="&#xE70D;" FontSize="11"/>
+                                <FontIcon x:Name="ScopeIndicator" Grid.Column="1" Glyph="&#xE70D;" FontSize="11"/>
+                                <BitmapIcon x:Name="ScopeCompact" Grid.ColumnSpan="2" UriSource="ms-appx:///Controls/filter.png" Width="18" Height="18" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
                         <StackPanel x:Name="Sections" Spacing="3" AutomationProperties.Name="书架栏目">
@@ -179,7 +184,7 @@
                                 <TextBlock Text="发现" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Button>
-                            <TextBlock Text="我的书架" Margin="14,16,0,5" Style="{StaticResource Note}" FontSize="12"/>
+                            <TextBlock x:Name="RailCaption" Text="我的书架" Margin="14,16,0,5" Style="{StaticResource Note}" FontSize="12"/>
                         <Button x:Name="NavListening" Style="{StaticResource NavAction}" AutomationProperties.Name="在听">
                             <StackPanel Orientation="Horizontal" Spacing="13">
                                 <BitmapIcon UriSource="ms-appx:///Controls/headphones.png" Width="18" Height="18"/>
@@ -226,7 +231,9 @@
                     </StackPanel>
                     </ScrollViewer>
                     <StackPanel Grid.Row="2" Spacing="3">
-                        <Button x:Name="LanButton" Content="未加密 · 暂停" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                        <Button x:Name="LanButton" HorizontalAlignment="Stretch" Visibility="Collapsed">
+                            <TextBlock x:Name="LanStatus" Text="未加密 · 暂停" TextAlignment="Center" TextWrapping="Wrap"/>
+                        </Button>
                         <Button x:Name="ReadingTools" Style="{StaticResource NavAction}" AutomationProperties.Name="我的收听" ToolTipService.ToolTip="偏好、账号与收听工具 (Ctrl+K)">
                             <StackPanel Orientation="Horizontal" Spacing="13">
                                 <BitmapIcon UriSource="ms-appx:///Controls/sliders.png" Width="18" Height="18"/>
@@ -240,9 +247,14 @@
                                 <TextBlock x:Name="AccountLabel" FontWeight="SemiBold" FontSize="14" MaxWidth="106" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="6,0">
+                        <StackPanel x:Name="RailSession" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                             <Button x:Name="AccountButton" Content="最近账号" Style="{StaticResource Quiet}" FontSize="12" Padding="8,4"/>
-                            <Button x:Name="SignOut" Content="退出登录" Style="{StaticResource Quiet}" FontSize="12" Padding="8,4"/>
+                            <Button x:Name="SignOut" Style="{StaticResource Quiet}" FontSize="12" Padding="8,4">
+                                <Grid>
+                                    <TextBlock x:Name="ExitLabel" Text="退出登录" FontSize="12"/>
+                                    <BitmapIcon x:Name="ExitGlyph" UriSource="ms-appx:///Controls/log-out.png" Width="17" Height="17" Visibility="Collapsed"/>
+                                </Grid>
+                            </Button>
                         </StackPanel>
                     </StackPanel>
                 </Grid>
@@ -258,10 +270,6 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="我的书架" FontSize="25" FontWeight="Bold" Foreground="{ThemeResource DeskInk}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
-                    <Button x:Name="SidebarToggle" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}"
-                            HorizontalAlignment="Left" AutomationProperties.Name="展开或收起侧栏" ToolTipService.ToolTip="展开或收起侧栏">
-                        <BitmapIcon UriSource="ms-appx:///Controls/menu.png" Width="17" Height="17"/>
-                    </Button>
                     <Grid Grid.Column="1" ColumnSpacing="4">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Button x:Name="ReturnSearch" Style="{StaticResource IconAction}" Visibility="Collapsed"

@@ -34,6 +34,60 @@ void MainWindow::applyStyle(AudDisplay data, bool refresh) {
         renderChapters(chapterPage_,chosenChapter());
 }
 
+void MainWindow::layoutRail(bool force) {
+    using namespace Microsoft::UI::Xaml;
+    using namespace Microsoft::UI::Xaml::Controls;
+    auto width=BrowserView().ActualWidth();
+    auto height=BrowserView().ActualHeight();
+    if (width<=0 || height<=0) return;
+    const bool narrow=width<920;
+    const bool dense=height<740;
+    // Keep the user's explicit choice until crossing the next width breakpoint.
+    if (railNarrow_!=narrow) railCompact_=narrow;
+    if (!force && railNarrow_==narrow && railDense_==dense) return;
+    railNarrow_=narrow;
+    railDense_=dense;
+    const bool folded=railCompact_;
+    const auto wide=folded ? Visibility::Collapsed : Visibility::Visible;
+    const auto slim=folded ? Visibility::Visible : Visibility::Collapsed;
+    Sidebar().Width(folded ? 76 : 200);
+    Sidebar().Padding(dense ? Thickness{14,12,14,10} : Thickness{14,16,14,12});
+    RailLogo().Visibility(wide);
+    RailBrand().Visibility(wide);
+    RailCaption().Visibility(wide);
+    RailCaption().Margin(dense ? Thickness{14,7,0,3} : Thickness{14,16,0,5});
+    RailGlyph().UriSource(desk::symbol(folded ? L"menu" : L"chevron-left"));
+    RailGlyph().Width(folded ? 19 : 15);
+    RailGlyph().Height(folded ? 19 : 15);
+    desk::tip(SidebarToggle(),folded ? L"展开侧栏" : L"收起侧栏");
+    ScopeLabel().Visibility(wide);
+    ScopeIndicator().Visibility(wide);
+    ScopeCompact().Visibility(slim);
+    ScopeButton().Padding(folded ? Thickness{0,6,0,6} : Thickness{11,8,11,8});
+    ScopeButton().Margin(dense ? Thickness{3,0,3,7} : Thickness{3,0,3,12});
+    RailLinks().Spacing(dense ? 1 : 3);
+    Sections().Spacing(dense ? 1 : 3);
+    NavListening().Margin(folded ? Thickness{0,8,0,0} : Thickness{});
+    for (auto const& item : {NavHome(),NavCatalog(),DiscoverButton(),NavListening(),NavShelf(),NavDownloads(),
+                              ListShortcut(),AudioFavorites(),AllNotes(),ListeningLog(),ReadingTools(),ProfileButton()}) {
+        const auto stack=item.Content().as<StackPanel>();
+        stack.Children().GetAt(1).Visibility(wide);
+        item.Height(dense ? 33 : 39);
+        item.HorizontalContentAlignment(folded ? HorizontalAlignment::Center : HorizontalAlignment::Left);
+        item.Padding(folded ? Thickness{} : Thickness{14,0,14,0});
+        if (item!=ReadingTools() && item!=ProfileButton())
+            ToolTipService::SetToolTip(item,box_value(Automation::AutomationProperties::GetName(item)));
+    }
+    RailSession().Orientation(folded ? Orientation::Vertical : Orientation::Horizontal);
+    RailSession().Spacing(folded ? 0 : 6);
+    ExitLabel().Visibility(wide);
+    ExitGlyph().Visibility(slim);
+    LanButton().Padding(folded ? Thickness{2,4,2,4} : Thickness{8,4,8,4});
+    LanStatus().FontSize(folded ? 11 : 13);
+    AccountButton().Content(box_value(hstring(folded ? L"账号" : L"最近账号")));
+    desk::tip(AccountButton(),L"最近账号");
+}
+
 void MainWindow::setupShelf() {
     readingShelf_=Root().DispatcherQueue().CreateTimer();
     readingShelf_.IsRepeating(false);
@@ -67,7 +121,8 @@ void MainWindow::setupShelf() {
     EditHome().Click([this](auto&&,auto&&) { if (!busy_) requestPanel("home.edit"); });
     SidebarToggle().Click([this](auto&&,auto&&) {
         if (busy_) return;
-        Sidebar().Visibility(Sidebar().Visibility()==Visibility::Visible ? Visibility::Collapsed : Visibility::Visible);
+        railCompact_=!railCompact_;
+        layoutRail(true);
         sizeHome();
     });
     BrowserView().SizeChanged([this](auto&&,auto&& args) {
@@ -76,20 +131,16 @@ void MainWindow::setupShelf() {
         using namespace Microsoft::UI::Xaml;
         using Microsoft::UI::Xaml::Controls::Grid;
         const bool narrow=size.Width<880;
-        const bool folded=size.Width<790;
-        const bool firstFold=SidebarToggle().Visibility()!=Visibility::Visible;
-        if (!folded || firstFold) Sidebar().Visibility(folded ? Visibility::Collapsed : Visibility::Visible);
-        SidebarToggle().Visibility(folded ? Visibility::Visible : Visibility::Collapsed);
-        Heading().Visibility(folded ? Visibility::Collapsed : Visibility::Visible);
-        HeadingWidth().Width(folded ? GridLength{42,GridUnitType::Pixel} : GridLength{1,GridUnitType::Star});
-        SearchWidth().MaxWidth(folded ? 910 : 372);
-        Grid::SetColumnSpan(Status(),narrow ? 2 : 1);
-        Grid::SetColumnSpan(Pager(),narrow ? 2 : 1);
-        Grid::SetColumn(Pager(),narrow ? 0 : 1);
-        Grid::SetRow(Pager(),narrow ? 1 : 0);
-        Status().Margin(narrow ? Thickness{0,0,0,5} : Thickness{0,0,0,0});
+        layoutRail();
+        const bool stacked=size.Width<700 || (narrow && !railCompact_ && size.Height>=580);
+        SearchWidth().MaxWidth(narrow ? 310 : 372);
+        Heading().FontSize(narrow ? 22 : 25);
+        Grid::SetColumnSpan(Status(),stacked ? 2 : 1);
+        Grid::SetColumnSpan(Pager(),stacked ? 2 : 1);
+        Grid::SetColumn(Pager(),stacked ? 0 : 1);
+        Grid::SetRow(Pager(),stacked ? 1 : 0);
+        Status().Margin(stacked ? Thickness{0,0,0,5} : Thickness{0,0,0,0});
         Pager().Spacing(narrow ? 4 : 7);
-        Sidebar().Width(narrow ? 178 : 200);
         ShelfContent().Padding(narrow ? Microsoft::UI::Xaml::Thickness{14,12,14,12} :
                                      Microsoft::UI::Xaml::Thickness{24,20,24,16});
         ShelfContent().RowSpacing(size.Height < 615 ? 7 : 12);
@@ -99,6 +150,7 @@ void MainWindow::setupShelf() {
         if (!demo_ && !busy_ && ReloadButton().IsEnabled())
             requestPanel("layout",grid_ ? "0" : "1",{},currentSection());
     });
+    BookGrid().SizeChanged([this](auto&&,auto&&){ sizeCovers(); });
     BookGrid().DoubleTapped([this](auto&&,auto&&){openAlbum();});
     BookGrid().SelectionChanged([this](auto&&,auto&&){if (grid_) selectionChanged();});
     auto playSelected = [this] {

@@ -6,6 +6,9 @@ final class SectionPicker: NSControl {
     private let icons = ["home", "heart", "headphones", "library", "download"]
     private let list = NSStackView()
     private var entries: [DeskButton] = []
+    private let discover: DeskButton
+    private let caption = NSTextField(labelWithString: "   我的书架")
+    private var widths: [NSLayoutConstraint] = []
     var selectedSegment = 0 {
         didSet { update() }
     }
@@ -13,6 +16,7 @@ final class SectionPicker: NSControl {
         didSet { entries.forEach { $0.isEnabled = isEnabled } }
     }
     init(explore: DeskButton) {
+        discover = explore
         super.init(frame: .zero)
         list.orientation = .vertical
         list.alignment = .leading
@@ -23,7 +27,6 @@ final class SectionPicker: NSControl {
             if i == 2 {
                 list.addArrangedSubview(explore)
                 list.setCustomSpacing(15, after: explore)
-                let caption = NSTextField(labelWithString: "   我的书架")
                 caption.font = .systemFont(ofSize: 12, weight: .medium)
                 caption.textColor = Palette.secondary
                 list.addArrangedSubview(caption)
@@ -32,7 +35,10 @@ final class SectionPicker: NSControl {
             let b = DeskButton(title: titles[i], target: self, action: #selector(selectItem(_:)),
                                kind: .rail, glyph: icons[i], height: 37, size: 14)
             b.tag = i
-            b.widthAnchor.constraint(equalToConstant: 170).isActive = true
+            let width = b.widthAnchor.constraint(equalToConstant: 170)
+            width.isActive = true
+            widths.append(width)
+            b.setAccessibilityLabel(titles[i])
             entries.append(b)
             list.addArrangedSubview(b)
         }
@@ -45,9 +51,23 @@ final class SectionPicker: NSControl {
         update()
     }
     required init?(coder: NSCoder) { return nil }
+    func resizeRail(compact: Bool, dense: Bool) {
+        for width in widths { width.constant = compact ? 46 : 170 }
+        caption.isHidden = compact
+        for b in entries {
+            b.iconOnly = compact
+            b.leading = !compact
+            b.toolTip = compact ? b.title : nil
+            b.controlHeight = dense ? 32 : 37
+        }
+        list.spacing = dense ? 1 : 3
+        list.setCustomSpacing(compact ? 9 : dense ? 6 : 15, after: discover)
+    }
     func setLabel(_ name: String, forSegment index: Int) {
         guard let button = entries.first(where: { $0.tag == index }), button.title != name else { return }
         button.title = name
+        if button.iconOnly { button.toolTip = name }
+        button.setAccessibilityLabel(name)
     }
     @objc private func selectItem(_ sender: NSButton) {
         guard isEnabled else { return }

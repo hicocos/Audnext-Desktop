@@ -218,6 +218,10 @@ private:
     void changeFeature(int step);
     void switchFeed(bool series, bool refresh);
     void sizeHome();
+    void sizeCovers();
+    void layoutRail(bool force = false);
+    std::optional<bool> railNarrow_, railDense_;
+    bool railCompact_{};
     void openBook(std::string const& item, bool autoplay);
     void presentHome(Result const& data, std::optional<SearchOrigin> const& origin);
     void showHomeLinks(std::vector<PanelCommand> const& links);

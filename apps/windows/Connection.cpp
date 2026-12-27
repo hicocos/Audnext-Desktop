@@ -69,7 +69,7 @@ void MainWindow::setupAccount() {
                 if (auto self = weak.get()) {
                     self->lanGrant_ = 0;
                     if (self->LanButton().Visibility() == Visibility::Visible)
-                        self->LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
+                        self->LanStatus().Text(L"未加密 · 重新确认");
                 }
             });
         });
@@ -299,11 +299,11 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         } else Status().Text(L"已清除账号记录");
     } else if (job.operation == "network") {
         if (p.flags == 1) {
-            LanButton().Content(box_value(hstring(L"未加密 · 暂停")));
+            LanStatus().Text(L"未加密 · 暂停");
             request(0);
         } else {
             lanGrant_ = 0;
-            LanButton().Content(box_value(hstring(L"未加密 · 重新确认")));
+            LanStatus().Text(L"未加密 · 重新确认");
             Status().Text(L"局域网连接已暂停，本机下载仍可收听");
         }
     } else if (p.navigate == "reauth") {

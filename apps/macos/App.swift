@@ -122,6 +122,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var loadingNotice: Task<Void, Never>?
     private lazy var returnSearch = DeskButton(title: "", target: self, action: #selector(endSearch), kind: .round, glyph: "arrow-left")
     private lazy var sections = SectionPicker(explore: explore)
+    private lazy var railToggle = DeskButton(title: "", target: self, action: #selector(toggleRail),
+                                             kind: .round, glyph: "chevron-left", height: 30)
+    private var railCompact = false
+    private var railThreshold: Bool?
+    private var railDense: Bool?
+    private var layoutRail: ((Bool, Bool) -> Void)?
     private lazy var allNotes = DeskButton(title: "全部书签", target: self, action: #selector(openNotes), kind: .rail, glyph: "bookmark", height: 37, size: 14)
     private lazy var listeningLog = DeskButton(title: "收听记录", target: self, action: #selector(openLog), kind: .rail, glyph: "history", height: 37, size: 14)
     private var listening: [Book] = []
@@ -312,10 +318,29 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     func windowDidResize(_ notification: Notification) {
         guard let resized = notification.object as? NSWindow, resized === window else { return }
         let narrow = resized.contentLayoutRect.width < 920
+        adjustRail()
         sizeHome()
         for index in 0..<searchModes.segmentCount {
             searchModes.setWidth(narrow ? (index == 2 ? 64 : 48) : 0, forSegment: index)
         }
+    }
+
+    @objc private func toggleRail() {
+        guard window.isKeyWindow, !browser.isHidden, window.attachedSheet == nil else { return }
+        railCompact.toggle()
+        adjustRail(force: true)
+        sizeHome()
+    }
+
+    private func adjustRail(force: Bool = false) {
+        guard let layoutRail else { return }
+        let narrow = window.contentLayoutRect.width < 920
+        let dense = window.contentLayoutRect.height - (dock.isHidden ? 0 : TransportView.height) < 725
+        if railThreshold != narrow { railCompact = narrow }
+        if !force && railThreshold == narrow && railDense == dense { return }
+        railThreshold = narrow
+        railDense = dense
+        layoutRail(railCompact, dense)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -376,7 +401,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if dock.isHidden == show {
             dock.isHidden = !show
             bottom.constant = show ? -TransportView.height : 0
-            if !browser.isHidden { sizeHome() }
+            if !browser.isHidden { adjustRail(); sizeHome() }
         }
         if mini.isVisible || mini.isMiniaturized {
             if player.active { small.render() }
@@ -696,8 +721,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let logo = NSImageView()
         logo.image = Artwork.image("Brand", ext: "png")
         logo.imageScaling = .scaleProportionallyUpOrDown
-        let brand = NSStackView(views: [logo, wordmark])
-        brand.spacing = 9
+        railToggle.iconSize = 14
+        let brand = NSStackView(views: [logo, wordmark, railToggle])
+        brand.spacing = 6
         let border = PaintedView(Palette.rail)
         let separator = PaintedView(Palette.rule)
         separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
@@ -712,9 +738,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         nav.spacing = 3
         nav.alignment = .leading
         nav.setCustomSpacing(13, after: scopes)
-        for v: NSView in [scopes,separator,explore,readingTools,lists,favoriteTracks,allNotes,listeningLog,profileButton] {
-            v.widthAnchor.constraint(equalToConstant: 170).isActive = true
-        }
+        let railButtons = [scopes,explore,readingTools,lists,favoriteTracks,allNotes,listeningLog,profileButton]
+        let widths = (railButtons.map { $0.widthAnchor } + [separator.widthAnchor]).map { $0.constraint(equalToConstant: 170) }
+        NSLayoutConstraint.activate(widths)
         let clip = NSScrollView()
         clip.contentView = TopAlignedClip(frame: .zero)
         clip.drawsBackground = false
@@ -809,18 +835,59 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         featuredCard.play.action = #selector(playFeatured)
         featuredCard.more.target = self
         featuredCard.more.action = #selector(showFeaturedDetails)
+        let railWidth = sidebar.widthAnchor.constraint(equalToConstant: 200)
+        let docWidth = doc.widthAnchor.constraint(equalToConstant: 170)
+        layoutRail = { [weak self] compact, dense in
+            guard let self else { return }
+            railWidth.constant = compact ? 76 : 200
+            docWidth.constant = compact ? 46 : 170
+            for c in widths { c.constant = docWidth.constant }
+            logo.isHidden = compact
+            wordmark.isHidden = compact
+            self.railToggle.glyph = compact ? "menu" : "chevron-left"
+            let action = compact ? "展开侧栏" : "收起侧栏"
+            self.railToggle.toolTip = action
+            self.railToggle.setAccessibilityLabel(action)
+            self.railToggle.iconSize = compact ? 19 : 15
+            self.railToggle.controlHeight = compact ? 37 : 30
+            self.sections.resizeRail(compact: compact, dense: dense)
+            for item in railButtons {
+                item.iconOnly = compact
+                item.leading = !compact && item !== self.scopes
+                item.controlHeight = dense ? 32 : 37
+                if item.toolTip == nil { item.toolTip = item.title }
+                if item !== self.profileButton { item.setAccessibilityLabel(item.title) }
+            }
+            self.scopes.glyph = compact ? "filter" : "library"
+            self.scopes.setAccessibilityLabel("选择书库范围 · " + self.scopes.title)
+            nav.spacing = dense ? 1 : 3
+            nav.setCustomSpacing(dense ? 7 : 13, after: self.scopes)
+            footer.spacing = dense ? 3 : 5
+            sessionButtons.orientation = compact ? .vertical : .horizontal
+            sessionButtons.alignment = compact ? .centerX : .centerY
+            sessionButtons.spacing = compact ? 1 : 5
+            let insecure = self.site.stringValue.hasPrefix("http://")
+            self.accountButton.title = compact ? (insecure ? "未加密" : "账号") : (insecure ? "未加密 · 账号" : "最近账号")
+            self.accountButton.toolTip = insecure ? "未加密连接与最近账号" : "最近账号"
+            self.accountButton.inset = compact ? 2 : 6
+            self.exitButton.glyph = compact ? "log-out" : nil
+            self.exitButton.iconOnly = compact
+            self.exitButton.toolTip = self.exitButton.title
+            self.exitButton.setAccessibilityLabel(self.exitButton.title)
+            self.identity.isHidden = compact || (!self.demo && !self.offline)
+        }
         let searchWidth = search.widthAnchor.constraint(equalToConstant: 324)
-        searchWidth.priority = .defaultHigh
+        searchWidth.priority = .init(246)
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: browser.leadingAnchor),
             sidebar.topAnchor.constraint(equalTo: browser.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: browser.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 200),
+            railWidth,
             border.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             border.topAnchor.constraint(equalTo: sidebar.topAnchor),
             border.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
             border.widthAnchor.constraint(equalToConstant: 1),
-            brand.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
+            brand.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
             brand.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 17),
             logo.widthAnchor.constraint(equalToConstant: 37),
             logo.heightAnchor.constraint(equalToConstant: 37),
@@ -830,7 +897,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             clip.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -9),
             doc.leadingAnchor.constraint(equalTo: clip.contentView.leadingAnchor),
             doc.topAnchor.constraint(equalTo: clip.contentView.topAnchor),
-            doc.widthAnchor.constraint(equalToConstant: 170),
+            docWidth,
             nav.topAnchor.constraint(equalTo: doc.topAnchor),
             nav.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
             nav.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
@@ -1245,7 +1312,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         announcementFirst = false
         profileButton.isHidden = demo || offline
         accountButton.isHidden = demo || offline
-        accountButton.title = site.stringValue.hasPrefix("http://") ? "未加密 · 账号" : "最近账号"
         syncButton.isHidden = demo || offline
         if !demo && !offline { syncButton.monitor() }
         transitioning = false
@@ -1279,6 +1345,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         search.stringValue = ""
         search.isEnabled = true
         sections.isEnabled = true
+        adjustRail(force: true)
         load(0)
         monitorBadge()
         window.makeFirstResponder(search)
@@ -1751,6 +1818,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let section = demo ? nil : UInt32(max(0, currentSection))
         let id = preserve && books.indices.contains(selectedBook) ? books[selectedBook].id : origin?.book
+        let homeOrigin = origin ?? (preserve && section == 4
+            ? SearchOrigin(section: 4, page: pageIndex, book: id, feature: featured?.id, series: seriesPage,
+                           mode: searchMode, progress: catalogOptions, local: localFilter) : nil)
         if !preserve {
             lockPage()
         } else {
@@ -1823,7 +1893,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 }
                 if !demo && !offline {
                     scopes.title = page.scope
-                    scopes.toolTip = page.scope
+                    scopes.toolTip = "选择书库范围 · " + page.scope
+                    scopes.setAccessibilityLabel("选择书库范围 · " + page.scope)
                     favoriteTracks.isHidden = !page.supportsTracks
                     if section == 2 && peopleMode == 0 && !query.contains("://") { showOrder(page, searching: !query.isEmpty) }
                 }
@@ -1836,7 +1907,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     }
                     updateSelection()
                 } else {
-                    if section == 4 { populateHome(returning: origin) }
+                    if section == 4 { populateHome(returning: homeOrigin) }
                     let restore = id.flatMap { chosen in books.firstIndex(where: { $0.id == chosen }) }
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
                 }
@@ -1907,6 +1978,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         rotateFeature(featuredCard.previous)
                         switchFeed()
                         guard featureIndex == 0, books.count == 5 else { exit(103) }
+                        let bounds = window.frame
+                        window.setContentSize(NSSize(width: 768, height: 546))
+                        await withCheckedContinuation { done in snapshot(window, "narrow") { done.resume() } }
+                        guard railCompact, featureIndex == 0, books.count == 5 else { exit(116) }
+                        window.setFrame(bounds, display: true)
                         try await libraryTools.preview(window)
                         _ = try await shelf.panel("appearance.theme",arg: 2)
                         _ = try await shelf.panel("appearance.font",arg: 120)
@@ -2294,7 +2370,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "series", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "series", "narrow", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

@@ -220,6 +220,21 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
     }
 }
 
+// Keep the cover width chosen in Appearance. Distribute the leftover
+// space between columns instead of leaving it all after the last book.
+void MainWindow::sizeCovers() {
+    if (!grid_) return;
+    auto available=BookGrid().ActualWidth()-12;
+    auto root=BookGrid().ItemsPanelRoot();
+    if (!root || available<1) return;
+    if (auto panel=root.try_as<ItemsWrapGrid>()) {
+        const double base=style_.cover+18.0;
+        const double columns=(std::max)(1.0,std::floor(available/base));
+        const double stride=(std::max)(base,std::floor(available/columns));
+        if (panel.ItemWidth()!=stride) panel.ItemWidth(stride);
+    }
+}
+
 void MainWindow::addRows(int selection) {
     auto items = winrt::single_threaded_observable_vector<Windows::Foundation::IInspectable>();
     const double coverWidth=static_cast<double>(style_.cover);
@@ -330,6 +345,7 @@ void MainWindow::addRows(int selection) {
         ToolTipService::SetToolTip(line,box_value(name+L"\n"+info));
         if (grid_) {
             GridViewItem cell;
+            cell.HorizontalContentAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Center);
             cell.Content(line);
             items.Append(cell);
         } else {
@@ -346,7 +362,7 @@ void MainWindow::addRows(int selection) {
             list.ScrollIntoView(items.GetAt(list.SelectedIndex()<0 ? 0 : list.SelectedIndex()));
         }
     };
-    if (grid_) fill(BookGrid());
+    if (grid_) { sizeCovers(); fill(BookGrid()); }
     else fill(BookList());
     updateBookActions(true);
 }

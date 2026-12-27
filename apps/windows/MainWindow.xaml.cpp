@@ -422,7 +422,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     ProfileButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     AccountButton().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     LanButton().Visibility(!demo && !offline && winrt::to_string(SiteBox().Text()).starts_with("http://") ? Visibility::Visible : Visibility::Collapsed);
-    LanButton().Content(winrt::box_value(hstring(L"未加密 · 暂停")));
+    LanStatus().Text(L"未加密 · 暂停");
     if (!demo) progressTimer_.Start();
     busy_ = false;
     LoginView().Visibility(Visibility::Collapsed);
@@ -434,7 +434,9 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     ListeningLog().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     PasswordInput().Password(L"");
     AccountBox().Text(L"");
-    SignOut().Content(winrt::box_value(hstring(demo || offline ? L"返回登录" : L"退出登录")));
+    ExitLabel().Text(demo || offline ? L"返回登录" : L"退出登录");
+    desk::tip(SignOut(),ExitLabel().Text());
+    layoutRail(true);
     Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     filters_ = 0;
     localFilter_ = 0;
@@ -524,6 +526,9 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     if (preserve) {
         int selected=selectedBook();
         if (selected>=0 && static_cast<size_t>(selected)<rows_.size()) job.item=rows_[selected].id;
+        if (!job.returning && currentSection()==AUD_HOME)
+            job.returning=SearchOrigin{AUD_HOME,index_,searchMode_,filters_,localFilter_,job.item,
+                                       featured_ ? featured_->id : std::string{},seriesPage_};
         BookList().IsHitTestVisible(false);
         BookGrid().IsHitTestVisible(false);
         DetailButton().Visibility(Visibility::Collapsed);
@@ -1096,6 +1101,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     else OrderBar().Visibility(Visibility::Collapsed);
     if (!demo_ && !offline_) {
         ScopeLabel().Text(winrt::to_hstring(result.library));
+        desk::tip(ScopeButton(),L"选择书库范围 · "+ScopeLabel().Text());
         AudioFavorites().Visibility(result.tracks ? Visibility::Visible : Visibility::Collapsed);
     }
     if (job.section == AUD_HOME && !retained) presentHome(result,job.returning);
@@ -1245,6 +1251,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         changeFeature(-1);
         switchFeed(false,true);
         if (featureIndex_!=0 || rows_.size()!=5) ExitProcess(103);
+        auto point=AppWindow().Position();
+        auto bounds=AppWindow().Size();
+        normalBounds_={point.X,point.Y,bounds.Width,bounds.Height};
+        const auto scale=Root().XamlRoot().RasterizationScale();
+        AppWindow().Resize({static_cast<int32_t>(784*scale),static_cast<int32_t>(585*scale)});
+        snapshot(L"narrow");
+    }
+    else if (name == L"narrow") {
+        if (BrowserView().ActualWidth()<920 && !railCompact_) ExitProcess(116);
+        AppWindow().MoveAndResize(normalBounds_);
         requestPanel("inbox");
     }
     else if (name == L"inbox") requestPanel("tools");
