@@ -797,6 +797,7 @@
                             Background="{ThemeResource DeskChip}" ToolTipService.ToolTip="查看完整简介">
                         <Grid>
                             <FontIcon x:Name="CoverPlaceholder" Glyph="&#xE736;" FontSize="38" Opacity="0.48"/>
+                            <Image x:Name="EntryThumbnail" Stretch="UniformToFill" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                             <Image x:Name="Artwork" Stretch="UniformToFill" AutomationProperties.Name="专辑封面"/>
                             <Border x:Name="CoverGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                         </Grid>
@@ -1239,11 +1240,6 @@
                     </Button>
                 </StackPanel>
             </Grid>
-            <Canvas x:Name="CoverPlane" Grid.RowSpan="3" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                <Border x:Name="FlyingCover" Visibility="Collapsed" CornerRadius="12" BorderBrush="#4DFFFFFF" BorderThickness="1">
-                    <Image x:Name="FlyingArt" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
-                </Border>
-            </Canvas>
         </Grid>
         </Grid>
         <Border x:Name="SolidPlayer" Grid.Row="1" Margin="8,7" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
@@ -1441,6 +1437,11 @@
             </Grid>
         </Border>
         </Grid>
+        <Canvas x:Name="CoverPlane" Grid.RowSpan="2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+            <Border x:Name="FlyingCover" Visibility="Collapsed" CornerRadius="12" BorderBrush="#4DFFFFFF" BorderThickness="1">
+                <Image x:Name="FlyingArt" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+            </Border>
+        </Canvas>
         <!-- Overlay only. The slider underneath keeps pointer and keyboard focus. -->
         <Grid x:Name="ReadoutOverlay" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top"
               IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">

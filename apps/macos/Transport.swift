@@ -358,6 +358,7 @@ final class TransportView: NSView, GlassSource {
     private let player: PlaybackController
     private let compact: Bool
     private let cover = CoverArt()
+    var coverView: CoverArt { cover }
     private let name = DeskButton(title: "", target: nil, action: nil, kind: .heading)
     private let chapter = NSTextField(labelWithString: "")
     private let clock = DeskButton(title: "", target: nil, action: nil, kind: .caption)

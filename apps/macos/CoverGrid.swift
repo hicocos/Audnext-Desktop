@@ -187,6 +187,7 @@ final class CoverTile: NSCollectionViewItem {
         surface.toolTip = book.title + "\n" + book.subtitle
         surface.setAccessibilityLabel(book.title + " " + book.subtitle)
     }
+    var coverView: CoverArt { picture }
     func hasCover(_ cover: NSImage) -> Bool { !picture.isHidden && picture.image === cover }
     func show(_ cover: NSImage?) {
         picture.image = cover

@@ -5,7 +5,7 @@ import QuartzCore
 /// existing NSImage. No window snapshots, media calls or background copies.
 @MainActor
 final class CoverTransition: NSView {
-    private weak var destination: CoverArt?
+    private weak var destination: NSView?
     private weak var content: NSView?
     private let card = CoverArt()
     private var clock: Timer?
@@ -14,6 +14,7 @@ final class CoverTransition: NSView {
     private var to = NSRect.zero
     private var extent = NSSize.zero
     private var entering = false
+    private var returning = false
     private var appearing = false
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -36,11 +37,24 @@ final class CoverTransition: NSView {
         return cover.convert(cover.bounds, to: host)
     }
 
-    func move(from origin: NSRect?, to cover: CoverArt, in host: NSView,
-              entering: Bool, reveal content: NSView) {
-        guard Glass.moves, host.window?.isVisible == true, let image = cover.image else { return }
+    static func picture(_ view: NSView) -> NSImage? {
+        (view as? CoverArt)?.image ?? (view as? NSImageView)?.image
+    }
+
+    static func visible(_ view: NSView, in window: NSWindow) -> Bool {
+        guard Glass.moves, window.isVisible, view.window === window, !view.isHiddenOrHasHiddenAncestor,
+              view.bounds.width > 8, view.bounds.height > 8, let image = picture(view), !image.isTemplate else { return false }
+        let visible = view.visibleRect
+        return visible.width >= view.bounds.width*0.88 && visible.height >= view.bounds.height*0.88
+    }
+
+    func move(from origin: NSRect?, to cover: NSView, in host: NSView,
+              entering: Bool, reveal content: NSView? = nil) {
+        guard Glass.moves, let window = host.window, window.isVisible, let image = Self.picture(cover) else { return }
         host.layoutSubtreeIfNeeded()
-        guard !cover.isHiddenOrHasHiddenAncestor, !cover.bounds.isEmpty else { return }
+        guard Self.visible(cover,in:window) else { return }
+        stop()
+        returning = content == nil
         self.entering = entering
         self.content = content
         destination = cover
@@ -68,16 +82,24 @@ final class CoverTransition: NSView {
         guard elapsed < 0.34, Glass.moves, let destination,
               !destination.isHiddenOrHasHiddenAncestor, window?.isVisible == true,
               let host = superview, host.bounds.size == extent else { stop(); return }
+        // A reusable collection item may have scrolled or acquired a
+        // different cover while this layer was in flight.
+        let rect = destination.convert(destination.bounds,to:host)
+        guard destination.window === window, Self.picture(destination) === card.image,
+              abs(rect.midX-to.midX)<2, abs(rect.midY-to.midY)<2,
+              abs(rect.width-to.width)<2, abs(rect.height-to.height)<2 else { stop(); return }
         let t = CGFloat(min(1,elapsed/0.34))
         let ease = 1 - pow(1-t,3) * (1+1.5*t)
         let arc = 4*t*(1-t)
         let w = from.width+(to.width-from.width)*ease
         let h = from.height+(to.height-from.height)*ease
         let x = from.midX+(to.midX-from.midX)*ease
-        let y = from.midY+(to.midY-from.midY)*ease-arc*6
+        let y = from.midY+(to.midY-from.midY)*ease + (host.isFlipped ? -1:1)*arc*6
         frame = NSRect(x:x-w/2,y:y-h/2,width:w,height:h)
         card.frame = bounds
-        card.corner = entering ? 10+6*ease : 16-6*ease
+        let targetRadius = (destination as? CoverArt)?.corner ?? 6
+        let startRadius: CGFloat = returning ? 10 : (entering ? 10: min(16,from.width/10))
+        card.corner = startRadius+(targetRadius-startRadius)*ease
         card.needsDisplay = true
         let alpha = min(1,ease*1.6)
         content?.alphaValue = 0.54+0.46*alpha

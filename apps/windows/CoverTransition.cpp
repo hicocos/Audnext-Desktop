@@ -9,29 +9,95 @@ using namespace Microsoft::UI::Xaml::Controls;
 namespace {
 struct CoverBounds {
     double x{}, y{}, width{}, height{};
+    bool valid() const { return width>=8 && height>=8 && std::isfinite(x) && std::isfinite(y); }
+    bool contains(CoverBounds const& other) const {
+        return other.valid() && other.x>=x-0.12*other.width && other.x+0.88*other.width<=x+width &&
+               other.y>=y-0.12*other.height && other.y+0.88*other.height<=y+height;
+    }
+    bool matches(CoverBounds const& other) const {
+        return std::abs(other.x-x)<2 && std::abs(other.y-y)<2 &&
+               std::abs(other.width-width)<2 && std::abs(other.height-height)<2;
+    }
 };
-CoverBounds locate(Border const& view, Canvas const& plane) {
-    auto point=view.TransformToVisual(plane).TransformPoint({});
-    return {point.X,point.Y,view.ActualWidth(),view.ActualHeight()};
+CoverBounds locate(FrameworkElement const& view, Canvas const& plane) {
+    if (!view || !view.IsLoaded() || view.Visibility()!=Visibility::Visible) return {};
+    try {
+        auto point=view.TransformToVisual(plane).TransformPoint({});
+        return {point.X,point.Y,view.ActualWidth(),view.ActualHeight()};
+    } catch (hresult_error const&) { return {}; }
 }
 }
 
 struct CoverTransition {
     CoverBounds from,to,visible;
-    bool entering{},appearing{};
+    bool entering{},appearing{},fromShelf{},returning{};
     double width{},height{};
+    weak_ref<Image> shelf;
+    weak_ref<Media::ImageSource> picture;
+    weak_ref<FrameworkElement> destination;
     motion::Clock::time_point start;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
 void MainWindow::setupCoverMove() {
     coverMove_=std::make_shared<CoverTransition>();
+    Artwork().ImageOpened([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) {
+            auto source=self->Artwork().Source().template try_as<Media::Imaging::BitmapSource>();
+            if (source && source.PixelWidth()>0) self->EntryThumbnail().Source(nullptr);
+        }
+    });
     auto& move=*coverMove_;
     move.timer=Root().DispatcherQueue().CreateTimer();
     move.timer.Interval(std::chrono::milliseconds(16));
-    move.timer.Tick([weak=get_weak()](auto&&,auto&&) {
+    move.timer.Tick([weak=get_weak()](auto&& sender,auto&&) {
         if (auto self=weak.get()) self->stepCoverMove();
+        else sender.Stop();
     });
+}
+
+void MainWindow::unlinkShelfCover() {
+    if (!coverMove_) return;
+    auto& m=*coverMove_;
+    if (m.returning || m.fromShelf) stopCoverMove();
+    m.shelf=weak_ref<Image>{};
+    m.picture=weak_ref<Media::ImageSource>{};
+}
+
+// The detail request has already succeeded. Resolve the visible thumbnail
+// by book identity, never by a selected row carried across an async request.
+void MainWindow::linkShelfCover(Request const* opening) {
+    unlinkShelfCover();
+    if (!opening || !glassMoves() || compact_ || album_.artwork.empty()) return;
+    Image source{nullptr};
+    auto clip=Root().as<FrameworkElement>();
+    if (opening->operation=="cover.dock") {
+        if (playing_.key!=album_.key || TransportBar().Visibility()!=Visibility::Visible) return;
+        source=NowCover();
+    } else {
+        if (!album_.key.starts_with(opening->item+"/") || BrowserView().Visibility()!=Visibility::Visible) return;
+        if (opening->operation=="cover.banner" && featured_ && featured_->id==opening->item) {
+            source=ContinueCover();
+        } else if (opening->operation=="cover.shelf" && !people_) {
+            for (size_t i=0;i<rows_.size() && i<covers_.size();++i) {
+                if (rows_[i].id!=opening->item || !covers_[i].IsLoaded()) continue;
+                source=covers_[i];
+                break;
+            }
+            clip=grid_ ? BookGrid().as<FrameworkElement>():BookList().as<FrameworkElement>();
+        }
+    }
+    if (!source || !source.Source()) return;
+    const auto bitmap=source.Source().try_as<Media::Imaging::BitmapSource>();
+    if (!bitmap || bitmap.PixelWidth()<1) return;
+    const auto from=locate(source,CoverPlane());
+    if (!locate(clip,CoverPlane()).contains(from)) return;
+    auto& m=*coverMove_;
+    m.from=from;
+    m.shelf=winrt::make_weak(source);
+    m.picture=winrt::make_weak(source.Source());
+    m.fromShelf=true;
+    EntryThumbnail().Source(source.Source());
 }
 
 void MainWindow::beginCoverMove() {
@@ -49,25 +115,53 @@ void MainWindow::showCoverMove() {
     if (!glassMoves() || compact_ || !Artwork().Source() ||
         (!room_ && (AlbumHeader().Opacity()==0 || CaptionPanel().Visibility()==Visibility::Visible))) return;
     auto& m=*coverMove_;
+    m.entering=room_;
+    // The thumbnail is already decoded, while the full image may still
+    // be filling its stream. Swap only when the real destination is ready.
+    auto preview=m.fromShelf ? m.picture.get():nullptr;
+    launchCoverMove(room_ ? RoomFrame():CoverFrame(),preview ? preview:Artwork().Source());
+}
+
+void MainWindow::leaveAlbum() {
+    if (busy_) return;
+    auto& m=*coverMove_;
+    auto source=m.shelf.get();
+    auto art=m.picture.get();
+    const bool bridge=source && art && source.Source()==art && glassMoves() && !compact_ && !room_ &&
+        AlbumHeader().Opacity()>0 && CaptionPanel().Visibility()!=Visibility::Visible;
+    const auto from=bridge ? (m.timer.IsRunning() ? m.visible:locate(CoverFrame(),CoverPlane())):CoverBounds{};
+    resetAlbum();
+    unlinkShelfCover();
+    BrowserView().Visibility(Visibility::Visible);
+    renderTransport();
+    if (bridge && from.valid() && source.Source()==art &&
+        (source!=NowCover() || TransportBar().Visibility()==Visibility::Visible)) {
+        m.from=from;
+        m.returning=true;
+        m.entering=false;
+        launchCoverMove(source,art);
+    }
+    request(index_,false,false,32,true);
+}
+
+void MainWindow::launchCoverMove(FrameworkElement const& target,Media::ImageSource const& picture) {
+    auto& m=*coverMove_;
     try {
-        AlbumView().UpdateLayout();
-        const auto target=room_ ? RoomFrame():CoverFrame();
-        m.entering=room_;
-        m.width=AlbumView().ActualWidth();
-        m.height=AlbumView().ActualHeight();
+        Root().UpdateLayout();
+        m.width=Root().ActualWidth();
+        m.height=Root().ActualHeight();
         m.to=locate(target,CoverPlane());
-        if (m.to.width<8 || m.to.height<8) return;
-        m.appearing=m.from.width<8 || m.from.height<8;
+        if (!locate(Root(),CoverPlane()).contains(m.to)) { stopCoverMove(); return; }
+        m.appearing=!m.from.valid();
         if (m.appearing) {
             m.from={m.to.x+m.to.width*0.035,m.to.y+m.to.height*0.035+7,
                     m.to.width*0.93,m.to.height*0.93};
         }
-        // Use the already decoded current-book image. The cover cannot
-        // intercept input, and the view switch never starts a new player.
-        FlyingArt().Source(Artwork().Source());
+        FlyingArt().Source(picture);
         FlyingCover().Width(m.to.width);
         FlyingCover().Height(m.to.height);
         FlyingCover().Visibility(Visibility::Visible);
+        m.destination=winrt::make_weak(target);
         target.Opacity(0);
         m.start=motion::Clock::now();
         m.timer.Start();
@@ -78,11 +172,19 @@ void MainWindow::showCoverMove() {
 void MainWindow::stepCoverMove() {
     auto& m=*coverMove_;
     const auto t=std::chrono::duration<double>(motion::Clock::now()-m.start).count()/0.34;
-    if (t>=1 || !glassMoves() || compact_ || room_!=m.entering ||
-        AlbumView().Visibility()!=Visibility::Visible || AlbumView().ActualWidth()!=m.width ||
-        AlbumView().ActualHeight()!=m.height) {
+    auto target=m.destination.get();
+    if (t>=1 || !glassMoves() || compact_ || !target || room_!=m.entering ||
+        Root().ActualWidth()!=m.width || Root().ActualHeight()!=m.height ||
+        (m.returning ? BrowserView():AlbumView()).Visibility()!=Visibility::Visible) {
         stopCoverMove();
         return;
+    }
+    if (m.returning) {
+        const auto image=target.try_as<Image>();
+        if (!image || image.Source()!=FlyingArt().Source() || !m.to.matches(locate(target,CoverPlane()))) {
+            stopCoverMove();
+            return;
+        }
     }
     const auto ease=1-std::pow(1-t,3)*(1+1.5*t);
     const auto mix=[ease](double a,double b) { return a+(b-a)*ease; };
@@ -91,24 +193,24 @@ void MainWindow::stepCoverMove() {
     FlyingCover().Scale({static_cast<float>(m.visible.width/m.to.width),
                          static_cast<float>(m.visible.height/m.to.height),1});
     FlyingCover().Translation({static_cast<float>(m.visible.x),static_cast<float>(m.visible.y),0});
-    const auto r=m.entering ? 10+6*ease:16-6*ease;
+    const auto r=m.returning ? mix(11,8):m.fromShelf ? mix(8,11):m.entering ? mix(11,16):mix(16,11);
     FlyingCover().CornerRadius({r,r,r,r});
     const auto alpha=std::min(1.,ease*1.6);
     FlyingCover().Opacity(m.appearing ? alpha:1.);
-    if (m.entering) RoomBody().Opacity(0.54+0.46*alpha);
-    else AlbumBody().Opacity(0.54+0.46*alpha);
+    if (!m.returning) (m.entering ? RoomBody():AlbumBody()).Opacity(0.54+0.46*alpha);
 }
 
 void MainWindow::stopCoverMove() {
     if (!coverMove_) return;
     auto& m=*coverMove_;
     m.from={};
+    m.returning=m.fromShelf=false;
     if (!m.timer.IsRunning() && !FlyingArt().Source()) return;
     m.timer.Stop();
     FlyingCover().Visibility(Visibility::Collapsed);
     FlyingArt().Source(nullptr);
-    RoomFrame().Opacity(1);
-    CoverFrame().Opacity(1);
+    if (auto target=m.destination.get()) target.Opacity(1);
+    m.destination=weak_ref<FrameworkElement>{};
     AlbumBody().Opacity(1);
     RoomBody().Opacity(1);
 }

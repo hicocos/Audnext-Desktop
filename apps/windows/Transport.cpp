@@ -460,6 +460,7 @@ void MainWindow::expandPlayer() {
     if (follows_ && AlbumView().Visibility() == Visibility::Visible) return;
     Request job;
     job.action = Action::Reopen;
+    job.operation="cover.dock";
     busy_ = true;
     enqueue(std::move(job));
 }

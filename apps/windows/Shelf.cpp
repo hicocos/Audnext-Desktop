@@ -176,7 +176,7 @@ void MainWindow::setupShelf() {
     ListShortcut().Click([this](auto&&,auto&&){requestPanel("lists");});
     AudioFavorites().Click([this](auto&&,auto&&){requestPanel("tracks");});
     ContinuePlay().Click([this](auto&&,auto&&){if(featured_ && featured_->quickPlay && ReloadButton().IsEnabled())openBook(featured_->id,true);});
-    ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false);});
+    ContinueDetail().Click([this](auto&&,auto&&){if(featured_)openBook(featured_->id,false,true);});
     SearchHistory().Click([this](auto&&,auto&&) {
         requestPanel("search.history",{},{},currentSection()==AUD_DOWNLOADS ? 1 : 0);
     });
@@ -376,7 +376,7 @@ void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {
     selectTab(2,order==0 ? 0:order==16 ? 2:1);
 }
 
-void MainWindow::openBook(std::string const& item, bool autoplay) {
+void MainWindow::openBook(std::string const& item, bool autoplay, bool banner) {
     if (busy_ || demo_ || item.empty()) return;
     if (autoplay && isCurrent(item)) {
         audio(Action::Control, audio_.state == 3 ? 2 : 1);
@@ -392,6 +392,7 @@ void MainWindow::openBook(std::string const& item, bool autoplay) {
     }
     Status().Text(autoplay ? L"正在准备播放…" : L"正在读取专辑…");
     job.action=Action::Detail;
+    if (!autoplay) job.operation=banner ? "cover.banner":"cover.shelf";
     job.item=item;
     job.command=autoplay ? 2 : 0;
     enqueue(std::move(job));

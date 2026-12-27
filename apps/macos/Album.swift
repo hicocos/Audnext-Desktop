@@ -938,6 +938,15 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         go(at)
     }
 
+    func revealAlbum(fromWindow frame: NSRect) {
+        travel.move(from:convert(frame,from:nil),to:artwork,in:self,entering:false,reveal:backdrop)
+    }
+    func exitCoverFrame() -> NSRect? {
+        guard !focusing, captions.isHidden, artwork.image != nil,
+              let frame = travel.origin(artwork,in:self) else { return nil }
+        return convert(frame,to:nil)
+    }
+
     func cancelTasks() {
         travel.stop()
         discardColour()
@@ -958,7 +967,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     @objc private func closePanel() {
         guard !closing else { return }
         closing = true
-        cancelTasks()
+        // The owner reads the presented cover before canceling the transition.
         leave(nil)
     }
 

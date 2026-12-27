@@ -34,6 +34,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     var launchTime: DispatchTime?
     private let shelf = Shelf()
     private let body = NSView()
+    private let returnFlight = CoverTransition(frame: .zero)
+    private weak var shelfCover: NSView?
+    private weak var shelfPicture: NSImage?
     private lazy var libraryTools = LibraryPanel(shelf)
     private lazy var explore = DeskButton(title: "发现", target: self, action: #selector(openDiscover), kind: .rail, glyph: "compass", height: 37, size: 14)
     private lazy var readingTools = DeskButton(title: "我的收听", target: self, action: #selector(openLibrary), kind: .rail, glyph: "sliders", height: 37, size: 14)
@@ -379,6 +382,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func openMini() {
         guard player.active else { return }
+        returnFlight.stop()
         player.sound.dismiss()
         dock.dismissSkip()
         small.render()
@@ -1013,7 +1017,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     @objc private func showFeaturedDetails() {
         guard !transitioning, let item = featured else { return }
-        loadAlbum(item.id)
+        loadAlbum(item.id, banner:true)
     }
     @objc private func openNotes() { libraryTools.show(window, action: "notebook") }
     @objc private func openLog() {
@@ -1208,6 +1212,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showLogin(_ message: String = "") {
+        clearCoverSource()
         loadingNotice?.cancel()
         searchOrigin = nil
         focusResults = false
@@ -1777,7 +1782,34 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
-    private func loadAlbum(_ id: String?) {
+    // Resolve the real on-screen source after the detail request succeeds.
+    // A failed request or a reused list item never borrows another cover.
+    private func coverSource(for album: Album, id: String?, banner: Bool) -> NSView? {
+        guard Glass.moves, album.artwork != nil, window.isVisible else { return nil }
+        guard let id else {
+            guard player.album?.key == album.key, !dock.isHidden else { return nil }
+            return dock.coverView
+        }
+        guard album.key.hasPrefix(id+"/"), !browser.isHidden, peopleMode == 0 else { return nil }
+        if banner { return featured?.id == id ? featuredCard.artwork : nil }
+        guard let row = books.firstIndex(where: { $0.id == id }), let image = thumbnails[id] else { return nil }
+        if grid {
+            guard let tile = wall.tile(row), tile.hasCover(image) else { return nil }
+            return tile.coverView
+        }
+        guard let cell = table.view(atColumn:0,row:row,makeIfNecessary:false) as? BookCell,
+              cell.art.image === image else { return nil }
+        return cell.art
+    }
+
+    private func clearCoverSource() {
+        shelfCover = nil
+        shelfPicture = nil
+        returnFlight.stop()
+    }
+
+    private func loadAlbum(_ id: String?, banner: Bool = false) {
+        clearCoverSource()
         loadingNotice?.cancel()
         request?.cancel()
         transitioning = true
@@ -1800,6 +1832,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                                       controller: player, verify: (verifySite || verifyOffline) && !backgroundTest) { [weak self] error in
                     self?.returnToShelf(error)
                 }
+                var source: NSRect?
+                if let cover = coverSource(for:album,id:id,banner:banner), CoverTransition.visible(cover,in:window) {
+                    shelfCover = cover
+                    shelfPicture = CoverTransition.picture(cover)
+                    source = cover.convert(cover.bounds,to:nil)
+                }
                 panel = view
                 browser.isHidden = true
                 view.frame = root.bounds
@@ -1807,6 +1845,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 root.addSubview(view)
                 window.makeFirstResponder(view)
                 updateTransport()
+                if let source {
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    view.revealAlbum(fromWindow:source)
+                }
+                if verifyOffline, id != nil { snapshot(window,"arrival") {} }
                 if backgroundTest && id == nil {
                     guard view.follows, player.status.state == 2, !mini.isVisible else { exit(EXIT_FAILURE) }
                     print("AppKit background, floating controls and return to full player passed")
@@ -1822,11 +1865,21 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func returnToShelf(_ error: Error?) {
+        let source = error == nil && shelfCover != nil ? panel?.exitCoverFrame() : nil
         panel?.cancelTasks()
         panel?.removeFromSuperview()
         panel = nil
         browser.isHidden = false
         updateTransport()
+        if let source, let cover = shelfCover, let image = shelfPicture,
+           CoverTransition.picture(cover) === image, let host = window.contentView {
+            host.layoutSubtreeIfNeeded()
+            if CoverTransition.visible(cover,in:window) {
+                returnFlight.move(from:host.convert(source,from:nil),to:cover,in:host,entering:false)
+            }
+        }
+        shelfCover = nil
+        shelfPicture = nil
         transitioning = false
         for control: NSControl in [search, sections, retry, favorite, details, playSelected, back, forward, exitButton, table] {
             control.isEnabled = true
@@ -1846,6 +1899,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func lockPage() {
+        clearCoverSource()
         pageToken = 0
         peopleMode = 0
         transfers?.cancel()
@@ -2527,7 +2581,7 @@ func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()
     window.displayIfNeeded()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + (name == "arrival" ? 0.115:0.4)) {
         defer { then() }
         window.displayIfNeeded()
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }

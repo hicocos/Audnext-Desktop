@@ -692,6 +692,7 @@ void MainWindow::resetAlbum() {
     AlbumView().Visibility(Visibility::Collapsed);
     playbackIcon(false,-1);
     Artwork().Source(nullptr);
+    EntryThumbnail().Source(nullptr);
     AlbumTitle().Text(L"");
     Credits().Text(L"");
     Summary().Text(L"");
@@ -715,14 +716,6 @@ void MainWindow::resetAlbum() {
     highlighted_ = -1;
     polling_ = false;
     BrowserView().IsHitTestVisible(true);
-}
-
-void MainWindow::leaveAlbum() {
-    if (busy_) return;
-    resetAlbum();
-    BrowserView().Visibility(Visibility::Visible);
-    renderTransport();
-    request(index_,false,false,32,true);
 }
 
 void MainWindow::sizeAlbum(double width, double height) {
@@ -763,10 +756,12 @@ void MainWindow::sizeAlbum(double width, double height) {
     Credits().FontSize((std::min)(readingSize(13),17.0));
 }
 
-void MainWindow::displayAlbum(Result const& result) {
+void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     closeCaptions();
     discardAlbumGlass();
     album_ = result.album;
+    EntryThumbnail().Source(nullptr);
+    linkShelfCover(opening);
     showRule(result.rule);
     Bookmarks().Visibility(!album_.key.empty() ? Visibility::Visible : Visibility::Collapsed);
     follows_ = result.current && activePlayer();
@@ -811,6 +806,10 @@ void MainWindow::displayAlbum(Result const& result) {
     renderStatus(follows_ ? audio_ : AudStatus{});
     renderTransport();
     queueGlass();
+    if (opening && opening->operation.starts_with("cover.")) {
+        showCoverMove();
+        if (offlineSmoke_ && opening->action==Action::Detail) snapshot(L"arrival");
+    }
     if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 9) {
         if (!follows_ || compact_ || audio_.state != 2) ExitProcess(74);
         leavingTest_ = true;

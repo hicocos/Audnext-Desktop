@@ -457,6 +457,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
 }
 
 void MainWindow::clearPage() {
+    unlinkShelfCover();
     readingShelf_.Stop();
     ShelfProgress().IsActive(false);
     EmptyTitle().Text(L"");
@@ -1100,7 +1101,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             NowCover().Source(nullptr);
             if (!playing_.artwork.empty()) showImage(NowCover(),playing_.artwork);
         }
-        displayAlbum(result);
+        displayAlbum(result,&job);
         return;
     }
     if (job.action == Action::Play || job.action == Action::Chapter || job.action == Action::Control || job.action == Action::Poll) {
@@ -1286,7 +1287,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 co_await ui;
                 ratePreview(editingRate_.percent);
             }
-            co_await winrt::resume_after(std::chrono::milliseconds(400));
+            co_await winrt::resume_after(std::chrono::milliseconds(name==L"arrival" ? 115:400));
             co_await ui;
             // The synthetic home has four real covers and one title plate.
             // A slower hosted runner can still be decoding the last image.

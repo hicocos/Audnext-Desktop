@@ -238,7 +238,7 @@ private:
     void layoutRail(bool force = false);
     std::optional<bool> railNarrow_, railDense_;
     bool railCompact_{};
-    void openBook(std::string const& item, bool autoplay);
+    void openBook(std::string const& item, bool autoplay, bool banner=false);
     void presentHome(Result const& data, std::optional<SearchOrigin> const& origin);
     void showHomeLinks(std::vector<PanelCommand> const& links);
     struct FeatureCover {
@@ -459,7 +459,7 @@ private:
     void audio(Action action, int32_t command = 0, int64_t at = 0, int skipDirection = 0);
     void jump(int64_t position);
     void sizeAlbum(double width, double height);
-    void displayAlbum(Result const& result);
+    void displayAlbum(Result const& result, Request const* opening=nullptr);
     void renderStatus(AudStatus status);
     void checkPlayer(AudStatus status);
     void resetAlbum();
@@ -515,6 +515,10 @@ private:
     std::shared_ptr<CoverTransition> coverMove_;
     void setupCoverMove();
     void beginCoverMove();
+    void linkShelfCover(Request const* opening);
+    void unlinkShelfCover();
+    void launchCoverMove(Microsoft::UI::Xaml::FrameworkElement const& destination,
+                         Microsoft::UI::Xaml::Media::ImageSource const& picture);
     void showCoverMove();
     void stepCoverMove();
     void stopCoverMove();
