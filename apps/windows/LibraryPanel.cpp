@@ -527,7 +527,41 @@ void MainWindow::renderLibrary(PanelData const& data) {
             content.Children().Append(field);
         };
         if (data.transfers) addTransferRow(row,content);
-        else {
+        else if (!row.emblem.empty()) {
+            Grid header;
+            header.ColumnSpacing(10);
+            ColumnDefinition icon,details,tail;
+            icon.Width({18,GridUnitType::Pixel});
+            tail.Width({1,GridUnitType::Auto});
+            header.ColumnDefinitions().Append(icon);
+            header.ColumnDefinitions().Append(details);
+            header.ColumnDefinitions().Append(tail);
+            auto glyph=desk::icon(winrt::to_hstring(row.emblem));
+            glyph.Foreground(desk::color(0x159982));
+            header.Children().Append(glyph);
+            TextBlock title;
+            title.Text(winrt::to_hstring(row.title));
+            title.FontSize(readingSize(16));
+            title.FontWeight({600});
+            title.IsTextSelectionEnabled(true);
+            title.TextWrapping(TextWrapping::Wrap);
+            Grid::SetColumn(title,1);
+            header.Children().Append(title);
+            content.Children().Append(header);
+            if (row.state==0 && row.fraction>=0) {
+                TextBlock value;
+                value.Style(desk::style(L"Note"));
+                value.Text(winrt::to_hstring(row.info));
+                Grid::SetColumn(value,2);
+                header.Children().Append(value);
+                ProgressBar progress;
+                progress.Maximum(10000);
+                progress.Value(row.fraction);
+                progress.Height(4);
+                Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(progress,L"已收听 · " + title.Text());
+                content.Children().Append(progress);
+            } else text(row.info,13,0.77);
+        } else {
             text(row.title,16,1);
             text(row.info,13,0.77);
         }

@@ -248,6 +248,11 @@ pub(crate) fn png(bytes: Vec<u8>, size: u32) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+pub(crate) fn fraction(position: u64, duration: u64) -> Option<i32> {
+    (duration > 0)
+        .then(|| ((u128::from(position.min(duration)) * 10_000) / u128::from(duration)) as i32)
+}
+
 /// Sample only the sanitized, bounded PNG. Favor saturated midtones over
 /// paper, dark borders and transparent areas when tinting the native player.
 pub(crate) fn appearance(bytes: &[u8]) -> Option<(u32, Vec<u8>)> {

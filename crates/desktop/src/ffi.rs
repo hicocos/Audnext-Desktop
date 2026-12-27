@@ -963,10 +963,8 @@ extern "C" fn aud_page_quick_play(p: Option<&Page>, i: u32) -> i32 {
 extern "C" fn aud_page_progress(p: Option<&Page>, i: u32) -> i32 {
     p.and_then(|p| p.0.get(i as usize))
         .and_then(|r| r.resume)
-        .filter(|(_, total)| *total > 0)
-        .map_or(-1, |(ms, total)| {
-            ((u128::from(ms.min(total)) * 10000) / u128::from(total)) as i32
-        })
+        .and_then(|(ms, total)| crate::album::fraction(ms, total))
+        .unwrap_or(-1)
 }
 
 #[unsafe(no_mangle)]

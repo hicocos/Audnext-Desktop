@@ -170,7 +170,9 @@ impl Reader {
         let (n, bytes) = captions::usage(&db.lock().unwrap())?;
         let mut p = Panel {
             title: "本机字幕".into(),
-            note: "在播放器目录旁点「字幕」导入。字幕和校时只保存在本机，不会发往站点。".into(),
+            note:
+                "播放中点「字幕跟读」，选择或拖入 SRT、WebVTT 或 LRC 文件。字幕和校时只保存在本机。"
+                    .into(),
             rows: vec![Entry {
                 title: format!("{} 份字幕副本  ·  {:.2} MB", n, bytes as f64 / 1048576.),
                 info: "支持 SRT、VTT 和 LRC。整书从 0 开始计时，单轨从当前音轨开头计时。".into(),

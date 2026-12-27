@@ -2,7 +2,7 @@
 //! use the exact revision/event originally displayed. Bulk operations use
 //! the server's preview and a one-use local confirmation ticket.
 use super::{
-    panels::{Command as Cmd, Entry, Panel},
+    panels::{Command as Cmd, Entry, Panel, RowMeter},
     *,
 };
 use audnext_site::records::{CHANGED, Scope, Selection};
@@ -138,6 +138,11 @@ impl Reader {
             p.rows.push(Entry {
                 title: book.title,
                 info: book.subtitle,
+                emblem: if done { "book-open" } else { "headphones" },
+                meter: book.resume.and_then(|(position, total)| {
+                    crate::album::fraction(position, total)
+                        .map(|fraction| RowMeter { state: 0, fraction })
+                }),
                 actions,
                 ..Default::default()
             });

@@ -26,8 +26,10 @@ struct Transcript: Sendable {
 final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSSearchFieldDelegate {
     private let album: Album
     private let player: PlaybackController
-    private let table = NSTableView()
+    private let table = ListeningTable()
     private let scroll = NSScrollView()
+    private let dropHint = PaintedView(Palette.soft.withAlphaComponent(0.98),radius: 14)
+    private var dragToken: String?
     private let notice = NSTextField(labelWithString: "")
     private let empty = NSTextField(wrappingLabelWithString: "")
     private let search = NSSearchField()
@@ -58,12 +60,32 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
     private(set) var presented = false
     var transcript: Transcript? { loading ? nil : file }
     func showEditor(_ visible: Bool) {
+        dragToken = nil
+        dropHint.isHidden = true
         isHidden = !visible || !presented
         if visible { update(position) }
     }
 
-    private func button(_ title: String, _ action: Selector) -> NSButton {
-        NSButton(title: title, target: self, action: action)
+    private func button(_ title: String, _ action: Selector) -> DeskButton {
+        let style: DeskButton.Kind
+        switch action {
+        case #selector(hear), #selector(savePreview): style = .primary
+        case #selector(removeCopy): style = .danger
+        case #selector(closeReader), #selector(alignHere), #selector(resetShift): style = .plain
+        default: style = .soft
+        }
+        let symbol: String?
+        switch action {
+        case #selector(hear): symbol = "play-fill"
+        case #selector(pickFile): symbol = "book-open"
+        case #selector(closeReader): symbol = "arrow-left"
+        case #selector(locating): symbol = "audio-lines"
+        default: symbol = nil
+        }
+        let b = DeskButton(title: title,target: self,action: action,kind: style,glyph: symbol,height: 32)
+        b.inset = 10
+        b.iconSize = 15
+        return b
     }
 
     init(_ player: PlaybackController, album: Album) {
@@ -72,10 +94,13 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         super.init(frame: .zero)
         isHidden = true
         let back = button("返回目录", #selector(closeReader))
-        back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
-        back.imagePosition = .imageLeading
+        registerForDraggedTypes([.fileURL])
+        choose.title = "导入字幕"
+        choose.toolTip = "也可将 SRT、WebVTT 或 LRC 文件拖进字幕区，确认前不会替换副本"
+        remove.toolTip = "仅移除本机字幕副本，原文件保留"
         let title = NSTextField(labelWithString: "字幕跟读")
-        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.font = .systemFont(ofSize: 19, weight: .semibold)
+        title.textColor = Palette.ink
         notice.textColor = .secondaryLabelColor
         notice.font = .systemFont(ofSize: 12)
         notice.lineBreakMode = .byTruncatingMiddle
@@ -87,7 +112,11 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         scope.action = #selector(switchScope)
         search.placeholderString = "搜索字幕"
         search.delegate = self
-        search.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        search.controlSize = .large
+        let preferred = search.widthAnchor.constraint(equalToConstant: 192)
+        preferred.priority = .defaultHigh
+        preferred.isActive = true
+        search.widthAnchor.constraint(greaterThanOrEqualToConstant: 94).isActive = true
         for (value,name) in [(14,"小字"),(17,"标准"),(20,"大字"),(24,"特大")] {
             size.addItem(withTitle: name)
             size.lastItem?.tag = value
@@ -96,7 +125,6 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         size.setAccessibilityLabel("字幕字号")
         size.target = self
         size.action = #selector(changeSize)
-        apply.bezelColor = .controlAccentColor
         align.toolTip = "把选中句的开始时间对齐到现在，整份字幕一起平移"
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -105,12 +133,15 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         let bar = NSStackView(views: [follow, jump, tools, align, earlier, later, reset])
         bar.spacing = 5
         scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        scroll.drawsBackground = false
         scroll.autohidesScrollers = true
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 12
         scroll.layer?.masksToBounds = true
         table.headerView = nil
-        table.style = .inset
+        table.style = .plain
+        table.backgroundColor = Palette.paper
         let column = NSTableColumn(identifier: .init("text"))
         column.resizingMask = .autoresizingMask
         column.width = 680
@@ -127,7 +158,13 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         empty.alignment = .center
         empty.textColor = .secondaryLabelColor
         empty.font = .systemFont(ofSize: 15)
-        for view: NSView in [heading, detail, scroll, empty, bar] {
+        dropHint.isHidden = true
+        let hint = NSTextField(labelWithString: "松开鼠标，预览本机字幕")
+        hint.font = .systemFont(ofSize: 20, weight: .semibold)
+        hint.textColor = Palette.accent
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        dropHint.addSubview(hint)
+        for view: NSView in [heading, detail, scroll, empty, bar, dropHint] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -147,13 +184,52 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
             empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             empty.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -40),
             bar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            bar.centerXAnchor.constraint(equalTo: centerXAnchor)
+            bar.centerXAnchor.constraint(equalTo: centerXAnchor),
+            dropHint.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            dropHint.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            dropHint.topAnchor.constraint(equalTo: scroll.topAnchor),
+            dropHint.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+            hint.centerXAnchor.constraint(equalTo: dropHint.centerXAnchor),
+            hint.centerYAnchor.constraint(equalTo: dropHint.centerYAnchor)
         ])
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        Palette.paper.setFill()
         bounds.fill()
+    }
+
+    private func droppedFile(_ sender: NSDraggingInfo) -> URL? {
+        guard !isHidden, presented, !loading, file?.preview == false, window?.attachedSheet == nil,
+              let files = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                  options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              files.count == 1, let url = files.first, url.isFileURL,
+              url.host?.isEmpty != false || url.host == "localhost",
+              ["srt","vtt","lrc"].contains(url.pathExtension.lowercased()) else { return nil }
+        return url
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard droppedFile(sender) != nil else { return [] }
+        dragToken = file?.token
+        dropHint.isHidden = false
+        return .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let dragToken, file?.token == dragToken, !loading else {
+            dropHint.isHidden = true
+            return []
+        }
+        return .copy
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        dragToken = nil
+        dropHint.isHidden = true
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { dropHint.isHidden = true; dragToken = nil }
+        guard let token = dragToken, file?.token == token, let url = droppedFile(sender) else { return false }
+        load(1, url: url)
+        return true
     }
 
     func start(_ at: Int64, editor: Bool = true) {
@@ -166,6 +242,8 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
     }
     func end() {
         presented = false
+        dragToken = nil
+        dropHint.isHidden = true
         revision &+= 1
         task?.cancel()
         task = nil
@@ -191,11 +269,13 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         apply.isEnabled = !loading
         discard.isEnabled = !loading
         search.isEnabled = hasData && !loading
+        if loading || preview { dragToken = nil; dropHint.isHidden = true }
         for b in [earlier,later,reset,follow] { b.isEnabled = hasData && !loading }
         align.isEnabled = !loading && hasSelection
         jump.isEnabled = align.isEnabled && !preview
         tools.isEnabled = jump.isEnabled
-        follow.contentTintColor = following ? .controlAccentColor : nil
+        follow.selected = following && hasData
+        follow.title = following && hasData ? "正在跟随" : "跟随播放"
     }
 
     private func load(_ op: Int32, _ arg: Int64 = 0, url: URL? = nil, fixture: Data? = nil) {
@@ -304,7 +384,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         table.reloadData()
         empty.isHidden = !matches.isEmpty
         empty.stringValue = file?.lines.isEmpty == false ? "没有匹配的字幕" :
-            "边听边读\n\n选择本机 SRT、WebVTT 或 LRC 字幕，文件不超过 4 MB。\n可以为整本书或每条音轨分别导入。"
+            "边听边读\n\n拖入一份本机 SRT、WebVTT 或 LRC 文件，或点「导入字幕」。\n每份不超过 4 MB，预览后确认保存。"
         activeRow = nil
         changedByClock = false
         if !matches.isEmpty { table.scrollRowToVisible(0) }
@@ -345,6 +425,9 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         table.reloadData(forRowIndexes: IndexSet(redraw), columnIndexes: IndexSet(integer: 0))
         if following { centerActive() }
     }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        ListeningRow()
+    }
     func numberOfRows(in tableView: NSTableView) -> Int { matches.count }
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         guard let file, matches.indices.contains(row) else { return nil }
@@ -355,7 +438,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         cell.name.stringValue = cue.text
         cell.name.font = .systemFont(ofSize: CGFloat(size.selectedItem?.tag ?? 17), weight: current ? .semibold : .regular)
         cell.name.maximumNumberOfLines = 2
-        cell.name.textColor = current ? .controlAccentColor : .labelColor
+        cell.name.textColor = current ? Palette.accent : Palette.ink
         cell.name.toolTip = cue.text
         cell.time.stringValue = timestamp(cue.start)
         cell.time.toolTip = preciseTime(cue.start) + " – " + preciseTime(cue.end)

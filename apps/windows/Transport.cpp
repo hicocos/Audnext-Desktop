@@ -2,6 +2,7 @@
 #include "MainWindow.xaml.h"
 #include "Interface.h"
 #include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Windows.UI.Core.h>
 #include <microsoft.ui.xaml.window.h>
 #include <SystemMediaTransportControlsInterop.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
@@ -35,6 +36,33 @@ void MainWindow::setupShortcuts() {
     Root().KeyboardAccelerators().Append(mark);
     AddInstant().Click([this](auto&&,auto&&) { addInstant(); });
     NowMark().Click([this](auto&&,auto&&) { addInstant(); });
+    Input::KeyboardAccelerator back;
+    back.Key(Key::Left);
+    back.Modifiers(Mod::Menu);
+    back.Invoked([weak=get_weak()](auto&&,auto&& args) {
+        if (auto self=weak.get(); self && !self->busy_ && !self->compact_ &&
+            self->LibraryOverlay().Visibility()!=Visibility::Visible && self->LoginView().Visibility()!=Visibility::Visible) {
+            if (self->room_) self->exitRoom(self->roomEditor_);
+            else if (self->CaptionPanel().Visibility()==Visibility::Visible) self->closeCaptions();
+            else if (self->AlbumView().Visibility()==Visibility::Visible) self->leaveAlbum();
+            else if (self->searchOrigin_) self->endSearch();
+            else return;
+            args.Handled(true);
+        }
+    });
+    Root().KeyboardAccelerators().Append(back);
+    Root().KeyDown([this](auto&&,auto&& args) {
+        if (args.Key()!=Key::Space || args.KeyStatus().WasKeyDown || busy_ || demo_ ||
+            LibraryOverlay().Visibility()==Visibility::Visible || LoginView().Visibility()==Visibility::Visible ||
+            ::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
+        DependencyObject node=args.OriginalSource().template try_as<DependencyObject>();
+        while (node && node!=Root()) {
+            if (node.try_as<TextBox>() || node.try_as<PasswordBox>() || node.try_as<ComboBox>() ||
+                node.try_as<Slider>() || node.try_as<NumberBox>() || node.try_as<Primitives::ButtonBase>()) return;
+            node=Microsoft::UI::Xaml::Media::VisualTreeHelper::GetParent(node);
+        }
+        if (node && shortcut(Key::P)) args.Handled(true);
+    });
     for (Key key : {Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,
                     Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;

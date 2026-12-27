@@ -1,5 +1,33 @@
 import AppKit
 
+/// Preserve native editing and keyboard navigation. Return activates the
+/// same selected row as a double click, including in a filtered directory.
+final class ListeningTable: NSTableView {
+    override func keyDown(with event: NSEvent) {
+        if (event.keyCode == 36 || event.keyCode == 76), selectedRow >= 0, isEnabled,
+           event.modifierFlags.intersection([.option,.command,.control,.shift]).isEmpty,
+           let action = doubleAction, !event.isARepeat {
+            NSApp.sendAction(action,to: target,from: self)
+        } else { super.keyDown(with: event) }
+    }
+}
+
+final class ReaderWindow: NSWindow {
+    var space: () -> Bool = { false }
+    var escape: () -> Bool = { false }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, isKeyWindow, attachedSheet == nil,
+           event.modifierFlags.intersection([.option,.command,.control,.shift]).isEmpty,
+           !(firstResponder is NSText), !(firstResponder is NSTextField) {
+            if event.keyCode == 49 && !(firstResponder is NSButton || firstResponder is NSSlider) {
+                if event.isARepeat || space() { return }
+            }
+            if event.keyCode == 53 && !event.isARepeat && escape() { return }
+        }
+        super.sendEvent(event)
+    }
+}
+
 // Reflect the acknowledged byte count immediately, including a resumed
 // transfer. Expose the same percentage to VoiceOver.
 final class DownloadMeter: NSView {

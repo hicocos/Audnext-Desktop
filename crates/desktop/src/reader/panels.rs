@@ -36,6 +36,8 @@ pub(super) struct Panel {
 
 #[derive(Default, Serialize)]
 pub(super) struct Entry {
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub emblem: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meter: Option<RowMeter>,
     pub actions: Vec<Command>,
@@ -105,6 +107,8 @@ impl Command {
             "marks.add" => "bookmark",
             "marks.search" | "list.find" | "discover.search" => "search",
             "cue.repeat" | "chapter.loop" => "repeat",
+            "inbox.announcement" => "bell",
+            "feedback" => "square-pen",
             _ => "",
         };
         Self {

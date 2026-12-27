@@ -54,6 +54,7 @@ struct RowMeter: Decodable, Sendable {
 
 struct PanelEntry: Decodable, Sendable {
     let meter: RowMeter?
+    let emblem: String?
     let actions: [PanelCommand]
     let key, title, info, detail: String
     let at: Int64

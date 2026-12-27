@@ -337,6 +337,7 @@ impl Reader {
             }
             view.visible.push((n.item, n.id, n.token));
             p.rows.push(Entry {
+                emblem: if checked { "bookmark-fill" } else { "bookmark" },
                 title: if checked {
                     format!("✓  {}", row.title)
                 } else {

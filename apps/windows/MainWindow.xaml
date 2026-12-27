@@ -764,13 +764,23 @@
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="CloseCaptions" Content="返回目录"/>
+                        <Button x:Name="CloseCaptions" Style="{StaticResource Quiet}" ToolTipService.ToolTip="返回章节目录 (Esc)">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <BitmapIcon UriSource="ms-appx:///Controls/arrow-left.png" Width="15" Height="15"/>
+                                <TextBlock Text="返回目录"/>
+                            </StackPanel>
+                        </Button>
                         <TextBlock Text="字幕跟读" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center" Margin="4,0"/>
                         <ComboBox x:Name="CaptionMode" SelectedIndex="0" Width="128" AutomationProperties.Name="字幕对应范围">
                             <ComboBoxItem Content="整本书"/><ComboBoxItem Content="当前音轨"/>
                         </ComboBox>
-                        <Button x:Name="ImportCaptions" Content="选择字幕…"/>
-                        <Button x:Name="RemoveCaptions" Content="移除">
+                        <Button x:Name="ImportCaptions" Style="{StaticResource SoftAction}" ToolTipService.ToolTip="也可以拖入 SRT、WebVTT 或 LRC 文件">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <BitmapIcon UriSource="ms-appx:///Controls/book-open.png" Width="15" Height="15"/>
+                                <TextBlock Text="导入字幕"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RemoveCaptions" Content="移除" Style="{StaticResource PanelRemove}">
                             <Button.Flyout>
                                 <Flyout x:Name="RemoveCaptionsFlyout">
                                     <StackPanel Width="252" Spacing="12">
@@ -785,7 +795,7 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <TextBox x:Name="CaptionSearch" Grid.Column="1" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
+                    <TextBox x:Name="CaptionSearch" Grid.Column="1" CornerRadius="16" Background="{ThemeResource DeskRail}" BorderThickness="0" Padding="13,6" PlaceholderText="搜索字幕" MaxLength="128" MaxWidth="210" HorizontalAlignment="Stretch" AutomationProperties.Name="搜索字幕"/>
                     <ComboBox Grid.Column="2" x:Name="CaptionSize" SelectedIndex="1" Width="84" AutomationProperties.Name="字幕字号">
                         <ComboBoxItem Content="小字"/><ComboBoxItem Content="标准"/>
                         <ComboBoxItem Content="大字"/><ComboBoxItem Content="特大"/>
@@ -796,24 +806,35 @@
                     <TextBlock x:Name="CaptionNote" Opacity="0.8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                     <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="8">
                         <ComboBox x:Name="CaptionPage" MinWidth="108" Visibility="Collapsed" AutomationProperties.Name="字幕分组"/>
-                        <Button x:Name="UseCaptions" Content="使用这份字幕" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed"/>
-                        <Button x:Name="DiscardCaptions" Content="取消预览" Visibility="Collapsed"/>
+                        <Button x:Name="UseCaptions" Content="使用这份字幕" Style="{StaticResource CallToAction}" Visibility="Collapsed"/>
+                        <Button x:Name="DiscardCaptions" Style="{StaticResource Quiet}" Content="取消预览" Visibility="Collapsed"/>
                     </StackPanel>
                 </Grid>
-                <ListView x:Name="CaptionLines" Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                          CornerRadius="10" SelectionMode="Single" AutomationProperties.Name="字幕内容"/>
-                <TextBlock Grid.Row="2" x:Name="CaptionEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
-                           TextAlignment="Center" Opacity="0.74" FontSize="16" IsHitTestVisible="False"/>
+                <Grid Grid.Row="2" x:Name="CueDropArea" AllowDrop="True" Background="Transparent">
+                    <ListView x:Name="CaptionLines" Background="Transparent" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource DeskRule}"
+                              Padding="0,6" SelectionMode="Single" AutomationProperties.Name="字幕内容"/>
+                    <TextBlock x:Name="CaptionEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
+                               TextAlignment="Center" Foreground="{ThemeResource DeskMuted}" FontSize="16" IsHitTestVisible="False"/>
+                    <Border x:Name="CueDropHint" Visibility="Collapsed" CornerRadius="14" Background="{ThemeResource DeskSoft}" IsHitTestVisible="False">
+                        <TextBlock Text="松开鼠标，预览本机字幕" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   HorizontalAlignment="Center" Foreground="{ThemeResource DeskAccent}"/>
+                    </Border>
+                </Grid>
                 <ScrollViewer Grid.Row="3" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Disabled">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="FollowCues" Content="跟随播放"/>
-                        <Button x:Name="JumpCue" Content="从这句听" Style="{StaticResource AccentButtonStyle}"/>
-                        <Button x:Name="CueTools" Content="句子操作"/>
-                        <Button x:Name="AlignCue" Content="对齐当前" ToolTipService.ToolTip="把选中句的开始时间对齐到当前播放位置，整份字幕一起平移"/>
-                        <Button x:Name="EarlierCues" Content="提前 0.5 秒"/>
-                        <Button x:Name="LaterCues" Content="推迟 0.5 秒"/>
-                        <Button x:Name="ResetCues" Content="归零"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <Button x:Name="FollowCues" Content="跟随播放" Style="{StaticResource PanelSelected}"/>
+                        <Button x:Name="JumpCue" Style="{StaticResource CallToAction}" ToolTipService.ToolTip="播放选中句 (Enter)">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Width="14" Height="14"/>
+                                <TextBlock Text="从这句听"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CueTools" Padding="9,5" Style="{StaticResource SoftAction}" Content="句子操作"/>
+                        <Button x:Name="AlignCue" Padding="9,5" Style="{StaticResource SoftAction}" Content="对齐当前" ToolTipService.ToolTip="把选中句的开始时间对齐到当前播放位置，整份字幕一起平移"/>
+                        <Button x:Name="EarlierCues" Padding="9,5" Style="{StaticResource SoftAction}" Content="提前 0.5 秒"/>
+                        <Button x:Name="LaterCues" Padding="9,5" Style="{StaticResource SoftAction}" Content="推迟 0.5 秒"/>
+                        <Button x:Name="ResetCues" Padding="9,5" Style="{StaticResource SoftAction}" Content="归零"/>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

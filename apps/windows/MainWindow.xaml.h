@@ -68,6 +68,7 @@ private:
         int flags{};
         std::vector<PanelCommand> actions;
         int state{-1},fraction{-1};
+        std::string emblem;
     };
     struct TransferSummary {
         int ready{},pending{},paused{},failed{};
@@ -406,6 +407,8 @@ private:
     void highlightCue(int64_t at,bool detectTrack=true);
     void followCues();
     void pickCaptions();
+    winrt::fire_and_forget dropCaptions(Microsoft::UI::Xaml::DragEventArgs args);
+    std::string dropToken_;
     std::wstring chooseLocalFile(bool photo);
     std::wstring chooseExport(int64_t page, bool subtitles);
     winrt::fire_and_forget verifyPanel(PanelCommand command, std::string html);

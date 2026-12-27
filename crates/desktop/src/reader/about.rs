@@ -33,7 +33,7 @@ fn help(offline: bool) -> Panel {
             topic(
                 "查找与播放",
                 &format!(
-                    "{key}F  搜索书目、章节或字幕    {key}K  查找设置和功能\n{key}P  播放或暂停    {key}J  跳到指定时间    {key}Enter  播放或续听选中书目\n{key}L  定位当前章节    {key}B  打开书签    {alt}B  在播放处加书签\n{back}  返回上一层面板    Esc  关闭面板"
+                    "{key}F  搜索书目、章节或字幕    {key}K  查找设置和功能\n空格或 {key}P  播放或暂停    {key}J  跳到指定时间    {key}Enter  播放或续听选中书目\nEnter  播放所选章节或字幕    {key}L  定位当前章节    {key}B  打开书签    {alt}B  在播放处加书签\n{back}  返回上一层面板    Esc  关闭面板"
                 ),
             ),
             topic(

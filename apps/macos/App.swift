@@ -165,12 +165,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var exitButton = DeskButton(title: "退出登录", target: self, action: #selector(logout), kind: .plain, glyph: nil, height: 27, size: 12)
     private lazy var favorite = DeskButton(title: "加入收藏", target: self, action: #selector(setFavorite), kind: .soft, glyph: "heart", height: 34, size: 13)
 
-    private let window = NSWindow(
+    private let window = ReaderWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1080, height: 752),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
         backing: .buffered, defer: false)
     private let search = NSSearchField()
-    private let table = NSTableView()
+    private let table = ListeningTable()
     private let shelfScroll = NSScrollView()
     private let coverScroll = NSScrollView()
     private let wall = CoverGrid()
@@ -199,6 +199,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         installMenu()
         window.title = "Audnext"
         window.delegate = self
+        window.space = { [weak self] in
+            guard let self, self.loginView.isHidden, !self.transitioning || self.panel != nil else { return false }
+            if player.active { player.toggle(); return true }
+            if let panel { panel.shortcut("play"); return true }
+            return false
+        }
+        window.escape = { [weak self] in
+            guard let self else { return false }
+            if let panel { panel.shortcut("back"); return true }
+            if searchOrigin != nil && !transitioning { endSearch(); return true }
+            return false
+        }
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 740, height: 540)
         window.center()

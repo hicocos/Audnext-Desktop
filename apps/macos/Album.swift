@@ -78,7 +78,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private let bookName = NSTextField(labelWithString: "")
     private let bookCredits = NSTextField(labelWithString: "")
     private let bookSummary = NSTextField(wrappingLabelWithString: "")
-    private let chapters = NSTableView()
+    private let chapters = ListeningTable()
     private lazy var directory = ChapterBrowser(album.chapters)
     private lazy var actionsButton = DeskButton(title: "章节操作", target: self, action: #selector(chapterActions), kind: .plain, glyph: "more-horizontal")
     private lazy var elapsed = DeskButton(title: "", target: self, action: #selector(cycleTime), kind: .caption)
@@ -332,7 +332,6 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         status.lineBreakMode = .byTruncatingTail
         status.textColor = .secondaryLabelColor
-        play.keyEquivalent = " "
         play.iconSize = 21
         back.inset = 9
         for button in [mini, love, instant, marks, effects, more, previousChapter, nextChapter, rewind, advance, stop, play] {

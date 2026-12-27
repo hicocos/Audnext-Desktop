@@ -333,7 +333,8 @@ extension Shelf {
         if let file {
             // Read on this actor, not the UI thread. Do not retain a bookmark
             // or load additional content based on anything inside the file.
-            guard file.isFileURL, let input = try? FileHandle(forReadingFrom: file) else {
+            guard file.isFileURL, (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                  let input = try? FileHandle(forReadingFrom: file) else {
                 throw ShelfError(message: "无法打开所选文件")
             }
             defer { try? input.close() }

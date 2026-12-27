@@ -1,5 +1,8 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
+#include "Interface.h"
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Storage.h>
 #include <commdlg.h>
 #include <filesystem>
 #include <fstream>
@@ -134,7 +137,57 @@ void MainWindow::pickCaptions() {
     loadCaptions(1,0,std::move(path));
 }
 
+winrt::fire_and_forget MainWindow::dropCaptions(DragEventArgs args) {
+    using namespace Windows::ApplicationModel::DataTransfer;
+    auto lifetime=get_strong();
+    auto token=std::move(dropToken_);
+    dropToken_.clear();
+    CueDropHint().Visibility(Visibility::Collapsed);
+    args.Handled(true);
+    if (token.empty() || !captions_ || captions_->token!=token || !ImportCaptions().IsEnabled()) co_return;
+    auto deferral=args.GetDeferral();
+    try {
+        auto items=co_await args.DataView().GetStorageItemsAsync();
+        auto file=items.Size()==1 ? items.GetAt(0).try_as<Windows::Storage::StorageFile>() : nullptr;
+        if (room_ || busy_ || !captions_ || token!=captions_->token || !ImportCaptions().IsEnabled() ||
+            CaptionPanel().Visibility()!=Visibility::Visible || LibraryOverlay().Visibility()==Visibility::Visible) {
+            args.AcceptedOperation(DataPackageOperation::None);
+        } else {
+            const auto path=file ? std::wstring(file.Path()) : std::wstring{};
+            auto ext=std::filesystem::path(path).extension().wstring();
+            for (auto& c : ext) if (c>=L'A' && c<=L'Z') c=static_cast<wchar_t>(c+32);
+            if (path.empty() || path.starts_with(L"\\\\") || (ext!=L".srt" && ext!=L".vtt" && ext!=L".lrc")) {
+                CaptionNote().Text(L"请拖入一份本机 SRT、WebVTT 或 LRC 字幕");
+                args.AcceptedOperation(DataPackageOperation::None);
+            } else {
+                args.AcceptedOperation(DataPackageOperation::Copy);
+                loadCaptions(1,0,path);
+            }
+        }
+    } catch (...) {
+        if (captions_ && captions_->token==token) CaptionNote().Text(L"无法读取拖入的字幕，请用「导入字幕」选择文件");
+    }
+    deferral.Complete();
+}
+
 void MainWindow::setupCaptions() {
+    using namespace Windows::ApplicationModel::DataTransfer;
+    CueDropArea().DragEnter([this](auto&&,auto&& args) {
+        if (!busy_ && captions_ && ImportCaptions().IsEnabled() && args.DataView().Contains(StandardDataFormats::StorageItems()))
+            dropToken_=captions_->token;
+    });
+    CueDropArea().DragOver([this](auto&&,auto&& args) {
+        const bool accept=!busy_ && captions_ && !dropToken_.empty() && captions_->token==dropToken_ &&
+                          ImportCaptions().IsEnabled() && !room_;
+        args.AcceptedOperation(accept ? DataPackageOperation::Copy : DataPackageOperation::None);
+        args.Handled(true);
+        CueDropHint().Visibility(accept ? Visibility::Visible : Visibility::Collapsed);
+    });
+    CueDropArea().DragLeave([this](auto&&,auto&&) {
+        dropToken_.clear();
+        CueDropHint().Visibility(Visibility::Collapsed);
+    });
+    CueDropArea().Drop([this](auto&&,auto&& args) { dropCaptions(args); });
     ReadAlong().Click([this](auto&&,auto&&){openCaptions();});
     CloseCaptions().Click([this](auto&&,auto&&){if (!loadingCues_) closeCaptions();});
     ImportCaptions().Click([this](auto&&,auto&&){pickCaptions();});
@@ -181,6 +234,12 @@ void MainWindow::setupCaptions() {
         captionControls();
     });
     CaptionLines().DoubleTapped([this](auto&&,auto&&){seekCue();});
+    CaptionLines().KeyDown([this](auto&&,auto&& args) {
+        if (args.Key()==Windows::System::VirtualKey::Enter && JumpCue().IsEnabled()) {
+            args.Handled(true);
+            seekCue();
+        }
+    });
     JumpCue().Click([this](auto&&,auto&&){seekCue();});
     FollowCues().Click([this](auto&&,auto&&){followCues();});
     CueTools().Click([this](auto&&,auto&&){
@@ -214,6 +273,8 @@ void MainWindow::closeCaptions() {
     PlayChapter().Visibility(Visibility::Visible);
     ChapterActions().Visibility(Visibility::Visible);
     captions_.reset();
+    dropToken_.clear();
+    CueDropHint().Visibility(Visibility::Collapsed);
     cueLabels_.clear();
     matches_.clear();
     currentCue_=-1;
@@ -322,7 +383,8 @@ void MainWindow::captionControls() {
     DiscardCaptions().Visibility(UseCaptions().Visibility());
     UseCaptions().IsEnabled(ready);
     DiscardCaptions().IsEnabled(ready);
-    FollowCues().Content(box_value(hstring(followingCues_ ? L"正在跟随" : L"跟随播放")));
+    FollowCues().Content(box_value(hstring(followingCues_ && any ? L"正在跟随" : L"跟随播放")));
+    FollowCues().Style(desk::style(any && followingCues_ ? L"PanelSelected" : L"SoftAction"));
     FollowCues().IsEnabled(any);
     JumpCue().IsEnabled(selected && !preview);
     CueTools().IsEnabled(selected && !preview);
@@ -365,7 +427,7 @@ void MainWindow::filterCaptions() {
             pages.Append(box_value(hstring(std::to_wstring(i+1)+L" – "+std::to_wstring(end))));
         }
     }
-    CaptionEmpty().Text(lines.empty() ? L"边听边读\n\n选择本机 SRT、WebVTT 或 LRC 字幕，文件不超过 4 MB。\n可以为整本书或每条音轨分别导入。" :
+    CaptionEmpty().Text(lines.empty() ? L"边听边读\n\n拖入一份本机 SRT、WebVTT 或 LRC 文件，或点「导入字幕」。\n每份不超过 4 MB，预览后确认保存。" :
                         matches_.empty() ? L"没有匹配的字幕" : L"");
     currentCue_=-1;
     showCaptionPage(0);
@@ -393,17 +455,18 @@ void MainWindow::showCaptionPage(size_t group) {
         line.ColumnDefinitions().Append(nameColumn);
         line.ColumnDefinitions().Append(timeColumn);
         TextBlock name,time;
-        name.Text(hstring(playing ? L"▶   " : L"")+winrt::to_hstring(cue.text));
+        name.Text(winrt::to_hstring(cue.text));
+        name.FontWeight({static_cast<uint16_t>(playing ? 600 : 400)});
         name.TextWrapping(TextWrapping::Wrap);
         name.MaxLines(3);
         name.TextTrimming(TextTrimming::CharacterEllipsis);
         name.FontSize(font);
-        name.Margin({4,10,14,10});
+        name.Margin({10,15,16,15});
         name.Opacity(playing ? 1.0 : 0.82);
         cueLabels_.push_back(name);
         time.Text(cueTime(cue.start));
         time.VerticalAlignment(VerticalAlignment::Center);
-        time.Opacity(0.65);
+        time.Opacity(0.72);
         time.FontSize(13);
         Grid::SetColumn(time,1);
         line.Children().Append(name);
@@ -445,7 +508,7 @@ void MainWindow::highlightCue(int64_t at,bool detectTrack) {
         auto i=static_cast<uint32_t>(n%pageLength);
         if (i>=cueLabels_.size()) return;
         cueLabels_[i].Opacity(on ? 1.0 : 0.82);
-        cueLabels_[i].Text(hstring(on ? L"▶   " : L"")+winrt::to_hstring(lines[index].text));
+        cueLabels_[i].FontWeight({static_cast<uint16_t>(on ? 600 : 400)});
         if (on && followingCues_) {
             arrangingCues_=true;
             CaptionLines().SelectedIndex(i);

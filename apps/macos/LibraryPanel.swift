@@ -935,12 +935,36 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             box.spacing = 8
             box.edgeInsets = NSEdgeInsets(top: 15, left: 17, bottom: 15, right: 17)
             box.widthAnchor.constraint(equalToConstant: 614).isActive = true
-            if !item.title.isEmpty {
+            if let emblem = item.emblem {
+                let icon = NSImageView()
+                icon.contentTintColor = Palette.accent
+                icon.image = Artwork.icon(emblem,18)
+                icon.imageScaling = .scaleProportionallyUpOrDown
+                icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+                icon.heightAnchor.constraint(equalToConstant: 18).isActive = true
+                let title = line(item.title, width: item.meter == nil ? 550 : 435, size: 15, bold: true)
+                if item.flags == 1 { title.textColor = Palette.accent }
+                let row = NSStackView(views: [icon,title])
+                row.spacing = 10
+                if let meter = item.meter {
+                    let info = line(item.info,width: 107,size: 12)
+                    info.alignment = .right
+                    info.textColor = Palette.accent
+                    row.addArrangedSubview(info)
+                    box.addArrangedSubview(row)
+                    let progress = DownloadMeter()
+                    progress.widthAnchor.constraint(equalToConstant: 580).isActive = true
+                    progress.heightAnchor.constraint(equalToConstant: 4).isActive = true
+                    progress.fraction = CGFloat(meter.fraction)/10000
+                    progress.setAccessibilityLabel("已收听 · " + item.title)
+                    box.addArrangedSubview(progress)
+                } else { box.addArrangedSubview(row) }
+            } else if !item.title.isEmpty {
                 let title = line(item.title, width: 580, size: 15, bold: true)
                 if item.flags == 1 { title.textColor = Palette.accent }
                 box.addArrangedSubview(title)
             }
-            if !item.info.isEmpty {
+            if !item.info.isEmpty && item.meter == nil {
                 let info = line(item.info, width: 580, size: 12)
                 info.textColor = Palette.secondary
                 box.addArrangedSubview(info)

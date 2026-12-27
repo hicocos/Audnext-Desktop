@@ -40,6 +40,11 @@ impl Reader {
             actions: tabs(),
             ..Panel::default()
         };
+        if action == "inbox.announcement" {
+            p.actions[2].tone = "selected";
+        } else if !matches!(action, "badge" | "inbox.open") {
+            p.actions[usize::from(arg == 1)].tone = "selected";
+        }
         if action == "badge" || action == "inbox.announcement" {
             let announcement = action == "inbox.announcement";
             let (name, body, unread) = self.online(async |s| {
@@ -210,11 +215,8 @@ impl Reader {
                 .map_or_else(|| id.to_string(), |f| format!("{id}/{f}"));
             let unread = n.read_at.is_none();
             p.rows.push(Entry {
-                title: if unread {
-                    format!("●  {title}")
-                } else {
-                    title
-                },
+                title,
+                emblem: if unread { "bell" } else { "notebook" },
                 info: format!(
                     "{}  ·  {}",
                     if unread { "未读" } else { "已读" },

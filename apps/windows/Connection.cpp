@@ -212,6 +212,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 winrt::to_string(r.GetNamedString(L"title")), winrt::to_string(r.GetNamedString(L"info")),
                 winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
                 static_cast<int>(r.GetNamedNumber(L"flags")), buttons(r)});
+            if (r.HasKey(L"emblem")) p.rows.back().emblem=winrt::to_string(r.GetNamedString(L"emblem"));
             if (r.HasKey(L"meter")) {
                 auto meter = r.GetNamedObject(L"meter");
                 p.rows.back().state=static_cast<int>(meter.GetNamedNumber(L"state"));
