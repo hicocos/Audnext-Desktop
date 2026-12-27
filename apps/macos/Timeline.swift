@@ -361,6 +361,165 @@ final class MixerSlider: NSSlider {
     }
 }
 
+/// The native slider is measured in milliseconds relative to one cue.
+/// The text can be rebound during a drag. Never apply the old mouse-up to
+/// the new time range, even if both slots have the same duration.
+final class CueRail: NSSlider {
+    private var area: NSTrackingArea?
+    private var first: Int64 = 0
+    private var limit: Int64 = 0
+    private var identity = -1
+    private var held = false
+    private var actual: CGFloat = 0
+    private let progress = GlassSpring()
+    fileprivate var pointed: Double?
+    fileprivate var phase: CGFloat { held ? CGFloat(doubleValue/max(1,maxValue)) : progress.value }
+    var preview: (Int64?) -> Void = { _ in }
+    var commit: (Int,Int64) -> Void = { _,_ in }
+
+    override init(frame: NSRect) {
+        super.init(frame:frame)
+        cell = TrackCell()
+        isHidden = true
+        minValue = 0
+        target = self
+        action = #selector(adjust)
+        setAccessibilityLabel("当前行收听位置")
+        setAccessibilityHelp("拖动后松开定位，按 Esc 取消。左右键步进，按住 Shift 精调")
+    }
+    required init?(coder:NSCoder) { return nil }
+
+    func configure(index:Int, start:Int64, end:Int64) {
+        if index == identity && first == start && limit == end { return }
+        reset()
+        guard end>start else { return }
+        identity = index
+        first = start
+        limit = end
+        maxValue = Double(max(1,end-start-1))
+        isHidden = false
+        isEnabled = end-start>1
+    }
+    func reset() {
+        cancelDrag()
+        identity = -1
+        first = 0
+        limit = 0
+        actual = 0
+        progress.set(0,in:self,animate:false)
+        isHidden = true
+        (cell as? TrackCell)?.invalidate()
+    }
+    func report(_ value: CGFloat, animate: Bool) {
+        guard identity >= 0 else { return }
+        let next = min(1,max(0,value))
+        let ease = animate && next >= actual && next-actual<0.32 && !isHiddenOrHasHiddenAncestor
+        actual = next
+        if !held {
+            doubleValue = min(maxValue,Double(next)*Double(limit-first))
+            progress.set(next,in:self,animate:ease,curve:AUD_SPRING_READING)
+            needsDisplay = true
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let track = NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseEnteredAndExited,.mouseMoved],
+                                   owner:self,userInfo:nil)
+        addTrackingArea(track)
+        area = track
+    }
+    override func viewWillMove(toWindow newWindow:NSWindow?) {
+        if let window { NotificationCenter.default.removeObserver(self,name:NSWindow.didResignKeyNotification,object:window) }
+        if let newWindow {
+            NotificationCenter.default.addObserver(self,selector:#selector(loseWindow(_:)),
+                name:NSWindow.didResignKeyNotification,object:newWindow)
+        } else { cancelDrag() }
+        super.viewWillMove(toWindow:newWindow)
+    }
+    @objc private func loseWindow(_ note: Notification) { cancelDrag() }
+    override func viewDidHide() {
+        super.viewDidHide()
+        cancelDrag()
+        (cell as? TrackCell)?.invalidate()
+    }
+
+    private func point(_ event:NSEvent) {
+        guard identity>=0, isEnabled else { return }
+        let pad = CGFloat(knobThickness)/2
+        let x = convert(event.locationInWindow,from:nil).x
+        let t = min(1,max(0,(x-pad)/max(1,bounds.width-2*pad)))
+        let value = (Double(t)*maxValue).rounded()
+        pointed = value
+        if held { doubleValue = value }
+        preview(first+Int64(value))
+        needsDisplay = true
+    }
+    override func mouseEntered(with event:NSEvent) { point(event) }
+    override func mouseMoved(with event:NSEvent) { point(event) }
+    override func mouseExited(with event:NSEvent) {
+        if !held { pointed = nil; preview(nil); needsDisplay = true }
+    }
+    override func mouseDown(with event:NSEvent) {
+        guard isEnabled, identity>=0 else { return }
+        window?.makeFirstResponder(self)
+        held = true
+        point(event)
+        (cell as? TrackCell)?.held(true,in:self)
+    }
+    override func mouseDragged(with event:NSEvent) { if held { point(event) } }
+    override func mouseUp(with event:NSEvent) {
+        guard held else { return }
+        let y = convert(event.locationInWindow,from:nil).y
+        if y < -32 || y > bounds.height+32 { cancelDrag(); return }
+        point(event)
+        let target = first+Int64(doubleValue)
+        cancelDrag()
+        if target>=first && target<limit { commit(identity,target) }
+    }
+    @discardableResult func cancelDrag() -> Bool {
+        let dragging = held
+        held = false
+        if dragging { (cell as? TrackCell)?.held(false,in:self) }
+        pointed = nil
+        preview(nil)
+        if dragging { report(actual,animate:false) }
+        needsDisplay = true
+        return dragging
+    }
+    override func keyDown(with event:NSEvent) {
+        if held { if event.keyCode == 53 { cancelDrag() }; return }
+        if event.modifierFlags.intersection([.control,.command,.option]).isEmpty {
+            let step: Double = event.modifierFlags.contains(.shift) ? 100 : (maxValue < 60_000 ? 1_000:5_000)
+            if event.keyCode == 123 || event.keyCode == 124 {
+                doubleValue = min(maxValue,max(0,doubleValue+(event.keyCode == 123 ? -step:step)))
+                adjust()
+                return
+            }
+            if event.keyCode == 125 || event.keyCode == 126 { nextResponder?.keyDown(with:event); return }
+        }
+        super.keyDown(with:event)
+    }
+    func checkCueDrag() async {
+        guard CommandLine.arguments.contains("--offline-smoke"), let window, !isHidden,
+              isEnabled, identity>=0, limit>first else { exit(140) }
+        let original = identity
+        held = true
+        doubleValue = (maxValue*0.75).rounded()
+        pointed = doubleValue
+        (cell as? TrackCell)?.held(true,in:self)
+        preview(first+Int64(doubleValue))
+        await withCheckedContinuation { done in snapshot(window,"focusscrub") { done.resume() } }
+        guard original==identity, cancelDrag(), pointed == nil else { exit(140) }
+    }
+    @objc private func adjust() {
+        let target = first+Int64(doubleValue.rounded())
+        guard identity>=0, target>=first, target<limit else { return }
+        commit(identity,target)
+    }
+}
+
 private final class TrackCell: NSSliderCell {
     private let opening = GlassSpring()
     private let emphasis = GlassSpring()
@@ -402,7 +561,9 @@ private final class TrackCell: NSSliderCell {
         guard bounds.width >= 44, bounds.height >= 12 else { return false }
         let time = slider as? Timeline
         let mixer = slider as? MixerSlider
-        let hovered = pressed || time?.emphasized == true || mixer?.pointed == true
+        let cue = slider as? CueRail
+        let hovered = pressed || time?.emphasized == true || mixer?.pointed == true ||
+            cue?.pointed != nil || (cue != nil && slider.window?.firstResponder === slider)
         emphasis.set(hovered ? 1 : 0, in: slider, curve: AUD_SPRING_LIGHT)
         follow.set(fraction, in: slider, animate: pressed)
         let scale = min(2, slider.window?.backingScaleFactor ?? 1, 8192/bounds.width)
@@ -419,9 +580,9 @@ private final class TrackCell: NSSliderCell {
         }
         let amount = min(1,max(0,zooming.value))
         shown = fraction + (beforeZoom-fraction)*amount
-        spec.value = Float(shown)
+        spec.value = Float(cue?.phase ?? shown)
         spec.preview = -1
-        if let at = time?.hover, !pressed { spec.preview = Float((at-minValue)/max(1,maxValue-minValue)) }
+        if let at = time?.hover ?? cue?.pointed, !pressed { spec.preview = Float((at-minValue)/max(1,maxValue-minValue)) }
         spec.hover = Float(emphasis.value)
         spec.press = Float(max(opening.value,1.6*amount*(1-amount)))
         spec.velocity = Float(min(1,max(-1,(fraction-follow.value)*frame.width/62)))
@@ -431,7 +592,7 @@ private final class TrackCell: NSSliderCell {
             (spec.value*Float(spec.width)*8).rounded(), spec.preview, spec.hover,
             spec.press, spec.velocity, Float(spec.dark), Float(spec.steps)]
         if previous == nil || stamp != key {
-            previous = GlassScene.track(spec, marks:time?.marks ?? [], pins:time?.pins ?? [], keep:time?.keep)
+            previous = GlassScene.track(spec, marks:time?.marks ?? [], pins:time?.pins ?? [], keep:time?.keep, cue:cue != nil)
             stamp = key
         }
         guard let previous else { return false }

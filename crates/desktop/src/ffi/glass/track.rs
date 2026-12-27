@@ -59,6 +59,17 @@ impl Track {
     }
 
     fn draw_range(self, marks: &[f32], pins: &[f32], from: f32, until: f32) -> Option<Image> {
+        self.draw_surface(marks, pins, from, until, false)
+    }
+
+    fn draw_surface(
+        self,
+        marks: &[f32],
+        pins: &[f32],
+        from: f32,
+        until: f32,
+        cue: bool,
+    ) -> Option<Image> {
         if !(0.0..until).contains(&from) || until > 1. {
             return None;
         }
@@ -94,10 +105,24 @@ impl Track {
         let hover = self.hover.clamp(0., 1.).max(contact.min(1.));
         let velocity = self.velocity.clamp(-1., 1.) * contact;
         let dark = self.dark != 0;
-        let palette = Colours::new(dark);
+        let palette = if cue {
+            Colours {
+                paper: [63., 52., 14.],
+                ink: [248., 255., 244.],
+                accent: [215., 235., 151.],
+                empty: [221., 248., 192.],
+                glass: [128., 137., 38.],
+            }
+        } else {
+            Colours::new(dark)
+        };
         let mut pixels = vec![0; n];
         let stride = self.width as usize * 4;
-        let height = if self.steps == 0 { 3.65 } else { 4.35 } + 1.35 * hover + 2.45 * contact;
+        let height = if cue {
+            2. + 1.35 * hover + 1.45 * contact
+        } else {
+            (if self.steps == 0 { 3.65 } else { 4.35 }) + 1.35 * hover + 2.45 * contact
+        };
         let half = height * 0.5;
         let intervals = if self.steps == 0 {
             (travel / 10.5).round().clamp(8., 140.)
@@ -235,7 +260,25 @@ impl Track {
             draw_dot(&mut pixels, self, preview, 3.85, palette.paper, 1.);
             draw_dot(&mut pixels, self, preview, 2.6, palette.accent, 1.);
         }
-        self.draw_grip(&mut pixels, value, hover, contact, velocity, &palette)?;
+        // At rest the cue lens is a pearl. It expands inside the existing
+        // native hit region and never displaces the surrounding type.
+        if cue {
+            draw_dot(
+                &mut pixels,
+                self,
+                value,
+                6. + hover * 2.,
+                palette.accent,
+                0.2,
+            );
+        }
+        self.draw_grip(
+            &mut pixels,
+            value,
+            [hover, contact, velocity],
+            &palette,
+            cue,
+        )?;
         Some(Image(pixels))
     }
 
@@ -243,16 +286,26 @@ impl Track {
         &self,
         pixels: &mut [u8],
         position: f32,
-        hover: f32,
-        press: f32,
-        velocity: f32,
+        [hover, press, velocity]: [f32; 3],
         colours: &Colours,
+        cue: bool,
     ) -> Option<()> {
         let scale = self.scale;
         let stride = self.width as usize * 4;
         let stretch = velocity.abs();
-        let w = ((23. + 4. * hover + 14. * press + 9. * stretch) * scale).round() as u32;
-        let h = ((18. + 2.7 * hover + 3. * press - 1.9 * stretch) * scale).round() as u32;
+        let (w, h) = if cue {
+            (
+                11. + 7. * hover + 10. * press + 4. * stretch,
+                11. + 4. * hover + 3. * press - 1.2 * stretch,
+            )
+        } else {
+            (
+                23. + 4. * hover + 14. * press + 9. * stretch,
+                18. + 2.7 * hover + 3. * press - 1.9 * stretch,
+            )
+        };
+        let w = (w * scale).round() as u32;
+        let h = (h * scale).round() as u32;
         let width = w.min(self.width) as usize;
         let height = h.min(self.height) as usize;
         let x0 = (position * scale - width as f32 * 0.5)
@@ -312,9 +365,15 @@ impl Track {
                         edge * (if self.dark == 0 { 0.38 } else { 0.18 }),
                     );
                     ink = blend(ink, [255.; 3], gleam * gleam * edge * 0.7);
-                    let dist = (x - marker).hypot((y.abs() - (2.4 + 0.5 * hover + press)).max(0.));
+                    let length = if cue {
+                        1.3 * hover + press
+                    } else {
+                        2.4 + 0.5 * hover + press
+                    };
+                    let dist = (x - marker).hypot((y.abs() - length).max(0.));
                     let halo = (0.5 + (2.1 - dist) * scale).clamp(0., 1.);
-                    let slit = (0.5 + (1.10 - dist) * scale).clamp(0., 1.);
+                    let core = if cue { 1.18 + 1.53 * (1. - hover) } else { 1.1 };
+                    let slit = (0.5 + (core - dist) * scale).clamp(0., 1.);
                     ink = blend(ink, colours.paper, halo * 0.94);
                     ink = blend(ink, colours.ink, slit);
                 }
@@ -386,6 +445,12 @@ fn draw_dot(pixels: &mut [u8], track: Track, x: f32, r: f32, colour: Ink, alpha:
             );
         }
     }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_cue_track(spec: Track) -> *mut Image {
+    spec.draw_surface(&[], &[], 0., 1., true)
+        .map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
 }
 
 #[unsafe(no_mangle)]
@@ -510,7 +575,7 @@ fn ruler(duration: i64, at: i64, anchor: i64, glass: bool) -> Option<Image> {
         }
     }
     if glass {
-        track.draw_grip(&mut pixels, 128., 1., 1., 0., &colours)?;
+        track.draw_grip(&mut pixels, 128., [1., 1., 0.], &colours, false)?;
     }
     Some(Image(pixels))
 }
@@ -586,6 +651,42 @@ mod tests {
             (0., 1.1),
         ] {
             assert!(track.draw_range(&[], &[], from, until).is_none());
+        }
+    }
+
+    #[test]
+    fn cue_grip_expands_without_losing_the_marker() {
+        for scale in [0.5, 1., 1.25, 2., 3.] {
+            for value in [0., 0.5, 1.] {
+                let mut heights = Vec::new();
+                for contact in [0., 1.] {
+                    let width = (212. * scale) as u32;
+                    let height = (24. * scale) as u32;
+                    let rail = Track {
+                        width,
+                        height,
+                        scale,
+                        padding: 9.,
+                        value,
+                        hover: contact,
+                        press: contact,
+                        preview: -1.,
+                        dark: 1,
+                        ..Track::default()
+                    };
+                    let im = rail.draw_surface(&[], &[], 0., 1., true).unwrap();
+                    let x = ((9. + 194. * value) * scale).floor() as usize;
+                    let stride = width as usize * 4;
+                    let point = height as usize / 2 * stride + x * 4;
+                    assert!(im.0[point + 3] > 115);
+                    heights.push(
+                        im.0.chunks_exact(stride)
+                            .filter(|line| line[x * 4 + 3] > 80)
+                            .count(),
+                    );
+                }
+                assert!(heights[1] >= heights[0]);
+            }
         }
     }
 

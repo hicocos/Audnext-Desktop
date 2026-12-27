@@ -12,6 +12,8 @@ final class ReadingStage: NSView {
     }
     private let rows = (0..<7).map { _ in ReadingLine() }
     private let marker = ReadingMarker()
+    private let rail = CueRail(frame:.zero)
+    var seek: (Int,Int64) -> Void = { _,_ in }
     private var plan = AudGlassLines()
     private var origin = AudGlassSpring()
     private var emphasis = AudGlassSpring()
@@ -32,6 +34,9 @@ final class ReadingStage: NSView {
             row.action = #selector(activateReadingLine(_:))
             addSubview(row)
         }
+        rail.commit = { [weak self] index,time in self?.seek(index,time) }
+        rail.preview = { [weak self] time in self?.marker.previewClock = time }
+        addSubview(rail)
     }
     required init?(coder: NSCoder) { return nil }
 
@@ -43,12 +48,14 @@ final class ReadingStage: NSView {
     func reset() {
         stop()
         marker.reset()
+        rail.reset()
         focus = -1
         current = -1
         plan = AudGlassLines()
         for row in rows { row.bind(nil) }
     }
 
+    func checkCueDrag() async { await rail.checkCueDrag() }
     func invalidateLight() { marker.needsDisplay = true }
 
     func place(in area: NSRect, count: Int, focus next: Int, current active: Int,
@@ -79,8 +86,11 @@ final class ReadingStage: NSView {
             row.isEnabled = count > 0
         }
         let chosen = count > 0 ? rows[next % rows.count].item:nil
-        marker.select(chosen, at:CGFloat(next-first)*layout.stride, layout:layout,
-                      preview:preview, progress:progress, animate:unchanged && glide)
+        marker.select(chosen,at:CGFloat(next-first)*layout.stride,layout:layout,preview:preview)
+        if let chosen, !preview, layout.foot>0, bounds.width>235 {
+            rail.configure(index:chosen.index,start:chosen.start,end:chosen.end)
+            rail.report(progress,animate:unchanged && glide)
+        } else { rail.reset() }
         if !glide {
             stop()
             origin = AudGlassSpring(value:Double(first),velocity:0)
@@ -101,7 +111,7 @@ final class ReadingStage: NSView {
     }
 
     func report(_ value: CGFloat, animate: Bool) {
-        marker.report(value,animate:animate)
+        rail.report(value,animate:animate)
     }
     private func stop() {
         clock?.invalidate()
@@ -111,6 +121,7 @@ final class ReadingStage: NSView {
         super.viewDidHide()
         stop()
         marker.reset()
+        rail.reset()
     }
     private func step() {
         let now = CACurrentMediaTime()
@@ -127,6 +138,10 @@ final class ReadingStage: NSView {
         let distance = max(abs(emphasis.value-Double(focus)),abs(origin.value-Double(plan.first)))
         marker.move(to:(emphasis.value-origin.value)*plan.stride,
                     speed:(emphasis.velocity-origin.velocity)*plan.stride, remaining:distance)
+        if !rail.isHidden {
+            rail.frame = marker.trackRect
+            rail.alphaValue = marker.trackAlpha
+        }
         for row in rows {
             guard let item = row.item else { continue }
             let line = aud_glass_line(plan,Int32(clamping:item.index),origin.value,emphasis.value)
@@ -224,11 +239,10 @@ private final class ReadingLine: DeskButton {
     }
 }
 
-/// The glass uses the destination coordinates. Only the small clock and
-/// the revealed length of the track change between two media reports.
+/// The glass uses the destination coordinates. The real slider is above
+/// the text buttons and only follows the marker during a line change.
 private final class ReadingMarker: NSView {
     private let lens = GlassLens()
-    private let progress = GlassSpring()
     private var target = NSRect.zero
     private var position: CGFloat = 0
     private var stretch: CGFloat = 0
@@ -236,41 +250,37 @@ private final class ReadingMarker: NSView {
     private var foot: CGFloat = 0
     private var preview = false
     private var from = "", to = ""
-    private var goal: CGFloat = 0
+    private var hours = false
+    var previewClock: Int64? { didSet { if oldValue != previewClock { needsDisplay = true } } }
+    var trackRect:NSRect {
+        let margin:CGFloat = (bounds.width < 380 ? 15:20) + (hours ? 84:64)
+        return NSRect(x:margin,y:position+target.height-29,width:max(1,bounds.width-2*margin),height:24)
+    }
+    var trackAlpha: CGFloat { labelAlpha }
+    private func label(_ ms: Int64) -> String {
+        let clock = preciseTime(ms)
+        return hours ? clock:String(clock.dropFirst(3))
+    }
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func reset() {
         lens.clear()
         target = .zero
-        progress.set(0,in:self,animate:false)
+        previewClock = nil
         from = ""
         to = ""
         needsDisplay = true
     }
 
-    func select(_ line: ReadingStage.Line?, at y: CGFloat, layout: AudGlassLines,
-                preview: Bool, progress value: CGFloat, animate: Bool) {
+    func select(_ line: ReadingStage.Line?, at y: CGFloat, layout: AudGlassLines, preview: Bool) {
         guard let line else { reset(); return }
         target = NSRect(x:0,y:y+2,width:bounds.width,height:layout.stride+layout.extra-4)
         self.preview = preview
         foot = layout.foot
-        func label(_ ms: Int64) -> String {
-            let clock = preciseTime(ms)
-            return line.end < 3_600_000 ? String(clock.dropFirst(3)):clock
-        }
+        hours = line.end >= 3_600_000
         from = label(line.start)
         to = label(line.end)
-        report(value,animate:animate && !preview)
-        needsDisplay = true
-    }
-
-    func report(_ value: CGFloat, animate: Bool) {
-        let next = min(1,max(0,value))
-        if animate && abs(next-goal)*bounds.width < 0.35 { return }
-        let slide = animate && next >= goal && next-goal < 0.32 && !isHiddenOrHasHiddenAncestor
-        goal = next
-        progress.set(next,in:self,animate:slide,curve:AUD_SPRING_READING)
         needsDisplay = true
     }
 
@@ -313,22 +323,9 @@ private final class ReadingMarker: NSView {
             (("从 "+from+" 听") as NSString).draw(at:NSPoint(x:inset+17,y:y-8),withAttributes:a)
             return
         }
-        let left = (from as NSString).size(withAttributes:a).width
+        let shown = previewClock.map(label) ?? from
         let right = (to as NSString).size(withAttributes:a).width
-        (from as NSString).draw(at:NSPoint(x:inset,y:y-7),withAttributes:a)
+        (shown as NSString).draw(at:NSPoint(x:inset,y:y-7),withAttributes:a)
         (to as NSString).draw(at:NSPoint(x:bounds.width-inset-right,y:y-7),withAttributes:a)
-        var bar = NSRect(x:inset+left+11,y:y-1,width:max(0,bounds.width-inset*2-left-right-22),height:2)
-        color.withAlphaComponent(0.20*alpha).setFill()
-        NSBezierPath(roundedRect:bar,xRadius:1,yRadius:1).fill()
-        bar.size.width *= min(1,max(0,progress.value))
-        color.withAlphaComponent(0.89*alpha).setFill()
-        NSBezierPath(roundedRect:bar,xRadius:1,yRadius:1).fill()
-        let pearl = NSRect(x:bar.maxX-3,y:y-3,width:6,height:6)
-        if Glass.clear {
-            color.withAlphaComponent(0.21*alpha).setFill()
-            NSBezierPath(ovalIn:pearl.insetBy(dx:-3,dy:-3)).fill()
-        }
-        NSColor.white.withAlphaComponent(alpha).setFill()
-        NSBezierPath(ovalIn:pearl).fill()
     }
 }

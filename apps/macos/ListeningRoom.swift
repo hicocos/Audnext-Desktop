@@ -44,6 +44,7 @@ final class ListeningRoom: NSView {
     private var wheel: CGFloat = 0
     var hear: (_ time: Int64, _ caption: Bool) -> Void = { _,_ in }
     var manage: () -> Void = {}
+    var seek: (Int64) -> Void = { _ in }
     var showsText: Bool { useText }
     var browsedLine: Int? { browsing }
     var destination: Int64 { browsing.map { startTime($0) } ?? position }
@@ -98,6 +99,11 @@ final class ListeningRoom: NSView {
             addSubview(v)
         }
         reading.activate = { [weak self] index in self?.choose(index) }
+        reading.seek = { [weak self] index,at in
+            guard let self, !isHidden, active, !preview, index==current, index>=0, index<count,
+                  at>=startTime(index), at<endTime(index) else { return }
+            seek(at)
+        }
     }
     required init?(coder: NSCoder) { return nil }
 
@@ -246,6 +252,7 @@ final class ListeningRoom: NSView {
         preferText = change.selectedSegment == 0
         follow()
     }
+    func checkCueDrag() async { await reading.checkCueDrag() }
     func switchSource() { preferText.toggle(); follow() }
     @objc func follow() {
         wheel = 0

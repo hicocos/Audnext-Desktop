@@ -628,6 +628,13 @@ private:
     void browseRoom(int steps);
     void chooseRoom(int index);
     void roomProgress();
+    void roomTrackPreview(float fraction);
+    void configureRoomScrub(int64_t start,int64_t end);
+    void setupRoomScrub();
+    bool finishRoomScrub(bool commit);
+    void previewRoomScrub(int64_t at);
+    void checkRoomScrub(bool begin);
+    bool roomScrubValid() const;
     void stepRoom();
     void resetRoomMotion();
     std::shared_ptr<RoomMotion> roomMotion_;

@@ -224,9 +224,10 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image,512,48)
     }
 
-    static func track(_ spec: AudGlassTrack, marks: [Float], pins: [Float], keep: Range<Float>?) -> CGImage? {
+    static func track(_ spec: AudGlassTrack, marks: [Float], pins: [Float], keep: Range<Float>?, cue: Bool = false) -> CGImage? {
         let raw: OpaquePointer?
-        if keep != nil || !pins.isEmpty {
+        if cue { raw = aud_glass_cue_track(spec) }
+        else if keep != nil || !pins.isEmpty {
             raw = marks.withUnsafeBufferPointer { ticks in
                 pins.withUnsafeBufferPointer { points in
                     aud_glass_timeline(spec,ticks.baseAddress,UInt32(ticks.count),points.baseAddress,
@@ -645,6 +646,8 @@ final class GlassSheet: NSView, GlassSource {
     static func show(_ popup: NSPopover, body: NSView, from button: NSButton) {
         guard let window = button.window, !button.isHiddenOrHasHiddenAncestor else { return }
         let controller = NSViewController()
+        // A dark listening room may be hosted by a light library window.
+        popup.appearance = button.effectiveAppearance
         let height = max(190,(window.screen?.visibleFrame.height ?? 800) - 88)
         let surface: NSView
         if body.frame.height > height {
@@ -659,6 +662,7 @@ final class GlassSheet: NSView, GlassSource {
         if Glass.clear {
             let sheet = GlassSheet(frame: NSRect(origin:.zero,size:surface.frame.size))
             sheet.floating = true
+            sheet.appearance = button.effectiveAppearance
             sheet.addSubview(surface)
             surface.frame = sheet.bounds
             surface.autoresizingMask = [.width,.height]

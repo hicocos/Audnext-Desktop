@@ -265,6 +265,8 @@ typedef struct AudGlassTrack {
 // The optional borrowed marks are up to 512 chapter starts in [0,1].
 // Returns an owned BGRA image. Release with aud_image_free.
 AudImage *aud_glass_track(AudGlassTrack track, const float *marks, uint32_t count);
+// Compact native seek bar for one cue or chapter. Same ownership as above.
+AudImage *aud_glass_cue_track(AudGlassTrack track);
 
 // Same ownership. The additional pins are up to 512 sorted bookmark
 // positions normalized to the visible span. A chapter or queued episode

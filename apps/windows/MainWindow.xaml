@@ -1203,30 +1203,29 @@
                     <Grid Grid.Row="1" x:Name="RoomViewport">
                         <Grid x:Name="RoomClip" VerticalAlignment="Center">
                             <Border x:Name="RoomMarker" VerticalAlignment="Top" Background="#143D45" CornerRadius="21"
-                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">
-                                <Grid x:Name="RoomFoot" Margin="20,0,20,7" Height="20" VerticalAlignment="Bottom">
-                                    <Grid x:Name="RoomMeter" ColumnSpacing="11">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="RoomStart" Foreground="#DF97EBD7" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center"/>
-                                        <Grid x:Name="RoomProgressRail" Grid.Column="1" VerticalAlignment="Center" Height="12">
-                                            <Border Background="#3397EBD7" Height="2" CornerRadius="1" VerticalAlignment="Center"/>
-                                            <Border x:Name="RoomProgress" Background="#E397EBD7" Height="2" CornerRadius="1" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                                            <Grid x:Name="RoomBead" Width="12" Height="12" HorizontalAlignment="Left" Margin="-6,0,0,0">
-                                                <Ellipse Fill="#3697EBD7"/>
-                                                <Ellipse Width="6" Height="6" Fill="White"/>
-                                            </Grid>
-                                        </Grid>
-                                        <TextBlock Grid.Column="2" x:Name="RoomEnd" Foreground="#DF97EBD7" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center"/>
-                                    </Grid>
-                                    <StackPanel x:Name="RoomHint" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
-                                        <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Foreground="#C7E3FF" Width="11" Height="11"/>
-                                        <TextBlock x:Name="RoomHintLabel" Foreground="#C7E3FF" FontSize="12" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
                             <Canvas x:Name="RoomLines" Background="Transparent"/>
+                            <Grid x:Name="RoomFoot" Margin="20,0" Height="24" VerticalAlignment="Top" Visibility="Collapsed">
+                                <Grid x:Name="RoomMeter">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="RoomStart" Foreground="#DF97EBD7" FontSize="11.5" FontWeight="Medium"
+                                               VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                    <Grid Grid.Column="1" VerticalAlignment="Center" Height="24">
+                                        <Border x:Name="RoomScrubTrack" Height="24" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                        <Slider x:Name="RoomScrub" Minimum="0" Maximum="1" StepFrequency="1" MinHeight="0" Height="24"
+                                                IsThumbToolTipEnabled="False" AutomationProperties.Name="当前行收听位置"
+                                                AutomationProperties.HelpText="拖动后松开定位，按 Esc 取消。左右键步进，按住 Shift 精调"/>
+                                    </Grid>
+                                    <TextBlock Grid.Column="2" x:Name="RoomEnd" Foreground="#DF97EBD7" FontSize="11.5" FontWeight="Medium"
+                                               TextAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                </Grid>
+                                <StackPanel x:Name="RoomHint" Orientation="Horizontal" Spacing="6" Visibility="Collapsed" IsHitTestVisible="False">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Foreground="#C7E3FF" Width="11" Height="11"/>
+                                    <TextBlock x:Name="RoomHintLabel" Foreground="#C7E3FF" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                     </Grid>
                     <Grid Grid.Row="2" ColumnSpacing="10">

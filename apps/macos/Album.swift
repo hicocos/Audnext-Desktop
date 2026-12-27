@@ -417,6 +417,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         focusButton.toolTip = "专注收听 (⌘I)"
         focusButton.inset = 10
         room.manage = { [weak self] in self?.leaveFocus(editor: true) }
+        room.seek = { [weak self] at in
+            guard let self, focusing, follows, controller.active, !closing, canPlay else { return }
+            go(at)
+        }
         room.hear = { [weak self] at, text in
             guard let self, self.focusing, !self.closing, self.canPlay else { return }
             if text {
@@ -1174,6 +1178,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     toggleFocus()
                     guard focusing, room.showsText, controller.status.state == 3 else { exit(112) }
                     await withCheckedContinuation { done in snapshot(window,"focus") { done.resume() } }
+                    let beforeDrag = controller.status.position
+                    await room.checkCueDrag()
+                    guard controller.status.position == beforeDrag, controller.status.audible == testFrames else { exit(140) }
                     room.browse(2)
                     try? await Task.sleep(nanoseconds:420_000_000)
                     room.browse(1)

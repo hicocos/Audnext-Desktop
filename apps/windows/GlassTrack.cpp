@@ -73,7 +73,7 @@ struct TrimControl {
 
 struct GlassTracks {
     TrimControl trim;
-    std::array<Track,7> items;
+    std::array<Track,8> items;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -143,6 +143,7 @@ void MainWindow::setupTracks() {
     setup(4,IntroSlider(),IntroSliderTrack(),36);
     setup(5,OutroSlider(),OutroSliderTrack(),36);
     setup(6,JumpSlider(),JumpSliderTrack(),4);
+    setup(7,RoomScrub(),RoomScrubTrack(),0);
     auto rail=SkipRail();
     ToolTipService::SetToolTip(rail,box_value(hstring(L"拖动左端调片头，右端调片尾。竖线是打开面板时的位置。")));
     rail.Loaded([weak](auto&&,auto&&) { if (auto self=weak.get()) self->guideSkip(); });
@@ -359,6 +360,12 @@ void MainWindow::trackPreview(bool dock,float fraction) {
     drawTrack(dock);
 }
 
+void MainWindow::roomTrackPreview(float fraction) {
+    if (!tracks_ || tracks_->items[7].preview==fraction) return;
+    tracks_->items[7].preview=fraction;
+    drawTrack(7);
+}
+
 void MainWindow::refreshTracks(bool reset) {
     if (!tracks_) return;
     if (reset) tracks_->timer.Stop();
@@ -463,7 +470,7 @@ void MainWindow::drawTrack(size_t index) {
         if (item.bitmap && !changed && !std::memcmp(&stamp,&item.painted,sizeof(stamp))) return;
 
         std::unique_ptr<AudImage,decltype(&aud_image_free)> pixels(
-            (item.local || !item.pins.empty()) ?
+            index==7 ? aud_glass_cue_track(spec):(item.local || !item.pins.empty()) ?
             aud_glass_timeline(spec,item.marks.data(),static_cast<uint32_t>(item.marks.size()),
                                item.pins.data(),static_cast<uint32_t>(item.pins.size()),item.keptFrom,item.keptUntil) :
             aud_glass_track(spec,item.marks.data(),static_cast<uint32_t>(item.marks.size())),aud_image_free);

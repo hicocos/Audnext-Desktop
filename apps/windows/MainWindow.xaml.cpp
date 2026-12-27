@@ -1533,6 +1533,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"focus");
     }
     else if (name == L"focus") {
+        if (size && size<MAX_PATH) checkRoomScrub(true);
+        snapshot(L"focusscrub");
+    }
+    else if (name == L"focusscrub") {
+        if (size && size<MAX_PATH) checkRoomScrub(false);
         browseRoom(2);
         snapshot(L"focusroll");
     }

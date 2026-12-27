@@ -35,6 +35,12 @@ struct RoomMotion {
     double width{},goal{};
     std::string token;
     int64_t shift{};
+    // Slider time is local. Retain an identity until the native thumb
+    // releases capture or the current line changes underneath it.
+    int64_t start{},end{},scrubAt{-1},beforeDrag{};
+    bool moving{},held{},suppress{},keyed{};
+    uint64_t gesture{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer seek{nullptr};
 };
 
 void MainWindow::setupRoom() {
@@ -50,7 +56,7 @@ void MainWindow::setupRoom() {
         sizeRoom();
         queueGlass();
     });
-    RoomProgressRail().SizeChanged([this](auto&&,auto&&){ if (room_) roomProgress(); });
+    setupRoomScrub();
     FocusButton().Click([this](auto&&,auto&&){ toggleRoom(); });
     RoomEdit().Click([this](auto&&,auto&&){ if (!busy_ && activePlayer() && follows_) exitRoom(true); });
     RoomHeading().Click([this](auto&&,auto&&){ followRoom(); });
@@ -133,6 +139,171 @@ void MainWindow::setupRoom() {
         row.button.Click([weak=get_weak(),i](auto&&,auto&&) { if (auto self=weak.get()) self->hearLine(i); });
         RoomLines().Children().Append(row.button);
     }
+}
+
+bool MainWindow::roomScrubValid() const {
+    if (!room_ || compact_ || !follows_ || !activePlayer() || !playable() || !roomMotion_) return false;
+    auto const& m=*roomMotion_;
+    if (m.preview || roomManual_>=0 || m.focus<0 || roomCurrent_!=m.focus || m.end<=m.start) return false;
+    const auto row=static_cast<size_t>(m.focus);
+    if (roomReading_) {
+        if (loadingCues_ || !captions_ || captions_->preview || captions_->token!=m.token ||
+            captions_->shift!=m.shift || row>=captions_->lines.size()) return false;
+        return captions_->lines[row].start==m.start && captions_->lines[row].end==m.end;
+    }
+    return row<album_.chapters.size() && album_.chapters[row].offset==m.start && album_.chapters[row].end==m.end;
+}
+
+void MainWindow::configureRoomScrub(int64_t start,int64_t end) {
+    auto& m=*roomMotion_;
+    const auto size=end>=3600000 ? 84.:64.;
+    RoomStart().Width(size);
+    RoomEnd().Width(size);
+    if (m.start==start && m.end==end) return;
+    finishRoomScrub(false);
+    m.start=start;
+    m.end=end;
+    m.moving=true;
+    auto rail=RoomScrub();
+    rail.Maximum(static_cast<double>(std::max(int64_t{1},end-start-1)));
+    rail.SmallChange(end-start<60000 ? 1000.:5000.);
+    rail.LargeChange(std::max(1.,(end-start)*0.1));
+    rail.IsEnabled(end-start>1);
+    m.moving=false;
+    RoomStart().Text(cueTime(start,end>=3600000));
+}
+
+void MainWindow::previewRoomScrub(int64_t at) {
+    auto& m=*roomMotion_;
+    if (!roomScrubValid()) return;
+    const auto next=std::clamp(at,m.start,m.end-1);
+    if (next==m.scrubAt) return;
+    m.scrubAt=next;
+    RoomStart().Text(cueTime(next,m.end>=3600000));
+    roomTrackPreview(static_cast<float>(next-m.start)/std::max(1.f,static_cast<float>(m.end-m.start-1)));
+}
+
+bool MainWindow::finishRoomScrub(bool commit) {
+    if (!roomMotion_) return false;
+    auto& m=*roomMotion_;
+    const bool active=m.held || m.keyed;
+    const auto target=m.scrubAt;
+    const bool accept=commit && active && !busy_ && roomScrubValid() && target>=m.start && target<m.end;
+    if (m.seek) m.seek.Stop();
+    if (m.held && !commit) m.suppress=true;
+    m.held=m.keyed=false;
+    ++m.gesture;
+    if (target>=0) {
+        m.scrubAt=-1;
+        roomTrackPreview(-1);
+        if (room_ && !m.preview) {
+            RoomStart().Text(cueTime(m.start,m.end>=3600000));
+            if (!accept) roomProgress();
+        }
+    }
+    if (accept) jump(target);
+    return active;
+}
+
+void MainWindow::setupRoomScrub() {
+    auto rail=RoomScrub();
+    auto& m=*roomMotion_;
+    m.seek=Root().DispatcherQueue().CreateTimer();
+    m.seek.IsRepeating(false);
+    m.seek.Interval(std::chrono::milliseconds(150));
+    m.seek.Tick([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) {
+            auto& s=*self->roomMotion_;
+            if (!s.held && s.keyed) self->finishRoomScrub(true);
+        }
+    });
+    auto watch=[rail](RoutedEvent const& event,Input::PointerEventHandler const& handler) {
+        rail.AddHandler(event,box_value(handler),true);
+    };
+    watch(UIElement::PointerPressedEvent(),[this](auto&&,auto&&) {
+        auto& s=*roomMotion_;
+        s.seek.Stop();
+        s.keyed=false;
+        ++s.gesture;
+        s.held=roomScrubValid() && !busy_;
+        s.suppress=!s.held;
+        if (s.held) previewRoomScrub(s.start+static_cast<int64_t>(RoomScrub().Value()));
+    });
+    watch(UIElement::PointerMovedEvent(),[this](auto&&,auto&& args) {
+        auto& s=*roomMotion_;
+        if (s.held || s.seek.IsRunning() || s.suppress || !roomScrubValid()) return;
+        const auto slider=RoomScrub();
+        const auto x=args.GetCurrentPoint(slider).Position().X-9.;
+        const auto ratio=std::clamp(x/std::max(1.,slider.ActualWidth()-18),0.,1.);
+        previewRoomScrub(s.start+static_cast<int64_t>(std::round(ratio*slider.Maximum())));
+    });
+    watch(UIElement::PointerExitedEvent(),[this](auto&&,auto&&) {
+        const auto& s=*roomMotion_;
+        if (!s.held && !s.seek.IsRunning()) finishRoomScrub(false);
+    });
+    watch(UIElement::PointerReleasedEvent(),[this](auto&&,auto&& args) {
+        auto& s=*roomMotion_;
+        const auto slider=RoomScrub();
+        const auto y=args.GetCurrentPoint(slider).Position().Y;
+        if (s.held && !s.suppress) {
+            previewRoomScrub(s.start+static_cast<int64_t>(slider.Value()));
+            finishRoomScrub(y>=-32 && y<=slider.ActualHeight()+32);
+        }
+        s.suppress=false;
+    });
+    watch(UIElement::PointerCanceledEvent(),[this](auto&&,auto&&) { finishRoomScrub(false); });
+    watch(UIElement::PointerCaptureLostEvent(),[this](auto&&,auto&& args) {
+        if (args.Pointer().IsInContact()) { finishRoomScrub(false); return; }
+        // A WinUI Thumb may drop capture just before PointerReleased.
+        Root().DispatcherQueue().TryEnqueue([weak=get_weak(),id=roomMotion_->gesture] {
+            if (auto self=weak.get();self && id==self->roomMotion_->gesture && self->roomMotion_->held)
+                self->finishRoomScrub(false);
+        });
+    });
+    rail.PreviewKeyDown([this](auto&&,auto&& args) {
+        using Key=Windows::System::VirtualKey;
+        if (args.Key()==Key::Escape && finishRoomScrub(false)) { args.Handled(true); return; }
+        auto& s=*roomMotion_;
+        if (s.held || ::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0) return;
+        s.suppress=false;
+        if (args.Key()!=Key::Left && args.Key()!=Key::Right) return;
+        auto slider=RoomScrub();
+        const auto step=::GetKeyState(VK_SHIFT)<0 ? 100.:slider.SmallChange();
+        slider.Value(std::clamp(slider.Value()+(args.Key()==Key::Left ? -step:step),0.,slider.Maximum()));
+        args.Handled(true);
+    });
+    rail.ValueChanged([this](auto&&,auto&& args) {
+        auto& s=*roomMotion_;
+        if (s.moving || s.suppress || busy_ || !roomScrubValid()) return;
+        previewRoomScrub(s.start+static_cast<int64_t>(args.NewValue()));
+        if (!s.held) {
+            s.keyed=true;
+            s.seek.Stop();
+            s.seek.Start();
+        }
+    });
+    Activated([weak=get_weak()](auto&&,auto&& args) {
+        if (args.WindowActivationState()==WindowActivationState::Deactivated)
+            if (auto self=weak.get();self && self->room_) self->finishRoomScrub(false);
+    });
+}
+
+void MainWindow::checkRoomScrub(bool begin) {
+    if (!offlineSmoke_ || !roomScrubValid()) ExitProcess(140);
+    auto& m=*roomMotion_;
+    if (begin) {
+        m.beforeDrag=audio_.position;
+        m.held=true;
+        m.suppress=false;
+        RoomScrub().Focus(FocusState::Keyboard);
+        RoomScrub().Value(std::round(RoomScrub().Maximum()*0.75));
+        previewRoomScrub(m.start+static_cast<int64_t>(RoomScrub().Value()));
+        return;
+    }
+    if (!m.held || m.scrubAt<0 || audio_.position!=m.beforeDrag || audio_.audible!=frames_ ||
+        !finishRoomScrub(false)) ExitProcess(140);
+    m.suppress=false;
+    RoomHeading().Focus(FocusState::Programmatic);
 }
 
 void MainWindow::toggleRoom() {
@@ -283,6 +454,7 @@ void MainWindow::sizeRoom(bool animate) {
     const bool geometry=m.width!=width || plan.stride!=m.plan.stride || plan.extra!=m.plan.extra ||
         plan.visible!=m.plan.visible;
     const bool newPlate=m.preview!=preview || m.focus<0;
+    if (preview || focus!=m.focus || plan.foot<=0) finishRoomScrub(false);
     const bool redraw=geometry || roomMarkerGoal_!=goal || newPlate;
     m.arrange=true;
     m.width=width;
@@ -303,7 +475,9 @@ void MainWindow::sizeRoom(bool animate) {
         RoomMarker().Height(std::max(1.,plan.stride+plan.extra-4));
     }
     RoomMarker().Visibility(roomCount_>0 ? Visibility::Visible:Visibility::Collapsed);
-    RoomFoot().Visibility(plan.foot>0 ? Visibility::Visible:Visibility::Collapsed);
+    RoomFoot().Visibility(plan.foot>0 && roomCount_>0 && width>235 ? Visibility::Visible:Visibility::Collapsed);
+    const auto margin=width<380 ? 15.:20.;
+    RoomFoot().Margin({margin,0,margin,0});
     RoomHint().Visibility(preview ? Visibility::Visible:Visibility::Collapsed);
     RoomMeter().Visibility(preview ? Visibility::Collapsed:Visibility::Visible);
     RoomEditLabel().Visibility(width<343 && roomManual_>=0 ? Visibility::Collapsed:Visibility::Visible);
@@ -345,8 +519,9 @@ void MainWindow::sizeRoom(bool animate) {
         row.text.Foreground(desk::color(i==roomCurrent_ ? 0x97EBD7:0xFFFFFF));
         if (roomCount_ && i==focus) {
             const auto first=cueTime(at,end>=3600000);
-            RoomStart().Text(first);
+            if (m.scrubAt<0) RoomStart().Text(first);
             RoomEnd().Text(cueTime(end,end>=3600000));
+            if (!preview) configureRoomScrub(at,end);
             RoomHintLabel().Text(L"从 "+first+L" 听");
         }
     }
@@ -354,11 +529,12 @@ void MainWindow::sizeRoom(bool animate) {
 }
 
 void MainWindow::roomProgress() {
-    const auto& m=*roomMotion_;
-    if (m.preview || m.plan.foot<=0) return;
-    const auto x=RoomProgressRail().ActualWidth()*std::clamp(m.progress.value,0.,1.);
-    RoomProgress().Width(x);
-    RoomBead().Translation({static_cast<float>(x),0,0});
+    auto& m=*roomMotion_;
+    if (m.preview || m.plan.foot<=0 || m.held || m.keyed || m.end<=m.start) return;
+    m.moving=true;
+    const auto value=std::clamp(m.progress.value,0.,1.)*(m.end-m.start);
+    RoomScrub().Value(std::min(value,RoomScrub().Maximum()));
+    m.moving=false;
 }
 
 // The viewport and emphasis move independently. Keep the actual native
@@ -389,7 +565,9 @@ void MainWindow::stepRoom() {
     // Even with the glass stationary the text can be scrolling through
     // the centre. Keep the destination clock out of its path.
     const auto remaining=std::max(std::abs(m.focus-m.emphasis.value),std::abs(m.plan.first-m.origin.value));
+    RoomFoot().Translation({0,static_cast<float>(y+h-29),0});
     RoomFoot().Opacity(std::max(0.,1-remaining*7));
+    RoomFoot().IsHitTestVisible(!m.preview && remaining<0.1);
     const auto pad=m.width<380 ? 15.:20.;
     for (auto const& row:roomLines_) {
         if (row.index<0) continue;
@@ -420,6 +598,8 @@ void MainWindow::resetRoomMotion() {
     if (!roomMotion_) return;
     auto& m=*roomMotion_;
     m.timer.Stop();
+    finishRoomScrub(false);
+    m.start=m.end=0;
     m.focus=-1;
     m.width=m.goal=0;
     m.origin=m.emphasis=m.progress={};
@@ -460,7 +640,10 @@ void MainWindow::renderRoom(bool force) {
     auto& m=*roomMotion_;
     const bool same=m.focus>=0 && count==roomCount_ && text==roomReading_ &&
         (!text || (captions_->token==m.token && captions_->shift==m.shift));
-    if (!same) for (auto& row:roomLines_) ++row.revision;
+    if (!same) {
+        finishRoomScrub(false);
+        for (auto& row:roomLines_) ++row.revision;
+    }
     if (!same || roomManual_>=count) {
         roomManual_=-1;
         wheel_=0;

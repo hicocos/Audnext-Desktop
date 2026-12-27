@@ -17,7 +17,9 @@ final class ReaderWindow: NSWindow {
     var space: () -> Bool = { false }
     var escape: () -> Bool = { false }
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53, (firstResponder as? Timeline)?.cancelFine() == true { return }
+        if event.type == .keyDown, event.keyCode == 53 {
+            if (firstResponder as? Timeline)?.cancelFine() == true || (firstResponder as? CueRail)?.cancelDrag() == true { return }
+        }
         if event.type == .keyDown, isKeyWindow, attachedSheet == nil,
            event.modifierFlags.intersection([.option,.command,.control,.shift]).isEmpty,
            !(firstResponder is NSText), !(firstResponder is NSTextField) {
