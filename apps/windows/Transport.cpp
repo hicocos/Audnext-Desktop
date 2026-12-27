@@ -384,6 +384,7 @@ void MainWindow::setCompact(bool value) {
     SkipOptions().Hide();
     RateOptions().Hide();
     dismissSound();
+    stopCoverMove();
     compact_ = value;
     showTimerOptions(timerOptions_);
     if (value) {

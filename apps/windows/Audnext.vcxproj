@@ -85,6 +85,7 @@
     <ClCompile Include="Chapters.cpp" />
     <ClCompile Include="Captions.cpp" />
     <ClCompile Include="ListeningRoom.cpp" />
+    <ClCompile Include="CoverTransition.cpp" />
     <ClCompile Include="Transport.cpp" />
     <ClCompile Include="NowChapters.cpp" />
     <ClCompile Include="ListeningTools.cpp" />

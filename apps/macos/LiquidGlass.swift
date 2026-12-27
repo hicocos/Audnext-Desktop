@@ -5,7 +5,7 @@ import QuartzCore
 /// colour for the current view, including a dark player over a light library.
 @MainActor
 enum Glass {
-    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field, readout, jacket }
+    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field, readout, jacket, reading }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
     // display preference. Regular windows always honor the system setting.
@@ -281,6 +281,7 @@ final class GlassLens {
             let color: NSColor
             switch role {
             case .selection: color = Palette.soft
+            case .reading: color = Palette.color(0x143D45)
             case .primary: color = Palette.primary
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail

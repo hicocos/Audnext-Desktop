@@ -1415,6 +1415,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"focus");
     }
     else if (name == L"focus") {
+        roomText_=false;
+        followRoom();
+        if (roomReading_ || roomCount_!=2 || audio_.audible!=frames_) ExitProcess(113);
+        snapshot(L"focuschapters");
+    }
+    else if (name == L"focuschapters") {
+        roomText_=true;
         exitRoom(true);
         if (room_ || CaptionPanel().Visibility()!=Visibility::Visible || audio_.state!=3) ExitProcess(113);
         closeCaptions();

@@ -124,6 +124,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private let emptyDirectory = NSTextField(labelWithString: "")
     private let divider = PaintedView(Palette.rule)
     private let artwork = CoverArt()
+    private let travel = CoverTransition(frame: .zero)
     private var previewPosition: Int64?
     private var narrowLayout: Bool?
     override var isFlipped: Bool { true }
@@ -737,6 +738,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         guard !closing else { return }
         if focusing { leaveFocus(editor: returnToEditor); return }
         guard canPlay else { return }
+        let origin = travel.origin(artwork,in:self)
         returnToEditor = captions.presented
         if returnToEditor { captions.showEditor(false) }
         else if follows && controller.active { captions.start(current,editor: false) }
@@ -751,9 +753,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         window?.makeFirstResponder(self)
         needsDisplay = true
         needsLayout = true
+        travel.move(from: origin,to: room.art,in:self,entering:true,reveal:room)
     }
 
     private func leaveFocus(editor: Bool) {
+        let origin = travel.origin(room.art,in:self)
         (window as? ReaderWindow)?.immersive = false
         room.end()
         appearance = nil
@@ -767,6 +771,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         window?.makeFirstResponder(self)
         needsDisplay = true
         needsLayout = true
+        if !captions.presented {
+            travel.move(from: origin,to: artwork,in:self,entering:false,reveal:backdrop)
+        }
     }
 
     private func setCaptionMode(_ visible: Bool) {
@@ -929,6 +936,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func cancelTasks() {
+        travel.stop()
         discardColour()
         (window as? ReaderWindow)?.immersive = false
         slider.clearPreview()
@@ -991,6 +999,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     toggleFocus()
                     guard focusing, room.showsText, controller.status.state == 3 else { exit(112) }
                     await withCheckedContinuation { done in snapshot(window,"focus") { done.resume() } }
+                    room.switchSource()
+                    guard !room.showsText, controller.status.audible == testFrames else { exit(113) }
+                    await withCheckedContinuation { done in snapshot(window,"focuschapters") { done.resume() } }
+                    room.switchSource()
                     cancelOperation(nil)
                     guard !focusing, !captions.isHidden, controller.status.state == 3 else { exit(113) }
                     clearCaptions()

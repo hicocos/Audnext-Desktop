@@ -6,6 +6,8 @@ namespace winrt::Audnext::implementation {
 struct GlassState;
 struct GlassTracks;
 struct GlassSwitch;
+struct RoomMotion;
+struct CoverTransition;
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
@@ -477,11 +479,21 @@ private:
     bool backgroundQuery_{};
     bool searchPending_{};
     static constexpr size_t chapterGroupSize = 100;
+    std::shared_ptr<CoverTransition> coverMove_;
+    void setupCoverMove();
+    void beginCoverMove();
+    void showCoverMove();
+    void stepCoverMove();
+    void stopCoverMove();
     void setupRoom();
     void toggleRoom();
     void exitRoom(bool editor);
     void hideRoom();
-    void sizeRoom();
+    void sizeRoom(bool animate=false);
+    void stepRoom();
+    void resetRoomMotion();
+    std::shared_ptr<RoomMotion> roomMotion_;
+    double roomMarkerGoal_{};
     void renderRoom(bool force=false);
     void hearLine(size_t row);
     void followRoom();

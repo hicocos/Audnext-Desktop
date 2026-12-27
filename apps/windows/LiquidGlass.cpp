@@ -23,7 +23,7 @@ using Media::ImageBrush;
 using Timer = Microsoft::UI::Dispatching::DispatcherQueueTimer;
 using Windows::Foundation::Point;
 
-enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field, readout, jacket };
+enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard, thumb, field, readout, jacket, reading };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -374,6 +374,8 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    stopCoverMove();
+    resetRoomMotion();
     refreshSwitches();
     refreshTracks(true);
     tracks_.reset();
@@ -399,6 +401,7 @@ void MainWindow::closeGlass() {
 
 void MainWindow::discardAlbumGlass() {
     if (!glass_) return;
+    stopCoverMove();
     auto& g=*glass_;
     ++g.revision;
     g.cover.reset();
@@ -408,6 +411,7 @@ void MainWindow::discardAlbumGlass() {
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
     RoomGlass().Background(nullptr);
+    RoomMarker().Background(desk::color(0x143D45));
     RoomField().Opacity(1);
     if (usesGlass()) {
         AlbumView().Background(nullptr);
@@ -416,7 +420,7 @@ void MainWindow::discardAlbumGlass() {
         AlbumToolPlate().Background(nullptr);
     }
     std::erase_if(g.layers,[this](auto const& layer) {
-        return layer.spec.role==jacket || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
+        return layer.spec.role==jacket || layer.spec.role==reading || layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==ChapterQuery() || layer.target==ReadAlong() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
     });
@@ -666,6 +670,7 @@ void MainWindow::updateMaterial() {
         positionCover(RoomFrame(),false);
         refreshTracks(true);
         refreshSwitches();
+        if (room_) sizeRoom();
     }
     if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }
@@ -1022,7 +1027,12 @@ winrt::fire_and_forget MainWindow::drawGlass() {
         std::vector<Layer> layers;
         auto add=[&](FrameworkElement const& view,Plane const& src,Role role,float radius,float inset=0) {
             if (!visible(view) || !src.scene || src.width<1 || src.height<1) return;
-            auto spec=geometry(view,at(view),src,role,radius,inset);
+            auto origin=at(view);
+            if (role==reading) {
+                origin=at(RoomLines());
+                origin.Y+=static_cast<float>(roomMarkerGoal_);
+            }
+            auto spec=geometry(view,origin,src,role,radius,inset);
             auto& item=layers.emplace_back(Layer{view,spec,src.scene});
             for (auto const& old:g.layers) {
                 if (old.target==view && old.scene==src.scene && !std::memcmp(&spec,&old.spec,sizeof(spec))) {
@@ -1084,6 +1094,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                     add(ChapterQuery(),stage,field,18);
                     add(ReadAlong(),stage,control,18);
                 }
+                if (focus && visible(RoomMarker())) add(RoomMarker(),stage,reading,18);
                 add(DeckPlate(),stage,player,26,5);
                 add(AlbumToolPlate(),stage,control,24);
                 add(FocusButton(),stage,focus ? selection:control,18);

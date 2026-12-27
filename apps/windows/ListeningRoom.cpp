@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 #include "Interface.h"
+#include "GlassMotion.h"
 #include <winrt/Microsoft.UI.Input.h>
 #include <cmath>
 
@@ -18,7 +19,27 @@ hstring positionLabel(int64_t ms) {
 }
 }
 
+struct RoomMotion {
+    Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
+    motion::Spring position,arrival;
+    motion::Clock::time_point last{};
+    int first{-1}, shift{}, selected{-1};
+    double progress{};
+};
+
 void MainWindow::setupRoom() {
+    setupCoverMove();
+    roomMotion_=std::make_shared<RoomMotion>();
+    roomMotion_->timer=Root().DispatcherQueue().CreateTimer();
+    roomMotion_->timer.Interval(std::chrono::milliseconds(16));
+    roomMotion_->timer.Tick([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) self->stepRoom();
+    });
+    RoomLines().SizeChanged([this](auto&&,auto&&) {
+        if (!room_) return;
+        sizeRoom();
+        queueGlass();
+    });
     FocusButton().Click([this](auto&&,auto&&){ toggleRoom(); });
     RoomEdit().Click([this](auto&&,auto&&){ if (!busy_ && activePlayer() && follows_) exitRoom(true); });
     RoomSource().Click([this](auto&&,auto&&){
@@ -59,6 +80,7 @@ void MainWindow::toggleRoom() {
     if (busy_ || compact_ || AlbumView().Visibility()!=Visibility::Visible) return;
     if (room_) { exitRoom(roomEditor_); return; }
     if (!playable()) return;
+    beginCoverMove();
     roomEditor_=CaptionPanel().Visibility()==Visibility::Visible;
     roomRequested_=roomEditor_;
     room_=true;
@@ -78,10 +100,12 @@ void MainWindow::toggleRoom() {
     FocusButton().Focus(FocusState::Programmatic);
     showTimerOptions(timerOptions_);
     renderRoom(true);
+    showCoverMove();
 }
 
 void MainWindow::hideRoom() {
     room_=roomRequested_=roomEditor_=false;
+    resetRoomMotion();
     roomManual_=-1;
     wheel_=0;
     RoomBody().Visibility(Visibility::Collapsed);
@@ -106,6 +130,7 @@ void MainWindow::hideRoom() {
 
 void MainWindow::exitRoom(bool editor) {
     if (!room_) return;
+    beginCoverMove();
     hideRoom();
     if (editor && follows_ && activePlayer()) {
         CaptionPanel().Visibility(Visibility::Visible);
@@ -118,6 +143,7 @@ void MainWindow::exitRoom(bool editor) {
     } else {
         closeCaptions();
         FocusButton().Focus(FocusState::Programmatic);
+        showCoverMove();
     }
 }
 
@@ -137,7 +163,7 @@ void MainWindow::followRoom() {
     renderRoom(true);
 }
 
-void MainWindow::sizeRoom() {
+void MainWindow::sizeRoom(bool animate) {
     if (!room_) return;
     const double w=RoomBody().ActualWidth(),h=RoomBody().ActualHeight();
     if (w<1 || h<1) return;
@@ -149,12 +175,75 @@ void MainWindow::sizeRoom() {
     RoomTitle().FontSize(tight?20:24);
     const int n=(std::clamp)(roomCount_,1,lineCount);
     const auto stride=(std::clamp)(((std::min)(552.0,h)-82)/n,32.0,tight ? 77.0 : 96.0);
+    auto& movement=*roomMotion_;
     for (auto const& row : roomLines_) {
         row.button.Height(stride-2);
         const bool active=row.text.FontWeight().Weight>600;
         auto preferred=readingSize(active ? (tight?23:29) : (tight?17:21));
-        row.text.FontSize((std::min)(preferred,(std::max)(14.0,(stride-7)/2.65)));
+        const auto inset=glassLayout() ? 18.:12.;
+        const auto lift=glassLayout() && active && stride>=57 ? 7.:0.;
+        row.button.Padding({inset,2,inset,2+lift});
+        row.text.FontSize(std::min(preferred,std::max(14.,(stride-7-lift)/2.65)));
     }
+    const bool show=glassLayout() && movement.selected>=0 && movement.selected<n;
+    const bool wasVisible=RoomMarker().Visibility()==Visibility::Visible;
+    RoomMarker().Visibility(show ? Visibility::Visible:Visibility::Collapsed);
+    if (show) {
+        const double goal=movement.selected*stride+1;
+        const bool redraw=!wasVisible || roomMarkerGoal_!=goal || RoomMarker().Height()!=stride-4;
+        roomMarkerGoal_=goal;
+        RoomMarker().Height(stride-4);
+        RoomProgressRail().Visibility(stride>=57 ? Visibility::Visible:Visibility::Collapsed);
+        RoomProgress().Width(std::max(0.,RoomLines().ActualWidth()-36)*movement.progress);
+        if (!wasVisible || !animate || !glassMoves()) movement.position={goal,0};
+        if (redraw) queueGlass();
+    } else {
+        RoomMarker().Background(desk::color(0x143D45));
+        movement.position={};
+        roomMarkerGoal_=0;
+    }
+    stepRoom();
+}
+
+// Only the marker and text ink move. The native buttons retain their
+// hit regions and exact cue times throughout the transition.
+void MainWindow::stepRoom() {
+    auto& m=*roomMotion_;
+    if (!room_) { m.timer.Stop(); return; }
+    if (!m.timer.IsRunning()) m.last={};
+    auto dt=motion::elapsed(m.last);
+    bool running=m.position.step(roomMarkerGoal_,dt,glassMoves(),AUD_SPRING_NAV);
+    running|=m.arrival.step(0,dt,glassMoves(),AUD_SPRING_LEAVE);
+    const auto stretch=static_cast<float>(std::min(3.,std::abs(m.position.speed)*0.003));
+    const auto h=static_cast<float>(std::max(1.,RoomMarker().ActualHeight()));
+    RoomMarker().CenterPoint({static_cast<float>(RoomLines().ActualWidth()/2),h/2,0});
+    RoomMarker().Scale({1-stretch*0.003f,1+stretch/h,1});
+    RoomMarker().Translation({0,static_cast<float>(m.position.value),0});
+    for (size_t i=0;i<roomLines_.size();++i) {
+        auto const& label=roomLines_[i].text;
+        const bool current=static_cast<int>(i)==m.selected;
+        const auto t=static_cast<float>(current || m.shift ? m.arrival.value:0.);
+        label.Translation({0,t*m.shift*16,0});
+        const auto scale=current ? 1-t*0.055f:1.f;
+        label.CenterPoint({0,static_cast<float>(label.ActualHeight()/2),0});
+        label.Scale({scale,scale,1});
+        label.Opacity(std::clamp(1-t*0.26f,0.f,1.f));
+    }
+    if (running && !m.timer.IsRunning()) m.timer.Start();
+    if (!running) m.timer.Stop();
+}
+
+void MainWindow::resetRoomMotion() {
+    if (!roomMotion_) return;
+    auto& m=*roomMotion_;
+    m.timer.Stop();
+    m.first=m.selected=-1;
+    m.arrival=m.position={};
+    m.shift=0;
+    m.progress=0;
+    roomMarkerGoal_=0;
+    RoomMarker().Visibility(Visibility::Collapsed);
+    RoomMarker().Background(desk::color(0x143D45));
 }
 
 // Only bind the five visible lines. No new page or media request is made by
@@ -181,7 +270,15 @@ void MainWindow::renderRoom(bool force) {
     }
     const int anchor=(std::max)(0,low-1);
     const int current=low==0 || at>=end(anchor) ? -1 : anchor;
-    if (!force && count==roomCount_ && current==roomCurrent_ && anchor==roomAnchor_ && text==roomReading_) return;
+    auto& m=*roomMotion_;
+    m.progress=current<0 ? 0.:std::clamp(static_cast<double>(at-start(current))/
+        std::max(int64_t{1},end(current)-start(current)),0.,1.);
+    if (!force && count==roomCount_ && current==roomCurrent_ && anchor==roomAnchor_ && text==roomReading_) {
+        if (RoomMarker().Visibility()==Visibility::Visible)
+            RoomProgress().Width(std::max(0.,RoomLines().ActualWidth()-36)*m.progress);
+        return;
+    }
+    const bool same=m.first>=0 && count==roomCount_ && text==roomReading_;
     if (count!=roomCount_ || text!=roomReading_) roomManual_=-1;
     roomCurrent_=current;
     roomAnchor_=anchor;
@@ -189,6 +286,17 @@ void MainWindow::renderRoom(bool force) {
     roomReading_=text;
     const int focus=roomManual_>=0 ? roomManual_ : anchor;
     const int first=(std::max)(0,(std::min)(focus-2,count-lineCount));
+    const int selected=current-first;
+    const int shift=same ? std::clamp(first-m.first,-1,1):0;
+    if (same && glassMoves() && (shift || (m.selected!=selected && selected>=0))) {
+        m.shift=shift;
+        m.arrival={1,0};
+    } else if (!same) {
+        m.arrival={};
+        m.shift=0;
+    }
+    m.selected=selected;
+    m.first=first;
     const std::wstring title=text?L"字幕跟读":L"章节";
     RoomLabel().Text(count ? hstring(title+L"   "+std::to_wstring(focus+1)+L" / "+std::to_wstring(count)) : hstring(L"专注收听"));
     RoomSource().Content(box_value(hstring(text?L"看章节":L"看字幕")));
@@ -212,6 +320,6 @@ void MainWindow::renderRoom(bool force) {
         row.button.IsHitTestVisible(count!=0);
         desk::tip(row.button,count?positionLabel(row.time)+L" · "+titleText:titleText);
     }
-    sizeRoom();
+    sizeRoom(same);
 }
 }

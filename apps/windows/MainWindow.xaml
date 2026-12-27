@@ -985,7 +985,17 @@
                             <TextBlock x:Name="RoomLabel" Text="专注收听"/>
                         </StackPanel>
                     </Button>
-                    <StackPanel x:Name="RoomLines" Grid.Row="1" VerticalAlignment="Center" Spacing="2"/>
+                    <Grid Grid.Row="1" VerticalAlignment="Center">
+                        <Border x:Name="RoomMarker" VerticalAlignment="Top" Background="#143D45" CornerRadius="18"
+                                IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed">
+                            <Border x:Name="RoomProgressRail" Margin="18,0,18,7" VerticalAlignment="Bottom"
+                                    Background="#2997EBD7" Height="2" CornerRadius="1">
+                                <Border x:Name="RoomProgress" Background="#D597EBD7" HorizontalAlignment="Left"
+                                        CornerRadius="1"/>
+                            </Border>
+                        </Border>
+                        <StackPanel x:Name="RoomLines" VerticalAlignment="Center" Spacing="2"/>
+                    </Grid>
                     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
                         <Button x:Name="RoomSource" Content="看章节" Style="{StaticResource SoftAction}" CornerRadius="18" Visibility="Collapsed"/>
                         <Button x:Name="RoomEdit" Style="{StaticResource Quiet}">
@@ -1169,6 +1179,11 @@
                     </Button>
                 </StackPanel>
             </Grid>
+            <Canvas x:Name="CoverPlane" Grid.RowSpan="3" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                <Border x:Name="FlyingCover" Visibility="Collapsed" CornerRadius="12" BorderBrush="#4DFFFFFF" BorderThickness="1">
+                    <Image x:Name="FlyingArt" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+                </Border>
+            </Canvas>
         </Grid>
         </Grid>
         <Border x:Name="SolidPlayer" Grid.Row="1" Margin="8,7" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"

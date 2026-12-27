@@ -58,7 +58,7 @@ struct Finish {
 
 impl Finish {
     fn new(lens: Lens) -> Option<Self> {
-        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11);
+        let dark = lens.dark != 0 || matches!(lens.role, 7 | 11 | 13);
         let paper = if dark {
             [48., 35., 22.]
         } else {
@@ -92,6 +92,9 @@ impl Finish {
             // A narrow clear bevel over the native jacket. The centre
             // remains transparent, retaining every printed pixel.
             12 => ([255.; 3], 0.02, 8., -1., 0.),
+            // The reading highlight glides beneath text. Its rim is
+            // deliberately quieter than one around a clickable chip.
+            13 => ([85., 91., 16.], 0.36, 21., 0.59, 0.036),
             _ => return None,
         };
         Some(Self {
@@ -176,7 +179,9 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let dy = 1. / lens.scene_height;
     let mut pixels = vec![0; n];
     let tint = material.tint;
-    let strength = if jacket {
+    let strength = if lens.role == 13 {
+        0.24
+    } else if jacket {
         0.56
     } else if material.dark {
         0.48
