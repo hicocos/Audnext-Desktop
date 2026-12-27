@@ -337,6 +337,9 @@ private:
     void returnToPeople();
     bool leaveSearchLayer();
     void revealResults(int direction);
+    Microsoft::UI::Xaml::Media::SolidColorBrush matchText_{nullptr},matchFill_{nullptr};
+    Microsoft::UI::Xaml::Media::SolidColorBrush savedInk_{nullptr},saveInk_{nullptr};
+    bool catalogContrast_{};
     void markMatch(Microsoft::UI::Xaml::Controls::TextBlock const& label,std::vector<AudTextMatch> const& marks);
     SearchOrigin originHere();
     void restoreViewport(SearchOrigin const& spot);

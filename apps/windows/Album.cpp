@@ -209,10 +209,8 @@ void MainWindow::reflectFavorite(size_t index,bool animate) {
     if (action.saveMenu) action.saveMenu.Text(label);
     auto icon=action.saveGlyph;
     icon.UriSource(desk::symbol(row.favorite ? L"heart-fill":L"heart"));
-    const bool dark=grid_ || Root().ActualTheme()==ElementTheme::Dark;
-    if (row.favorite) icon.Foreground(desk::color(dark ? 0xFF91AA:0xBF2856));
-    else if (grid_) icon.Foreground(desk::color(0xFFFFFF));
-    else icon.Foreground(desk::color(dark ? 0xBED0DC:0x3F5663));
+    if (grid_ && !catalogContrast_) icon.Foreground(desk::color(row.favorite ? 0xFF91AA:0xFFFFFF));
+    else icon.Foreground(row.favorite ? savedInk_:saveInk_);
     desk::tip(action.saveBook,label+L" · "+winrt::to_hstring(row.title));
     Automation::AutomationProperties::SetItemStatus(action.saveBook,row.favorite ? L"已收藏":L"未收藏");
     if (!animate || !glassMoves()) return;

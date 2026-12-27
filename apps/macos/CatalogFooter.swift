@@ -156,6 +156,12 @@ final class CatalogFooter: NSView {
             renderLight()
         }
     }
+    func refreshMaterial() {
+        if active, source != nil {
+            if !Glass.clear || reflected.image == nil || capturedNight != Glass.dark(self) { renderLight() }
+        }
+        needsDisplay = true
+    }
     private func renderLight() {
         sampling?.cancel()
         reflected.isHidden = true
@@ -191,8 +197,7 @@ final class CatalogFooter: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if active {
             lens.draw(self,as:.catalogBar,radius:20,inset:6)
-            if !Glass.clear { reflected.isHidden = true }
-            else if let _ = reflected.image { reflected.isHidden = false }
+            reflected.isHidden = !Glass.clear || reflected.image == nil
         } else { lens.clear() }
     }
 

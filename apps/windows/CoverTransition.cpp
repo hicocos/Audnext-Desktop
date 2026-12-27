@@ -33,6 +33,8 @@ struct CoverTransition {
     bool entering{},appearing{},fromShelf{},returning{};
     int swapRow{-1};
     std::shared_ptr<AudGlassScene> print;
+    FrameworkElement byline{nullptr};
+    Media::RectangleGeometry crop{nullptr};
     double width{},height{};
     double phase{},interrupted{-1},startPhase{},endPhase{1},duration{0.36};
     weak_ref<Image> shelf;
@@ -138,6 +140,13 @@ void MainWindow::changeBookLayout(bool grid) {
         auto target=actions_[row].mount;
         if (covers_[row].Source()==picture && locate(ResultsPort(),CoverPlane()).contains(locate(target,CoverPlane()))) {
             m.swapRow=row;
+            if (!grid_ && actions_[row].detail) {
+                m.byline=actions_[row].detail.Parent().try_as<FrameworkElement>();
+                if (m.byline) {
+                    m.crop=Media::RectangleGeometry();
+                    m.byline.Clip(m.crop);
+                }
+            }
             m.print=std::move(surface);
             m.from=from;
             m.interrupted=progress;
@@ -273,6 +282,17 @@ void MainWindow::stepCoverMove() {
     const auto handoff=m.returning && m.swapRow<0 ? 0.:std::clamp((t-0.81)/0.19,0.,1.);
     FlyingCover().Opacity((m.appearing ? alpha:1.)*(1-handoff));
     if (m.swapRow>=0) {
+        // Slide the labels in with the jacket. The clip keeps the text
+        // clear of the duration, favorite key and overflow menu.
+        if (m.byline && m.crop) {
+            const double overhang=m.visible.x+m.visible.width-m.to.x-m.to.width;
+            const double limit=std::clamp(m.byline.ActualWidth()-130.,0.,162.);
+            const auto inset=std::clamp(overhang,0.,limit);
+            m.crop.Rect({0,0,static_cast<float>(std::max(0.,m.byline.ActualWidth()-inset)),
+                         static_cast<float>(m.byline.ActualHeight())});
+            m.byline.Translation({static_cast<float>(inset),0,0});
+            m.byline.Opacity(alpha*std::clamp(1.-(overhang-limit)/30.,0.,1.));
+        }
         if (m.print) showCoverBand(m.phase,m.print.get());
         target.Opacity(std::min(1.,handoff*2.5));
     } else if (!m.returning) {
@@ -298,6 +318,13 @@ void MainWindow::stopCoverMove() {
     m.returning=m.fromShelf=false;
     m.swapRow=-1;
     m.print.reset();
+    if (m.byline) {
+        m.byline.Translation({0,0,0});
+        m.byline.Opacity(1);
+        m.byline.Clip(nullptr);
+        m.byline=nullptr;
+        m.crop=nullptr;
+    }
     if (!m.timer.IsRunning() && !FlyingArt().Source()) return;
     m.timer.Stop();
     FlyingCover().Visibility(Visibility::Collapsed);

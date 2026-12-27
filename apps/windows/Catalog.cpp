@@ -250,7 +250,8 @@ void MainWindow::showDensityChoices() {
         menu.Items().Append(item);
     }
     DensityButton().Flyout(menu);
-    if (!usesGlass()) LayoutCapsule().Background(desk::color(Root().ActualTheme()==ElementTheme::Dark ? 0x23303A:0xF0F4F6));
+    if (!usesGlass() && !catalogContrast_)
+        LayoutCapsule().Background(desk::color(Root().ActualTheme()==ElementTheme::Dark ? 0x23303A:0xF0F4F6));
     queueGlass();
 }
 
@@ -552,13 +553,12 @@ bool MainWindow::moveInHistory(Key key) {
 void MainWindow::markMatch(TextBlock const& label,std::vector<AudTextMatch> const& marks) {
     using namespace Microsoft::UI::Xaml::Documents;
     label.TextHighlighters().Clear();
-    if (marks.empty()) return;
+    if (marks.empty() || !matchText_ || !matchFill_) return;
+    // Shared brushes also recolor highlights already visible when the
+    // window changes theme. No query, reload or scroll reset is needed.
     TextHighlighter highlighter;
-    // A self-contained pair also works as a cell changes appearance while
-    // scrolling or under the selected-row lens.
-    const bool dark=Root().ActualTheme()==ElementTheme::Dark;
-    highlighter.Background(desk::color(dark ? 0x704B12:0xFFE49A));
-    highlighter.Foreground(desk::color(dark ? 0xFFF4D5:0x503004));
+    highlighter.Background(matchFill_);
+    highlighter.Foreground(matchText_);
     for (auto const& span:marks) {
         if (span.start+span.length<=label.Text().size())
             highlighter.Ranges().Append({static_cast<int32_t>(span.start),static_cast<int32_t>(span.length)});

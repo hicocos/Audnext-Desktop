@@ -277,7 +277,8 @@ final class BookActions: NSObject {
         saved = catalog && enabled ? book.favorite:nil
         if let saved {
             heart.glyph = saved ? "heart-fill":"heart"
-            heart.iconInk = saved ? Palette.color(badge != nil || Glass.dark(heart) ? 0xFF91AA:0xBF2856):nil
+            let tint = badge == nil ? Palette.favoriteInk : Palette.color(0xFF91AA)
+            heart.iconInk = saved && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? tint:nil
             heart.toolTip = (saved ? "取消收藏 · ":"加入收藏 · ") + book.title
             heart.setAccessibilityLabel(heart.toolTip)
             heart.setAccessibilityValue(saved ? 1:0)
@@ -363,6 +364,20 @@ final class BookActions: NSObject {
 }
 
 final class BookCell: NSTableCellView {
+    private var arrivalInset: CGFloat = 0
+
+    /// Clip long text against the trailing actions while the selected
+    /// jacket is crossing this row. Layout remains native and selectable.
+    func followCover(overhang: CGFloat = 0, reveal: CGFloat = 1) {
+        let limit = min(162,max(0,bounds.width-380))
+        let inset = min(limit,max(0,overhang))
+        let alpha = reveal * min(1,max(0,1-(overhang-limit)/30))
+        for view in [name,detail,completion] as [NSView] { view.alphaValue = alpha }
+        if abs(arrivalInset-inset) >= 0.1 || inset == 0 && arrivalInset != 0 {
+            arrivalInset = inset
+            needsLayout = true
+        }
+    }
     let actions = BookActions()
     let time = NSTextField(labelWithString: "")
     let art = ShelfCover()
@@ -400,7 +415,7 @@ final class BookCell: NSTableCellView {
         actions.heart.frame = NSRect(x:right-76,y:y-17,width:34,height:34)
         let end = !actions.heart.isHidden ? actions.heart.frame.minX-12 : actions.more.isHidden ? right : actions.more.frame.minX-12
         time.frame = NSRect(x: end-86,y: y-9,width: 86,height: 18)
-        let start: CGFloat = art.isHidden ? 10 : 72
+        let start: CGFloat = art.isHidden ? 10 : 72 + arrivalInset
         let width = max(12,end-start-(time.isHidden ? 0 : 97))
         let top = ceil(ReadingStyle.text(15))+5
         let bottom = ceil(ReadingStyle.text(13))+5

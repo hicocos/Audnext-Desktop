@@ -551,6 +551,19 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     @objc private func displayOptionsChanged() {
         Glass.refresh(force: true)
+        guard !browser.isHidden else { return }
+        selectionBar.refreshMaterial()
+        if !empty.isHidden { empty.sizeArt(browser.bounds.height - 210) }
+        guard currentSection == 2, !books.isEmpty, !transitioning else { return }
+        let scroll = grid ? coverScroll:shelfScroll
+        let spot = scroll.anchor(in:books)
+        let selection = selectedBook
+        returnFlight.stop()
+        displayBooks(asGrid:grid,selected:selection)
+        if let spot {
+            browser.layoutSubtreeIfNeeded()
+            scroll.restore(spot,in:books)
+        }
     }
 
     private func layoutLogin() {
@@ -1278,7 +1291,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func applyDisplay(_ value: AudDisplay, refresh: Bool = false) {
+        let material = Glass.flags
         Glass.refresh()
+        if material != Glass.flags {
+            selectionBar.refreshMaterial()
+            if !empty.isHidden { empty.sizeArt(browser.bounds.height - 210) }
+        }
         player.timeMode = Int(value.clock)
         guard ReadingStyle.apply(value) else { return }
         wall.changeDensity()

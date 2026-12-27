@@ -1334,6 +1334,21 @@ void MainWindow::updateMaterial() {
     ReduceMotion().Visibility(toggles);
     const bool change=g.enabled!=enabled || g.clear!=clear || g.moving!=motion || g.contrast!=contrast ||
         g.theme!=Root().ActualTheme() || g.playerTheme!=AlbumView().ActualTheme();
+    const bool contrastChanged=catalogContrast_!=contrast;
+    catalogContrast_=contrast;
+    if (change || !matchText_ || contrast) {
+        using Windows::UI::ViewManagement::UIElementType;
+        const bool dark=Root().ActualTheme()==ElementTheme::Dark;
+        auto setInk=[&](Media::SolidColorBrush& brush,UIElementType system,uint32_t value) {
+            const auto color=contrast ? g.ui.UIElementColor(system):desk::color(value).Color();
+            if (brush) brush.Color(color);
+            else brush=Media::SolidColorBrush(color);
+        };
+        setInk(matchFill_,UIElementType::Highlight,dark ? 0x704B12:0xFFE49A);
+        setInk(matchText_,UIElementType::HighlightText,dark ? 0xFFF4D5:0x503004);
+        setInk(saveInk_,UIElementType::WindowText,dark ? 0xBED0DC:0x3F5663);
+        setInk(savedInk_,UIElementType::WindowText,dark ? 0xFF91AA:0xBF2856);
+    }
     g.theme=Root().ActualTheme();
     g.playerTheme=AlbumView().ActualTheme();
     g.contrast=contrast;
@@ -1354,6 +1369,7 @@ void MainWindow::updateMaterial() {
         showLevels(true,activePlayer() ? audio_.state:0);
         for (size_t i=0;i<actions_.size();++i) {
             auto& item=actions_[i];
+            if (grid_ && contrastChanged && item.saveBook) reflectFavorite(i,false);
             if (grid_ && item.mount) positionCover(item.mount,item.hover);
             if (!item.edge) continue;
             item.edge.Tag(nullptr);

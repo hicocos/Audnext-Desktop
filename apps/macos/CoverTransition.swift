@@ -173,7 +173,10 @@ final class CoverTransition: NSView {
         let handoff = returning && !swapping ? 0:min(1,max(0,(t-0.81)/0.19))
         (destination as? CoverArt)?.backlight?.alphaValue = landed*landed*(3-2*landed)
         (destination as? CoverArt)?.playbackKey?.alphaValue = landed
-        if swapping { (destination as? ShelfCover)?.setOverlayAlpha(landed) }
+        if swapping {
+            (destination as? ShelfCover)?.setOverlayAlpha(landed)
+            (destination.superview as? BookCell)?.followCover(overhang:frame.maxX-to.maxX,reveal:alpha)
+        }
         destination.alphaValue = min(1,handoff*2.5)
         alphaValue = (appearing ? alpha:1)*(1-handoff)
     }
@@ -181,7 +184,10 @@ final class CoverTransition: NSView {
         clock?.invalidate()
         clock = nil
         destination?.alphaValue = 1
-        if swapping { (destination as? ShelfCover)?.setOverlayAlpha(1) }
+        if swapping {
+            (destination as? ShelfCover)?.setOverlayAlpha(1)
+            (destination?.superview as? BookCell)?.followCover()
+        }
         (destination as? CoverArt)?.byline?.follow()
         (destination as? CoverArt)?.backlight?.alphaValue = 1
         (destination as? CoverArt)?.playbackKey?.alphaValue = 1
