@@ -77,6 +77,35 @@ void MainWindow::setupPresets() {
     });
 }
 
+void MainWindow::bindPresetKeys(Primitives::ToggleButton const& choice,bool rate,size_t index) {
+    choice.KeyDown([weak=get_weak(),rate,index](auto&&,auto&& event) {
+        if (::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
+        if (auto self=weak.get(); self && self->stepPreset(rate,index,event.Key())) event.Handled(true);
+    });
+}
+
+bool MainWindow::stepPreset(bool rate,size_t index,Windows::System::VirtualKey key) {
+    using Key=Windows::System::VirtualKey;
+    const auto& buttons=rate ? rateButtons_:sound_.buttons;
+    if (index>=buttons.size()) return false;
+    const size_t columns=rate ? 4:2;
+    auto next=index;
+    switch (key) {
+    case Key::Left: if (index%columns) --next; break;
+    case Key::Right: if ((index+1)%columns) ++next; break;
+    case Key::Up: if (index>=columns) next-=columns; break;
+    case Key::Down: next+=columns; break;
+    case Key::Home: next=0; break;
+    case Key::End: next=buttons.size()-1; break;
+    default: return false;
+    }
+    if (next>=buttons.size() || index==next || !buttons[next].IsEnabled()) return true;
+    buttons[next].Focus(FocusState::Keyboard);
+    if (rate) chooseRate(next);
+    else chooseSound(static_cast<int>(next));
+    return true;
+}
+
 void MainWindow::movePreset(Border const& ring,int columns,int previous,int selected) {
     if (!presets_) return;
     auto& marker=presets_->markers[ring==RateHighlight() ? 0:ring==SoundRing() ? 1:2];

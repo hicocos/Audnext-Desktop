@@ -190,7 +190,24 @@ void MainWindow::guideSkip() {
         else {
             const auto amount=span.end-span.start;
             SkipLength().Text(unit+L"可听 "+(amount<1000 ? hstring(L"不足 1 秒"):clockLabel(amount/1000)));
-            SkipRegion().Margin({width*span.start/sampleDuration_,0,width*(sampleDuration_-span.end)/sampleDuration_,0});
+            // The two ends move together. Keep the numerical values and the
+            // opening-position pin exact while the coloured range settles.
+            auto region=SkipRegion();
+            if (glassMoves() && SkipOptions().IsOpen() && region.IsLoaded()) {
+                if (!region.TranslationTransition()) {
+                    Microsoft::UI::Xaml::Vector3Transition move;
+                    move.Duration(std::chrono::milliseconds(145));
+                    region.TranslationTransition(move);
+                    Microsoft::UI::Xaml::Vector3Transition resize;
+                    resize.Duration(std::chrono::milliseconds(145));
+                    region.ScaleTransition(resize);
+                }
+            } else {
+                region.TranslationTransition(nullptr);
+                region.ScaleTransition(nullptr);
+            }
+            region.Scale({static_cast<float>(static_cast<double>(amount)/sampleDuration_),1,1});
+            region.Translation({static_cast<float>(width*span.start/sampleDuration_),0,0});
             if (samplePosition_>=0) {
                 const auto x=std::clamp(width*samplePosition_/sampleDuration_-2.5,0.,width-5);
                 SkipPin().Margin({x,0,0,0});
@@ -202,6 +219,10 @@ void MainWindow::guideSkip() {
     else if (span.state==1) SkipGuide().Text(unit+L"播放 "+clockLabel(span.start/1000)+L" – "+
         clockLabel(span.end/1000)+L"。0 秒表示关闭。");
     else SkipGuide().Text(L"每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。");
+    const bool warning=!valid || span.state==2;
+    SkipGuide().Visibility(warning ? Visibility::Collapsed:Visibility::Visible);
+    SkipWarning().Text(warning ? SkipGuide().Text():hstring{});
+    SkipWarning().Visibility(warning ? Visibility::Visible:Visibility::Collapsed);
 }
 
 void MainWindow::saveSkip() {
@@ -273,6 +294,8 @@ void MainWindow::setupListeningTools() {
     SkipOptions().Closed([this](auto&&,auto&&) {
         skipToken_=0;
         SkipContext().Text(L"");
+        SkipRegion().TranslationTransition(nullptr);
+        SkipRegion().ScaleTransition(nullptr);
     });
     UseIntro().Click([this](auto&&,auto&&) { IntroSeconds().Value(static_cast<double>(sampleIntro_)); });
     UseOutro().Click([this](auto&&,auto&&) { OutroSeconds().Value(static_cast<double>(sampleOutro_)); });

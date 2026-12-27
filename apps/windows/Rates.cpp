@@ -150,6 +150,12 @@ void MainWindow::openRates(bool transport) {
     RateOptions().ShowAt(transport ? NowSpeed() : PlaybackSpeed());
 }
 
+void MainWindow::chooseRate(size_t index) {
+    if (index>=std::size(presets)) return;
+    RateSlider().Value(presets[index]);
+    ratePreview(presets[index]);
+}
+
 void MainWindow::setupRates() {
     rateTask_=Root().DispatcherQueue().CreateTimer();
     rateTask_.Interval(std::chrono::milliseconds(135));
@@ -182,11 +188,9 @@ void MainWindow::setupRates() {
         Grid::SetColumn(b,static_cast<int>(i%4));
         Grid::SetRow(b,static_cast<int>(i/4));
         b.Content(box_value(rateName(presets[i])));
+        bindPresetKeys(b,true,i);
         b.Click([weak=get_weak(),i](auto&&,auto&&) {
-            if (auto self=weak.get()) {
-                self->RateSlider().Value(presets[i]);
-                self->ratePreview(presets[i]);
-            }
+            if (auto self=weak.get()) self->chooseRate(i);
         });
         rateButtons_.push_back(b);
         RatePresets().Children().Append(b);

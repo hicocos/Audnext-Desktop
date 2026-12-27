@@ -720,7 +720,11 @@
                                             </Grid>
                                             <Button x:Name="UseOutro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
                                         </StackPanel>
-                                        <TextBlock x:Name="SkipGuide" Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Style="{StaticResource Note}"/>
+                                        <Grid>
+                                            <TextBlock x:Name="SkipGuide" Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Style="{StaticResource Note}"/>
+                                            <TextBlock x:Name="SkipWarning" TextWrapping="Wrap" Style="{StaticResource Note}" Visibility="Collapsed"
+                                                       Foreground="{ThemeResource DeskDanger}" AutomationProperties.LiveSetting="Polite"/>
+                                        </Grid>
                                         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
                                             <Button x:Name="ClearSkip" Content="全部清零" Style="{StaticResource Quiet}"/>
                                             <Button x:Name="ApplySkip" Content="保存设置" Style="{StaticResource CallToAction}"/>

@@ -865,7 +865,7 @@ final class RateButton: DeskButton {
         separate.target = self
         separate.action = #selector(scope)
         for n: UInt32 in [75,100,110,120,125,130,140,150,175,200,250,300] {
-            let b = option(Self.name(n),self,#selector(selectPreset(_:)))
+            let b = PresetButton(title:Self.name(n),target:self,action:#selector(selectPreset(_:)),kind:.soft,height:31)
             b.tag = Int(n)
             b.selectionBehind = true
             b.setAccessibilityRole(.radioButton)

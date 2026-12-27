@@ -437,10 +437,14 @@ private:
     void setupCounters();
     void updateCounter(bool rate,uint32_t value,bool animate=true);
     void setupRates();
+    void chooseRate(size_t index);
     void openRates(bool transport);
     void ratePreview(uint32_t value);
     std::shared_ptr<GlassPresets> presets_;
     void setupPresets();
+    void bindPresetKeys(Microsoft::UI::Xaml::Controls::Primitives::ToggleButton const& choice,
+                        bool rate, size_t index);
+    bool stepPreset(bool rate, size_t index, Windows::System::VirtualKey key);
     void movePreset(Microsoft::UI::Xaml::Controls::Border const& ring, int columns, int previous, int selected);
     int rateChoice_{-1}, soundChoice_{-1};
     void showRates(AudRate selected, AudRate playing);

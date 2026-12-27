@@ -101,7 +101,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         choices = values
         if buttons.isEmpty {
             for (index,item) in values.enumerated() {
-                let option = DeskButton(title: item.label, target: self, action: #selector(selectPreset(_:)),
+                let option = PresetButton(title: item.label, target: self, action: #selector(selectPreset(_:)),
                                         kind: .soft, height: 32, size: 14)
                 option.tag = index
                 option.selectionBehind = true
@@ -192,7 +192,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         await pending?.value
         guard popup.isShown, buttons.count == 14, let start = confirmed,
               let clear = choices.firstIndex(where: { $0.key == "clear" }) else { exit(125) }
-        selectPreset(buttons[clear])
+        guard start.0 == 0, clear == 2, grid.step(from:buttons[0],key:125), current == clear else { exit(134) }
         fast.state = .on
         setFast()
         await pending?.value

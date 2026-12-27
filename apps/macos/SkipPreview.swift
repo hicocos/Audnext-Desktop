@@ -42,6 +42,7 @@ final class SkipPreview: NSView {
 
     func show(_ sample: SkipSample, window span: AudSkipWindow?) {
         let total = max(1,sample.duration)
+        let animate = valid && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
         valid = span != nil
         warning = span?.state == 2
         point = sample.elapsed.map { CGFloat($0)/CGFloat(total) }
@@ -49,8 +50,8 @@ final class SkipPreview: NSView {
             let length = span.end-span.start
             let amount = length < 1000 ? "不足 1 秒" : SkipSample.clock(length)
             title = sample.unit + "可听 " + amount
-            left.set(CGFloat(span.start)/CGFloat(total),in:self)
-            right.set(CGFloat(span.end)/CGFloat(total),in:self)
+            left.set(CGFloat(span.start)/CGFloat(total),in:self,animate:animate)
+            right.set(CGFloat(span.end)/CGFloat(total),in:self,animate:animate)
         } else { title = "等待输入" }
         let duration = SkipSample.clock(total)
         if let elapsed = sample.elapsed {

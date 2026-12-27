@@ -723,6 +723,30 @@ final class GlassChoiceGrid: NSStackView {
     private let fraction = GlassSpring()
     var radius: CGFloat = 16
 
+    func step(from button: DeskButton, key: UInt16) -> Bool {
+        let rows = arrangedSubviews.compactMap { $0 as? NSStackView }
+        let choices = rows.map { $0.arrangedSubviews.compactMap { $0 as? DeskButton } }
+        guard let row = choices.firstIndex(where: { $0.contains(button) }),
+              let column = choices[row].firstIndex(of:button) else { return false }
+        var x = column, y = row
+        switch key {
+        case 123: x -= 1
+        case 124: x += 1
+        case 125: y += 1
+        case 126: y -= 1
+        case 115: x = 0; y = 0
+        case 119: y = choices.count-1; x = choices[y].count-1
+        default: return false
+        }
+        guard choices.indices.contains(y), choices[y].indices.contains(x) else { return true }
+        let next = choices[y][x]
+        guard next !== button, next.isEnabled else { return true }
+        window?.makeFirstResponder(next)
+        next.scrollToVisible(next.bounds)
+        _ = next.sendAction(next.action,to:next.target)
+        return true
+    }
+
     func select(_ button: DeskButton?, from previous: DeskButton? = nil, animate: Bool = true) {
         guard target !== button || previous != nil || !animate else { return }
         interrupted = animate && previous == nil && fraction.value != 1 ? presented : nil

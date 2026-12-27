@@ -13,7 +13,7 @@ void MainWindow::setupSound() {
         if (!offlineSmoke_) return;
         if (!compact_ || sound_.commands.size()!=14 || sound_.commands[2].key!="clear" ||
             sound_.confirmed!=0 || sound_.confirmedFast) ExitProcess(125);
-        chooseSound(2);
+        if (!stepPreset(false,0,Windows::System::VirtualKey::Down) || sound_.choice!=2) ExitProcess(134);
         SoundFast().IsOn(true);
     });
     SoundOptions().Closed([this](auto&&,auto&&) { ++sound_.generation; });
@@ -149,6 +149,7 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
                 Automation::AutomationProperties::SetHelpText(button,winrt::to_hstring(command.hint));
                 Grid::SetColumn(button,static_cast<int>(i%2));
                 Grid::SetRow(button,static_cast<int>(i/2));
+                bindPresetKeys(button,false,i);
                 button.Click([weak=get_weak(),i](auto&&,auto&&) {
                     if (auto self=weak.get()) self->chooseSound(static_cast<int>(i));
                 });

@@ -800,6 +800,7 @@ void MainWindow::updateMaterial() {
         positionCover(RoomFrame(),false);
         refreshTracks(true);
         refreshSwitches();
+        if (SkipOptions().IsOpen()) guideSkip();
         updateCounter(true,static_cast<uint32_t>(RateSlider().Value()),false);
         updateCounter(false,static_cast<uint32_t>(VolumeLevel().Value()),false);
         if (room_) sizeRoom();
