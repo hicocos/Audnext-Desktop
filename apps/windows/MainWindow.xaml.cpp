@@ -1449,7 +1449,10 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         openAlbum();
     }
     else if (name == L"catalog") openAlbum();
-    else if (name == L"skip") saveSkip();
+    else if (name == L"skip") {
+        previewTrim();
+        saveSkip();
+    }
     else if (name == L"nightplayer") rememberDisplay(2, 0);
     else if (name == L"timer") {
         SleepOptions().Hide();

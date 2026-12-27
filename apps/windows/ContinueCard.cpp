@@ -176,7 +176,8 @@ void MainWindow::moveTurn(Windows::Foundation::Point point) {
     card.Opacity(1);
     card.Translation({0,0,0});
     card.Scale({1,1,1});
-    shiftFeature(glassMoves() ? -step*fraction*19.f:0,false);
+    const auto travel=static_cast<float>(std::clamp(FeatureBody().Margin().Left-8.,0.,16.));
+    shiftFeature(glassMoves() ? -step*fraction*travel:0,false);
 }
 
 void MainWindow::shiftFeature(float dx,bool animate) {

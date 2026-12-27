@@ -305,7 +305,8 @@ final class ContinueCard: NSView, GlassSource {
         let amount = min(1,(abs(dx)-5)/57)
         step = amount >= 1 ? direction:0
         peek.show(title,step:direction,fraction:amount)
-        shift(Glass.moves ? -CGFloat(direction)*amount*19:0,animate:false)
+        let distance = min(16,max(0,artwork.frame.minX-8))
+        shift(Glass.moves ? -CGFloat(direction)*amount*distance:0,animate:false)
     }
     // Keep the actions and pager still during a drag. Only the artwork
     // and printed information move, with less travel deeper in the card.

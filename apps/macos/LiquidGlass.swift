@@ -211,6 +211,12 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image,156,96)
     }
 
+    static func trim(_ spec: AudGlassTrim) -> CGImage? {
+        guard let image = aud_glass_trim(spec) else { return nil }
+        defer { aud_image_free(image) }
+        return Self.image(image,spec.width,spec.height)
+    }
+
     static func ruler(_ duration: Int64, at: Int64, origin: Int64, glass: Bool) -> CGImage? {
         guard let image = aud_glass_ruler(duration,at,origin,glass ? 1:0) else { return nil }
         defer { aud_image_free(image) }

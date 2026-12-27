@@ -305,6 +305,11 @@ private:
     void setupTracks();
     void refreshTracks(bool reset=false);
     void drawTrack(size_t index);
+    void drawTrim();
+    void updateTrim(AudSkipWindow span);
+    void previewTrim();
+    void beginTrim(double x);
+    void moveTrim(double x);
     void trackPreview(bool dock,float fraction);
     void previewDrag(bool down);
     void setupGlass();
@@ -415,6 +420,9 @@ private:
     void layoutTransport();
     void setupTimeline(Microsoft::UI::Xaml::Controls::Slider const& slider, bool dock);
     void scrubPreview(bool dock, int64_t position);
+    void realignReadout();
+    int64_t scrubAt_{};
+    bool scrubDock_{};
     void clearPreview(bool animate=false);
     void placeReadout(bool dock,double anchor,double top,int direction=0,bool rate=false);
     void hideReadout(bool animate=false);

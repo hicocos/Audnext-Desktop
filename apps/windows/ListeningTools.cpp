@@ -211,36 +211,14 @@ void MainWindow::guideSkip() {
     auto span=valid ? aud_skip_window(sampleDuration_,static_cast<uint32_t>(a),static_cast<uint32_t>(b)) :
                       AudSkipWindow{0,0,-1};
     if (sampleDuration_>0) {
-        const auto width=SkipContent().Width()-SkipContent().Padding().Left-SkipContent().Padding().Right;
         SkipRegion().Visibility(span.state<0 ? Visibility::Collapsed:Visibility::Visible);
         SkipPin().Visibility(span.state>=0 && samplePosition_>=0 ? Visibility::Visible:Visibility::Collapsed);
         if (span.state<0) SkipLength().Text(L"等待输入");
         else {
             const auto amount=span.end-span.start;
             SkipLength().Text(unit+L"可听 "+(amount<1000 ? hstring(L"不足 1 秒"):clockLabel(amount/1000)));
-            // The two ends move together. Keep the numerical values and the
-            // opening-position pin exact while the coloured range settles.
-            auto region=SkipRegion();
-            if (glassMoves() && SkipOptions().IsOpen() && region.IsLoaded()) {
-                if (!region.TranslationTransition()) {
-                    Microsoft::UI::Xaml::Vector3Transition move;
-                    move.Duration(std::chrono::milliseconds(145));
-                    region.TranslationTransition(move);
-                    Microsoft::UI::Xaml::Vector3Transition resize;
-                    resize.Duration(std::chrono::milliseconds(145));
-                    region.ScaleTransition(resize);
-                }
-            } else {
-                region.TranslationTransition(nullptr);
-                region.ScaleTransition(nullptr);
-            }
-            region.Scale({static_cast<float>(static_cast<double>(amount)/sampleDuration_),1,1});
-            region.Translation({static_cast<float>(width*span.start/sampleDuration_),0,0});
-            if (samplePosition_>=0) {
-                const auto x=std::clamp(width*samplePosition_/sampleDuration_-2.5,0.,width-5);
-                SkipPin().Margin({x,0,0,0});
-            }
         }
+        updateTrim(span);
     }
     if (!valid) SkipGuide().Text(L"请输入 0 至 180 的整数秒。");
     else if (span.state==2) SkipGuide().Text(L"片头片尾合计不短于"+unit+L"，将完整播放。");
@@ -322,8 +300,6 @@ void MainWindow::setupListeningTools() {
     SkipOptions().Closed([this](auto&&,auto&&) {
         skipToken_=0;
         SkipContext().Text(L"");
-        SkipRegion().TranslationTransition(nullptr);
-        SkipRegion().ScaleTransition(nullptr);
     });
     UseIntro().Click([this](auto&&,auto&&) { IntroSeconds().Value(static_cast<double>(sampleIntro_)); });
     UseOutro().Click([this](auto&&,auto&&) { OutroSeconds().Value(static_cast<double>(sampleOutro_)); });

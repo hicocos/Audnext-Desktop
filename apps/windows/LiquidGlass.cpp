@@ -986,7 +986,9 @@ void MainWindow::updateMaterial() {
             revealPlay(i);
             if (clear) paintSleeve(i);
         }
-        hideReadout();
+        if (showingSkip_ || showingRate_ || (!previewAlbum_ && !previewBar_ && !fine_.held &&
+            (!scrub_ || !scrub_.IsRunning()))) hideReadout();
+        else realignReadout();
         positionCover(CoverFrame(),false);
         positionCover(RoomFrame(),false);
         refreshTracks(true);
@@ -1563,6 +1565,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (layer.brush) paint(layer.target,layer.brush);
         }
         g.layers=std::move(layers);
+        realignReadout();
         refreshGlassRows();
     } catch (hresult_error const&) {
         // A closed window or lost compositor must not interrupt playback.

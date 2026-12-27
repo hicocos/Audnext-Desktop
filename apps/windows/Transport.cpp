@@ -260,6 +260,20 @@ void MainWindow::clearPreview(bool animate) {
     if ((!showingSkip_ && !showingRate_) || !animate) hideReadout(animate);
 }
 
+// A deferred appearance change can arrive after the pointer has already
+// reached the rail. Keep the readout and marker on the same time and surface.
+void MainWindow::realignReadout() {
+    if (showingRate_ || showingSkip_ || (!previewAlbum_ && !previewBar_ && !fine_.held &&
+        (!scrub_ || !scrub_.IsRunning()))) return;
+    const bool valid=scrubDock_ ?
+        TransportBar().Visibility()==Visibility::Visible && playing_.key==scrubKey_ &&
+            transportStart()==scrubFrom_ && transportEnd()==scrubTo_ :
+        AlbumView().Visibility()==Visibility::Visible && !compact_ &&
+            album_.key==scrubKey_ && album_.duration==scrubTo_;
+    if (valid) scrubPreview(scrubDock_,scrubAt_);
+    else clearPreview();
+}
+
 void MainWindow::scrubPreview(bool dock, int64_t position) {
     const auto& book=dock ? playing_ : album_;
     const auto start=dock ? transportStart() : int64_t{0};
@@ -270,6 +284,8 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     scrubFrom_=start;
     scrubTo_=end;
     auto time=(std::clamp)(position,start,end-1);
+    scrubDock_=dock;
+    scrubAt_=time;
     auto next=std::upper_bound(book.chapters.begin(),book.chapters.end(),time,
         [](int64_t p, Chapter const& c){ return p<c.offset; });
     auto clock=displayTime(time-start);

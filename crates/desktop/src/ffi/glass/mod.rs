@@ -7,6 +7,7 @@ mod optics;
 mod switch;
 mod track;
 mod transport;
+mod trim;
 use super::Image;
 use image::ImageFormat;
 use std::ptr::{null, null_mut};

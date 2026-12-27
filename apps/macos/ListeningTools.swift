@@ -328,6 +328,14 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         target = self
         action = #selector(open)
         isHidden = rule.state < 0
+        rangeView.change = { [weak self] first, seconds in
+            guard let self, save.isEnabled else { return }
+            let field = first ? intro:outro
+            if field.stringValue != String(seconds) {
+                field.stringValue = String(seconds)
+                showGuidance()
+            }
+        }
         for (field, name) in [(intro, "片头秒数"), (outro, "片尾秒数")] {
             field.widthAnchor.constraint(equalToConstant: 65).isActive = true
             field.delegate = self
@@ -548,6 +556,12 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         intro.stringValue = "1"
         outro.stringValue = "1"
         showGuidance()
+        if example?.duration == 8_000, CommandLine.arguments.contains("--offline-smoke") {
+            rangeView.previewGrip()
+            guard intro.stringValue == "2", outro.stringValue == "1" else { exit(134) }
+            intro.stringValue = "1"
+            showGuidance()
+        }
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "skip") { done.resume() }
         }

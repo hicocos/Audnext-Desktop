@@ -703,12 +703,20 @@
                                                            FontWeight="SemiBold" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                                                 <TextBlock x:Name="SkipSample" Grid.Column="1" FontSize="12" Foreground="{ThemeResource DeskMuted}"/>
                                             </Grid>
-                                            <Grid Height="16" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                                <Border Height="9" CornerRadius="4.5" Background="{ThemeResource SliderTrackFill}">
-                                                    <Border x:Name="SkipRegion" Background="{ThemeResource SliderTrackValueFill}"/>
-                                                </Border>
-                                                <Border x:Name="SkipPin" HorizontalAlignment="Left" CornerRadius="2.5" Width="5"
-                                                        BorderThickness="1.5" BorderBrush="{ThemeResource DeskPaper}" Background="{ThemeResource DeskInk}"/>
+                                            <Grid x:Name="SkipRail" Height="32" Background="Transparent"
+                                                  AutomationProperties.AccessibilityView="Raw">
+                                                <Grid x:Name="SkipFlat" IsHitTestVisible="False">
+                                                    <Border Margin="20,0" Height="10" CornerRadius="5" Background="{ThemeResource SliderTrackFill}">
+                                                        <Border x:Name="SkipRegion" Background="{ThemeResource SliderTrackValueFill}"/>
+                                                    </Border>
+                                                    <Border x:Name="SkipPin" HorizontalAlignment="Left" CornerRadius="2.5" Width="5" Height="16"
+                                                            BorderThickness="1.5" BorderBrush="{ThemeResource DeskPaper}" Background="{ThemeResource DeskInk}"/>
+                                                    <Border x:Name="TrimLeft" Width="14" Height="22" HorizontalAlignment="Left" CornerRadius="6"
+                                                            BorderThickness="2" BorderBrush="{ThemeResource DeskAccent}" Background="{ThemeResource DeskPaper}"/>
+                                                    <Border x:Name="TrimRight" Width="14" Height="22" HorizontalAlignment="Left" CornerRadius="6"
+                                                            BorderThickness="2" BorderBrush="{ThemeResource DeskAccent}" Background="{ThemeResource DeskPaper}"/>
+                                                </Grid>
+                                                <Border x:Name="TrimGlass" IsHitTestVisible="False" Visibility="Collapsed"/>
                                             </Grid>
                                         </StackPanel>
                                         <StackPanel Spacing="2">

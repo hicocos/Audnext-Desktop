@@ -371,6 +371,19 @@ typedef struct AudSkipWindow {
     int32_t state; // -1 invalid, 0 full, 1 cuts apply, 2 too short (play in full)
 } AudSkipWindow;
 AudSkipWindow aud_skip_window(int64_t duration_ms, uint32_t intro, uint32_t outro);
+// The draggable preview retains a positive interval. fraction is measured
+// from the chosen end. Returns seconds (0..180) or -1 if not editable.
+int32_t aud_skip_drag(int64_t duration_ms, uint32_t other, double fraction);
+typedef struct AudGlassTrim {
+    uint32_t width, height;
+    float scale, start, end, pin; // normalized interval, pin < 0 hides the opening position
+    float left, right;           // grip emphasis, 0..1
+    uint32_t dark;
+    int32_t state;               // AudSkipWindow state
+} AudGlassTrim;
+// Draw the preview with 20 logical points of padding at each end.
+// Owned BGRA image. Release with aud_image_free.
+AudImage *aud_glass_trim(AudGlassTrim spec);
 typedef struct AudSkip {
     int64_t revision;
     uint32_t intro;
