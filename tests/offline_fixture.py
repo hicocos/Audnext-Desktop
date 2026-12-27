@@ -477,8 +477,23 @@ def check_api(lib, folder, server, item, media):
         save = method("reader_set_skip", num, ptr, ms, num, num)
         assert skip(client).state == 0 and save(client, 0, 1, 1)
         assert skip(client).state == 1 and server.skip["revision"] == 0
+        class ListeningTools(c.Structure):
+            _fields_ = [("effect", text), ("fast", num), ("intro", c.c_uint32), ("outro", c.c_uint32)]
+
+        indicators = method("reader_listening_tools", ListeningTools, ptr)
+        # Before playback the selected book has a rule but the dock has none.
+        assert not indicators(client).intro and not indicators(client).effect
+        panel("sound.select", "clear")
+        panel("sound.fast", arg=1)
+        tools = indicators(client)
+        assert tools.effect.decode() == "清澈人声" and tools.fast
+        panel("sound.select", "original")
+        assert not indicators(client).effect and indicators(client).fast
+        panel("sound.fast", arg=0)
+        assert not indicators(client).fast and server.requests == before
         assert method("reader_speed", num, ptr, num)(client, 150)
         assert play(client, 7600, 1)
+        assert (indicators(client).intro, indicators(client).outro) == (1, 1)
         # Explicit seek inside the outro stays exact. Natural transition still
         # skips the following intro, even with playback speed above 1x.
         wait(lambda: audio(client).position > 9000)
@@ -491,6 +506,7 @@ def check_api(lib, folder, server, item, media):
         assert control(client, 1, 0)
         pos = audio(client).position
         assert audio(client).audible > 0 and control(client, 0, 0)
+        assert not indicators(client).intro and not indicators(client).outro
         restart()
         assert options(client).night == 0
         assert offline(client)

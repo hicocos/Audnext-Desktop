@@ -884,12 +884,13 @@ void MainWindow::updateMaterial() {
     }
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
          DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),ApplyChapters(),ApplyCount(),
-         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),ChooseSound(),SoundOriginal(),DownloadButton(),
+         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),DownloadButton(),
          ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),RoomSource(),
-         RoomLocate(),PlaybackSpeed(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
-         RepeatRecent(),HereA(),HereB(),NowSpeed(),NowEffects(),NowSkip(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
+         RoomLocate(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
+         RepeatRecent(),HereA(),HereB(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
         button.Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
     }
+    styleListening();
     auto preset=desk::style(clear ? L"GlassPreset":L"ShelfChoice");
     for (auto const& button:rateButtons_) button.Style(preset);
     for (auto const& button:sound_.buttons) button.Style(preset);

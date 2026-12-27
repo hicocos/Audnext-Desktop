@@ -48,8 +48,10 @@ void MainWindow::fillRates(AudRate rate) {
 
 void MainWindow::renderRate(AudRate rate,bool transport) {
     auto button=transport ? NowSpeed():PlaybackSpeed();
-    button.Content(box_value(rateName(rate.percent ? rate.percent:100)));
-    ToolTipService::SetToolTip(button,box_value(hstring(rate.independent ? L"本书独立倍速 · 滚轮微调":L"默认倍速 · 滚轮微调")));
+    const auto value=rateName(rate.percent ? rate.percent:100);
+    button.Content(box_value(value));
+    desk::tip(button,hstring(rate.independent ? L"本书独立倍速 ":L"默认倍速 ")+value+L" · 滚轮微调");
+    styleListening();
     button.IsEnabled(rate.token!=0);
 }
 

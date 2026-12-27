@@ -1038,6 +1038,39 @@ extern "C" fn aud_reader_track_support(c: Option<&Client>) -> i32 {
 extern "C" fn aud_reader_jump_seconds(c: Option<&Client>) -> u32 {
     c.map_or(15, |v| v.reader.jump_seconds())
 }
+
+#[repr(C)]
+#[derive(Default)]
+struct ListeningTools {
+    effect: *const c_char,
+    fast: i32,
+    intro: u32,
+    outro: u32,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_listening_tools(c: Option<&Client>) -> ListeningTools {
+    use crate::audio::sound::PRESETS;
+    use std::sync::LazyLock;
+
+    static NAMES: LazyLock<[CString; PRESETS.len()]> =
+        LazyLock::new(|| PRESETS.map(|(_, name, _)| CString::new(name).unwrap()));
+    let Some(client) = c.filter(|v| v.reader.active()) else {
+        return ListeningTools::default();
+    };
+    let (sound, rule) = client.reader.listening_tools();
+    ListeningTools {
+        effect: if sound.choice == 0 {
+            null()
+        } else {
+            NAMES[sound.choice].as_ptr()
+        },
+        fast: sound.fast.into(),
+        intro: rule.intro_seconds,
+        outro: rule.outro_seconds,
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_reader_volume(c: Option<&Client>) -> crate::audio::output::Volume {
     c.map(|v| v.reader.volume()).unwrap_or_default()

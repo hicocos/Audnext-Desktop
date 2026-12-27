@@ -182,6 +182,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     var dismissed: () -> Void = {}
     var playbackStopped: () -> Void = {}
     var shortcutsChanged: ([PanelCommand]) -> Void = { _ in }
+    var listeningChanged: (Shelf.ToolState) -> Void = { _ in }
     var styleChanged: (AudDisplay, AudTimerOptions) -> Void = { _,_ in }
     var navigate: (PanelData) -> Void = { _ in }
     var failed: (Error) -> Void = { _ in }
@@ -490,6 +491,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                         try Task.checkCancellation()
                     }
                     endBatch()
+                }
+                if action.hasPrefix("sound.") {
+                    let tools = await shelf.listeningTools()
+                    try Task.checkCancellation()
+                    listeningChanged(tools)
                 }
                 if action.hasPrefix("home.") {
                     let links = try await shelf.panel("home.links")

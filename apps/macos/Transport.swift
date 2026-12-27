@@ -6,6 +6,10 @@ import AppKit
 final class PlaybackController {
     let shelf: Shelf
     lazy var sound = SoundPicker(self)
+    var listeningChanged: () -> Void = {}
+    var listening = Shelf.ToolState() {
+        didSet { if listening != oldValue { listeningChanged() } }
+    }
     var display: (AudStatus) -> Void = { _ in }
     var failure: (Error) -> Void = { _ in }
     var showMini: () -> Void = {}
@@ -98,6 +102,7 @@ final class PlaybackController {
     func reset(keepPreferences: Bool = false) {
         sound.dismiss()
         session = UUID()
+        listening = Shelf.ToolState()
         mediaKeys.clear()
         mediaPublic = false
         volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
@@ -195,6 +200,7 @@ final class PlaybackController {
                     try Task.checkCancellation()
                     guard let self else { return }
                     status = value
+                    listening = controls.listening
                     sleep = controls.timer
                     mediaPublic = controls.mediaPublic
                     heart = controls.heart
@@ -246,11 +252,34 @@ final class PlaybackController {
         segment = try await shelf.repeatAudio(start, end, count)
     }
     func readPreferences() async {
+        let request = session
         let controls = await shelf.playerControls()
+        guard session == request, !Task.isCancelled else { return }
+        listening = controls.listening
         volume = controls.volume
         jump = controls.jump
         selectionRate = controls.selectionRate
         transportRate = controls.transportRate
+    }
+    func renderTools(_ effects: DeskButton, skip: DeskButton? = nil) {
+        let name = listening.effect.isEmpty ? "原声" : listening.effect
+        let sound = "音效 · " + name + (listening.fast ? " · 快节奏" : "")
+        if effects.toolTip != sound {
+            effects.selected = !listening.effect.isEmpty || listening.fast
+            effects.toolTip = sound
+            effects.setAccessibilityLabel("音效")
+            effects.setAccessibilityValue(sound)
+        }
+        guard let skip else { return }
+        let enabled = listening.intro != 0 || listening.outro != 0
+        let rule = enabled ? "片头 \(listening.intro) 秒 · 片尾 \(listening.outro) 秒" : "片头片尾 · 未设置"
+        let tip = "正在收听 · " + rule
+        if skip.toolTip != tip {
+            skip.selected = enabled
+            skip.toolTip = tip
+            skip.setAccessibilityLabel("正在收听的专辑的片头片尾")
+            skip.setAccessibilityValue(rule)
+        }
     }
     func renderSkips(_ earlier: NSButton, _ later: NSButton) {
         for (button, symbol, action) in [(earlier,"gobackward","快退"),(later,"goforward","快进")] {
@@ -485,8 +514,8 @@ final class TransportView: NSView, GlassSource {
             cover.frame = NSRect(x: pad, y: 15, width: 62, height: 77)
             speed.frame = NSRect(x: pad, y: y-15, width: 58, height: 30)
             place(stop, pad+80, y, side)
-            place(level, w-pad-side/2, y, side)
-            place(timer, w-pad-side*1.7, y, side)
+            place(timer, w-pad-side/2, y, side)
+            place(level, w-pad-side*1.7, y, side)
             position.frame = NSRect(x: pad-7, y: 96, width: w-pad*2+14, height: 22)
         } else {
             cover.frame = NSRect(x: pad, y: y-33, width: 53, height: 66)
@@ -544,6 +573,7 @@ final class TransportView: NSView, GlassSource {
     @objc private func toggleHeart() { player.likeCurrent() }
 
     func render() {
+        player.renderTools(effects, skip: skip)
         player.renderSkips(earlier,later)
         if ruleToken != 0 && (ruleToken != player.transportRate.token || !player.active) { dismissSkip() }
         skip.isEnabled = player.active && player.transportRate.token != 0

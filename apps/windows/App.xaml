@@ -233,6 +233,12 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource GlassActionEdge}"/>
                 <Setter Property="BorderThickness" Value="1"/>
             </Style>
+            <Style x:Key="GlassActiveTool" TargetType="Button" BasedOn="{StaticResource GlassChoice}">
+                <Setter Property="Background" Value="{ThemeResource DeskSoft}"/>
+                <Setter Property="Foreground" Value="{ThemeResource DeskAccent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="BorderBrush" Value="#65159982"/>
+            </Style>
             <Style x:Key="GlassPreset" TargetType="ToggleButton" BasedOn="{StaticResource ShelfChoice}">
                 <Setter Property="CornerRadius" Value="16"/>
                 <Setter Property="Background" Value="{ThemeResource GlassTint}"/>

@@ -477,6 +477,13 @@ impl Player {
         f.resume();
         true
     }
+    pub fn playing_rule(&self) -> Rule {
+        let f = self.control.flow.lock().unwrap();
+        if f.stop || f.ended || f.error.is_some() {
+            return Rule::default();
+        }
+        f.schedule.rule
+    }
     pub fn set_rule(&self, rule: Rule) {
         let mut f = self.control.flow.lock().unwrap();
         if f.schedule.rule == rule {

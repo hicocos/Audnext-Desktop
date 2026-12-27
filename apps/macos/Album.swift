@@ -463,6 +463,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             guard let self else { return }
             await controller.readPreferences()
             guard !closing else { return }
+            refreshSound()
             controller.renderSkips(rewind,advance)
             level.refresh()
             speed.refresh()
@@ -878,6 +879,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     func reflectSkip(_ rule: AudSkip) { skip.reflect(rule) }
 
     func stepRate(_ delta: Int) { if !closing { speed.nudge(delta) } }
+
+    func refreshSound() {
+        if !closing { controller.renderTools(effects) }
+    }
 
     func refreshRate() {
         guard !closing else { return }

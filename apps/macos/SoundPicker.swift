@@ -69,7 +69,9 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
             do {
                 if operation == "sound", ticket != revision { return }
                 let data = try await player.shelf.panel(operation, key: key, arg: arg)
+                let tools = await player.shelf.listeningTools()
                 guard player.session == session else { return }
+                player.listening = tools
                 let values = data.rows.compactMap { $0.actions.first }
                 guard data.flags == 69, values.count == data.rows.count,
                       let index = values.firstIndex(where: { $0.tone == "selected" }),
@@ -196,13 +198,15 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         fast.state = .on
         setFast()
         await pending?.value
-        guard confirmed?.0 == clear, confirmed?.1 == true else { exit(125) }
+        guard confirmed?.0 == clear, confirmed?.1 == true, player.listening.fast,
+              player.listening.effect == choices[clear].label else { exit(125) }
         await withCheckedContinuation { done in
             snapshot(popup.contentViewController?.view.window, "minisound") { done.resume() }
         }
         resetSound()
         await pending?.value
-        guard confirmed?.0 == 0, confirmed?.1 == true else { exit(126) }
+        guard confirmed?.0 == 0, confirmed?.1 == true,
+              player.listening.fast, player.listening.effect.isEmpty else { exit(126) }
         selectPreset(buttons[start.0])
         fast.state = start.1 ? .on : .off
         setFast()

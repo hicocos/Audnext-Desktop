@@ -305,6 +305,14 @@ AudCaptionMeta aud_captions_meta(const AudCaptions *captions);
 AudCue aud_captions_cue(const AudCaptions *captions, uint32_t row);
 void aud_captions_free(AudCaptions *captions);
 
+// Read-only transport indicators. Sound is account-wide. The skip rule
+// belongs to the active player, independent of the browsed album.
+typedef struct AudListeningTools {
+    const char *effect; // static UTF-8 name, NULL for original sound. Never free.
+    int32_t fast; // shorten silence
+    uint32_t intro, outro; // seconds, zero when stopped
+} AudListeningTools;
+AudListeningTools aud_reader_listening_tools(const AudReader *reader);
 typedef struct AudVolume {
     uint32_t percent;
     int32_t muted;

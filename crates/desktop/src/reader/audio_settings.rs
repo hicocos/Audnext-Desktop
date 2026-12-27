@@ -8,6 +8,18 @@ use crate::audio::{
 };
 
 impl Reader {
+    // The transport follows the playing book, even while another album is
+    // open. Read the applied rule without polling status or querying SQLite.
+    pub fn listening_tools(&self) -> (crate::audio::sound::Sound, audnext_site::skip::Rule) {
+        (
+            self.sound,
+            self.player
+                .as_ref()
+                .map(Player::playing_rule)
+                .unwrap_or_default(),
+        )
+    }
+
     pub fn volume(&self) -> Volume {
         Volume {
             disconnected: i32::from(self.player.as_ref().is_some_and(Player::disconnected)),

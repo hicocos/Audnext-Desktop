@@ -384,7 +384,19 @@ extension Shelf {
         guard aud_reader_set_repeat(reader, start, end, count) == 1 else { throw failure() }
         return segment()
     }
+    struct ToolState: Equatable, Sendable {
+        var effect = ""
+        var fast = false
+        var intro: UInt32 = 0
+        var outro: UInt32 = 0
+    }
+    func listeningTools() -> ToolState {
+        let value = aud_reader_listening_tools(reader)
+        return ToolState(effect: value.effect.map { String(cString: $0) } ?? "", fast: value.fast != 0,
+                         intro: value.intro, outro: value.outro)
+    }
     struct Controls: Sendable {
+        let listening: ToolState
         let timer: AudSleep
         let heart: AudHeart
         let mediaPublic: Bool
@@ -397,7 +409,7 @@ extension Shelf {
         let transportRate, selectionRate: AudRate
     }
     func playerControls() -> Controls {
-        Controls(timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
+        Controls(listening: listeningTools(), timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
                  segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader),
                  substituted: aud_reader_substituted(reader) == 1, delivery: aud_reader_delivery(reader),
                  transportRate: aud_reader_rate(reader, 1), selectionRate: aud_reader_rate(reader, 0))

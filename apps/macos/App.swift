@@ -260,6 +260,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else { panel?.acknowledgeSkip(direction, moved: moved) }
         }
         player.rateChanged = { [weak self] in self?.panel?.refreshRate() }
+        player.listeningChanged = { [weak self] in self?.panel?.refreshSound() }
         player.skipChanged = { [weak self] token, rule in
             guard let self, token == player.selectionRate.token, token == player.transportRate.token else { return }
             panel?.reflectSkip(rule)
@@ -739,6 +740,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                   !self.browser.isHidden else { return }
             self.showHomeLinks(links)
         }
+        libraryTools.listeningChanged = { [weak self] in self?.player.listening = $0 }
         libraryTools.styleChanged = { [weak self] data, options in
             self?.player.timerOptions = options
             self?.applyDisplay(data, refresh: true)

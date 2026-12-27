@@ -103,7 +103,14 @@ private:
         bool preview{};
         std::vector<Cue> lines;
     };
+    struct ListeningTools {
+        std::string effect;
+        bool fast{};
+        uint32_t intro{},outro{};
+        bool operator==(ListeningTools const&) const = default;
+    };
     struct Result {
+        std::optional<ListeningTools> listening;
         std::shared_ptr<Transcript> captions;
         PanelData panel;
         std::vector<PanelCommand> homeLinks;
@@ -332,6 +339,9 @@ private:
     void schedule(int32_t mode, uint32_t value = 0, bool quick = false);
     void saveSkip();
     void readPlayingSkip();
+    ListeningTools listening_;
+    void showListening(ListeningTools const& state);
+    void styleListening();
     struct SoundState {
         uint32_t generation{};
         uint64_t revision{};

@@ -82,6 +82,34 @@ void MainWindow::schedule(int32_t mode, uint32_t value, bool quick) {
     enqueue(std::move(job));
 }
 
+// Use the same state for the controls on the album, shelf and mini player.
+// SkipButton on the album has its own value for the browsed book.
+void MainWindow::styleListening() {
+    const bool glass=usesGlass();
+    const auto off=desk::style(glass ? L"GlassChoice":L"SoftAction");
+    const auto on=desk::style(glass ? L"GlassActiveTool":L"PanelSelected");
+    auto speed=[](AudRate rate) { return rate.token && (rate.percent!=100 || rate.independent); };
+    PlaybackSpeed().Style(speed(selectionRate_) ? on:off);
+    NowSpeed().Style(speed(transportRate_) ? on:off);
+    NowSkip().Style(listening_.intro || listening_.outro ? on:off);
+    const bool sound=listening_.fast || !listening_.effect.empty();
+    ChooseSound().Style(sound ? on:off);
+    NowEffects().Style(sound ? on:off);
+}
+
+void MainWindow::showListening(ListeningTools const& state) {
+    listening_=state;
+    const auto label=state.effect.empty() ? hstring(L"原声"):winrt::to_hstring(state.effect);
+    const auto sound=hstring(L"音效 · ")+label+(state.fast ? L" · 快节奏":L"");
+    desk::tip(ChooseSound(),sound);
+    desk::tip(NowEffects(),sound);
+    const auto skip=state.intro || state.outro ?
+        hstring(L"片头 "+std::to_wstring(state.intro)+L" 秒 · 片尾 "+std::to_wstring(state.outro)+L" 秒"):
+        hstring(L"片头片尾 · 未设置");
+    desk::tip(NowSkip(),hstring(L"正在收听 · ")+skip);
+    styleListening();
+}
+
 void MainWindow::showRule(AudSkip rule) {
     rule_=rule;
     SkipButton().Visibility(rule.state<0 ? Visibility::Collapsed : Visibility::Visible);

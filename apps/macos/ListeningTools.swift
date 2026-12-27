@@ -903,7 +903,7 @@ final class RateButton: DeskButton {
         if pending != nil { return }
         editing = value
         title = Self.name(value.percent > 0 ? value.percent : 100)
-        selected = value.independent != 0
+        selected = value.token != 0 && (value.percent != 100 || value.independent != 0)
         toolTip = (value.independent != 0 ? "本书独立倍速 " : "默认倍速 ") + title + " · 滚轮微调"
         setAccessibilityValue(toolTip ?? title)
         separate.state = value.independent != 0 ? .on : .off

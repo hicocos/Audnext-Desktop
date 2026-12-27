@@ -113,6 +113,11 @@ MainWindow::MainWindow() {
                 links.operation="home.links";
                 result.homeLinks=executePanel(reader.get(),links).panel.actions;
             }
+            if (reader && !job.demo && !result.signedOut && job.action>Action::Offline &&
+                job.action!=Action::Thumbnail && job.action!=Action::Display && job.action!=Action::Logout) {
+                const auto tools=aud_reader_listening_tools(reader.get());
+                result.listening=ListeningTools{tools.effect ? tools.effect:"",tools.fast!=0,tools.intro,tools.outro};
+            }
             if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action != Action::Display && job.action != Action::Sound &&
                 job.action > Action::Offline) {
@@ -340,6 +345,7 @@ void MainWindow::openOffline() {
 
 void MainWindow::showLogin(hstring const& message) {
     dismissSound();
+    showListening({});
     searchOrigin_.reset();
     returning_.reset();
     composing_=nullptr;
@@ -760,6 +766,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (result.listening && *result.listening!=listening_) showListening(*result.listening);
     if (job.action == Action::Sound) { displaySound(job,result); return; }
     if (job.action == Action::Display) {
         if (result.timerOptions.minutes) showTimerOptions(result.timerOptions);
