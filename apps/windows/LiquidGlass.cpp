@@ -105,7 +105,9 @@ struct GlassState {
         bool leaving{};
     } readout;
     HWND host{};
-    double navY{}, navGoal{}, navSpeed{};
+    motion::Spring nav;
+    double navGoal{};
+    motion::Clock::time_point navTick{},lightTick{};
     Button selected{nullptr};
     bool enabled{}, clear{}, moving{}, started{}, closed{}, preview{}, contrast{};
     COLORREF caption=DWMWA_COLOR_DEFAULT;
@@ -121,10 +123,15 @@ struct GlassState {
     std::vector<Layer> layers;
     Scene room;
     std::vector<uint8_t> roomPng;
+    Grid lightHost{nullptr};
+    Border highlight{nullptr};
+    Media::TranslateTransform lightOffset{nullptr};
     FrameworkElement lit{nullptr};
     event_token litUnloaded{};
     Point pointer{}, goal{};
-    double brightness{},velocity{},press{},pressure{},speed{};
+    motion::Spring brightness,press;
+    double pressure{};
+    float direction{};
     bool outside{};
 };
 
@@ -202,20 +209,67 @@ void MainWindow::setupGlass() {
             }
         }
     });
+    // Unconstrained flyouts have a separate input tree. Observe each
+    // tree without consuming events, and keep the highlight in its own
+    // coordinates. A button never has to surrender capture or focus.
+    auto follow=[weak](Grid const& host) {
+        for (auto const& [event,mode]:std::vector<std::pair<RoutedEvent,int>>{
+            {UIElement::PointerMovedEvent(),0}, {UIElement::PointerPressedEvent(),1},
+            {UIElement::PointerReleasedEvent(),2}, {UIElement::PointerCanceledEvent(),3}}) {
+            host.AddHandler(event,box_value<Input::PointerEventHandler>([weak,mode](auto&& sender,auto&& args) {
+                if (auto self=weak.get();self && sender==self->glass_->lightHost) self->glassPointer(args,mode);
+            }),true);
+        }
+        host.PointerExited([weak](auto&& sender,auto&&) {
+            if (auto self=weak.get();self && sender==self->glass_->lightHost) self->clearReflection();
+        });
+    };
+    g.lightHost=Root();
+    g.highlight=Reflection();
+    g.lightOffset=LightOffset();
+    follow(Root());
     for (auto const& [flyout,panel]:std::vector<std::pair<Flyout,StackPanel>>{
         {SleepOptions(),SleepContent()},{SkipOptions(),SkipContent()},{RateOptions(),RateContent()},
         {SoundOptions(),SoundContent()},{VolumeOptions(),VolumeContent()},{RepeatOptions(),RepeatContent()},{NowDirectory(),DirectoryPanel()}}) {
+        Grid host;
+        Border glow;
+        Media::TranslateTransform offset;
+        glow.RenderTransform(offset);
+        glow.IsHitTestVisible(false);
+        glow.HorizontalAlignment(HorizontalAlignment::Left);
+        glow.VerticalAlignment(VerticalAlignment::Top);
+        glow.Visibility(Visibility::Collapsed);
+        glow.Background(LightFill());
+        glow.BorderBrush(LightEdge());
+        glow.BorderThickness({1.2,1.2,1.2,1.2});
+        flyout.Content(nullptr);
+        host.Children().Append(panel);
+        host.Children().Append(glow);
+        flyout.Content(host);
+        follow(host);
         auto target=winrt::make_weak(panel);
-        flyout.Opened([weak,target](auto&&,auto&&) {
+        auto surface=winrt::make_weak(host);
+        flyout.Opened([weak,target,surface,glow,offset](auto&&,auto&&) {
             if (auto self=weak.get()) {
                 self->clearReflection();
+                auto& state=*self->glass_;
+                state.lightHost=surface.get();
+                state.highlight=glow;
+                state.lightOffset=offset;
                 if (auto view=target.get()) self->glassPopup(view);
             }
         });
-        flyout.Closed([weak,target](auto&&,auto&&) {
+        flyout.Closed([weak,target,surface](auto&&,auto&&) {
             if (auto self=weak.get()) {
-                ++self->glass_->popup;
-                if (auto view=target.get()) paint(view,self->glass_->paper(view.ActualTheme()==ElementTheme::Dark));
+                auto& state=*self->glass_;
+                if (state.lightHost==surface.get()) {
+                    ++state.popup;
+                    self->clearReflection();
+                    state.lightHost=self->Root();
+                    state.highlight=self->Reflection();
+                    state.lightOffset=self->LightOffset();
+                }
+                if (auto view=target.get()) paint(view,state.paper(view.ActualTheme()==ElementTheme::Dark));
             }
         });
     }
@@ -235,16 +289,6 @@ void MainWindow::setupGlass() {
     };
     for (auto const& item : {UseLiquid(),UseClassic(),ReduceTransparency(),ReduceMotion()}) item.Click(choose);
 
-    for (auto const& [event,mode]:std::vector<std::pair<RoutedEvent,int>>{
-        {UIElement::PointerMovedEvent(),0}, {UIElement::PointerPressedEvent(),1},
-        {UIElement::PointerReleasedEvent(),2}, {UIElement::PointerCanceledEvent(),3}}) {
-        Root().AddHandler(event,box_value<Input::PointerEventHandler>([weak,mode](auto&&,auto&& args) {
-            if (auto self=weak.get()) self->glassPointer(args,mode);
-        }),true);
-    }
-    Root().PointerExited([weak](auto&&,auto&&) {
-        if (auto self=weak.get()) self->clearReflection();
-    });
     Activated([weak](auto&&,auto&& args) {
         if (auto self=weak.get()) {
             if (args.WindowActivationState()==WindowActivationState::Deactivated) self->clearReflection();
@@ -288,32 +332,32 @@ void MainWindow::setupGlass() {
         try {
             const auto view=state.lit;
             if (!view || !state.moving || !visible(view)) { self->clearReflection(); return; }
-            auto spring=[](double& x,double& speed,double target) {
-                speed+=(target-x)*0.096-speed*0.43;
-                x+=speed;
-            };
-            spring(state.brightness,state.velocity,state.outside ? 0.0:1.0);
-            spring(state.press,state.speed,state.pressure);
-            const auto origin=view.TransformToVisual(self->Root()).TransformPoint({});
+            const auto dt=motion::elapsed(state.lightTick);
+            const bool glowing=state.brightness.step(state.outside ? 0.:1.,dt,true,AUD_SPRING_LIGHT);
+            const auto curve=state.pressure ? AUD_SPRING_PRESS:AUD_SPRING_CONTROL;
+            const bool pressing=state.press.step(state.pressure,dt,true,curve);
+            const auto origin=view.TransformToVisual(state.lightHost).TransformPoint({});
             auto w=static_cast<float>(view.ActualWidth()), h=static_cast<float>(view.ActualHeight());
-            state.pointer.X+=(state.goal.X-state.pointer.X)*0.42f;
-            state.pointer.Y+=(state.goal.Y-state.pointer.Y)*0.42f;
-            const auto amount=static_cast<float>(state.brightness*0.85-state.press*2.5);
+            const auto reach=static_cast<float>(1-std::exp(-33*dt));
+            state.pointer.X+=(state.goal.X-state.pointer.X)*reach;
+            state.pointer.Y+=(state.goal.Y-state.pointer.Y)*reach;
+            const auto amount=static_cast<float>(state.brightness.value*0.85-state.press.value*2.5);
             view.CenterPoint({w/2,h/2,0});
             view.Scale({1+amount/std::max(46.f,w),1+amount/std::max(48.f,h),1});
-            self->LightOffset().X(origin.X);
-            self->LightOffset().Y(origin.Y);
-            self->Reflection().Width(w);
-            self->Reflection().Height(h);
+            if (state.direction) view.Translation({state.direction*static_cast<float>(state.press.value)*2.4f,0,0});
+            state.lightOffset.X(origin.X);
+            state.lightOffset.Y(origin.Y);
+            state.highlight.Width(w);
+            state.highlight.Height(h);
             const auto r=std::min<double>(h/2,22);
-            self->Reflection().CornerRadius({r,r,r,r});
+            state.highlight.CornerRadius({r,r,r,r});
             for (auto const& brush : {self->LightFill(),self->LightEdge()}) {
                 brush.Center({state.pointer.X,state.pointer.Y});
                 brush.GradientOrigin({state.pointer.X,state.pointer.Y});
             }
-            self->Reflection().Opacity(std::clamp(state.brightness,0.0,1.0));
-            self->Reflection().Visibility(Visibility::Visible);
-            if (std::abs(state.velocity)+std::abs(state.speed)<0.001 &&
+            state.highlight.Opacity(std::clamp(state.brightness.value,0.0,1.0));
+            state.highlight.Visibility(Visibility::Visible);
+            if (!glowing && !pressing &&
                 std::hypot(state.goal.X-state.pointer.X,state.goal.Y-state.pointer.Y)<0.15) {
                 state.motion.Stop();
                 if (state.outside) self->clearReflection();
@@ -463,10 +507,14 @@ void MainWindow::clearReflection() {
         if (g.litUnloaded.value) g.lit.Unloaded(g.litUnloaded);
         g.litUnloaded={};
         g.lit.Scale({1,1,1});
+        if (g.direction) g.lit.Translation({0,0,0});
     }
     g.lit=nullptr;
-    g.press=g.speed=g.velocity=g.brightness=g.pressure=0;
-    Reflection().Visibility(Visibility::Collapsed);
+    g.press={};
+    g.brightness={};
+    g.pressure=g.direction=0;
+    g.lightTick={};
+    if (g.highlight) g.highlight.Visibility(Visibility::Collapsed);
 }
 
 void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mode) {
@@ -476,7 +524,7 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
         if (mode==3) { clearReflection(); return; }
         auto node=args.OriginalSource().try_as<DependencyObject>();
         FrameworkElement view{nullptr};
-        while (node && node!=Root()) {
+        while (node && node!=g.lightHost) {
             if (auto button=node.try_as<Primitives::ButtonBase>()) {
                 if (button.IsEnabled()) view=button;
                 break;
@@ -484,7 +532,14 @@ void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mod
             node=Media::VisualTreeHelper::GetParent(node);
         }
         if (!visible(view)) {
-            if (g.lit) { g.outside=true; g.pressure=0; g.motion.Start(); }
+            if (g.lit && !g.outside) {
+                g.outside=true;
+                g.pressure=0;
+                if (!g.motion.IsRunning()) {
+                    g.lightTick=motion::Clock::now();
+                    g.motion.Start();
+                }
+            }
             return;
         }
         auto point=args.GetCurrentPoint(view);
@@ -507,11 +562,27 @@ void MainWindow::reflectAt(FrameworkElement const& view,Point pos,bool pressed,b
             if (auto self=weak.get()) self->clearReflection();
         });
         g.pointer=pos;
+        if (view==NowRewind() || view==RewindAudio() || view==NowPrevious() || view==PreviousChapter()) g.direction=-1;
+        if (view==NowForward() || view==ForwardAudio() || view==NowNext() || view==NextChapter()) g.direction=1;
+        const auto width=view.ActualWidth(), height=view.ActualHeight();
+        const auto reach=std::clamp(width*0.61,40.,185.);
+        LightFill().RadiusX(reach);
+        LightFill().RadiusY(reach);
+        LightEdge().RadiusX(std::min(reach,1.45*height));
+        LightEdge().RadiusY(std::min(reach,1.45*height));
+        const bool dark=view.ActualTheme()==ElementTheme::Dark || view==NowToggle() || view==ToggleAudio();
+        LightFill().GradientStops().GetAt(0).Color({static_cast<uint8_t>(dark ? 31:61),255,255,255});
     }
     g.goal=pos;
     g.outside=leave;
+    // An impulse keeps very short clicks tactile even when release and
+    // press are delivered before the next compositor frame.
+    if (pressed && !g.pressure) g.press.speed=std::max(12.,g.press.speed);
     g.pressure=pressed ? 1:0;
-    if (!g.motion.IsRunning()) g.motion.Start();
+    if (!g.motion.IsRunning()) {
+        g.lightTick=motion::Clock::now();
+        g.motion.Start();
+    }
 }
 
 void MainWindow::updateMaterial() {
@@ -766,7 +837,8 @@ void MainWindow::tickReadout() {
     auto& face=glass_->readout;
     if (!face.timer.IsRunning()) face.last={};
     const auto dt=motion::elapsed(face.last);
-    const bool running=face.amount.step(face.leaving ? 0.:1.,dt,glassMoves());
+    const bool running=face.amount.step(face.leaving ? 0.:1.,dt,glassMoves(),
+        face.leaving ? AUD_SPRING_LEAVE:AUD_SPRING_CONTROL);
     if (running && !face.timer.IsRunning()) face.timer.Start();
     if (!running) face.timer.Stop();
     if (face.leaving && !running) {
@@ -810,10 +882,13 @@ void MainWindow::moveGlassSelection(bool animate) {
     const auto slide=animate && state.moving && state.selected && state.selected!=active;
     state.navGoal=offset.Y;
     state.selected=active;
-    if (slide) state.selectionTimer.Start();
-    else {
-        state.navSpeed=0;
-        state.navY=state.navGoal;
+    if (slide) {
+        if (!state.selectionTimer.IsRunning()) {
+            state.navTick=motion::Clock::now();
+            state.selectionTimer.Start();
+        }
+    } else {
+        state.nav={state.navGoal,0};
         state.selectionTimer.Stop();
     }
     paintGlassSelection();
@@ -827,18 +902,11 @@ void MainWindow::paintGlassSelection() {
         NavLens().Visibility(Visibility::Collapsed);
         return;
     }
-    if (g.selectionTimer.IsRunning()) {
-        g.navSpeed=0.52*g.navSpeed + (g.navGoal-g.navY)*0.126;
-        g.navY+=g.navSpeed;
-        if (!g.moving || std::abs(g.navSpeed)+std::abs(g.navGoal-g.navY)<0.075) {
-            g.navY=g.navGoal;
-            g.navSpeed=0;
-            g.selectionTimer.Stop();
-        }
-    }
+    if (g.selectionTimer.IsRunning() && !g.nav.step(g.navGoal,motion::elapsed(g.navTick),g.moving,AUD_SPRING_NAV))
+        g.selectionTimer.Stop();
     auto h=g.selected.ActualHeight();
-    auto stretch=std::min(4.,std::abs(g.navSpeed)*0.24);
-    auto y=g.navY-stretch;
+    const auto stretch=std::min(4.,std::abs(g.nav.speed)*0.004);
+    const auto y=g.nav.value-stretch;
     NavLens().Width(g.selected.ActualWidth());
     NavLens().Height(h+stretch*2);
     NavLens().Visibility(Visibility::Visible);

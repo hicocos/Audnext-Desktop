@@ -381,6 +381,9 @@ final class GlassFeedback {
             if intensity < 0.02 { position = target }
         }
         destination = event == nil ? 0 : 1
+        // A release can arrive before the first display tick. Keep a small
+        // initial velocity so that even the shortest click gets a response.
+        if down && pressure == 0 { speed = max(12,speed) }
         pressure = down ? 1 : 0
         guard animation == nil else { return }
         lastTick = CACurrentMediaTime()
@@ -402,19 +405,19 @@ final class GlassFeedback {
 
     private func step() {
         let now = CACurrentMediaTime()
-        let dt = min(1.0 / 32, max(0.001, now - lastTick))
+        let dt = max(0,now-lastTick)
         lastTick = now
-        func spring(_ x: inout CGFloat, _ v: inout CGFloat, to end: CGFloat) {
-            v += ((end - x) * 360 - v * 27) * dt
-            x += v * dt
+        func spring(_ x: inout CGFloat, _ v: inout CGFloat, to end: CGFloat, curve: UInt32) {
+            let next = aud_glass_step(AudGlassSpring(value: Double(x),velocity: Double(v)),Double(end),dt,curve)
+            x = CGFloat(next.value)
+            v = CGFloat(next.velocity)
         }
-        spring(&intensity, &velocity, to: destination)
-        spring(&compression, &speed, to: pressure)
-        let reach = min(1, dt * 26)
+        spring(&intensity, &velocity, to: destination, curve: AUD_SPRING_LIGHT)
+        spring(&compression, &speed, to: pressure, curve: pressure > 0 ? AUD_SPRING_PRESS : AUD_SPRING_CONTROL)
+        let reach = CGFloat(1-exp(-33*dt))
         position.x += (target.x - position.x) * reach
         position.y += (target.y - position.y) * reach
-        if abs(intensity - destination) + abs(velocity) < 0.01 &&
-            abs(compression - pressure) + abs(speed) < 0.01 &&
+        if intensity == destination && velocity == 0 && compression == pressure && speed == 0 &&
             hypot(position.x-target.x, position.y-target.y) < 0.15 {
             animation?.invalidate()
             animation = nil
@@ -431,15 +434,16 @@ final class GlassFeedback {
         animation = nil
         intensity = 0
         compression = 0
+        pressure = 0
         velocity = 0
         speed = 0
     }
 
-    func transform(in rect: NSRect) {
+    func transform(in rect: NSRect, direction: CGFloat = 0) {
         guard Glass.moves, rect.width > 0, rect.height > 0,
               let g = NSGraphicsContext.current?.cgContext else { return }
         let emphasis = (intensity * 0.85 - compression * 2.5)
-        g.translateBy(x: rect.midX, y: rect.midY)
+        g.translateBy(x: rect.midX + direction*2.4*compression, y: rect.midY)
         g.scaleBy(x: 1 + emphasis / max(46, rect.width), y: 1 + emphasis / max(48, rect.height))
         g.translateBy(x: -rect.midX, y: -rect.midY)
     }
@@ -451,21 +455,21 @@ final class GlassFeedback {
         let alpha: CGFloat = (dark ? 0.12 : 0.32) * min(1, intensity)
         g.saveGState()
         path.addClip()
-        func glint(_ point: CGPoint, amount: CGFloat) {
+        func glint(_ point: CGPoint, amount: CGFloat, extent: CGFloat) {
             let values: [CGFloat] = [1,1,1,amount,1,1,1,0]
             if let glow = CGGradient(colorSpace: CGColorSpaceCreateDeviceRGB(), colorComponents: values,
                                      locations: [0,1], count: 2) {
                 g.drawRadialGradient(glow, startCenter: point, startRadius: 0, endCenter: point,
-                                     endRadius: reach, options: [])
+                                     endRadius: extent, options: [])
             }
         }
-        glint(position, amount: alpha)
+        glint(position, amount: alpha, extent: reach)
         g.beginPath()
         g.addPath(CGPath(roundedRect: path.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
         g.setLineWidth(3)
         g.replacePathWithStrokedPath()
         g.clip()
-        glint(position, amount: min(1, intensity) * 0.93)
+        glint(position, amount: min(1, intensity) * 0.93, extent: min(reach,1.45*path.bounds.height))
         g.restoreGState()
     }
 }
@@ -584,14 +588,16 @@ final class GlassSheet: NSView, GlassSource {
 /// A timer is installed only between input and settling.
 @MainActor
 final class GlassSpring {
-    private var velocity: CGFloat = 0
+    private(set) var velocity: CGFloat = 0
+    private var curve: UInt32 = AUD_SPRING_CONTROL
     private var tick: Timer?
     private var lastTick = 0.0
     private var destination: CGFloat = 0
     private(set) var value: CGFloat = 0
     var settled: (() -> Void)?
-    func set(_ target: CGFloat, in view: NSView, animate: Bool = true) {
+    func set(_ target: CGFloat, in view: NSView, animate: Bool = true, curve: UInt32 = AUD_SPRING_CONTROL) {
         destination = target
+        self.curve = curve
         if !animate || !Glass.moves || view.window == nil {
             finish()
             return
@@ -602,12 +608,13 @@ final class GlassSpring {
             MainActor.assumeIsolated {
                 guard let self, let view else { timer.invalidate(); return }
                 let now = CACurrentMediaTime()
-                let dt = min(1.0/32,max(0.001,now - self.lastTick))
+                let state = AudGlassSpring(value: Double(self.value),velocity: Double(self.velocity))
+                let next = aud_glass_step(state,Double(self.destination),now-self.lastTick,self.curve)
                 self.lastTick = now
-                self.velocity += ((self.destination - self.value)*492 - self.velocity*30) * dt
-                self.value += self.velocity * dt
+                self.value = CGFloat(next.value)
+                self.velocity = CGFloat(next.velocity)
                 if !Glass.moves || view.isHiddenOrHasHiddenAncestor || view.window == nil ||
-                    abs(self.velocity) + abs(self.destination - self.value) < 0.01 {
+                    (self.velocity == 0 && self.value == self.destination) {
                     self.finish()
                 }
                 view.needsDisplay = true

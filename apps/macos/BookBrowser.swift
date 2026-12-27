@@ -69,7 +69,7 @@ final class SectionPicker: NSControl {
         if frame == targetFrame { return }
         let move = animated && !targetFrame.isEmpty && !isHiddenOrHasHiddenAncestor
         targetFrame = frame
-        position.set(frame.midY, in: self, animate: move)
+        position.set(frame.midY, in: self, animate: move, curve: AUD_SPRING_NAV)
         needsDisplay = true
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -79,7 +79,7 @@ final class SectionPicker: NSControl {
         let current = button.convert(button.bounds, to: self)
         guard !current.isEmpty else { return }
         let distance = targetFrame.isEmpty ? 0 : position.value - targetFrame.midY
-        let stretch = min(4, abs(distance) * 0.09)
+        let stretch = min(4, abs(position.velocity) * 0.004)
         let frame = current.offsetBy(dx: 0, dy: distance).insetBy(dx: stretch*0.28, dy: -stretch)
         if !highlight.draw(self, rect: frame, as: .selection, radius: frame.height/2) {
             Palette.soft.setFill()

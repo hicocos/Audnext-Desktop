@@ -200,7 +200,7 @@ private final class TrackCell: NSSliderCell {
     func held(_ down: Bool, in slider: NSSlider) {
         pressed = down
         follow.set(fraction, in: slider, animate: false)
-        opening.set(down ? 1 : 0, in: slider)
+        opening.set(down ? 1 : 0, in: slider, curve: down ? AUD_SPRING_PRESS : AUD_SPRING_CONTROL)
         slider.needsDisplay = true
     }
 
@@ -211,7 +211,7 @@ private final class TrackCell: NSSliderCell {
         let time = slider as? Timeline
         let mixer = slider as? MixerSlider
         let hovered = pressed || time?.emphasized == true || mixer?.pointed == true
-        emphasis.set(hovered ? 1 : 0, in: slider)
+        emphasis.set(hovered ? 1 : 0, in: slider, curve: AUD_SPRING_LIGHT)
         follow.set(fraction, in: slider, animate: pressed)
         let scale = min(2, slider.window?.backingScaleFactor ?? 1, 8192/bounds.width)
         guard scale >= 0.5 else { return false }

@@ -43,7 +43,7 @@ class GlassReadout: NSView {
         guard superview != nil else { return }
         leaving = true
         if animated, Glass.moves, reveal.value > 0 {
-            reveal.set(0, in: self)
+            reveal.set(0, in: self, curve: AUD_SPRING_LEAVE)
         } else {
             reveal.set(0, in: self, animate: false)
         }

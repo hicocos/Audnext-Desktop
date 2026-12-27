@@ -430,6 +430,8 @@ final class TransportView: NSView, GlassSource {
         play.kind = .main
         play.keyEquivalent = compact ? " " : ""
         play.iconSize = 21
+        for button in [previous,earlier] { button.pressDirection = -1 }
+        for button in [next,later] { button.pressDirection = 1 }
         earlier.iconSize = 20
         later.iconSize = 20
         stop.iconSize = 15

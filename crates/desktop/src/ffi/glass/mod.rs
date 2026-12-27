@@ -1,6 +1,7 @@
 //! The same glass is drawn behind AppKit and WinUI controls. A scene is a
 //! read-only background, never the control itself. Prepare its blur pyramid
 //! once, then sample in scene coordinates for every lens on that surface.
+mod motion;
 mod optics;
 mod track;
 mod transport;

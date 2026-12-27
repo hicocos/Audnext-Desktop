@@ -174,8 +174,8 @@ void MainWindow::drawTrack(size_t index) {
         const bool animate=glassMoves() && item.bitmap;
         if (!item.ticking) item.last={};
         const auto dt=motion::elapsed(item.last);
-        item.ticking=item.hover.step(pointed ? 1:0,dt,animate);
-        item.ticking|=item.press.step(item.held ? 1:0,dt,animate);
+        item.ticking=item.hover.step(pointed ? 1:0,dt,animate,AUD_SPRING_LIGHT);
+        item.ticking|=item.press.step(item.held ? 1:0,dt,animate,item.held ? AUD_SPRING_PRESS:AUD_SPRING_CONTROL);
         item.ticking|=item.lag.step(fraction,dt,animate && item.held);
         if (item.ticking && !tracks_->timer.IsRunning()) tracks_->timer.Start();
 

@@ -206,6 +206,16 @@ typedef struct AudGlassLens {
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
 AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
+// Exact spring response. Preserve velocity on retarget. dt is in seconds.
+// A negative dt or a pause >= 250 ms settles the motion immediately.
+typedef struct AudGlassSpring { double value, velocity; } AudGlassSpring;
+#define AUD_SPRING_CONTROL 0u
+#define AUD_SPRING_LIGHT 1u
+#define AUD_SPRING_PRESS 2u
+#define AUD_SPRING_NAV 3u
+#define AUD_SPRING_LEAVE 4u
+AudGlassSpring aud_glass_step(AudGlassSpring state, double goal, double dt, uint32_t curve);
+
 // Native sliders still own focus, capture, range, keyboard and value.
 // Raster dimensions are pixels. Padding is measured in points at scale.
 // Velocity only deforms the grip. The marker always stays at the true value.

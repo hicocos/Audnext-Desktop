@@ -95,6 +95,7 @@ class DeskButton: NSButton {
     }
     var opticalRole: Glass.Role?
     var selectionBehind = false
+    var pressDirection: CGFloat = 0
     private var glassRadius: CGFloat {
         if kind == .round || kind == .main { return bounds.height / 2 }
         if Glass.enabled, bounds.height < 54 { return min(bounds.width, bounds.height) * 0.5 }
@@ -210,7 +211,7 @@ class DeskButton: NSButton {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         if Glass.enabled, isEnabled, kind != .caption, kind != .heading {
-            feedback.transform(in: bounds)
+            feedback.transform(in: bounds, direction: pressDirection)
         }
         let active = selected && !selectionBehind
         let role: Glass.Role? = active ? .selection : (kind == .main || kind == .primary) ? .primary : opticalRole

@@ -369,7 +369,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         effects.gap = 6
         effects.toolTip = "音效与快节奏"
         stop.iconSize = 15
-        for button in [rewind,advance,previousChapter,nextChapter] { button.iconSize = 20 }
+        for button in [rewind,advance,previousChapter,nextChapter] {
+            button.iconSize = 20
+            button.pressDirection = button === rewind || button === previousChapter ? -1 : 1
+        }
         instant.toolTip = "在播放处加书签 (⌘⌥B)"
         mini.toolTip = "切换至浮动播放器，收听不会中断"
         skip.sample = { [weak self] in
