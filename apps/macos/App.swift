@@ -145,6 +145,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var favoriteTracks = DeskButton(title: "收藏音频", target: self, action: #selector(openTracks), kind: .rail, glyph: "audio-lines", height: 37, size: 14)
     private let sortControl = ShelfChoices([])
     private let searchModes = ShelfChoices(["书目","作者","演播者","本机"])
+    private let materials = MaterialButton()
+    private let shelfMaterial = MaterialButton()
     private lazy var recentSearches = DeskButton(title: "", target: self, action: #selector(openHistory), kind: .round, glyph: "history", height: 34, size: 13)
     private var searchMode: UInt32 = 0
     private var peopleMode: UInt32 = 0
@@ -447,6 +449,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let bar = NSMenu()
         let app = NSMenu(title: "Audnext")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
+        app.addItem(withTitle: "外观与阅读…", action: #selector(appearanceOptions), keyEquivalent: ",").target = self
+        app.addItem(.separator())
         app.addItem(withTitle: "退出 Audnext", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let edit = NSMenu(title: "编辑")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
@@ -483,6 +487,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         NSApp.mainMenu = bar
     }
 
+    @objc private func appearanceOptions() {
+        guard window.isKeyWindow, window.attachedSheet == nil, !search.isComposing else { return }
+        if !loginView.isHidden { materials.openOptions() }
+        else if demo { shelfMaterial.openOptions() }
+        else if !transitioning || panel != nil { libraryTools.show(window, action: "appearance") }
+    }
+
     @objc private func displayOptionsChanged() {
         Glass.refresh(force: true)
     }
@@ -493,7 +504,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let form = NSStackView()
         let pane = NSView()
         let glass = SignInGlass()
-        let materials = MaterialButton()
         for view: NSView in [coast, pane, glass, form, materials] {
             view.translatesAutoresizingMaskIntoConstraints = false
             loginView.addSubview(view)
@@ -809,7 +819,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         searchModes.action = #selector(selectScope)
         searchModes.setAccessibilityLabel("搜索范围")
         searchModes.isHidden = true
-        let controls = NSStackView(views: [recentSearches,syncButton,filterButton,transferButton,layoutButton,bell])
+        shelfMaterial.kind = .round
+        shelfMaterial.opticalRole = nil
+        shelfMaterial.glyph = "sun"
+        shelfMaterial.iconOnly = true
+        shelfMaterial.controlHeight = 34
+        shelfMaterial.target = self
+        shelfMaterial.action = #selector(appearanceOptions)
+        shelfMaterial.setAccessibilityLabel("外观与阅读")
+        shelfMaterial.toolTip = "外观与阅读 (⌘,)"
+        let controls = NSStackView(views: [recentSearches,syncButton,filterButton,transferButton,layoutButton,shelfMaterial,bell])
         controls.spacing = 5
         sortControl.target = self
         sortControl.action = #selector(orderBooks)

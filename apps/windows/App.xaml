@@ -9,6 +9,8 @@
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="GlassTint" Color="#95FFFFFF"/>
+                    <SolidColorBrush x:Key="GlassRim" Color="#BAFFFFFF"/>
                     <Color x:Key="DeskTrackTone">#08786B</Color>
                     <Color x:Key="DeskStateTone">#D9F3EC</Color>
                     <Color x:Key="DeskTrackBase">#CFDCDF</Color>
@@ -40,6 +42,8 @@
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#08786B"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="GlassTint" Color="#16FFFFFF"/>
+                    <SolidColorBrush x:Key="GlassRim" Color="#25FFFFFF"/>
                     <Color x:Key="DeskTrackTone">#5FD9BC</Color>
                     <Color x:Key="DeskStateTone">#15453F</Color>
                     <Color x:Key="DeskTrackBase">#3E505B</Color>
@@ -71,6 +75,8 @@
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#5FD9BC"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="GlassTint" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="GlassRim" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     <StaticResource x:Key="DeskTrackTone" ResourceKey="SystemColorHighlightTextColor"/>
                     <StaticResource x:Key="DeskStateTone" ResourceKey="SystemColorHighlightColor"/>
                     <StaticResource x:Key="DeskTrackBase" ResourceKey="SystemColorGrayTextColor"/>
@@ -184,6 +190,30 @@
                 <Setter Property="Background" Value="{ThemeResource DeskSoft}"/>
                 <Setter Property="Foreground" Value="{ThemeResource DeskAccent}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
+            <Style x:Key="GlassChoice" TargetType="Button" BasedOn="{StaticResource SoftAction}">
+                <Setter Property="CornerRadius" Value="19"/>
+                <Setter Property="Background" Value="{ThemeResource GlassTint}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource GlassRim}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+            <Style x:Key="GlassPreset" TargetType="ToggleButton" BasedOn="{StaticResource ShelfChoice}">
+                <Setter Property="CornerRadius" Value="16"/>
+                <Setter Property="Background" Value="{ThemeResource GlassTint}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource GlassRim}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+            <Style x:Key="GlassMenu" TargetType="Button" BasedOn="{StaticResource PanelMenu}">
+                <Setter Property="Background" Value="{ThemeResource GlassTint}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource GlassRim}"/>
+                <Setter Property="CornerRadius" Value="16"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+            <Style x:Key="GlassCard" TargetType="Border" BasedOn="{StaticResource PanelCard}">
+                <Setter Property="Background" Value="{ThemeResource GlassTint}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource GlassRim}"/>
+                <Setter Property="CornerRadius" Value="16"/>
+                <Setter Property="BorderThickness" Value="1"/>
             </Style>
             <Style x:Key="PanelRemove" TargetType="Button" BasedOn="{StaticResource Quiet}">
                 <Setter Property="Foreground" Value="{ThemeResource DeskDanger}"/>

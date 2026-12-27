@@ -101,7 +101,7 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     for (auto const& cmd:row.actions) {
         words+=" "+cmd.label+" "+cmd.hint;
         Button button;
-        button.Style(desk::style(L"PanelMenu"));
+        button.Style(desk::style(usesGlass() ? L"GlassMenu":L"PanelMenu"));
         Grid line;
         ColumnDefinition a,b,c;
         a.Width({36,GridUnitType::Pixel});
@@ -497,8 +497,9 @@ void MainWindow::renderLibrary(PanelData const& data) {
             Button b;
             if (!first) first=b;
             auto style = cmd.tone=="remove" ? L"PanelRemove" : (cmd.tone=="selected" || cmd.tone=="activeTab") ? L"PanelSelected" :
-                cmd.tone=="primary" ? L"CallToAction" : card ? L"PanelChoice" : L"SoftAction";
+                cmd.tone=="primary" ? L"CallToAction" : usesGlass() ? L"GlassChoice" : card ? L"PanelChoice" : L"SoftAction";
             b.Style(desk::style(style));
+            if (usesGlass()) b.CornerRadius({17,17,17,17});
             b.Padding({11,5,11,5});
             b.MaxWidth(available);
             auto title=winrt::to_hstring(cmd.label);
@@ -568,11 +569,18 @@ void MainWindow::renderLibrary(PanelData const& data) {
             if (i%columns==0) presets.RowDefinitions().Append(RowDefinition());
             auto cmd=row.actions.front();
             Button b;
-            b.Style(desk::style(row.flags==1 ? L"NavSelected" : L"PanelMenu"));
+            b.Style(desk::style(row.flags==1 ? L"NavSelected" : usesGlass() ? L"GlassMenu" : L"PanelMenu"));
             b.HorizontalContentAlignment(HorizontalAlignment::Stretch);
             b.Padding({12,6,12,6});
             b.MinHeight(56);
             b.Height(56);
+            if (usesGlass()) {
+                b.CornerRadius({16,16,16,16});
+                if (row.flags==1) {
+                    b.BorderBrush(desk::color(0x159982,147));
+                    b.BorderThickness({1,1,1,1});
+                }
+            }
             StackPanel labels;
             labels.Spacing(3);
             TextBlock name,tip;
@@ -654,7 +662,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
         }
         if (tools) { appendCategory(row); continue; }
         Border card;
-        card.Style(desk::style(row.flags==1 ? L"PanelHighlight" : L"PanelCard"));
+        card.Style(desk::style(row.flags==1 ? L"PanelHighlight" : usesGlass() ? L"GlassCard":L"PanelCard"));
         StackPanel content;
         content.Spacing(8);
         auto text = [&](std::string const& value, double size, double opacity) {

@@ -46,6 +46,7 @@ final class CoverGrid: NSCollectionView {
 }
 
 private final class TileSurface: NSView {
+    weak var artwork: NSView?
     var marked = false { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
         if marked {
@@ -55,6 +56,17 @@ private final class TileSurface: NSView {
             Palette.accent.setStroke()
             shape.lineWidth = 1.5
             shape.stroke()
+        }
+        if Glass.clear, let artwork, !artwork.frame.isEmpty {
+            let shadow = NSShadow()
+            shadow.shadowOffset = NSSize(width: 0, height: -2)
+            shadow.shadowBlurRadius = 6
+            shadow.shadowColor = NSColor.black.withAlphaComponent(Glass.dark(self) ? 0.45 : 0.22)
+            NSGraphicsContext.saveGraphicsState()
+            shadow.set()
+            Palette.color(0x143847).withAlphaComponent(0.88).setFill()
+            NSBezierPath(roundedRect: artwork.frame.insetBy(dx: 1, dy: 0.5), xRadius: 9, yRadius: 9).fill()
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
 }
@@ -109,10 +121,24 @@ final class CoverTile: NSCollectionViewItem {
             surface.addSubview(child)
         }
         actions.attach(to: surface, artwork: picture, tile: true)
+        surface.artwork = picture
         plateHeight = plate.heightAnchor.constraint(equalToConstant: ReadingStyle.height)
+        let top = plate.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8)
+        let gap = name.topAnchor.constraint(equalTo: plate.bottomAnchor, constant: 7)
+        actions.onHover = { [weak surface, weak top, weak gap] inside in
+            guard let surface, let top, let gap else { return }
+            let lift: CGFloat = inside && Glass.moves ? 3 : 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Glass.moves ? 0.16 : 0
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                top.animator().constant = 8 - lift
+                gap.animator().constant = 7 + lift
+            } completionHandler: { [weak surface] in surface?.needsDisplay = true }
+            surface.needsDisplay = true
+        }
         NSLayoutConstraint.activate([
             plate.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7),
-            plate.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8),
+            top,
             plate.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7),
             plateHeight,
             picture.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
@@ -130,7 +156,7 @@ final class CoverTile: NSCollectionViewItem {
             symbol.bottomAnchor.constraint(equalTo: plate.bottomAnchor, constant: -13),
             name.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
             name.trailingAnchor.constraint(equalTo: plate.trailingAnchor),
-            name.topAnchor.constraint(equalTo: plate.bottomAnchor, constant: 7),
+            gap,
             subtitle.leadingAnchor.constraint(equalTo: name.leadingAnchor),
             subtitle.trailingAnchor.constraint(equalTo: name.trailingAnchor),
             subtitle.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 2),

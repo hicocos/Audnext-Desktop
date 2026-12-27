@@ -32,20 +32,12 @@ try {
         }
     }
     if ($Smoke) {
-        $env:AUDNEXT_WINDOW_TRACE = [System.IO.Path]::GetTempFileName()
-        try {
-            $process = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
-            if (!$process.WaitForExit(60000)) {
-                $process.Kill()
-                throw 'Shelf smoke test timed out'
-            }
-            if ($process.ExitCode) { throw "Shelf smoke test failed ($($process.ExitCode))" }
+        $process = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
+        if (!$process.WaitForExit(60000)) {
+            $process.Kill()
+            throw 'Shelf smoke test timed out'
         }
-        finally {
-            Get-Content -LiteralPath $env:AUDNEXT_WINDOW_TRACE
-            Remove-Item -LiteralPath $env:AUDNEXT_WINDOW_TRACE -Force
-            Remove-Item Env:AUDNEXT_WINDOW_TRACE
-        }
+        if ($process.ExitCode) { throw "Shelf smoke test failed ($($process.ExitCode))" }
         Write-Output 'Audnext WinUI shelf smoke test passed'
     }
     Write-Output $exe

@@ -14,9 +14,7 @@ namespace winrt::Audnext::implementation {
 using Microsoft::UI::Xaml::Visibility;
 
 MainWindow::MainWindow() {
-    desk::checkpoint("Window markup");
     InitializeComponent();
-    desk::checkpoint("Native controls");
     // Size to the work area, leaving space for the taskbar at high DPI.
     using namespace Microsoft::UI::Windowing;
     auto window = AppWindow();
@@ -158,7 +156,6 @@ MainWindow::MainWindow() {
     });
 
     Closed([this](auto&&, auto&&) {
-        desk::checkpoint("Close window");
         closeGlass();
         releaseMediaKeys();
         if (networkToken_.value) Windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(networkToken_);
@@ -181,7 +178,6 @@ MainWindow::MainWindow() {
     setupLibrary();
     setupShelf();
     setupGlass();
-    desk::checkpoint("Events ready");
     SignIn().Click([this](auto&&, auto&&) { login(); });
     OfflineButton().Click([this](auto&&, auto&&) { openOffline(); });
     ForgetLogin().Click([this](auto&&, auto&&) {

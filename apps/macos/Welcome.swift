@@ -110,7 +110,7 @@ final class MaterialButton: DeskButton {
     }
     required init?(coder: NSCoder) { return nil }
 
-    @objc private func openOptions() {
+    @objc func openOptions() {
         let menu = NSMenu()
         for (i, name) in ["液态玻璃", "经典", "降低透明度", "减弱动效"].enumerated() {
             if i == 2 {

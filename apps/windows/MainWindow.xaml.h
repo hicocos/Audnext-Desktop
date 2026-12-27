@@ -239,6 +239,7 @@ private:
     void setupGlass();
     void closeGlass();
     bool usesGlass() const;
+    void positionCover(Microsoft::UI::Xaml::Controls::Border const& cover, bool hover);
     void updateMaterial();
     void queueGlass();
     winrt::fire_and_forget drawGlass();

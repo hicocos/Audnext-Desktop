@@ -318,6 +318,16 @@ void MainWindow::addRows(int selection) {
             layers.Children().Append(cover);
             if (!people_) installActions(i, line, layers);
             frame.Child(layers);
+            if (grid_) {
+                positionCover(frame,false);
+                auto raise=[weak=get_weak(),border=winrt::make_weak(frame)](bool lifted) {
+                    if (auto self=weak.get()) {
+                        if (auto target=border.get()) self->positionCover(target,lifted);
+                    }
+                };
+                line.PointerEntered([raise](auto&&,auto&&){ raise(true); });
+                line.PointerExited([raise](auto&&,auto&&){ raise(false); });
+            }
             line.Children().Append(frame);
         }
         StackPanel text;
@@ -332,7 +342,8 @@ void MainWindow::addRows(int selection) {
         subtitle.Text(info);
         subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
         subtitle.FontSize(readingSize(grid_ ? 12 : 13));
-        subtitle.Opacity(0.72);
+        subtitle.Style(desk::style(L"Note"));
+        subtitle.Opacity(1);
         text.Children().Append(title);
         text.Children().Append(subtitle);
         const bool showMeter = row.progress>0 && row.progress<10000;

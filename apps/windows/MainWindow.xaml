@@ -99,7 +99,7 @@
                 </Button>
             </Grid>
             <ScrollViewer Grid.Column="1" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalScrollBarVisibility="Auto">
-                <Border x:Name="LoginPlate">
+                <Border x:Name="LoginPlate" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel x:Name="LoginForm" Width="370" Margin="36,34" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="登录站点" FontSize="29" FontWeight="Bold" Margin="0,0,0,1"/>
                     <TextBlock Text="连接你的有声书站点，在不同设备间接着听。" Style="{StaticResource Note}" Margin="0,0,0,12"/>
@@ -184,7 +184,7 @@
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="RailLinks" Spacing="3">
-                        <Button x:Name="ScopeButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="3,0,3,12"
+                        <Button x:Name="ScopeButton" CornerRadius="18" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="3,0,3,12"
                                 AutomationProperties.Name="选择书库" ToolTipService.ToolTip="选择书库范围"
                                 Background="{ThemeResource DeskPaper}" BorderBrush="{ThemeResource DeskRule}" Padding="11,8">
                             <Grid ColumnSpacing="6">
@@ -300,7 +300,7 @@
                 <Grid ColumnSpacing="7">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition x:Name="HeadingWidth" Width="*"/><ColumnDefinition x:Name="SearchWidth" Width="2*" MaxWidth="325"/>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Heading" Text="我的书架" FontSize="25" FontWeight="Bold" Foreground="{ThemeResource DeskInk}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
@@ -347,7 +347,11 @@
                             AutomationProperties.Name="切换列表和封面网格" VerticalAlignment="Center">
                         <BitmapIcon x:Name="LayoutGlyph" UriSource="ms-appx:///Controls/grid.png" Width="17" Height="17"/>
                     </Button>
-                    <Button Grid.Column="4" x:Name="InboxButton" Style="{StaticResource Quiet}" AutomationProperties.Name="消息和站点公告">
+                    <Button Grid.Column="4" x:Name="ShelfMaterial" Style="{StaticResource IconAction}"
+                            AutomationProperties.Name="外观与阅读" ToolTipService.ToolTip="外观与阅读 (Ctrl+,)">
+                        <BitmapIcon UriSource="ms-appx:///Controls/sun.png" Width="17" Height="17"/>
+                    </Button>
+                    <Button Grid.Column="5" x:Name="InboxButton" Style="{StaticResource Quiet}" AutomationProperties.Name="消息和站点公告">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <BitmapIcon UriSource="ms-appx:///Controls/bell.png" Width="17" Height="17"/>
                             <TextBlock x:Name="InboxBadge" Text="消息"/>
@@ -672,7 +676,7 @@
                     <Button x:Name="Bookmarks" Style="{StaticResource IconAction}" AutomationProperties.Name="书签" ToolTipService.ToolTip="书签">
                         <BitmapIcon UriSource="ms-appx:///Controls/notebook.png" Width="18" Height="18"/>
                     </Button>
-                    <Button x:Name="ChooseSound" Style="{StaticResource SoftAction}" Padding="10,6" AutomationProperties.Name="音效和快节奏" ToolTipService.ToolTip="音效和快节奏">
+                    <Button x:Name="ChooseSound" CornerRadius="18" Style="{StaticResource SoftAction}" Padding="10,6" AutomationProperties.Name="音效和快节奏" ToolTipService.ToolTip="音效和快节奏">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <BitmapIcon UriSource="ms-appx:///Controls/equalizer.png" Width="17" Height="17"/>
                             <TextBlock Text="音效"/>

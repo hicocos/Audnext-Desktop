@@ -26,14 +26,20 @@ def save_previews(folder, output):
             header, pixels = raw.read_bytes().split(b"\n", 1)
             width, height = map(int, header.split())
             assert len(pixels) == width * height * 4
-            rgb = bytearray(width * height * 3)
-            rgb[0::3], rgb[1::3], rgb[2::3] = pixels[2::4], pixels[1::4], pixels[0::4]
-            rows = b"".join(b"\0" + rgb[y:y + width * 3] for y in range(0, len(rgb), width * 3))
+            # WinUI supplies premultiplied BGRA. A stand-alone flyout has
+            # transparent corners. PNG uses straight alpha at those edges.
+            rgba = bytearray(pixels)
+            rgba[0::4], rgba[2::4] = pixels[2::4], pixels[0::4]
+            for i, alpha in enumerate(pixels[3::4]):
+                if 0 < alpha < 255:
+                    for k in range(i * 4, i * 4 + 3):
+                        rgba[k] = min(255, (rgba[k] * 255 + alpha // 2) // alpha)
+            rows = b"".join(b"\0" + rgba[y:y + width * 4] for y in range(0, len(rgba), width * 4))
 
             def chunk(tag, content):
                 return struct.pack(">I", len(content)) + tag + content + struct.pack(">I", zlib.crc32(tag + content))
 
-            data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0))
+            data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 6, 0, 0, 0))
                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
         else:
             continue

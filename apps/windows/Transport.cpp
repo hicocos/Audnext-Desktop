@@ -63,11 +63,12 @@ void MainWindow::setupShortcuts() {
         }
         if (node && shortcut(Key::P)) args.Handled(true);
     });
-    for (Key key : {Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,
+    ShelfMaterial().Click([this](auto&&,auto&&) { shortcut(static_cast<Key>(VK_OEM_COMMA)); });
+    for (Key key : {static_cast<Key>(VK_OEM_COMMA),Key::Escape,Key::F1,Key::F,Key::K,Key::J,Key::L,Key::B,Key::P,Key::I,Key::V,Key::R,Key::M,
                     Key::Left,Key::Right,Key::Up,Key::Down,Key::Number1,Key::Number2}) {
         Microsoft::UI::Xaml::Input::KeyboardAccelerator binding;
         binding.Key(key);
-        auto simple = key==Key::F || key==Key::K || key==Key::J || key==Key::L || key==Key::B || key==Key::P || key==Key::I;
+        auto simple = key==static_cast<Key>(VK_OEM_COMMA) || key==Key::F || key==Key::K || key==Key::J || key==Key::L || key==Key::B || key==Key::P || key==Key::I;
         if (key!=Key::F1 && key!=Key::Escape) binding.Modifiers(simple ? Mod::Control : (Mod::Control | Mod::Menu));
         binding.Invoked([weak=get_weak(), key](auto&&,auto&& args){
             if (auto self = weak.get(); self && self->shortcut(key)) args.Handled(true);
@@ -91,6 +92,11 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     }
     if (LibraryOverlay().Visibility()==Visibility::Visible) return false;
     const bool login = LoginView().Visibility()==Visibility::Visible;
+    if (key==static_cast<Key>(VK_OEM_COMMA) && !compact_) {
+        if (login || demo_) MaterialMenu().as<Primitives::FlyoutBase>().ShowAt(login ? MaterialButton():ShelfMaterial());
+        else requestPanel("appearance");
+        return true;
+    }
     if (key==Key::F1 && !compact_) {
         requestPanel(login || demo_ ? "about.start" : "about.help");
         return true;

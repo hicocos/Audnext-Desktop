@@ -78,7 +78,7 @@ AudGlassLens geometry(FrameworkElement const& view, Point origin, Plane const& p
 struct GlassState {
     Windows::UI::ViewManagement::UISettings ui{};
     Windows::UI::ViewManagement::AccessibilitySettings accessibility{};
-    event_token contrastToken{}, advanced{}, animations{};
+    event_token contrastToken{}, colors{}, advanced{}, animations{};
     Timer redraw{nullptr};
     Timer motion{nullptr};
     Timer selectionTimer{nullptr};
@@ -151,7 +151,6 @@ void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, b
 }
 
 void MainWindow::setupGlass() {
-    desk::checkpoint("Display settings");
     glass_=std::make_shared<GlassState>();
     auto& g=*glass_;
     wchar_t enabled[2]{};
@@ -173,12 +172,17 @@ void MainWindow::setupGlass() {
     };
     // Desktop systems can expose display settings without supporting
     // subscriptions from an unpackaged window. Recheck on activation too.
-    try { g.contrastToken=g.accessibility.HighContrastChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Contrast change observer",e.message()); }
-    try { g.advanced=g.ui.AdvancedEffectsEnabledChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Effects change observer",e.message()); }
-    if (g.ui.try_as<Windows::UI::ViewManagement::IUISettings6>()) {
-        try { g.animations=g.ui.AnimationsEnabledChanged(changed); } catch (hresult_error const& e) { desk::checkpoint("Motion change observer",e.message()); }
+    try {
+        g.contrastToken=g.accessibility.HighContrastChanged(changed);
+    } catch (hresult_error const&) {
+        // AccessibilitySettings::HighContrastChanged can report
+        // ERROR_NOT_FOUND outside a packaged app. Use system colours.
+        try { g.colors=g.ui.ColorValuesChanged(changed); } catch (hresult_error const&) {}
     }
-    desk::checkpoint("Geometry observers");
+    try { g.advanced=g.ui.AdvancedEffectsEnabledChanged(changed); } catch (hresult_error const&) {}
+    if (g.ui.try_as<Windows::UI::ViewManagement::IUISettings6>()) {
+        try { g.animations=g.ui.AnimationsEnabledChanged(changed); } catch (hresult_error const&) {}
+    }
     Root().ActualThemeChanged(changed);
     AlbumView().ActualThemeChanged(changed);
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
@@ -235,7 +239,6 @@ void MainWindow::setupGlass() {
     };
     for (auto const& item : {UseLiquid(),UseClassic(),ReduceTransparency(),ReduceMotion()}) item.Click(choose);
 
-    desk::checkpoint("Pointer routing");
     for (auto const& [event,mode]:std::vector<std::pair<RoutedEvent,int>>{
         {UIElement::PointerMovedEvent(),0}, {UIElement::PointerPressedEvent(),1},
         {UIElement::PointerReleasedEvent(),2}, {UIElement::PointerCanceledEvent(),3}}) {
@@ -315,9 +318,7 @@ void MainWindow::setupGlass() {
             }
         } catch (hresult_error const&) { self->clearReflection(); }
     });
-    desk::checkpoint("Apply material");
     updateMaterial();
-    desk::checkpoint("Material ready");
 }
 
 void MainWindow::closeGlass() {
@@ -330,6 +331,7 @@ void MainWindow::closeGlass() {
     ++g.popup;
     ++g.revision;
     if (g.contrastToken.value) g.accessibility.HighContrastChanged(g.contrastToken);
+    if (g.colors.value) g.ui.ColorValuesChanged(g.colors);
     if (g.advanced.value) g.ui.AdvancedEffectsEnabledChanged(g.advanced);
     if (g.animations.value) g.ui.AnimationsEnabledChanged(g.animations);
     g.layers.clear();
@@ -339,6 +341,24 @@ void MainWindow::closeGlass() {
 
 bool MainWindow::usesGlass() const {
     return glass_ && glass_->clear && !glass_->closed;
+}
+
+void MainWindow::positionCover(Border const& cover, bool hover) {
+    if (!usesGlass()) {
+        cover.TranslationTransition(nullptr);
+        cover.Translation({0,0,0});
+        cover.Shadow(nullptr);
+        return;
+    }
+    if (!cover.Shadow()) cover.Shadow(Media::ThemeShadow{});
+    if (glass_->moving && !cover.TranslationTransition()) {
+        Vector3Transition transition;
+        transition.Duration(160ms);
+        cover.TranslationTransition(transition);
+    }
+    if (!glass_->moving) cover.TranslationTransition(nullptr);
+    const bool lifted=hover && glass_->moving;
+    cover.Translation({0,lifted ? -3.f:0.f,lifted ? 20.f:9.f});
 }
 
 void MainWindow::queueGlass() {
@@ -416,6 +436,14 @@ void MainWindow::updateMaterial() {
     g.moving=motion;
     if (change) {
         g.clear=clear;
+        if (grid_) {
+            for (auto const& image:covers_) {
+                auto parent=Media::VisualTreeHelper::GetParent(image);
+                if (!parent) continue;
+                auto frame=Media::VisualTreeHelper::GetParent(parent).try_as<Border>();
+                if (frame) positionCover(frame,false);
+            }
+        }
         for (auto const& slider:{SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()})
             styleSlider(g,slider);
     }
@@ -458,6 +486,7 @@ void MainWindow::updateMaterial() {
     LoginForm().Margin(clear ? Thickness{36,34,36,34}:Thickness{18,22,18,22});
     Sidebar().Background(clear ? transparent:railFill);
     SearchBox().Background(clear ? transparent:chip);
+    if (!clear) ChapterQuery().Background(railFill);
     AlbumView().Background(clear ? transparent:playerPaper);
     CaptionPanel().Background(clear ? transparent:playerPaper);
     TransportBar().Background(clear ? transparent:paper);
@@ -468,6 +497,20 @@ void MainWindow::updateMaterial() {
         input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
         input.CornerRadius(clear ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
+    for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),FilterButton(),EmptyButton(),
+         DetailButton(),FavoriteButton(),After15(),After30(),After60(),ApplyChapters(),ApplyCount(),
+         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),ChooseSound(),DownloadButton(),
+         ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),RoomSource(),
+         RoomLocate(),PlaybackSpeed(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
+         RepeatRecent(),HereA(),HereB(),NowSpeed(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
+        button.Style(desk::style(clear ? L"GlassChoice":L"SoftAction"));
+    }
+    auto preset=desk::style(clear ? L"GlassPreset":L"ShelfChoice");
+    for (auto const& button:rateButtons_) button.Style(preset);
+    for (auto const& button:{FindBooks(),FindAuthors(),FindNarrators(),FindLocal(),ByRelevance(),ByTitle(),ByRecent()})
+        button.Style(preset);
+    ScopeButton().Background(clear ? desk::color(0xFFFFFF,dark?24:164):paper);
+    ScopeButton().BorderBrush(clear ? desk::color(0xFFFFFF,dark?45:190):edge);
     SignIn().CornerRadius(clear ? CornerRadius{22,22,22,22}:CornerRadius{10,10,10,10});
     AlbumHeader().CornerRadius(clear ? CornerRadius{26,26,26,26}:CornerRadius{19,19,19,19});
     if (visible(TransportBar())) layoutTransport();
@@ -641,6 +684,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 const auto stage=plane(AlbumView(),room ? room:scenes[tone]);
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
+                    add(ChapterQuery(),stage,field,18);
                     add(ReadAlong(),stage,control,18);
                 }
                 add(DeckPlate(),stage,player,26,5);

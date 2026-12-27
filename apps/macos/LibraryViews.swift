@@ -123,6 +123,7 @@ final class BookActions: NSObject {
     private var current = false
     private var playable = false
     private var inside = false
+    var onHover: ((Bool) -> Void)?
     var selected = false { didSet { reveal() } }
     var performAction: (Command) -> Void = { _ in }
 
@@ -171,8 +172,8 @@ final class BookActions: NSObject {
         options.addItem(item)
     }
     private func reveal() { play.isHidden = !playable || !(inside || current || selected) }
-    @objc func mouseEntered(with event: NSEvent) { inside = true; reveal() }
-    @objc func mouseExited(with event: NSEvent) { inside = false; reveal() }
+    @objc func mouseEntered(with event: NSEvent) { inside = true; reveal(); onHover?(true) }
+    @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
     @objc private func start() { if playable { performAction(.play) } }
     @objc private func run(_ item: NSMenuItem) {
         if let command = Command(rawValue: item.tag) { performAction(command) }
