@@ -185,10 +185,10 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
         player.choosePlayingChapter(book, index)
     }
 
-    func preview(from button: NSButton) async {
+    func preview(from button: NSButton, name: String) async {
         show(from: button)
         await withCheckedContinuation { done in
-            snapshot(popup.contentViewController?.view.window, "directory") { done.resume() }
+            snapshot(popup.contentViewController?.view.window, name) { done.resume() }
         }
         search.stringValue = "2"
         filter()

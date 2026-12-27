@@ -46,6 +46,8 @@ void MainWindow::showSleep(AudSleep s) {
     sleep_ = s;
     auto label = sleepLabel();
     SleepLabel().Text(label.empty() ? hstring(L"定时关闭") : label);
+    const auto countdown=label.empty() ? hstring(L"定时"):label;
+    if (MiniCountdown().Text()!=countdown) MiniCountdown().Text(countdown);
     auto hint = hstring(L"按实际时间倒计时，暂停时也计时。");
     if (s.mode == 1) hint = L"剩余 " + label + (s.finish_chapter ? (queue_.track ? L" · 到时播完本集":L" · 到时播完本章") : L"");
     else if (s.mode == 2 && s.end_ms < 0) hint = label + L" · 按队列顺序播放后暂停";

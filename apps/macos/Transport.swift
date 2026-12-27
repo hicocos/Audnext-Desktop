@@ -395,6 +395,8 @@ final class TransportView: NSView, GlassSource {
     static let height: CGFloat = 106
     private let lens = GlassLens()
     private let transportLens = GlassLens()
+    private let accessoryLens = GlassLens()
+    private var accessoryFrame = NSRect.zero
     private let transportLight = TransportLight()
     private var colourJob: Task<Void,Never>?
     private var field: GlassScene?
@@ -405,13 +407,14 @@ final class TransportView: NSView, GlassSource {
     // windows retain their own immutable patch, scoped to that book.
     var glassPlane: GlassPlane? {
         guard Glass.clear else { discardField(); return nil }
-        let style: UInt32 = Glass.dark(self) ? 4:3
+        let day: UInt32 = Glass.dark(self) ? 1:0
+        let style: UInt32 = (compact ? 5 : 3) + day
         if let album = player.album, let png = album.artwork, player.active,
            fieldKey != album.key || fieldStyle != style {
             discardField()
             fieldKey = album.key
             fieldStyle = style
-            if let tide = Glass.scene(style-3) {
+            if let tide = Glass.scene(day) {
                 let key = album.key
                 colourJob = Task { [weak self] in
                     let result = await Task.detached(priority:.userInitiated) { () -> (GlassScene?,GlassScene?) in
@@ -447,6 +450,7 @@ final class TransportView: NSView, GlassSource {
         cover.jacket = nil
         lens.clear()
         transportLens.clear()
+        accessoryLens.clear()
     }
     private let player: PlaybackController
     private let compact: Bool
@@ -528,7 +532,18 @@ final class TransportView: NSView, GlassSource {
         pin.selected = true
         pin.isHidden = !compact
         mini.isHidden = compact
-        directory.isHidden = compact
+        directory.isHidden = true
+        if compact {
+            timer.showsCountdown = true
+            timer.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+            timer.gap = 4
+            timer.inset = 4
+            timer.iconSize = 16
+            timer.kind = .soft
+            timer.opticalRole = .accessory
+            speed.opticalRole = .accessory
+            for key in [skip, effects] { key.opticalRole = .accessory }
+        }
         skip.toolTip = "设置正在收听的专辑的片头片尾"
         effects.toolTip = "音效与快节奏"
         for item in [skip, effects] {
@@ -551,19 +566,22 @@ final class TransportView: NSView, GlassSource {
         let size: CGFloat = compact ? 46 : w < 860 ? 44 : 48
         let gap: CGFloat = compact ? 42 : w < 860 ? 39 : 48
         let y: CGFloat = compact ? bounds.height - 37 : 58
-        let side: CGFloat = compact || w >= 860 ? 35 : 31
+        let side: CGFloat = compact ? 32 : w >= 860 ? 35 : 31
         let split = !compact && w < 985
-        let right: [DeskButton] = compact ? [full, pin, love, instant] : [directory, mini, instant, love]
-        var edge = w-pad
+        let right: [DeskButton] = compact ? [full, pin, instant, love, directory] : [directory, mini, instant, love]
+        var edge = w-pad-(compact ? 3 : 0)
         func place(_ button: DeskButton, _ x: CGFloat, _ center: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: round(x-width/2), y: round(center-width/2), width: width, height: width)
         }
         for item in right where !item.isHidden {
             edge -= side
-            place(item, edge+side/2, compact ? 30 : split ? y-16 : y, side)
+            place(item, edge+side/2, compact ? 33 : split ? y-16 : y, side)
+        }
+        if compact {
+            accessoryFrame = NSRect(x: edge-6, y: 12, width: w-pad+3-edge+6, height: 42)
         }
         let trailing = compact || split ? w-pad : edge-8
-        let line = compact ? 70 : split ? y+17 : y
+        let line = compact ? 76 : split ? y+17 : y
         effects.frame = NSRect(x: trailing-48, y: line-15, width: 48, height: 30)
         skip.frame = NSRect(x: trailing-130, y: line-15, width: 74, height: 30)
         if !compact {
@@ -581,12 +599,12 @@ final class TransportView: NSView, GlassSource {
         }
         transportLight.frame = previous.frame.union(next.frame).insetBy(dx: -8, dy: compact ? -9 : -11)
         if compact {
-            cover.frame = NSRect(x: pad, y: 15, width: 62, height: 77)
-            speed.frame = NSRect(x: pad, y: y-15, width: 58, height: 30)
-            place(stop, pad+80, y, side)
-            place(timer, w-pad-side/2, y, side)
-            place(level, w-pad-side*1.7, y, side)
-            position.frame = NSRect(x: pad-7, y: 96, width: w-pad*2+14, height: 22)
+            cover.frame = NSRect(x: pad+2, y: 16, width: 64, height: 80)
+            speed.frame = NSRect(x: pad+2, y: y-16, width: 64, height: 32)
+            place(stop, pad+90, y, side)
+            timer.frame = NSRect(x: w-pad-85, y: y-16, width: 84, height: 32)
+            place(level, w-pad-103, y, side)
+            position.frame = NSRect(x: pad-3, y: 99, width: w-pad*2+6, height: 22)
         } else {
             cover.frame = NSRect(x: pad, y: y-33, width: 53, height: 66)
             full.isHidden = true
@@ -608,11 +626,14 @@ final class TransportView: NSView, GlassSource {
             if Glass.solid { Palette.canvas.setFill(); bounds.fill() }
             if compact { glassPlane?.draw() }
             if lens.draw(self, rect: bounds.insetBy(dx: compact ? 0 : 4, dy: 0),
-                         as: .player, radius: compact ? 23 : 27, inset: compact ? 6 : 7) {
+                         as: compact ? .miniature : .player, radius: compact ? 26 : 27, inset: compact ? 6 : 7) {
                 if compact, field == nil, let tint = player.album?.tint {
                     let color = Palette.color(Int(tint))
                     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 6), xRadius: 23, yRadius: 23)
                     NSGradient(colors: [color.withAlphaComponent(0.20),color.withAlphaComponent(0)])?.draw(in: path, angle: -24)
+                }
+                if compact && Glass.clear {
+                    accessoryLens.draw(self, rect: accessoryFrame, as: .accessory, radius: 21, inset: 2)
                 }
                 let group = previous.frame.union(next.frame).insetBy(dx: -8, dy: compact ? -9 : -11)
                 transportLens.draw(self, rect: group, as: .transport, radius: group.height/2, inset: 3)
@@ -665,7 +686,7 @@ final class TransportView: NSView, GlassSource {
         let span = position.update(album,at:pos,player:player,active:player.active)
         let row = album.chapterIndex(at: pos)
         let current = row.map { album.chapters[$0] }
-        if !compact {
+        do {
             let hide = player.queue.total == 0 && album.chapters.isEmpty
             if directory.isHidden != hide { directory.isHidden = hide; needsLayout = true }
             let tip = player.queue.total > 0 ? "播放队列 (⌘L)" : "正在收听的目录 (⌘L)"
@@ -701,7 +722,7 @@ final class TransportView: NSView, GlassSource {
         }
         timer.refresh()
         level.refresh()
-        let timerText = sleepLabel(player.sleep, track: player.queue.track != 0)
+        let timerText = compact ? "" : sleepLabel(player.sleep, track: player.queue.track != 0)
         let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
         let state = [device, player.substituted ? "已转本机" : "", timerText, repeatLabel(player.segment), order, label,
@@ -804,16 +825,23 @@ final class TransportView: NSView, GlassSource {
         player.seek(min(at,player.transportEnd - 1))
     }
     @objc func openChapters() {
-        guard !compact, !isHiddenOrHasHiddenAncestor, player.active else { return }
+        guard !isHiddenOrHasHiddenAncestor, player.active else { return }
         if player.queue.total > 0 { player.tools("order.current") }
         else { chapterPopup.show(from: directory) }
     }
-    func previewChapters() async { await chapterPopup.preview(from: directory) }
+    func previewChapters() async { await chapterPopup.preview(from: directory, name: compact ? "minidirectory" : "directory") }
+    func dismissTools() {
+        chapterPopup.dismiss()
+        speed.dismiss()
+        timer.dismiss()
+        level.dismiss()
+        dismissSkip()
+    }
     override func viewDidHide() {
         super.viewDidHide()
         discardField()
         dismissSkip()
-        if !compact { chapterPopup.dismiss() }
+        chapterPopup.dismiss()
     }
     override func viewDidUnhide() {
         super.viewDidUnhide()

@@ -192,7 +192,8 @@ void aud_image_free(AudImage *image);
 typedef struct AudGlassScene AudGlassScene;
 AudGlassScene *aud_glass_scene(uint32_t source, const uint8_t *bytes, uint32_t size, uint32_t width, uint32_t height);
 // Borrow the existing tide wallpaper and current cover (up to 480 x 480).
-// Styles 0 day, 1 night, 2 listening room, 3/4 light/dark transport.
+// Styles 0 day, 1 night, 2 listening room, 3/4 light/dark transport,
+// 5/6 light/dark mini player, sampled from the current playing jacket.
 // Free the result with aud_glass_free.
 AudGlassScene *aud_glass_album(const AudGlassScene *tide, const AudGlassScene *cover, uint32_t style);
 // The home banner adapts to the viewport aspect ratio and optional current
@@ -219,6 +220,7 @@ typedef struct AudGlassLens {
                    // 26 playback key in aspect-filled cover coordinates, 27 preview line
                    // 28 moving cover, inset = flight phase (0..1), 8..512 px per side
                    // 29 light only, same coordinates as 24/25, inset = 1 for focus
+                   // 30 mini window, 31 floating control group
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null

@@ -107,11 +107,64 @@ fn transport(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
     Scene::new(frame)
 }
 
+// The small window has no page behind it. Give it its own wide crop. Three
+// broad folds in the tide scatter the cover's colours behind the controls.
+// There is no title, waveform or seek position in this image. Even if the
+// book is very dark a light window still carries dark, readable labels.
+fn miniature(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
+    let (width, height) = (672, 264);
+    let mut pixels = vec![255; 4 * width * height];
+    for x in 0..width {
+        let u = (x as f32 + 0.5) / width as f32;
+        let bow = (u * 4.7 - 1.1).sin();
+        let curl = (u * 5.6 + 1.7).cos();
+        let fold = 0.82 - 0.76 * u + 0.21 * bow;
+        let next = 1.19 - 0.84 * u - 0.17 * curl;
+        let top = 0.20 - 0.33 * u - 0.22 * curl;
+        let sky = mix(lamp.upper, lamp.accent, 0.83 * u);
+        let deep = mix(lamp.lower, lamp.upper, 0.54 * u);
+        for y in 0..height {
+            let v = (y as f32 + 0.5) / height as f32;
+            let cloud = falloff((u - 0.22) * 2.1, (v - 0.22) * 1.45);
+            let pool = falloff((u - 0.98) * 2.8, (v - 0.72) * 1.6);
+            let paper = tide.base.sample(u, 0.08 + 0.83 * v);
+            let slope = (v - fold) * 7.3;
+            let wave = (1. - slope.abs()).max(0.);
+            let back = (1. - ((v - next) * 6.).abs()).max(0.);
+            let pulse = (1. - ((v - top) * 9.).abs()).max(0.);
+            let ridge = (1. - (slope * 5.).abs()).max(0.).powi(3);
+            let shine = 0.34 * wave.powi(2) + 0.48 * ridge + 0.22 * pulse + 0.3 * back;
+            let shade = falloff(slope - 1.06, 0.) + 0.61 * falloff((v - next - 0.11) * 8., 0.);
+            let ink = mix(sky, deep, (v + 0.14 * bow).clamp(0., 1.));
+            let pigment = mix(ink, lamp.accent, 0.36 * cloud + 0.23 * pool);
+            let colour = if dark {
+                let glow = 0.085 + 0.14 * cloud + 0.16 * pool + 0.19 * shine;
+                std::array::from_fn(|i| {
+                    let base = [13., 9., 5.][i] + paper[i] * 0.35;
+                    base + glow * pigment[i] + 52. * shine - 9. * shade
+                })
+            } else {
+                let tint = pigment.map(|p| 98. + p * 0.57);
+                let mist = mix(paper, tint, 0.36 + 0.31 * pool + 0.29 * cloud);
+                mist.map(|p| p + 72. * shine + 12. * cloud - 23. * shade)
+            };
+            let index = 4 * (y * width + x);
+            for c in 0..3 {
+                pixels[index + c] = (colour[c].clamp(0., 255.) + 0.5) as u8;
+            }
+        }
+    }
+    Scene::new(Level::new(width, height, pixels))
+}
+
 fn colour(tide: &Scene, cover: &Scene, style: u32) -> Option<Scene> {
-    if style > 4 || cover.base.width > 480 || cover.base.height > 480 {
+    if style > 6 || cover.base.width > 480 || cover.base.height > 480 {
         return None;
     }
     let lamp = JacketLight::collect(cover);
+    if style >= 5 {
+        return Some(miniature(tide, &lamp, style == 6));
+    }
     if style >= 3 {
         return Some(transport(tide, &lamp, style == 4));
     }
@@ -317,6 +370,60 @@ mod tests {
             let aspect = photo.base.width as f32 / photo.base.height as f32;
             let centre = 1. - 0.5 * (aspect / ratio).min(0.67);
             assert!(luma(result.base.sample(centre, 0.5)) > 211.);
+        }
+    }
+
+    #[test]
+    fn mini_controls_sample_a_wide_jacket_field_without_losing_the_text_plane() {
+        use super::super::{Lens, optics};
+        for dark in [0, 1] {
+            let paper = solid(if dark == 1 {
+                [62, 38, 25]
+            } else {
+                [238, 231, 210]
+            });
+            let mut warm = None;
+            for jacket in [[0, 32, 255], [255, 40, 2], [255; 3], [0; 3]] {
+                let page = colour(&paper, &solid(jacket), 5 + dark).unwrap();
+                let panel = optics::render(
+                    &page,
+                    Lens {
+                        width: 240,
+                        height: 96,
+                        scale: 0.5,
+                        scene_width: 480.,
+                        scene_height: 192.,
+                        radius: 26.,
+                        inset: 6.,
+                        role: 30,
+                        dark,
+                        ..Lens::default()
+                    },
+                )
+                .unwrap();
+                let ink = |x: usize, y: usize| {
+                    let i = (y * 240 + x) * 4;
+                    assert_eq!(panel.0[i + 3], 255);
+                    [
+                        panel.0[i] as f32,
+                        panel.0[i + 1] as f32,
+                        panel.0[i + 2] as f32,
+                    ]
+                };
+                for y in 12..44 {
+                    for x in 45..190 {
+                        let level = luma(ink(x, y));
+                        assert!(if dark == 1 { level < 67. } else { level > 194. });
+                    }
+                }
+                let colour = ink(49, 24);
+                let red_shift = colour[2] - colour[0];
+                if jacket[0] == 0 && jacket[2] == 255 {
+                    warm = Some(red_shift);
+                } else if jacket[0] == 255 && jacket[2] == 2 {
+                    assert!(warm.unwrap() - red_shift > 21.);
+                }
+            }
         }
     }
 

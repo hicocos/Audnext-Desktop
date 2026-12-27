@@ -140,8 +140,12 @@ void MainWindow::setupDirectory() {
 
 void MainWindow::openDirectory() {
     if (NowDirectory().IsOpen()) { NowDirectory().Hide(); return; }
-    if (busy_ || compact_ || !activePlayer() || TransportBar().Visibility()!=Visibility::Visible) return;
-    if (queue_.total) { requestPanel("order.current"); return; }
+    if (busy_ || !activePlayer() || TransportBar().Visibility()!=Visibility::Visible) return;
+    if (queue_.total) {
+        if (compact_) setCompact(false);
+        requestPanel("order.current");
+        return;
+    }
     if (playing_.key.empty() || playing_.chapters.empty()) return;
     directoryKey_=playing_.key;
     DirectoryPanel().RequestedTheme(Root().ActualTheme());

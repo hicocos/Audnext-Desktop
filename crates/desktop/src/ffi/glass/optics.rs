@@ -152,6 +152,10 @@ impl Finish {
             26 => ([59., 47., 11.], 0.53, 17., 0.42, 0.13),
             // A preview line is a seek destination, never the playhead.
             27 => ([136., 84., 57.], 0.38, 22., 0.68, 0.045),
+            // The separate mini window has a wide local backdrop. Refract
+            // more of the curved tide here, then protect the text plane.
+            30 => (paper, if dark { 0.29 } else { 0.32 }, 44., 0.12, 0.037),
+            31 => (paper, if dark { 0.4 } else { 0.61 }, 18., 0.14, 0.066),
             _ => return None,
         };
         Some(Self {
@@ -388,7 +392,10 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let book = lens.role == 19;
     let jacket = lens.role == 12 || book;
     let disc = lens.role == 15;
-    let console = matches!(lens.role, 2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27);
+    let console = matches!(
+        lens.role,
+        2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30 | 31
+    );
     let bevel = radius
         .min(half * 0.57)
         .clamp(1., if jacket { 9. } else { 17. });
@@ -423,7 +430,11 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     };
     let blur = material.blur.max(0.);
     let sample = |u, v| {
-        if blur == 1. {
+        if lens.role == 30 {
+            // Only the miniature's text-free background has these broad
+            // highlights. Preserve the fine return on the face as well.
+            mix(sharp.sample(u, v), base.sample(u, v), 0.48)
+        } else if blur == 1. {
             soft.sample(u, v)
         } else if blur == 0. {
             sharp.sample(u, v)
@@ -435,7 +446,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
         let saturated = mix([luma; 3], light, 1.19);
         let wash = mix(saturated, tint, amount);
-        if !matches!(lens.role, 21 | 22 | 26) {
+        if !matches!(lens.role, 21 | 22 | 26 | 30 | 31) {
             return wash;
         }
         // A pale sky and a dark jacket must both support the same label.

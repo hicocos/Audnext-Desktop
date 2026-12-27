@@ -57,6 +57,7 @@ final class SleepButton: DeskButton {
     private let player: PlaybackController
     private let popup = NSPopover()
     private let compact: Bool
+    var showsCountdown = false
     private let minutes = NSTextField(string: "30")
     private let finish = GlassSwitch(frame: .zero)
     private let fade = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -112,7 +113,9 @@ final class SleepButton: DeskButton {
     func refresh() {
         let s = player.sleep
         let text = sleepLabel(s, track: player.queue.track != 0)
-        title = compact ? "" : (text.isEmpty ? "定时关闭" : text)
+        let caption = text.isEmpty ? (showsCountdown ? "定时" : "定时关闭") : text
+        let visible = compact && !showsCountdown ? "" : caption
+        if title != visible { title = visible }
         toolTip = text.isEmpty ? "定时关闭" : "定时关闭 · \(text)"
         setAccessibilityLabel(toolTip ?? "定时关闭")
         selected = s.mode == 1 || s.mode == 2

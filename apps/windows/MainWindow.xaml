@@ -1608,7 +1608,11 @@
                             </Grid>
                         </Button>
                         <Button x:Name="NowTimer" AutomationProperties.Name="定时关闭" ToolTipService.ToolTip="定时关闭" Style="{StaticResource IconAction}">
-                            <BitmapIcon UriSource="ms-appx:///Controls/timer.png" Width="18" Height="18"/>
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <BitmapIcon UriSource="ms-appx:///Controls/timer.png" Width="18" Height="18"/>
+                                <TextBlock x:Name="MiniCountdown" FontSize="12" FontWeight="SemiBold"
+                                           Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            </StackPanel>
                         </Button>
                     </StackPanel>
                     <Grid x:Name="DockEnd" Grid.Column="2" ColumnSpacing="6" RowSpacing="2" VerticalAlignment="Center" HorizontalAlignment="Right">

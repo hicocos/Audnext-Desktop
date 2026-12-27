@@ -387,7 +387,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard player.active else { return }
         returnFlight.stop()
         player.sound.dismiss()
-        dock.dismissSkip()
+        dock.dismissTools()
         small.render()
         Glass.titlebar(mini)
         mini.makeKeyAndOrderFront(nil)
@@ -396,7 +396,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func showMain() {
         player.sound.dismiss()
-        small.dismissSkip()
+        small.dismissTools()
         window.makeKeyAndOrderFront(nil)
         mini.orderOut(nil)
     }
@@ -1511,6 +1511,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else if player.active { player.toggle() }
             else { panel?.shortcut("play") }
         case 1 where window.isKeyWindow: panel?.shortcut("time")
+        case 2 where mini.isKeyWindow: small.openChapters()
         case 2 where window.isKeyWindow:
             if let panel { panel.shortcut("locate") }
             else { dock.openChapters() }
@@ -2562,6 +2563,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard player.sleep.mode == 1, player.sleep.seconds > 1740 else { exit(85) }
             await withCheckedContinuation { done in snapshot(mini, "mini") { done.resume() } }
             if verifyOffline {
+                await small.previewChapters()
                 await small.previewTimer()
                 await small.previewSkip()
                 let playing = player.album?.token

@@ -203,7 +203,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     case Key::Down: audio(Action::Control,5); break;
     case Key::M: setCompact(!compact_); break;
     case Key::L:
-        if (!album && !compact_) { openDirectory(); break; }
+        if (!album) { openDirectory(); break; }
         if (!album || !follows_) return false;
         if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
         else { if (readingNotes_) albumPage(false); showChapter(highlighted_,true); }
@@ -545,6 +545,9 @@ void MainWindow::setupTransport() {
     MiniButton().Click([this](auto&&,auto&&) { setCompact(true); });
     PinMini().Click([this](auto&&,auto&&) {
         pinned_ = PinMini().IsChecked().Value();
+        auto pin=PinMini().Content().as<BitmapIcon>();
+        pin.UriSource(desk::symbol(pinned_ ? L"pin-fill":L"pin"));
+        desk::tip(PinMini(),pinned_ ? L"取消置顶":L"窗口置顶");
         AppWindow().Presenter().as<OverlappedPresenter>().IsAlwaysOnTop(pinned_);
     });
     ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
@@ -573,9 +576,9 @@ void MainWindow::layoutTransport() {
     DockEnd().RowSpacing(split ? 2 : 0);
     Grid::SetRow(NowDetails(),stacked ? 0 : 1);
     Grid::SetColumnSpan(NowDetails(),stacked ? 3 : 1);
-    NowDetails().Margin(stacked ? Thickness{0,0,155,0} : Thickness{0,0,12,0});
-    NowFrame().Width(stacked ? 62 : 53);
-    NowFrame().Height(stacked ? 77 : 66);
+    NowDetails().Margin(stacked ? Thickness{0,0,186,0} : Thickness{0,0,12,0});
+    NowFrame().Width(stacked ? 64 : 53);
+    NowFrame().Height(stacked ? 80 : 66);
     NowTitle().FontSize(stacked ? 18 : 16);
     Grid::SetRow(NowSeekFrame(),stacked ? 1 : 0);
     NowSeekFrame().Margin(stacked ? Thickness{0,5,0,4} : Thickness{-7,-3,-7,0});
@@ -598,9 +601,19 @@ void MainWindow::layoutTransport() {
     Grid::SetColumn(DockSound(),stacked ? 2 : 1);
     DockSound().HorizontalAlignment(HorizontalAlignment::Right);
     ExpandPlayer().Visibility(stacked ? Visibility::Visible : Visibility::Collapsed);
-    DockWindow().Margin(stacked ? Thickness{0,0,0,0} : Thickness{1,0,0,0});
-    for (auto control : {NowStop(),NowVolume(),NowTimer(),NowLike(),NowMark(),NowMini(),NowDirectoryButton()})
-        control.Width(tight ? 28 : 35);
+    DockWindow().Margin(stacked ? Thickness{0,-3,-3,0} : Thickness{1,0,0,0});
+    DockWindow().Padding(compact_ ? Thickness{6,4,6,4} : Thickness{});
+    if (!compact_) DockWindow().Background(nullptr);
+    for (auto control : {NowStop(),NowVolume(),NowLike(),NowMark(),NowMini(),NowDirectoryButton(),ExpandPlayer()}) {
+        control.Width(compact_ ? 32 : tight ? 28 : 35);
+        control.Height(compact_ ? 32 : 35);
+    }
+    PinMini().Width(32);
+    PinMini().Height(32);
+    PinMini().Padding({0,0,0,0});
+    NowTimer().Width(compact_ ? 86 : tight ? 28 : 35);
+    NowTimer().Height(compact_ ? 32:35);
+    MiniCountdown().Visibility(compact_ ? Visibility::Visible:Visibility::Collapsed);
     if (glassLayout()) {
         TransportGrid().Padding(stacked ? Thickness{22,16,22,16} : tight ? Thickness{19,7,19,15} : Thickness{26,7,26,15});
         if (!stacked) NowSeekFrame().Margin(Thickness{0,-2,0,0});
@@ -615,6 +628,8 @@ void MainWindow::setCompact(bool value) {
     auto window = AppWindow();
     auto presenter = window.Presenter().as<OverlappedPresenter>();
     clearPreview();
+    clearDirectory();
+    VolumeOptions().Hide();
     SleepOptions().Hide();
     SkipOptions().Hide();
     RateOptions().Hide();
@@ -643,6 +658,8 @@ void MainWindow::setCompact(bool value) {
         NowMini().Visibility(Visibility::Collapsed);
         PinMini().Visibility(Visibility::Visible);
         PinMini().IsChecked(pinned_);
+        PinMini().Content().as<BitmapIcon>().UriSource(desk::symbol(pinned_ ? L"pin-fill":L"pin"));
+        desk::tip(PinMini(),pinned_ ? L"取消置顶":L"窗口置顶");
         presenter.IsMaximizable(false);
         window.MoveAndResize({x,y,w,h});
         presenter.IsResizable(false);
@@ -778,7 +795,7 @@ void MainWindow::renderTransport() {
     updateBookActions();
     NowSkip().IsEnabled(show && transportRate_.token!=0);
     if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();
-    updateDirectory(show && !compact_);
+    updateDirectory(show);
     if (active && !timer_.IsRunning()) timer_.Start();
     else if (!active) timer_.Stop();
     if (!show) return;
@@ -801,7 +818,7 @@ void MainWindow::renderTransport() {
     else caption=(label.empty() ? label : label+L"  ·  ")+winrt::to_hstring((next-1)->name);
     if (queue_.total) caption=hstring(L"队列 "+std::to_wstring(queue_.number)+L"/"+
         std::to_wstring(queue_.total))+L"  ·  "+caption;
-    if (sleep_.mode) caption=sleepLabel()+L"  ·  "+caption;
+    if (sleep_.mode && !compact_) caption=sleepLabel()+L"  ·  "+caption;
     if (repeat_.current) caption=repeatLabel()+L"  ·  "+caption;
     if (substituted_) caption=hstring(L"已转本机  ·  ")+caption;
     if (GetTickCount64()<markUntil_) caption=markResult_;

@@ -1358,7 +1358,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             else if (name == L"minisound") co_await bitmap.RenderAsync(SoundContent());
             else if (name == L"volume") co_await bitmap.RenderAsync(VolumeContent());
             else if (name == L"repeat") co_await bitmap.RenderAsync(RepeatContent());
-            else if (name == L"directory") co_await bitmap.RenderAsync(DirectoryPanel());
+            else if (name == L"directory" || name == L"minidirectory") co_await bitmap.RenderAsync(DirectoryPanel());
             else if (name == L"chapterlocator" || name == L"focuslocator") co_await bitmap.RenderAsync(JumpContent());
             else co_await bitmap.RenderAsync(Root());
             auto buffer = co_await bitmap.GetPixelsAsync();
@@ -1679,6 +1679,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         remote(Windows::Media::SystemMediaTransportControlsButton::Pause);
     }
     else if (name == L"mini" && offlineSmoke_) {
+        if (!shortcut(Windows::System::VirtualKey::L)) ExitProcess(150);
+        snapshot(L"minidirectory");
+    }
+    else if (name == L"minidirectory") {
+        if (!NowDirectory().IsOpen() || !compact_ || !activePlayer()) ExitProcess(151);
+        DirectorySearch().Text(L"2");
+        filterDirectory();
+        if (directoryMatches_.size()!=1 || directoryMatches_.front()!=1) ExitProcess(152);
+        NowDirectory().Hide();
         if (!shortcut(Windows::System::VirtualKey::T)) ExitProcess(132);
         snapshot(L"minitimer");
     }
