@@ -761,6 +761,47 @@ void MainWindow::tickPlaybackIcon(bool dock) {
     } catch (hresult_error const&) { fallback(); }
 }
 
+// Read the completed output windows from the transport's existing reply.
+// Native scale transitions do the interpolation without a UI polling timer.
+void MainWindow::showLevels(bool dock,int state) {
+    const auto host=dock ? NowLevels():PlayerLevels();
+    const auto line=host.Parent().try_as<FrameworkElement>();
+    const bool enough=!line || line.ActualWidth()==0 || line.ActualWidth()>=(dock ? 119.:150.);
+    const bool shown=usesGlass() && glassMoves() && state>=1 && state<=3 && enough;
+    host.Visibility(shown ? Visibility::Visible:Visibility::Collapsed);
+    if (!shown || (glass_->host && IsIconic(glass_->host))) return;
+    const bool live=state==2 && !volume_.muted && volume_.percent && !volume_.disconnected;
+    const auto value=live ? levels_:0;
+    const auto dark=host.ActualTheme()==ElementTheme::Dark;
+    const auto children=host.Children();
+    if (!children.Size() || unbox_value_or<bool>(host.Tag(),!dark)!=dark) {
+        children.Clear();
+        host.Tag(box_value(dark));
+        const auto ink=desk::color(dark ? 0x86E6CC:0x067669);
+        for (int i=0;i<8;++i) {
+            Border bar;
+            bar.Width(2.25);
+            bar.Height(17);
+            bar.CornerRadius({1.125,1.125,1.125,1.125});
+            bar.Background(ink);
+            bar.CenterPoint({1.125f,8.5f,0});
+            bar.Scale({1,2.25f/17,1});
+            children.Append(bar);
+        }
+    }
+    for (uint32_t i=0;i<8;++i) {
+        const auto bar=children.GetAt(i);
+        const auto level=static_cast<float>((value>>(8*(7-i)))&255)/255;
+        const float height=2.25f+level*(14.5f-std::abs(static_cast<float>(i)-3.5f)*1.55f);
+        if (live && !bar.ScaleTransition()) {
+            Vector3Transition tween;
+            tween.Duration(170ms);
+            bar.ScaleTransition(tween);
+        } else if (!live && bar.ScaleTransition()) bar.ScaleTransition(nullptr);
+        if (bar.Scale().y!=height/17) bar.Scale({1,height/17,1});
+    }
+}
+
 void MainWindow::positionCover(Border const& cover, bool hover) {
     if (!usesGlass()) {
         cover.TranslationTransition(nullptr);
@@ -921,6 +962,8 @@ void MainWindow::updateMaterial() {
             if (face.state>=0) tickPlaybackIcon(dock);
         }
         refreshShelfDisc();
+        showLevels(false,follows_ ? audio_.state:0);
+        showLevels(true,activePlayer() ? audio_.state:0);
         for (size_t i=0;i<actions_.size();++i) {
             auto& item=actions_[i];
             if (grid_ && item.mount) positionCover(item.mount,item.hover);

@@ -118,6 +118,7 @@ private:
         Album album;
         std::vector<uint8_t> png;
         AudStatus audio{};
+        uint64_t levels{};
         AudSkip rule{};
         AudSleep sleep{};
         AudHeart heart{};
@@ -536,6 +537,8 @@ private:
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer_{nullptr};
     Microsoft::UI::Dispatching::DispatcherQueueTimer scrub_{nullptr};
     AudStatus audio_{};
+    uint64_t levels_{};
+    void showLevels(bool dock, int state);
     Album album_;
     Album playing_;
     bool follows_{};

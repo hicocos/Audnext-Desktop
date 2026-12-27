@@ -137,6 +137,7 @@ pub(super) fn launch(control: &Arc<Control>) -> Result<Output> {
                         }
                         f.paused = true;
                         f.disconnected = true;
+                        f.levels = Default::default();
                     }
                 }
                 match rx.recv_timeout(Duration::from_millis(100)) {
@@ -154,6 +155,7 @@ pub(super) fn launch(control: &Arc<Control>) -> Result<Output> {
                                     continue;
                                 }
                                 f.device_generation = next;
+                                f.levels = Default::default();
                                 generation = next;
                                 f.disconnected = false;
                                 drop(f);

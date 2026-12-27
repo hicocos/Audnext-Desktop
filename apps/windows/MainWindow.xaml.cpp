@@ -1092,6 +1092,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         if (job.action == Action::Detail && job.command == 2) {
             audio_ = result.audio;
+            levels_ = result.levels;
             playing_ = result.album;
             mediaChapter_ = -2;
             follows_ = false;
@@ -1103,6 +1104,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         }
         if (job.action == Action::Reopen && job.command == 1) {
             audio_ = result.audio;
+            levels_ = result.levels;
             mediaChapter_ = -2;
             playing_ = result.album;
             showPlayingArtwork();
@@ -1129,6 +1131,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (job.action == Action::Play || job.action == Action::Chapter || result.advanced) {
             if (result.advanced && result.current && follows_) {
                 audio_ = result.audio;
+                levels_ = result.levels;
                 displayAlbum(result);
             }
             mediaChapter_ = -2;
@@ -1137,6 +1140,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             showPlayingArtwork();
         }
         audio_ = result.audio;
+        levels_ = result.levels;
         if (follows_) renderStatus(audio_);
         renderTransport();
         if (job.skipDirection && !result.advanced && activePlayer() && playing_.key==job.item)

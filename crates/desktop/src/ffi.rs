@@ -706,12 +706,27 @@ extern "C" fn aud_reader_substituted(client: Option<&Client>) -> i32 {
 }
 #[unsafe(no_mangle)]
 extern "C" fn aud_reader_status(client: Option<&mut Client>) -> crate::audio::Status {
-    client
-        .and_then(|c| c.call(Reader::status))
-        .unwrap_or(crate::audio::Status {
-            state: -1,
-            ..Default::default()
-        })
+    aud_reader_status_levels(client, None)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_status_levels(
+    client: Option<&mut Client>,
+    levels: Option<&mut u64>,
+) -> crate::audio::Status {
+    let (status, history) = client
+        .and_then(|c| c.call(Reader::playback_snapshot))
+        .unwrap_or((
+            crate::audio::Status {
+                state: -1,
+                ..Default::default()
+            },
+            0,
+        ));
+    if let Some(levels) = levels {
+        *levels = history;
+    }
+    status
 }
 
 #[unsafe(no_mangle)]

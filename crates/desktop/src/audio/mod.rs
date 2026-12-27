@@ -55,6 +55,7 @@ struct Flow {
     schedule: assist::Schedule,
     sound: sound::Sound,
     mixer: output::Fader,
+    levels: output::Levels,
     device_generation: u64,
     disconnected: bool,
     repeat: Option<repeat::Segment>,
@@ -93,6 +94,7 @@ impl Flow {
     }
     fn clear_pcm(&mut self) {
         self.buffer = delivery::Buffer::default();
+        self.levels = output::Levels::default();
         self.queue.clear();
         self.source.clear();
         self.epoch = self.epoch.wrapping_add(1);
@@ -259,6 +261,7 @@ impl Player {
                     flow.paused_at = (!flow.buffering).then(Instant::now);
                 }
                 flow.paused = true;
+                flow.levels = output::Levels::default();
             }
             2 if flow.disconnected => {}
             2 => flow.resume(),
@@ -268,6 +271,9 @@ impl Player {
         Ok(())
     }
     pub fn status(&self) -> Result<Status> {
+        self.snapshot().map(|(status, _)| status)
+    }
+    pub fn snapshot(&self) -> Result<(Status, u64)> {
         let f = self.control.flow.lock().unwrap();
         if let Some(error) = f.error {
             return Err(error);
@@ -281,12 +287,20 @@ impl Player {
         } else {
             2
         };
-        Ok(Status {
-            state,
-            position: f.position,
-            duration: self.duration,
-            audible: f.audible,
-        })
+        let levels = if state == 2 && !f.disconnected && !f.stop && f.seek.is_none() {
+            f.levels.history
+        } else {
+            0
+        };
+        Ok((
+            Status {
+                state,
+                position: f.position,
+                duration: self.duration,
+                audible: f.audible,
+            },
+            levels,
+        ))
     }
     fn shutdown(&mut self) -> Result<()> {
         if let Some(task) = self.task.take() {

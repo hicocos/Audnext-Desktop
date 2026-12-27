@@ -84,6 +84,9 @@ pub(super) enum Route {
 impl Player {
     pub fn volume(&self, value: Volume) {
         let mut f = self.control.flow.lock().unwrap();
+        if f.mixer.target == 0. || value.gain() == 0. {
+            f.levels = Levels::default();
+        }
         f.mixer.target = value.gain();
         f.mixer.steps = 256;
     }
@@ -168,6 +171,47 @@ impl Drop for Output {
     }
 }
 
+/// Eight 25 ms RMS readings from the final output, newest in the low
+/// byte. A running sum and fractional frame clock avoid PCM copies, extra
+/// locks, allocation, and drift at 44.1 kHz or after an endpoint change.
+#[derive(Default)]
+pub(super) struct Levels {
+    sum: f32,
+    count: u32,
+    ticks: u32,
+    rate: u32,
+    pub(super) history: u64,
+}
+
+impl Levels {
+    #[inline]
+    fn observe(&mut self, energy: f32, rate: u32) {
+        if self.rate != rate {
+            *self = Self {
+                rate,
+                ..Self::default()
+            };
+        }
+        self.ticks += 40;
+        self.count += 1;
+        self.sum += energy;
+        if self.ticks >= rate {
+            self.ticks -= rate;
+            // A gently compressed display range keeps speech legible at
+            // low volume. No sample or meter value is written to storage.
+            let rms = (self.sum / self.count as f32).sqrt();
+            let level = if rms > 0.0005 {
+                (rms.sqrt() * 323.).min(255.) as u64
+            } else {
+                0
+            };
+            self.history = (self.history << 8) | level;
+            self.sum = 0.;
+            self.count = 0;
+        }
+    }
+}
+
 // Preserve the original PCM clock across endpoints with different rates.
 // Phase is measured in integer ticks so long sessions cannot drift.
 struct Bridge {
@@ -208,12 +252,14 @@ impl Bridge {
         let now = std::time::Instant::now();
         f.tick(now);
         if f.paused || f.stop || f.seek.is_some() || f.disconnected {
+            f.levels = Levels::default();
             return;
         }
         let fade = f.gain(now);
         'buffer: for dst in buf.chunks_exact_mut(channels) {
             let Some(first) = f.queue.front() else {
                 f.buffering = true;
+                f.levels = Levels::default();
                 break;
             };
             let at = first.at;
@@ -233,10 +279,13 @@ impl Bridge {
             let gain = fade * f.mixer.next();
             let [l, r] = samples.map(|v| v * gain);
             if channels == 1 {
-                dst[0] = convert((l + r) * 0.5);
+                let mono = (l + r) * 0.5;
+                dst[0] = convert(mono);
+                f.levels.observe(mono * mono, self.output);
             } else {
                 dst[0] = convert(l);
                 dst[1] = convert(r);
+                f.levels.observe((l * l + r * r) * 0.5, self.output);
             }
             self.phase += self.input;
             while self.phase >= self.output {
@@ -249,6 +298,7 @@ impl Bridge {
                 }) = f.queue.pop_front()
                 else {
                     f.buffering = true;
+                    f.levels = Levels::default();
                     self.phase = 0;
                     break 'buffer;
                 };
@@ -284,6 +334,50 @@ mod tests {
     use super::*;
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     use cpal::traits::HostTrait;
+
+    #[test]
+    fn output_history_tracks_real_frames_and_forgets_old_positions() {
+        let state = Control::default();
+        let feed = |level, channels| {
+            let mut f = state.flow.lock().unwrap();
+            f.queue.extend((0..1200).map(|at| Frame {
+                after_silence: false,
+                percent: 100,
+                samples: [level, -level],
+                at,
+            }));
+            drop(f);
+            render(&state, &mut vec![0.; 1200 * channels], channels, |v| v);
+            state.flow.lock().unwrap().levels.history
+        };
+        let soft = feed(0.04, 2);
+        let loud = feed(0.5, 2);
+        assert!(soft > 0 && soft < (loud & 255));
+        assert_eq!(loud >> 8, soft);
+        // Antiphase stereo cancels on a mono endpoint.
+        assert_eq!(feed(0.5, 1), loud << 8);
+        state.flow.lock().unwrap().mixer = Fader::new(Volume {
+            muted: 1,
+            ..Volume::default()
+        });
+        assert_eq!(feed(0.5, 2) & 255, 0);
+        let mut flow = state.flow.lock().unwrap();
+        flow.manual(4200);
+        assert_eq!(flow.levels.history, 0);
+    }
+
+    #[test]
+    fn each_level_spans_twenty_five_milliseconds_at_the_device_rate() {
+        let mut meter = Levels::default();
+        for rate in [44100, 48000, 96000] {
+            for _ in 0..rate / 5 {
+                meter.observe(0.25, rate);
+            }
+            let levels = meter.history.to_le_bytes();
+            assert!(levels[0] > 0 && levels.iter().all(|level| *level == levels[0]));
+            assert_eq!((meter.count, meter.ticks), (0, 0));
+        }
+    }
 
     #[test]
     fn audio_callback_never_advances_time_on_pause_or_underrun() {

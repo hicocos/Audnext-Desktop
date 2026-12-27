@@ -1087,8 +1087,14 @@
                             AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
                 </Grid>
                 <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock x:Name="PlayerStatus" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel x:Name="PlayerLevels" Orientation="Horizontal" Height="17" Width="27" Margin="0,0,7,0"
+                                    Spacing="1.25" Visibility="Collapsed" VerticalAlignment="Center"
+                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                        <TextBlock Grid.Column="1" x:Name="PlayerStatus" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
                                AutomationProperties.LiveSetting="Polite"/>
+                    </Grid>
                         <Button x:Name="TimeMode" VerticalAlignment="Center" Padding="0,2" BorderThickness="0" MinHeight="0"
                                 Style="{StaticResource Quiet}" AutomationProperties.Name="切换播放时间显示"
                                 ToolTipService.ToolTip="切换全书进度、本章进度和剩余时间。按当前倍速估算，未扣除跳过或静音。">
@@ -1296,7 +1302,13 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock x:Name="NowTitle" FontSize="16" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="打开正在收听的专辑"/>
-                        <TextBlock x:Name="NowChapter" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <StackPanel x:Name="NowLevels" Orientation="Horizontal" Height="17" Width="27" Margin="0,0,7,0"
+                                        Spacing="1.25" Visibility="Collapsed" VerticalAlignment="Center"
+                                        IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                            <TextBlock Grid.Column="1" x:Name="NowChapter" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
                         <Button x:Name="NowClock" Style="{StaticResource Quiet}" Padding="0" MinHeight="0" BorderThickness="0"
                                 HorizontalContentAlignment="Left" ToolTipService.ToolTip="切换全书、本章和预计剩余时间">
                             <TextBlock x:Name="NowTime" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>

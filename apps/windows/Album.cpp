@@ -635,7 +635,7 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         if (!a) { fail(); return result; }
         copyAlbum(result, reader, a.get());
         if (job.command == 1 || job.command == 2) {
-            result.audio = aud_reader_status(reader);
+            result.audio = aud_reader_status_levels(reader,&result.levels);
             if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
         }
         return result;
@@ -648,9 +648,9 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
                    ? aud_reader_seek_playing_chapter(reader,job.item.c_str(),job.index)
                    : aud_reader_control(reader,job.command,job.at))) {
         fail();
-        if (!result.signedOut) result.audio = aud_reader_status(reader);
+        if (!result.signedOut) result.audio = aud_reader_status_levels(reader,&result.levels);
     } else {
-        result.audio = aud_reader_status(reader);
+        result.audio = aud_reader_status_levels(reader,&result.levels);
         if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
         else if (result.audio.state == 4 || job.action == Action::Control || job.action == Action::Poll) {
             int changed = aud_reader_advance(reader);
@@ -661,7 +661,7 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
                 copyAlbum(result, reader, a.get());
                 result.advanced = true;
                 result.rule = aud_reader_skip(reader);
-                result.audio = aud_reader_status(reader);
+                result.audio = aud_reader_status_levels(reader,&result.levels);
             }
         }
     }
@@ -1060,6 +1060,7 @@ void MainWindow::audio(Action action, int32_t command, int64_t at, int skipDirec
 }
 
 void MainWindow::renderStatus(AudStatus status) {
+    showLevels(false,status.state);
     bool active = status.state >= 1 && status.state <= 3;
     bool allowed = playable();
     if (download_.state == 4) DownloadButton().IsEnabled(!active);

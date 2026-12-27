@@ -1305,6 +1305,9 @@ impl Reader {
         self.player.as_ref().is_some_and(Player::substituted)
     }
     pub fn status(&mut self) -> Result<Status> {
+        self.playback_snapshot().map(|(status, _)| status)
+    }
+    pub fn playback_snapshot(&mut self) -> Result<(Status, u64)> {
         self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);
@@ -1332,7 +1335,7 @@ impl Reader {
         }
         self.player
             .as_ref()
-            .map_or(Ok(Status::default()), Player::status)
+            .map_or(Ok((Status::default(), 0)), Player::snapshot)
     }
     fn stop(&mut self) -> Result<()> {
         self.record_bedtime();

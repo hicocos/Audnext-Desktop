@@ -295,6 +295,9 @@ def check(method, reader, item, negative):
     play = method("reader_play", num, ptr, ms, num)
     control = method("reader_control", num, ptr, num, ms)
     status = method("reader_status", Status, ptr)
+    snapshot = method("reader_status_levels", Status, ptr, c.POINTER(c.c_uint64))
+    levels = c.c_uint64(1)
+    assert snapshot(None,c.byref(levels)).state == -1 and levels.value == 0
 
     def wait_for(test):
         for _ in range(300):
@@ -371,6 +374,8 @@ def check(method, reader, item, negative):
         assert not poll_image(reader, ticket, c.byref(pending)) and pending.value
     assert control(reader, 1, 0)
     paused = status(reader)
+    levels.value = 1
+    assert snapshot(reader,c.byref(levels)).position == paused.position and levels.value == 0
     time.sleep(.08)
     assert status(reader).position == paused.position and paused.state == 3
     if negative:

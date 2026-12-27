@@ -468,10 +468,13 @@ extension Shelf {
         guard aud_reader_control(reader, action, at) == 1 else { throw failure() }
     }
 
-    func playback() throws -> AudStatus {
-        let state = aud_reader_status(reader)
-        guard state.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
-        return state
+    func playback() throws -> AudStatus { try playbackSnapshot().status }
+
+    func playbackSnapshot() throws -> (status: AudStatus, levels: UInt64) {
+        var levels: UInt64 = 0
+        let status = aud_reader_status_levels(reader,&levels)
+        guard status.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
+        return (status,levels)
     }
 }
 

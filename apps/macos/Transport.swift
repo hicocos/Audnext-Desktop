@@ -26,6 +26,7 @@ final class PlaybackController {
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
     private(set) var status = AudStatus()
+    private(set) var levels: UInt64 = 0
     private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
     private(set) var segment = AudRepeat()
     private(set) var queue = AudQueue()
@@ -121,6 +122,7 @@ final class PlaybackController {
         album = nil
         artwork = nil
         status = AudStatus()
+        levels = 0
         sleep = AudSleep()
         if !keepPreferences { timerOptions = AudTimerOptions(minutes: 30, chapters: 4, night: 0) }
         transportRate = AudRate()
@@ -165,6 +167,7 @@ final class PlaybackController {
             delivery = AudDelivery()
             album = start
             artwork = start.artwork.flatMap { NSImage(data: $0) }
+            levels = 0
             status = current ?? AudStatus(state: 1, position: max(at, 0), duration: start.duration, audible: 0)
             display(status)
         } else if !active && action != -3 { return }
@@ -190,16 +193,18 @@ final class PlaybackController {
                     }
                 }
                 while !Task.isCancelled {
-                    var value = try await shelf.playback()
+                    var snapshot = try await shelf.playbackSnapshot()
                     if let next = try await shelf.nextAlbum(true) {
                         try Task.checkCancellation()
                         newAlbum = next
-                        value = try await shelf.playback()
+                        snapshot = try await shelf.playbackSnapshot()
                     }
                     let controls = await shelf.playerControls()
                     try Task.checkCancellation()
                     guard let self else { return }
+                    let value = snapshot.status
                     status = value
+                    levels = snapshot.levels
                     listening = controls.listening
                     sleep = controls.timer
                     mediaPublic = controls.mediaPublic
@@ -235,6 +240,7 @@ final class PlaybackController {
                 setActivity(false)
                 mediaKeys.clear()
                 status = AudStatus()
+                levels = 0
                 failure(error)
             }
         }
@@ -441,6 +447,7 @@ final class TransportView: NSView, GlassSource {
     var coverView: CoverArt { cover }
     private let name = DeskButton(title: "", target: nil, action: nil, kind: .heading)
     private let chapter = NSTextField(labelWithString: "")
+    private let bars = OutputBars()
     private let clock = DeskButton(title: "", target: nil, action: nil, kind: .caption)
     private let position = Timeline()
     private var preview: Int64?
@@ -520,7 +527,7 @@ final class TransportView: NSView, GlassSource {
             item.inset = 7
             item.setAccessibilityLabel(item.toolTip)
         }
-        for v: NSView in [cover, name, chapter, clock, position, previous, earlier, play, later, next,
+        for v: NSView in [cover, name, chapter, bars, clock, position, previous, earlier, play, later, next,
                           stop, instant, speed, timer, level, love, mini, pin, full, directory, skip, effects] {
             addSubview(v)
         }
@@ -581,7 +588,9 @@ final class TransportView: NSView, GlassSource {
         let end = compact ? skip.frame.minX-10 : center-2*gap-27
         let lines = max(80, end-start)
         name.frame = NSRect(x: start, y: cover.frame.minY, width: compact ? max(64, edge-start-8) : lines, height: 23)
-        chapter.frame = NSRect(x: start-2, y: cover.frame.midY-7, width: lines+2, height: 18)
+        let advance: CGFloat = bars.isHidden || lines < 119 ? 0 : OutputBars.width + 6
+        bars.frame = advance == 0 ? .zero : NSRect(x:start,y:round(cover.frame.midY-7),width:OutputBars.width,height:17)
+        chapter.frame = NSRect(x:start-2+advance,y:cover.frame.midY-7,width:lines+2-advance,height:18)
         clock.frame = NSRect(x: start, y: cover.frame.maxY-18, width: lines, height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -639,6 +648,7 @@ final class TransportView: NSView, GlassSource {
         if hidden != love.isHidden { needsLayout = true }
         guard let album = player.album else { return }
         let s = player.status
+        bars.present(player,state:s.state)
         let label = s.state == 3 ? "已暂停" : (s.state == 1 ? "缓冲中" : "")
         let start = player.transportStart
         let end = player.transportEnd
@@ -816,6 +826,7 @@ final class TransportView: NSView, GlassSource {
         pin.setAccessibilityLabel(label)
     }
     func clear() {
+        bars.present(player,state:0)
         discardField()
         dismissSkip()
         chapterPopup.dismiss()

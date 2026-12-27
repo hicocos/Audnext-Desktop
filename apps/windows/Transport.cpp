@@ -525,6 +525,8 @@ void MainWindow::clearTransport() {
     timer_.Stop();
     scrub_.Stop();
     audio_ = {};
+    levels_ = 0;
+    showLevels(true,0);
     queue_ = {};
     sleep_ = {};
     heart_ = {};
@@ -559,6 +561,7 @@ void MainWindow::renderTransport() {
         clearPreview();
     TransportBar().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     playbackIcon(true,show ? audio_.state:-1);
+    showLevels(true,show ? audio_.state:0);
     updateBookActions();
     NowSkip().IsEnabled(show && transportRate_.token!=0);
     if (skipToken_ && (!show || transportRate_.token!=skipToken_)) SkipOptions().Hide();

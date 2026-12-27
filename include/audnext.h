@@ -265,6 +265,10 @@ int32_t aud_reader_like(AudReader *reader, uint64_t token, int32_t save);
 int32_t aud_reader_media_public(const AudReader *reader);
 int32_t aud_reader_control(AudReader *reader, int32_t action, int64_t at); // 0 stop, 1 pause, 2 resume, 3 seek, 4 previous chapter, 5 next chapter, 6 seek and play
 AudStatus aud_reader_status(AudReader *reader);
+// Same clock and lock as aud_reader_status. Optional output receives eight
+// 25 ms post-gain RMS levels (0..255, newest byte least significant).
+// Zero on pause, buffering, end or error. No PCM or borrowed memory.
+AudStatus aud_reader_status_levels(AudReader *reader, uint64_t *levels);
 typedef struct AudDisplay {
     uint32_t theme; // 0 system, 1 light, 2 dark
     uint32_t percent; // 80-150 for reading text

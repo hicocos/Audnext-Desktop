@@ -183,6 +183,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private lazy var elapsed = DeskButton(title: "", target: self, action: #selector(cycleTime), kind: .caption)
     private lazy var fullInfo = DeskButton(title: "完整简介", target: self, action: #selector(showInfo), kind: .link, glyph: "chevron-right")
     private let status = NSTextField(labelWithString: "")
+    private let bars = OutputBars()
     private let downloadInfo = NSTextField(wrappingLabelWithString: "")
     private let progress = DownloadMeter(frame: .zero)
     private lazy var shared = DeskButton(title: "", target: self, action: #selector(openSharedTime), kind: .link)
@@ -321,7 +322,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
         transportLight.frame = previousChapter.frame.union(nextChapter.frame).insetBy(dx: -9, dy: -11)
         let line = max(1, previousChapter.frame.minX - pad - 12)
-        status.frame = NSRect(x: pad, y: y-23, width: line, height: 21)
+        let offset: CGFloat = bars.isHidden || line < 150 ? 0 : OutputBars.width+7
+        bars.frame = offset == 0 ? .zero : NSRect(x:pad,y:y-21,width:OutputBars.width,height:17)
+        status.frame = NSRect(x:pad+offset,y:y-23,width:line-offset,height:21)
         elapsed.frame = NSRect(x: pad+1, y: y, width: line, height: 23)
         var right = w-pad
         for button in [mini, stop, instant, segment, level] as [DeskButton] where !button.isHidden {
@@ -510,7 +513,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         updateEmptyDirectory()
         for v: NSView in [back, focusButton, shared, more, effects, marks, love, skip, timer, syncButton, backdrop,
                           heading, directory.tools, readButton, divider, scroll, emptyDirectory,
-                          queue, pick, actionsButton, captions, room, slider, status, elapsed,
+                          queue, pick, actionsButton, captions, room, slider, bars, status, elapsed,
                           previousChapter, rewind, play, advance, nextChapter, speed, level, segment, instant, stop, mini] {
             addSubview(v)
         }
@@ -643,6 +646,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
 
     private func update(_ newState: Int32, _ position: Int64) {
         state = newState
+        bars.present(controller,state:state)
         current = position
         let active = (1...3).contains(state)
         let allowed = canPlay
