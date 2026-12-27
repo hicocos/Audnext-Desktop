@@ -572,6 +572,7 @@ final class ShelfMessage: NSStackView {
         button.kind = .primary
         edit.isHidden = true
         let actions = NSStackView(views:[button,edit])
+        actions.setHuggingPriority(.required,for:.horizontal)
         actions.spacing = 9
         artWidth = illustration.widthAnchor.constraint(equalToConstant:180)
         artWidth.isActive = true

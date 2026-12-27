@@ -9,7 +9,7 @@ enum Glass {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
         case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset, highlight
         case albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory
-        case settingsRail, settingsCard, category, sample, browseTrack, finderSheet, scopeLens
+        case settingsRail, settingsCard, category, sample, browseTrack, finderSheet, scopeLens, catalogBar
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -312,6 +312,12 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(pixels, spec.width, spec.height)
     }
 
+    func catalogLight(night: Bool) -> CGImage? {
+        guard let pixels = aud_glass_catalog_reflection(storage.raw,night ? 1:0) else { return nil }
+        defer { aud_image_free(pixels) }
+        return Self.image(pixels,640,120)
+    }
+
     static func searchArt(_ offset: NSPoint, night: Bool) -> CGImage? {
         guard let raw = aud_glass_catalog(Float(offset.x),Float(offset.y),night ? 1:0) else { return nil }
         defer { aud_image_free(raw) }
@@ -385,7 +391,7 @@ final class GlassLens {
             case .primary, .playKey, .coverKey: color = Palette.primary
             case .inverse: color = Palette.nightInk
             case .control, .field, .browseTrack: color = Palette.rail
-            case .album, .player, .rail, .miniature, .finderSheet: color = Palette.paper
+            case .album, .player, .rail, .miniature, .finderSheet, .catalogBar: color = Palette.paper
             case .thumb, .sheet, .sample, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset, .highlight, .albumLight, .roomLight, .crossing, .soundLight, .accessory, .settingsCard, .settingsRail: return false
             }
             let edge = inset + 0.5

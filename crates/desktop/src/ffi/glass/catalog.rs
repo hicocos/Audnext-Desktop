@@ -216,3 +216,49 @@ extern "C" fn aud_glass_catalog(x: f32, y: f32, dark: u32) -> *mut Image {
     }
     Box::into_raw(Box::new(Image(pixels)))
 }
+
+// A translucent pool cast by the selected cover into the shelf controls.
+// The parent draws the clear glass below this, keeping the rim and text
+// independent of artwork. The right edge fades out before the page keys.
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_catalog_reflection(cover: Option<&super::Scene>, dark: u32) -> *mut Image {
+    const W: usize = 640;
+    const H: usize = 120;
+    let Some(cover) = cover else {
+        return std::ptr::null_mut();
+    };
+    let night = dark != 0;
+    let mut pixels = vec![0; W * H * 4];
+    for (j, line) in pixels.chunks_exact_mut(W * 4).enumerate() {
+        let y = (j as f32 + 0.5) * 0.5;
+        let v = y / 60.;
+        for (i, p) in line.chunks_exact_mut(4).enumerate() {
+            let x = (i as f32 + 0.5) * 0.5;
+            let u = x / 320.;
+            let (d, _, _) = shoulder(x - 160., y - 30., 160., 30., 20.);
+            if d < 0.5 {
+                continue;
+            }
+            let fold = v - 0.61 + 2.4 * (u - 0.28).powi(2);
+            let band = ridge(fold, 0.39);
+            let caustic = ridge(fold - 0.13, 0.04) + 0.6 * ridge(fold + 0.32, 0.016);
+            let t = cover
+                .frost
+                .sample(0.06 + 0.91 * u, 0.12 + 0.69 * v + 0.2 * band);
+            let brightness = t[0] * 0.072 + t[1] * 0.715 + t[2] * 0.213;
+            // Map coloured light into the contrast range of this window.
+            let pure = t.map(|c| (c - brightness) * 1.45 + if night { 55. } else { 204. });
+            let field = pure.map(|c| c.clamp(0., 255.));
+            let ink = mix(
+                field,
+                PEARL,
+                (0.09 * band + 0.53 * caustic) * if night { 0.40 } else { 1. },
+            );
+            let edge = smooth((d - 0.4) * 0.45);
+            let reach = (1. - u).powi(2);
+            let alpha = edge * reach * (0.52 + 0.34 * band + 0.09 * v);
+            over(p, ink, alpha);
+        }
+    }
+    Box::into_raw(Box::new(Image(pixels)))
+}

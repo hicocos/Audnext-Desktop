@@ -647,6 +647,7 @@ void MainWindow::addRows(int selection) {
                 if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender) {
                     self->paintSleeve(i);
                     self->revealPlay(i);
+                    if (self->selectedBook()==static_cast<int>(i)) self->reflectSelection();
                 }
             });
             covers_.push_back(cover);

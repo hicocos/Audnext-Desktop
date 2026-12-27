@@ -84,6 +84,7 @@
     <ClCompile Include="GlassPresets.cpp" />
     <ClCompile Include="GlassTabs.cpp" />
     <ClCompile Include="Catalog.cpp" />
+    <ClCompile Include="CatalogFooter.cpp" />
     <ClCompile Include="GlassSwitch.cpp" />
     <ClInclude Include="GlassMotion.h" />
     <ClCompile Include="Album.cpp" />

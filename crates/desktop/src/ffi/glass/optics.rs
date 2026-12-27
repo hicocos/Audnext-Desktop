@@ -209,6 +209,7 @@ impl Finish {
                 0.32,
                 0.11,
             ),
+            39 => (paper, if dark { 0.45 } else { 0.58 }, 27., 0.58, 0.024),
             _ => return None,
         };
         Some(Self {
@@ -525,7 +526,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let disc = lens.role == 15;
     let console = matches!(
         lens.role,
-        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=38
+        2 | 3 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=39
     );
     let max_bevel = match lens.role {
         33 => 4.5,
@@ -583,7 +584,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
         let saturated = mix([luma; 3], light, 1.19);
         let wash = mix(saturated, tint, amount);
-        if !matches!(lens.role, 3 | 21 | 22 | 26 | 30..=34 | 36..=38) {
+        if !matches!(lens.role, 3 | 21 | 22 | 26 | 30..=34 | 36..=39) {
             return wash;
         }
         // A pale sky and a dark jacket must both support the same label.

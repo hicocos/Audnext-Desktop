@@ -150,15 +150,8 @@ void MainWindow::setupShelf() {
         using Microsoft::UI::Xaml::Controls::Grid;
         const bool narrow=size.Width<880;
         layoutRail();
-        const bool stacked=size.Width<700 || (narrow && !railCompact_ && size.Height>=580);
         layoutCatalog();
         Heading().FontSize(narrow ? 22 : 25);
-        Grid::SetColumnSpan(Status(),stacked ? 2 : 1);
-        Grid::SetColumnSpan(Pager(),stacked ? 2 : 1);
-        Grid::SetColumn(Pager(),stacked ? 0 : 1);
-        Grid::SetRow(Pager(),stacked ? 1 : 0);
-        Status().Margin(stacked ? Thickness{0,0,0,5} : Thickness{0,0,0,0});
-        Pager().Spacing(narrow ? 4 : 7);
         ShelfContent().Padding(narrow ? Microsoft::UI::Xaml::Thickness{14,12,14,12} :
                                      Microsoft::UI::Xaml::Thickness{24,20,24,16});
         ShelfContent().RowSpacing(size.Height < 615 ? 7 : 12);

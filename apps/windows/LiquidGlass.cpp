@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category, sampleLens, browseTrack, finderSheet, scopeLens };
+                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category, sampleLens, browseTrack, finderSheet, scopeLens, selectionBar };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -1462,6 +1462,9 @@ void MainWindow::updateMaterial() {
         FindFace().Background(chip);
     }
     FindPalette().Background(paper);
+    FooterGlass().Background(!clear && solid ? paper:transparent);
+    FooterGlass().CornerRadius({20,20,20,20});
+    paintSelection();
     refreshFinder();
     drawSearchArt();
     if (!clear) ChapterQuery().Background(railFill);
@@ -1922,6 +1925,7 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (books) {
                 add(Sidebar(),page,rail,26,8);
                 refreshFinder();
+                if (visible(FooterGlass())) add(FooterGlass(),page,selectionBar,20,6);
                 moveGlassSelection(false);
                 if (visible(HomeHeading())) add(FeedStrip(),page,control,17);
                 if (visible(CatalogBar())) {
@@ -2167,6 +2171,7 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
             co_return;
         }
         actions_[row].artwork=std::move(artwork);
+        if (selectedBook()==static_cast<int>(row) && currentSection()==AUD_CATALOG) paintSelection();
         if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) edge.Background(brush);
         if (auto brush=imageBrush(disc.get(),key.width,key.height)) actions_[row].play.Background(brush);
         if (actions_[row].secondary && more) {
@@ -2181,6 +2186,36 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
     } catch (hresult_error const&) {
         // The original native image remains visible if the view was removed.
     }
+}
+
+void MainWindow::paintSelection() {
+    auto selected=selectedBook();
+    const auto source=usesGlass() && currentSection()==AUD_CATALOG && selected>=0 &&
+        static_cast<size_t>(selected)<actions_.size() && actions_[selected].book==highlightedBook_ ?
+        actions_[selected].artwork:Scene{};
+    if (!source) {
+        reflectedCover_.reset();
+        FooterColour().Visibility(Visibility::Collapsed);
+        FooterColour().Source(nullptr);
+        return;
+    }
+    const bool night=Root().ActualTheme()==ElementTheme::Dark;
+    if (source==reflectedCover_.lock() && night==reflectedNight_) return;
+    Pixels reflection(aud_glass_catalog_reflection(source.get(),night ? 1u:0u),aud_image_free);
+    auto brush=imageBrush(reflection.get(),640,120);
+    if (!brush) return;
+    reflectedCover_=source;
+    reflectedNight_=night;
+    FooterColour().Source(brush.ImageSource());
+    FooterColour().Visibility(Visibility::Visible);
+    FooterColour().OpacityTransition(nullptr);
+    if (glassMoves()) {
+        FooterColour().Opacity(0);
+        ScalarTransition fade;
+        fade.Duration(210ms);
+        FooterColour().OpacityTransition(fade);
+    }
+    FooterColour().Opacity(1.);
 }
 
 // Paint only the current and pointed items. Keep the previous plate

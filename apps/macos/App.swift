@@ -200,6 +200,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var layoutTask: Task<Void, Never>?
     private lazy var layoutButton = DeskButton(title: "", target: self, action: #selector(toggleLayout), kind: .round, glyph: "grid", height: 34, size: 13)
     private var selectedBook: Int { grid ? wall.selectedBook : table.selectedRow }
+    private let selectionBar = CatalogFooter(frame:.zero)
     private let status = NSTextField(labelWithString: "")
     private lazy var back = DeskButton(title: "上一页", target: self, action: #selector(previous), kind: .round, glyph: "chevron-left", height: 34, size: 13)
     private lazy var forward = DeskButton(title: "下一页", target: self, action: #selector(next), kind: .round, glyph: "chevron-right", height: 34, size: 13)
@@ -725,7 +726,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         playSelected.keyEquivalentModifierMask = .command
         playSelected.toolTip = "播放或续听选中的专辑 (⌘↩)"
         playSelected.isHidden = true
-        let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, forward])
+        let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, selectionBar.counter, forward])
+        buttons.spacing = 6
+        selectionBar.install(status,buttons:buttons)
+        selectionBar.onOpen = { [weak self] in self?.openAlbum() }
+        selectionBar.onPage = { [weak self] index in
+            guard let self, !self.transitioning, self.retry.isEnabled, !self.search.isComposing,
+                  self.currentSection == 2, index != self.pageIndex else { return }
+            self.load(index)
+        }
         libraryTools.playback = player
         libraryTools.playerTool = { [weak self] route, returnToMini in
             guard let self, player.active, loginView.isHidden, window.attachedSheet == nil else { return }
@@ -942,7 +951,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         localOptions.isHidden = true
         let pageTitle = NSStackView(views: [returnSearch,heading])
         pageTitle.spacing = 5
-        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, progressModes, personBack, sortControl, localOptions, scroll, coverScroll, empty, status, buttons]
+        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, progressModes, personBack, sortControl, localOptions, scroll, coverScroll, empty, selectionBar]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -1067,7 +1076,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             feedHeading.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
             feedHeading.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: feedHeading.bottomAnchor, constant: 5),
-            scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -8),
+            scroll.bottomAnchor.constraint(equalTo: selectionBar.topAnchor, constant: -2),
             coverScroll.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             coverScroll.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
             coverScroll.topAnchor.constraint(equalTo: scroll.topAnchor),
@@ -1075,11 +1084,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             empty.widthAnchor.constraint(equalToConstant: 400),
-            buttons.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            buttons.bottomAnchor.constraint(equalTo: browser.bottomAnchor, constant: -14),
-            status.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
-            status.trailingAnchor.constraint(lessThanOrEqualTo: buttons.leadingAnchor, constant: -8),
-            status.centerYAnchor.constraint(equalTo: buttons.centerYAnchor)
+            selectionBar.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor, constant: -6),
+            selectionBar.trailingAnchor.constraint(equalTo: controls.trailingAnchor, constant: 6),
+            selectionBar.bottomAnchor.constraint(equalTo: browser.bottomAnchor, constant: -8)
         ])
     }
 
@@ -1294,6 +1301,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showLogin(_ message: String = "") {
+        selectionBar.reset()
         clearCoverSource()
         loadingNotice?.cancel()
         history.dismiss()
@@ -1617,9 +1625,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         default: break
         }
     }
-    @objc private func previous() { if back.isEnabled && pageIndex > 0 { load(pageIndex - 1) } }
-    @objc private func next() { if forward.isEnabled { load(pageIndex + 1) } }
-    @objc private func reload() { load(0, fresh: true) }
+    @objc private func previous() { if !transitioning && back.isEnabled && pageIndex > 0 { load(pageIndex - 1) } }
+    @objc private func next() { if !transitioning && forward.isEnabled { load(pageIndex + 1) } }
+    @objc private func reload() { if !transitioning { load(0, fresh: true) } }
 
     private var searchOptions: [UInt32] { [0, 256, 512, 3] }
 
@@ -1837,6 +1845,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func configureSearch(_ query: String) {
         let local = currentSection == 3
         let catalog = currentSection == 2
+        selectionBar.configure(catalog:catalog && !demo)
+        favorite.iconOnly = catalog
+        favorite.inset = catalog ? 0 : 13
         let link = query.contains("://")
         if link { searchMode = 0 }
         recentSearches.isHidden = demo || contributor != nil
@@ -2128,6 +2139,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func lockPage() {
+        selectionBar.reset()
         clearCoverSource()
         pageToken = 0
         peopleMode = 0
@@ -2336,8 +2348,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     showEmptyResults(query)
                     status.stringValue = "共 0 本"
                 } else {
-                    let pager = section == 2 && !page.counts.isEmpty ? page.counts : "第 \(pageIndex + 1) 页"
-                    status.stringValue = "\(pager) · 本页 \(books.count) 本"
+                    status.stringValue = "第 \(pageIndex + 1) 页 · 本页 \(books.count) 本"
                 }
                 if section == 4 && featured != nil && books.isEmpty {
                     status.stringValue = "共 1 本"
@@ -2346,13 +2357,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     status.stringValue = page.counts
                     status.toolTip = page.counts
                 }
-                if section == 2 && query.contains("://") {
-                    status.stringValue = "来自书籍分享  ·  双击查看专辑"
-                } else if peopleMode != 0 {
-                    let number = page.counts.isEmpty ? "第 \(pageIndex + 1) 页" : page.counts
-                    status.stringValue = "\(number) · 本页 \(books.count) 人"
-                } else if section == 2 && (catalogOptions & 3) != 0 {
-                    status.stringValue = ["全部", "未开始", "在听", "已听完"][Int(catalogOptions & 3)] + "  ·  " + status.stringValue
+                if section == 2 {
+                    selectionBar.position(page.counts,index:pageIndex,more:page.hasNext)
+                    if query.contains("://") {
+                        status.stringValue = "来自书籍分享  ·  双击查看专辑"
+                    } else {
+                        let unit = peopleMode == 256 ? "位作者" : peopleMode == 512 ? "位演播者" : "本"
+                        let summary = page.hasNext || pageIndex > 0 ? "本页" : query.isEmpty ? "共" : "找到"
+                        status.stringValue = "\(summary) \(books.count) \(unit)"
+                    }
+                    updateSelection()
                 }
                 if section == 3 {
                     let totals = try await shelf.download()
@@ -2627,6 +2641,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 guard featured?.id == id || !rows.isEmpty else { return }
                 let item = ShelfThumbnail(image:cover,bytes:data)
                 thumbnails[id] = item
+                if currentSection == 2, peopleMode == 0, rows.contains(selectedBook) {
+                    selectionBar.select(books[selectedBook],cover:item)
+                }
                 if featured?.id == id {
                     featureLoad?.cancel()
                     featureLoad = nil
@@ -2700,9 +2717,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func updateSelection() {
         (grid ? coverScroll : shelfScroll).markSelection()
         let row = selectedBook
-        details.title = peopleMode == 0 ? "专辑详情" : "查看作品"
+        details.title = currentSection == 2 ? "详情" : "专辑详情"
         details.isHidden = demo || peopleMode != 0 || !books.indices.contains(row)
         let selected = books.indices.contains(row) ? books[row] : nil
+        if currentSection == 2 {
+            let book = peopleMode == 0 ? selected : nil
+            selectionBar.select(book,cover:book.flatMap { thumbnails[$0.id] })
+        }
         playSelected.isHidden = details.isHidden || peopleMode != 0 || selected?.quickPlay != true
         let current = selected.map { player.isPlayingBook($0.id) } ?? false
         let pause = current && player.status.state != 3
@@ -2719,6 +2740,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             return
         }
         favorite.title = saved ? "取消收藏" : "加入收藏"
+        favorite.toolTip = favorite.title
+        favorite.setAccessibilityLabel(favorite.title)
         favorite.glyph = saved ? "heart-fill" : "heart"
         favorite.isHidden = false
     }
@@ -2868,6 +2891,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 0:
             guard books.count == 24, grid, forward.isEnabled else { exit(187) }
             wall.selectItems(at:[IndexPath(item:1,section:0)],scrollPosition:.nearestVerticalEdge)
+            updateSelection()
             window.contentView?.layoutSubtreeIfNeeded()
             for book in books.prefix(10) { await images[book.id]?.value }
             await capture("catalog")
@@ -2875,6 +2899,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 1:
             guard books.count == 6, pageIndex == 1, back.isEnabled else { exit(188) }
             wall.selectItems(at:[IndexPath(item:2,section:0)],scrollPosition:.nearestVerticalEdge)
+            updateSelection()
             window.makeFirstResponder(search)
             search.stringValue = "海"
             chooseScope(0,submit:true)
@@ -2912,6 +2937,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 6:
             guard contributor != nil, peopleMode == 0, grid, books.count == 4, search.stringValue.isEmpty else { exit(194) }
             wall.selectItems(at:[IndexPath(item:2,section:0)],scrollPosition:.nearestVerticalEdge)
+            updateSelection()
             await capture("works")
             search.stringValue = "潮汐"
             controlTextDidChange(Notification(name:NSControl.textDidChangeNotification))

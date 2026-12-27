@@ -478,6 +478,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
 }
 
 void MainWindow::clearPage() {
+    clearSelectionPreview();
     unlinkShelfCover();
     readingShelf_.Stop();
     ShelfProgress().IsActive(false);
@@ -606,6 +607,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
 }
 
 void MainWindow::selectionChanged() {
+    reflectSelection();
     auto i = selectedBook();
     const bool resume=!demo_ && !people_ && i>=0 && static_cast<size_t>(i)<rows_.size() &&
                       rows_[i].quickPlay;
@@ -618,7 +620,7 @@ void MainWindow::selectionChanged() {
     }
     for (size_t row = 0; row < actions_.size(); ++row) revealPlay(row);
     PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
-    DetailButton().Content(winrt::box_value(hstring(people_ ? L"查看作品" : L"专辑详情")));
+    DetailButton().Content(winrt::box_value(hstring(currentSection()==AUD_CATALOG ? L"详情" : L"专辑详情")));
     DetailButton().Visibility(!demo_ && !people_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
                               Visibility::Visible : Visibility::Collapsed);
     if (i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) {
@@ -1294,6 +1296,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     Next().Visibility(pagination);
     Previous().IsEnabled(index_ > 0);
     Next().IsEnabled(result.more);
+    updateTrail(winrt::to_hstring(result.counts),result.more);
     if (focusResults_) {
         focusResults_=false;
         if (SearchBox().FocusState()!=Microsoft::UI::Xaml::FocusState::Unfocused) focusFirstResult();
@@ -1306,16 +1309,16 @@ void MainWindow::display(Request const& job, Result const& result) {
                       std::to_wstring(rows_.size()) + L" 本");
     }
     if (job.section == AUD_HOME && !result.counts.empty()) Status().Text(winrt::to_hstring(result.counts));
-    if (job.section == AUD_CATALOG && !result.counts.empty())
-        Status().Text(winrt::to_hstring(result.counts)+L" · 本页 "+winrt::to_hstring(rows_.size())+L" 本");
-    if (job.section == AUD_CATALOG && job.query.find("://") != std::string::npos) {
-        Status().Text(L"来自书籍分享  ·  双击查看专辑");
-    } else if (people_) {
-        Status().Text((result.counts.empty() ? hstring(L"第 "+std::to_wstring(index_+1)+L" 页") :
-            winrt::to_hstring(result.counts))+L" · 本页 "+winrt::to_hstring(rows_.size())+L" 人");
-    } else if (job.section == AUD_CATALOG && (filters_ & 3)) {
-        const wchar_t* states[]{L"全部",L"未开始",L"在听",L"已听完"};
-        Status().Text(hstring(states[filters_ & 3]) + L"  ·  " + Status().Text());
+    if (job.section==AUD_CATALOG && !demo_) {
+        if (job.query.find("://")!=std::string::npos) {
+            Status().Text(L"来自书籍分享  ·  双击查看专辑");
+        } else {
+            auto label = people_==256 ? L"位作者" : people_==512 ? L"位演播者" : L"本";
+            auto prefix = pagination==Visibility::Visible ? L"本页 ":
+                          job.query.empty() ? L"共 ":L"找到 ";
+            Status().Text(hstring(prefix)+winrt::to_hstring(rows_.size())+L" "+label);
+        }
+        reflectSelection();
     }
     displayDownload(result);
     if (offlineSmoke_ && playerStep_ >= 5) {

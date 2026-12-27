@@ -58,6 +58,7 @@ void enter(FrameworkElement const& view,float x,float y,int delay=0) {
 
 void MainWindow::setupFinder() {
     finder_=std::make_shared<FinderMotion>();
+    setupCatalogFooter();
     auto weak=get_weak();
     finder_->artTime=Root().DispatcherQueue().CreateTimer();
     finder_->artTime.Interval(16ms);
@@ -200,6 +201,7 @@ void MainWindow::layoutCatalog() {
     if (!finder_) return;
     double width=BrowseHeader().ActualWidth();
     if (width<80) return;
+    layoutFooter();
     const bool two=width<702;
     bool filters=ProgressModes().Visibility()==Visibility::Visible;
     const bool local=LocalOptions().Visibility()==Visibility::Visible;

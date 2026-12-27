@@ -243,7 +243,7 @@ typedef struct AudGlassLens {
                    // 30 mini window, 31 floating control group
                    // 32 settings rail, 33 inset row, 34 moving category lens
                    // 35 material sample loupe (use with sources 7 and 8)
-                   // 36 browse controls, 37 search palette, 38 scope selection
+                   // 36 browse controls, 37 search palette, 38 scope selection, 39 selection bar
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
@@ -257,6 +257,8 @@ typedef struct AudFinderLight { float focus, pointer, hover, wave; } AudFinderLi
 AudImage *aud_glass_finder(const AudGlassScene *scene, AudGlassLens field, AudFinderLight light);
 // 144 x 144 premultiplied BGRA, underneath the native initial of a contributor.
 AudImage *aud_glass_portrait(uint32_t seed);
+// 640 x 120 translucent BGRA reflection of a sanitized thumbnail.
+AudImage *aud_glass_catalog_reflection(const AudGlassScene *cover, uint32_t dark);
 // Magnifier over the illustrated shelf. Signed pointer coordinates -1..1.
 AudImage *aud_glass_catalog(float x, float y, uint32_t dark); // 480 x 288 BGRA
 // A 120 x 120 premultiplied BGRA plate underneath a native symbol.

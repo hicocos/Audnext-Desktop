@@ -313,6 +313,15 @@ private:
     void setSearchArt(bool show);
     void paintFinder(AudFinderLight state,bool animating);
     void layoutCatalog();
+    void setupCatalogFooter();
+    void layoutFooter();
+    void reflectSelection();
+    void paintSelection();
+    void updateTrail(hstring const& counter,bool hasNext);
+    void clearSelectionPreview();
+    std::string highlightedBook_;
+    std::weak_ptr<AudGlassScene> reflectedCover_;
+    bool reflectedNight_{};
     void showHistory(bool explicitRequest);
     void fillHistory(Request const& job,Result const& result);
     void hideHistory();
