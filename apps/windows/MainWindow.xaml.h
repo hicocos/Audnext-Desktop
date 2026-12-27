@@ -273,6 +273,7 @@ private:
     void setupGlassRows();
     void refreshGlassRows(bool reset=false);
     void stepGlassRows();
+    void previewCoverHover(bool active);
     winrt::fire_and_forget paintRow(Microsoft::UI::Xaml::Controls::Border target,bool album,bool hover,
                                     Windows::Foundation::Rect rect);
     bool glassMoves() const;
@@ -496,7 +497,10 @@ private:
         Microsoft::UI::Xaml::Controls::BitmapIcon glyph;
         Microsoft::UI::Xaml::Controls::TextBlock time;
         Microsoft::UI::Xaml::Controls::MenuFlyoutItem command;
-        Microsoft::UI::Xaml::Controls::Border mount{nullptr}, edge{nullptr};
+        Microsoft::UI::Xaml::Controls::Border mount{nullptr}, edge{nullptr}, badge{nullptr};
+        Microsoft::UI::Xaml::Controls::BitmapIcon signal{nullptr};
+        Microsoft::UI::Xaml::Controls::TextBlock detail{nullptr};
+        Microsoft::UI::Xaml::Controls::ProgressBar meter{nullptr};
         std::string book;
         std::shared_ptr<const std::vector<uint8_t>> png;
         bool hover{};
@@ -505,7 +509,8 @@ private:
     winrt::fire_and_forget paintSleeve(size_t row);
     std::vector<RowActions> actions_;
     std::string indicated_;
-    bool indicatedPause_{};
+    int indicatedState_{-1};
+    void updateShelfPositions(bool restore);
     bool isCurrent(std::string const& id) const;
     void updateBookActions(bool force = false);
     void revealPlay(size_t index);

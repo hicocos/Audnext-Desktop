@@ -894,6 +894,9 @@ void MainWindow::updateMaterial() {
             if (!item.edge) continue;
             item.edge.Tag(nullptr);
             item.edge.Background(nullptr);
+            item.play.ClearValue(Control::BackgroundProperty());
+            if (item.badge) item.badge.Background(desk::color(0x102E3B));
+            revealPlay(i);
             if (clear) paintSleeve(i);
         }
         hideReadout();
@@ -1460,10 +1463,31 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
         AudGlassLens spec{static_cast<uint32_t>(std::round((cover.Width()+14)*scale)),
             static_cast<uint32_t>(std::round((cover.Height()+14)*scale)),static_cast<float>(scale),
             0,0,0,0,8,7,sleeve,cover.ActualTheme()==ElementTheme::Dark ? 1u:0u};
+        const auto w=static_cast<float>(cover.Width()), h=static_cast<float>(cover.Height());
+        const auto side=static_cast<float>(actions_[row].play.Width());
+        const bool tiled=grid_;
         winrt::apartment_context ui;
         co_await winrt::resume_background();
         Scene artwork(aud_glass_scene(5,png->data(),static_cast<uint32_t>(png->size()),0,0),aud_glass_free);
         Pixels pixels(aud_glass_render(artwork.get(),spec),aud_image_free);
+        // Both controls refract the same centered crop as the native Image.
+        uint32_t width{},height{};
+        aud_glass_pixels(artwork.get(),&width,&height);
+        AudGlassLens key{},tag{};
+        Pixels disc,clock;
+        if (width && height) {
+            const auto zoom=std::max(w/width,h/height);
+            const auto left=(zoom*width-w)*0.5f,top=(zoom*height-h)*0.5f;
+            const auto px=[scale](float n) {return static_cast<uint32_t>(std::round(n*scale));};
+            key={px(side),px(side),static_cast<float>(scale),
+                left+(tiled ? w-9-side:(w-side)*0.5f),top+(tiled ? h-9-side:(h-side)*0.5f),
+                zoom*width,zoom*height,side*0.5f,0,playKey,1};
+            disc=Pixels(aud_glass_render(artwork.get(),key),aud_image_free);
+            if (tiled) {
+                tag={px(76),px(24),static_cast<float>(scale),left+8,top+8,zoom*width,zoom*height,12,0,readout,1};
+                clock=Pixels(aud_glass_render(artwork.get(),tag),aud_image_free);
+            }
+        }
         artwork.reset();
         co_await ui;
         if (unbox_value_or<uint64_t>(edge.Tag(),0)!=ticket) co_return;
@@ -1473,6 +1497,10 @@ winrt::fire_and_forget MainWindow::paintSleeve(size_t row) {
             co_return;
         }
         if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) edge.Background(brush);
+        if (auto brush=imageBrush(disc.get(),key.width,key.height)) actions_[row].play.Background(brush);
+        if (actions_[row].badge && clock) {
+            if (auto brush=imageBrush(clock.get(),tag.width,tag.height)) actions_[row].badge.Background(brush);
+        }
     } catch (hresult_error const&) {
         // The original native image remains visible if the view was removed.
     }

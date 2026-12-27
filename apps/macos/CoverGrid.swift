@@ -120,7 +120,7 @@ final class CoverTile: NSCollectionViewItem {
             child.translatesAutoresizingMaskIntoConstraints = false
             surface.addSubview(child)
         }
-        actions.attach(to: surface, artwork: plate, tile: true)
+        actions.attach(to:surface,artwork:plate,cover:picture,tile:true,detail:subtitle,meter:meter)
         surface.artwork = plate
         plateHeight = plate.heightAnchor.constraint(equalToConstant: ReadingStyle.height)
         let top = plate.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8)

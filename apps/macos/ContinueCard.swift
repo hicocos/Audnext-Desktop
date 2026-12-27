@@ -82,10 +82,7 @@ final class ContinueCard: NSView, GlassSource {
         heading.stringValue = book.group == 3 ? "系列续听" : book.group == 2 ? "最近上架" : "接着听"
         name.stringValue = book.title
         name.toolTip = book.title
-        detail.stringValue = book.subtitle
-        detail.toolTip = book.subtitle
-        progress.isHidden = book.progress < 0
-        progress.fraction = CGFloat(max(0, book.progress)) / 10000
+        present(book,nil)
         play.title = book.progress > 0 ? "继续收听" : "开始收听"
         play.setAccessibilityLabel(play.title + " · " + book.title)
         play.isHidden = !book.quickPlay
@@ -105,6 +102,17 @@ final class ContinueCard: NSView, GlassSource {
                 fade(view,duration:0.19)
             }
         }
+    }
+
+    func present(_ book: Book, _ mark: ShelfMark?) {
+        let text = mark?.summary ?? book.subtitle
+        if detail.stringValue != text {
+            detail.stringValue = text
+            detail.toolTip = text
+        }
+        progress.isHidden = mark?.fraction == nil && book.progress < 0
+        let fraction = mark?.fraction ?? (CGFloat(max(0,book.progress)) / 10000)
+        if progress.fraction != fraction { progress.fraction = fraction }
     }
 
     @objc private func openDetails() { if more.isEnabled { more.performClick(nil) } }

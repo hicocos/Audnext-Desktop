@@ -17,6 +17,9 @@ final class ShelfCover: NSView {
     private var pending: Task<Void, Never>?
     private var size: Size?
     private var edge: CGImage?
+    private var scene: GlassScene?
+    weak var badge: ShelfBadge?
+    weak var play: ShelfPlayButton?
     private var thumbnail: ShelfThumbnail?
     private var symbol: NSImage?
     private var tracking: NSTrackingArea?
@@ -37,10 +40,14 @@ final class ShelfCover: NSView {
         needsDisplay = true
     }
     private func clear() {
+        guard pending != nil || size != nil || scene != nil else { return }
         pending?.cancel()
         pending = nil
         size = nil
         edge = nil
+        scene = nil
+        badge?.needsDisplay = true
+        play?.needsDisplay = true
     }
 
     override func viewDidHide() {
@@ -68,6 +75,15 @@ final class ShelfCover: NSView {
     }
     override func mouseExited(with event: NSEvent) { light.track(self, event:nil) }
 
+    func plane(in view: NSView) -> GlassPlane? {
+        guard let scene, let image, image.size.width > 0, image.size.height > 0 else { return nil }
+        let rect = artwork
+        let scale = max(rect.width/image.size.width,rect.height/image.size.height)
+        let w = image.size.width*scale, h = image.size.height*scale
+        let extent = NSRect(x:rect.midX-w/2,y:rect.midY-h/2,width:w,height:h)
+        return GlassPlane(scene:scene,frame:convert(extent,to:view))
+    }
+
     private func sample(_ bytes: Data) {
         let scale = min(window?.backingScaleFactor ?? 1, 2)
         guard scale > 0, bounds.width < 530, bounds.height < 530 else { return }
@@ -83,11 +99,17 @@ final class ShelfCover: NSView {
             // Coalesce reflows and let a recycled item cancel before decode.
             await Task.yield()
             guard !Task.isCancelled else { return }
-            let result = await Task.detached(priority:.utility) { GlassScene(album:bytes)?.render(spec) }.value
+            let result = await Task.detached(priority:.utility) {
+                let scene = GlassScene(album:bytes)
+                return (scene,scene?.render(spec))
+            }.value
             guard !Task.isCancelled, let self, size == key else { return }
             pending = nil
             if Glass.clear {
-                edge = result
+                scene = result.0
+                edge = result.1
+                badge?.needsDisplay = true
+                play?.needsDisplay = true
                 needsDisplay = true
             } else { clear() }
         }
@@ -116,5 +138,97 @@ final class ShelfCover: NSView {
         sample(thumbnail.bytes)
         if let edge { Glass.paint(edge,in:bounds) }
         light.shine(path,radius:corner,dark:true)
+    }
+}
+
+/// This is presentation of the existing transport clock. It never changes
+/// a book's saved position, nor the target a server will choose on resume.
+struct ShelfMark {
+    let fraction: CGFloat?
+    let chapter: String
+    let state: String
+    let elapsed: String
+
+    init(_ album: Album, _ status: AudStatus) {
+        let duration = album.duration > 0 ? album.duration : status.duration
+        let position = max(0, status.position)
+        fraction = duration > 0 ? min(1,CGFloat(position) / CGFloat(duration)) : nil
+        state = status.state == 3 ? "已暂停" : status.state == 1 ? "缓冲中" : "正在听"
+        chapter = album.chapterIndex(at:position).map { album.chapters[$0].name } ?? ""
+        elapsed = timestamp(position)
+    }
+
+    var line: String {
+        let percent = fraction.map { "\(Int(100*$0))%" } ?? elapsed
+        return percent + " · " + (chapter.isEmpty ? state : chapter)
+    }
+    var summary: String {
+        let heading = chapter.isEmpty ? state : chapter
+        return (fraction.map { "已听 \(Int(100*$0))%  ·  " } ?? "") + elapsed + "  ·  " + heading
+    }
+}
+
+extension PlaybackController {
+    var shelfMark: ShelfMark? {
+        guard active, let album else { return nil }
+        return ShelfMark(album,status)
+    }
+}
+
+/// Samples the cover directly, behind the white type. Appearance is
+/// independent of the hover hit zone so leaving mid-animation is reversible.
+final class ShelfBadge: NSView {
+    weak var cover: ShelfCover?
+    private var label = ""
+    private var active = false
+    private let lens = GlassLens()
+    private let amount = GlassSpring()
+    private var shown = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    func update(_ text: String, active: Bool, animated: Bool = true) {
+        let next = !text.isEmpty
+        if next {
+            if label != text || self.active != active { needsDisplay = true }
+            label = text
+            self.active = active
+        }
+        guard shown != next || !animated else { return }
+        shown = next
+        amount.set(next ? 1:0,in:self,animate:animated && !isHiddenOrHasHiddenAncestor,
+                   curve:next ? AUD_SPRING_CONTROL:AUD_SPRING_LEAVE)
+        needsDisplay = true
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        lens.clear()
+        amount.set(shown ? 1:0,in:self,animate:false)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let t = min(1,max(0,amount.value))
+        guard t > 0.01, cover?.image != nil, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setAlpha(t)
+        ctx.translateBy(x:bounds.midX,y:bounds.midY + (isFlipped ? -1:1)*3*(1-t))
+        ctx.scaleBy(x:0.90+0.1*t,y:0.78+0.22*t)
+        ctx.translateBy(x:-bounds.midX,y:-bounds.midY)
+        ctx.beginTransparencyLayer(auxiliaryInfo:nil)
+        defer { ctx.endTransparencyLayer() }
+        if !Glass.clear || !lens.draw(self,as:.readout,radius:12,source:cover?.plane(in:self)) {
+            Palette.color(0x102E3B).setFill()
+            NSBezierPath(roundedRect:bounds,xRadius:12,yRadius:12).fill()
+        }
+        let icon = active ? Artwork.icon("audio-lines",13) : nil
+        let style: [NSAttributedString.Key:Any] = [
+            .foregroundColor:NSColor.white, .font:NSFont.monospacedDigitSystemFont(ofSize:11.5,weight:.semibold)]
+        let text = label as NSString
+        let size = text.size(withAttributes:style)
+        let shift: CGFloat = icon == nil ? 0:16
+        let x = round(bounds.midX - (size.width+shift)/2)
+        if let icon {
+            Artwork.draw(icon,rect:NSRect(x:x,y:round(bounds.midY-6.5),width:13,height:13),color:Palette.mint)
+        }
+        text.draw(at:NSPoint(x:x+shift,y:round(bounds.midY-size.height/2)),withAttributes:style)
     }
 }

@@ -130,7 +130,25 @@ void MainWindow::revealPlay(size_t index) {
     if (index >= actions_.size() || index >= rows_.size()) return;
     auto const& view = actions_[index];
     auto const& row = rows_[index];
-    const bool show = row.quickPlay && (view.hover || isCurrent(row.id) || selectedBook() == static_cast<int>(index));
+    const bool requested = view.hover || isCurrent(row.id) || selectedBook() == static_cast<int>(index);
+    const bool show = row.quickPlay && requested;
+    if (view.badge) {
+        const bool visible=requested && !view.time.Text().empty() && index<placeholders_.size() &&
+            placeholders_[index].Visibility()==Visibility::Collapsed;
+        if (glassMoves() && !view.badge.OpacityTransition()) {
+            ScalarTransition fade;
+            fade.Duration(std::chrono::milliseconds(155));
+            view.badge.OpacityTransition(fade);
+            Vector3Transition slide;
+            slide.Duration(std::chrono::milliseconds(175));
+            view.badge.TranslationTransition(slide);
+        } else if (!glassMoves()) {
+            view.badge.OpacityTransition(nullptr);
+            view.badge.TranslationTransition(nullptr);
+        }
+        view.badge.Translation({0,visible ? 0.f:-3.f,0});
+        view.badge.Opacity(visible ? 1.:0.);
+    }
     if ((view.play.Visibility()==Visibility::Visible)==show) return;
     view.play.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
     if (!show || !glassMoves() || !view.play.IsLoaded()) return;
@@ -177,9 +195,12 @@ void MainWindow::refreshShelfDisc() {
 
 void MainWindow::updateBookActions(bool force) {
     const bool pause = activePlayer() && audio_.state != 3;
-    if (!force && indicated_ == (activePlayer() ? playing_.key : "") && indicatedPause_ == pause) return;
+    const bool changed=force || indicated_!=(activePlayer() ? playing_.key : "") || indicatedState_!=audio_.state;
+    if (changed || (activePlayer() && !compact_ && BrowserView().Visibility()==Visibility::Visible))
+        updateShelfPositions(changed);
+    if (!changed) return;
     indicated_ = activePlayer() ? playing_.key : "";
-    indicatedPause_ = pause;
+    indicatedState_ = audio_.state;
     if (featured_) {
         const bool current = isCurrent(featured_->id);
         const bool running = current && pause;
@@ -196,11 +217,65 @@ void MainWindow::updateBookActions(bool force) {
         view.glyph.UriSource(desk::symbol(running ? L"pause-fill" : L"play-fill"));
         view.command.Text(text);
         view.command.Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
-        view.time.Text(hstring(book.duration > 0 ? timestamp(book.duration) : L""));
+        if (view.badge && current) {
+            view.time.Text(audio_.state==3 ? L"已暂停":audio_.state==1 ? L"缓冲中":L"正在听");
+        } else if (view.badge && book.duration>=3600000000LL) {
+            view.time.Text(std::to_wstring(book.duration/3600000)+L" 小时");
+        } else view.time.Text(hstring(book.duration > 0 ? timestamp(book.duration) : L""));
+        if (view.signal) view.signal.Visibility(current ? Visibility::Visible:Visibility::Collapsed);
         desk::tip(view.play, text + L" · " + winrt::to_hstring(book.title));
     }
     refreshShelfDisc();
     selectionChanged();
+}
+
+// These values are only for the active shelf cell. The next play command
+// still resolves its position through the existing synchronization logic.
+void MainWindow::updateShelfPositions(bool restore) {
+    const auto duration=playing_.duration>0 ? playing_.duration:audio_.duration;
+    const auto at=(std::max)(int64_t{0},audio_.position);
+    const auto ratio=duration>0 ? std::min(1.,static_cast<double>(at)/duration):-1.;
+    hstring line,summary;
+    if (activePlayer()) {
+        auto next=std::upper_bound(playing_.chapters.begin(),playing_.chapters.end(),at,
+            [](int64_t t,Chapter const& chapter){return t<chapter.offset;});
+        const auto state=audio_.state==3 ? L"已暂停":audio_.state==1 ? L"缓冲中":L"正在听";
+        const hstring chapter=next==playing_.chapters.begin() || (next-1)->name.empty()
+            ? hstring(state):winrt::to_hstring((next-1)->name);
+        const auto percent=std::to_wstring(static_cast<int>(100*ratio))+L"%";
+        line=hstring(ratio>=0 ? percent:timestamp(at))+L" · "+chapter;
+        summary=hstring((ratio>=0 ? L"已听 "+percent+L"  ·  ":L"")+timestamp(at))+L"  ·  "+chapter;
+    }
+    if (featured_) {
+        const bool active=isCurrent(featured_->id);
+        if (active || restore) {
+            const auto text=active ? summary:winrt::to_hstring(featured_->subtitle);
+            if (ContinueSubtitle().Text()!=text) {
+                ContinueSubtitle().Text(text);
+                ToolTipService::SetToolTip(ContinueSubtitle(),box_value(text));
+            }
+            const double position=active && ratio>=0 ? 10000.*ratio:featured_->progress;
+            ContinueProgress().Visibility(position>=0 ? Visibility::Visible:Visibility::Collapsed);
+            ContinueProgress().Value((std::max)(0.,position));
+        }
+    }
+    for (size_t i=0;i<actions_.size() && i<rows_.size();++i) {
+        auto const& view=actions_[i];
+        auto const& book=rows_[i];
+        if (view.book!=book.id || !view.detail || !view.meter) continue;
+        const bool active=isCurrent(book.id);
+        if (!active && !restore) continue;
+        const auto text=active ? line:winrt::to_hstring(book.subtitle);
+        if (view.detail.Text()!=text) view.detail.Text(text);
+        if (restore) {
+            view.detail.FontWeight({static_cast<uint16_t>(active ? 600:400)});
+            ToolTipService::SetToolTip(view.detail,box_value(winrt::to_hstring(book.subtitle)));
+        }
+        const double position=active && ratio>=0 ? 10000.*ratio:book.progress;
+        const bool show=active ? position>=0:position>0 && position<10000;
+        view.meter.Visibility(show ? Visibility::Visible:Visibility::Collapsed);
+        if (show && view.meter.Value()!=position) view.meter.Value(position);
+    }
 }
 
 void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
@@ -227,6 +302,33 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
     disc.Children().Append(view.disc);
     button.Content(disc);
     art.Children().Append(button);
+    if (grid_) {
+        Border badge;
+        badge.Width(76);
+        badge.Height(24);
+        badge.Margin({8,8,0,0});
+        badge.CornerRadius({12,12,12,12});
+        badge.HorizontalAlignment(HorizontalAlignment::Left);
+        badge.VerticalAlignment(VerticalAlignment::Top);
+        badge.Background(desk::color(0x102E3B));
+        badge.IsHitTestVisible(false);
+        badge.Opacity(0);
+        StackPanel content;
+        content.Orientation(Orientation::Horizontal);
+        content.HorizontalAlignment(HorizontalAlignment::Center);
+        content.VerticalAlignment(VerticalAlignment::Center);
+        content.Spacing(3);
+        view.signal=desk::icon(L"audio-lines",13);
+        view.signal.Foreground(desk::color(0x95E8D3));
+        view.time.FontSize(11.5);
+        view.time.FontWeight({600});
+        view.time.Foreground(desk::color(0xFFFFFF));
+        content.Children().Append(view.signal);
+        content.Children().Append(view.time);
+        badge.Child(content);
+        art.Children().Append(badge);
+        view.badge=badge;
+    }
     auto hover = [weak=get_weak(),i,id=book.id](bool over) {
         if (auto self = weak.get(); self && i < self->rows_.size() && i < self->actions_.size() && self->rows_[i].id == id) {
             self->actions_[i].hover = over;
@@ -372,8 +474,10 @@ void MainWindow::addRows(int selection) {
             // Retain the bookplate until WinUI can actually paint the cover.
             cover.ImageOpened([weak=get_weak(),i,placeholder=winrt::make_weak(blank)](auto&& sender,auto&&) {
                 if (auto view=placeholder.get()) view.Visibility(Visibility::Collapsed);
-                if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender)
+                if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender) {
                     self->paintSleeve(i);
+                    self->revealPlay(i);
+                }
             });
             covers_.push_back(cover);
             placeholders_.push_back(blank);
@@ -446,7 +550,7 @@ void MainWindow::addRows(int selection) {
         text.Children().Append(title);
         text.Children().Append(subtitle);
         const bool showMeter = row.progress>0 && row.progress<10000;
-        if (local || showMeter) {
+        if (local || showMeter || i<actions_.size()) {
             ProgressBar progress;
             progress.Visibility(showMeter ? Visibility::Visible : Visibility::Collapsed);
             progress.Maximum(10000);
@@ -455,6 +559,10 @@ void MainWindow::addRows(int selection) {
             progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
             progress.Margin({0,3,0,0});
             text.Children().Append(progress);
+            if (i<actions_.size()) {
+                actions_[i].detail=subtitle;
+                actions_[i].meter=progress;
+            }
             if (local) localRows_.push_back({line,subtitle,progress});
         }
         if (grid_) Grid::SetRow(text,1);

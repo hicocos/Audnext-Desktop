@@ -226,7 +226,7 @@ class Fixture(BaseHTTPRequestHandler):
                  "availability": "available", "duration_ms": 16000, "media_version_id": media.V},
                 {"item_id": "10000000-0000-4000-8000-000000000045", "title": "山谷手记", "authors": [{"name": "许晴川"}]},
                 {"item_id": "10000000-0000-4000-8000-000000000046", "title": "越过沙丘以后", "authors": [{"name": "罗青"}],
-                 "cover": media.artwork(1)},
+                 "cover": media.artwork(1), "duration_ms": 11017000, "availability": "available", "media_version_id": media.V},
                 {"item_id": "10000000-0000-4000-8000-000000000047", "title": "来自夜空的第七封信", "authors": [{"name": "秦明月"}],
                  "cover": media.artwork(2)},
                 {"item_id": "10000000-0000-4000-8000-000000000048", "title": "北岸灯塔", "authors": [{"name": "江风"}],

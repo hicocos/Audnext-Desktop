@@ -513,12 +513,9 @@ void MainWindow::changeFeature(int step) {
     FeatureCounter().Text(hstring(std::to_wstring(featureIndex_ + 1) + L" / " + std::to_wstring(count)));
     FeatureSwitch().Visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed);
     ContinuePlay().Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
-    updateBookActions(true);
     ContinueTitle().Text(winrt::to_hstring(book.title));
-    ContinueSubtitle().Text(winrt::to_hstring(book.subtitle));
     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),box_value(ContinueTitle().Text()));
-    ContinueProgress().Visibility(book.progress >= 0 ? Visibility::Visible : Visibility::Collapsed);
-    ContinueProgress().Value((std::max)(0,book.progress));
+    updateBookActions(true);
     ContinuePanel().Visibility(Visibility::Visible);
     featureMotion(step);
 }

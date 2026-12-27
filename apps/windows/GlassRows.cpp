@@ -182,6 +182,24 @@ void MainWindow::setupGlassRows() {
     bind(3,CaptionLines(),CaptionRowGlass());
 }
 
+// The synthetic native preview can have a pointer and selection on
+// different books. Never inject system input or activate playback here.
+void MainWindow::previewCoverHover(bool active) {
+    if (!downloadSmoke_ || !glassRows_ || !grid_ || actions_.size()<3) return;
+    auto& item=actions_[2];
+    item.hover=active;
+    revealPlay(2);
+    positionCover(item.mount,active);
+    auto cell=BookGrid().ContainerFromIndex(2).try_as<FrameworkElement>();
+    glassRows_->panes[1].pointer=active && cell ? winrt::make_weak(cell):weak_ref<FrameworkElement>{};
+    glassRows_->enqueue(1);
+    if (active) {
+        const auto stack=item.mount.Child().as<Grid>();
+        if (stack.Children().Size())
+            reflectAt(stack.Children().GetAt(0).as<FrameworkElement>(),{24,104},false,false);
+    } else clearReflection();
+}
+
 void MainWindow::refreshGlassRows(bool reset) {
     if (!glassRows_) return;
     auto& rows=*glassRows_;

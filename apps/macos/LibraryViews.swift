@@ -130,6 +130,11 @@ final class BookActions: NSObject {
     private let options = NSMenu()
     private weak var host: NSView?
     private var current = false
+    private weak var detail: NSTextField?
+    private weak var meter: DownloadMeter?
+    private var badge: ShelfBadge?
+    private var live = ""
+    private var duration = ""
     private var itemID = ""
     private var playable = false
     private var inside = false
@@ -137,7 +142,12 @@ final class BookActions: NSObject {
     var selected = false { didSet { reveal() } }
     var performAction: (Command) -> Void = { _ in }
 
-    func attach(to view: NSView, artwork: NSView, tile: Bool) {
+    func attach(to view: NSView, artwork: NSView, cover: ShelfCover, tile: Bool,
+                detail: NSTextField, meter: DownloadMeter) {
+        self.detail = detail
+        self.meter = meter
+        play.cover = cover
+        cover.play = play
         host = view
         let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited],
                                   owner: self, userInfo: nil)
@@ -154,7 +164,18 @@ final class BookActions: NSObject {
         play.translatesAutoresizingMaskIntoConstraints = !tile
         view.addSubview(play)
         guard tile else { return }
+        let badge = ShelfBadge()
+        self.badge = badge
+        badge.cover = cover
+        cover.badge = badge
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.setAccessibilityElement(false)
+        view.addSubview(badge)
         NSLayoutConstraint.activate([
+            badge.leadingAnchor.constraint(equalTo:artwork.leadingAnchor,constant:8),
+            badge.topAnchor.constraint(equalTo:artwork.topAnchor,constant:8),
+            badge.widthAnchor.constraint(equalToConstant:76),
+            badge.heightAnchor.constraint(equalToConstant:24),
             play.trailingAnchor.constraint(equalTo: artwork.trailingAnchor, constant: -9),
             play.bottomAnchor.constraint(equalTo: artwork.bottomAnchor, constant: -9)
         ])
@@ -168,8 +189,21 @@ final class BookActions: NSObject {
             }
             play.reveal(false)
             play.showPlayback(-1)
+            badge?.update("",active:false,animated:false)
+            onHover?(inside)
         }
         current = active
+        duration = book.duration >= 3_600_000_000 ? "\(book.duration/3_600_000) 小时" :
+            book.duration > 0 ? timestamp(book.duration) : ""
+        live = active ? (state == 3 ? "已暂停" : state == 1 ? "缓冲中" : "正在听") : ""
+        detail?.textColor = active ? Palette.accent:Palette.secondary
+        if !active {
+            detail?.stringValue = book.subtitle
+            detail?.toolTip = book.subtitle
+            meter?.isHidden = book.progress <= 0 || book.progress >= 10000
+            meter?.fraction = CGFloat(max(0, book.progress)) / 10000
+            host?.needsLayout = true
+        }
         playable = enabled && book.quickPlay
         let pause = active && state != 3
         let label = pause ? "暂停收听" : active || book.progress > 0 ? "继续收听" : "立即播放"
@@ -190,7 +224,25 @@ final class BookActions: NSObject {
         item.tag = command.rawValue
         options.addItem(item)
     }
-    private func reveal() { play.reveal(playable && (inside || current || selected)) }
+    func present(_ mark: ShelfMark) {
+        guard current else { return }
+        if detail?.stringValue != mark.line {
+            detail?.stringValue = mark.line
+            detail?.toolTip = mark.summary
+        }
+        let hidden = mark.fraction == nil
+        if meter?.isHidden != hidden {
+            meter?.isHidden = hidden
+            host?.needsLayout = true
+        }
+        if let meter, let fraction = mark.fraction, abs(meter.fraction-fraction) > 0.00001 {
+            meter.fraction = fraction
+        }
+    }
+    private func reveal() {
+        play.reveal(playable && (inside || current || selected))
+        badge?.update(current ? live : (inside || selected) ? duration : "",active:current)
+    }
     @objc func mouseEntered(with event: NSEvent) { inside = true; reveal(); onHover?(true) }
     @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
     @objc private func start() { if playable { performAction(.play) } }
@@ -225,7 +277,7 @@ final class BookCell: NSTableCellView {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         for v: NSView in [art,name,detail,completion,time,actions.more] { addSubview(v) }
-        actions.attach(to: self, artwork: art, tile: false)
+        actions.attach(to:self,artwork:art,cover:art,tile:false,detail:detail,meter:completion)
         time.alignment = .right
     }
     override var isFlipped: Bool { true }

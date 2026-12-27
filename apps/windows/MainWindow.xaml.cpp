@@ -903,6 +903,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 }
             }
             if (refreshButtons) updateBookActions(true);
+            else if (activePlayer()) updateShelfPositions(false);
         }
         return;
     }
@@ -1341,14 +1342,27 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         PasswordInput().Password(L"fixture-password");
         login();
     }
-    else if ((name == L"home" || name == L"classic") &&
+    else if (name==L"home") {
+        BookGrid().SelectedIndex(0);
+        previewCoverHover(true);
+        snapshot(L"browse");
+    }
+    else if ((name == L"browse" || name == L"classic") &&
              GetEnvironmentVariableW(L"AUDNEXT_TEST_TRANSPARENCY",nullptr,0)>1) {
-        if (!aud_material_set(7,name==L"home" ? AUD_MATERIAL_CLASSIC:AUD_MATERIAL_OPAQUE)) ExitProcess(122);
+        if (name==L"browse") {
+            previewCoverHover(false);
+            BookGrid().SelectedIndex(-1);
+        }
+        if (!aud_material_set(7,name==L"browse" ? AUD_MATERIAL_CLASSIC:AUD_MATERIAL_OPAQUE)) ExitProcess(122);
         updateMaterial();
         if (usesGlass()) ExitProcess(122);
-        snapshot(name==L"home" ? L"classic":L"opaque");
+        snapshot(name==L"browse" ? L"classic":L"opaque");
     }
-    else if (name == L"home" || name==L"opaque") {
+    else if (name == L"browse" || name==L"opaque") {
+        if (name==L"browse") {
+            previewCoverHover(false);
+            BookGrid().SelectedIndex(-1);
+        }
         if (name==L"opaque") {
             if (!aud_material_set(7,0)) ExitProcess(122);
             updateMaterial();

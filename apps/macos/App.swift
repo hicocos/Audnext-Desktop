@@ -423,6 +423,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 updateSelection()
             }
         }
+        if !browser.isHidden, !demo, let mark = player.shelfMark {
+            if let featured, player.isPlayingBook(featured.id) { featuredCard.present(featured,mark) }
+            for row in books.indices where player.isPlayingBook(books[row].id) {
+                visibleActions(row)?.present(mark)
+            }
+        }
         if dock.isHidden == show {
             dock.isHidden = !show
             bottom.constant = show ? -TransportView.height : 0
@@ -2140,6 +2146,27 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                            let tile = wall.tile(row) {
                             guard let cover = featuredCard.artwork.image, tile.hasCover(cover) else { exit(130) }
                         }
+                        // Exercise a real selection and the independent hover on a
+                        // second thumbnail, without moving the system pointer.
+                        let path = IndexPath(item:0,section:0)
+                        wall.selectItems(at:[path],scrollPosition:.nearestVerticalEdge)
+                        updateSelection()
+                        if let tile = wall.tile(2) {
+                            let at = tile.coverView.convert(NSPoint(x:31,y:55),to:nil)
+                            if let event = NSEvent.mouseEvent(with:.mouseMoved,location:at,modifierFlags:[],
+                                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                                context:nil,eventNumber:0,clickCount:0,pressure:0) {
+                                tile.actions.mouseEntered(with:event)
+                                coverScroll.mouseMoved(with:event)
+                                tile.coverView.mouseMoved(with:event)
+                                await withCheckedContinuation { done in snapshot(window,"browse") { done.resume() } }
+                                tile.actions.mouseExited(with:event)
+                                tile.coverView.mouseExited(with:event)
+                                coverScroll.mouseExited(with:event)
+                            }
+                        }
+                        wall.deselectItems(at:[path])
+                        updateSelection()
                         if ProcessInfo.processInfo.environment["AUDNEXT_TEST_TRANSPARENCY"] == "1" {
                             for (key, flag) in [("classic", AUD_MATERIAL_CLASSIC), ("opaque", AUD_MATERIAL_OPAQUE)] {
                                 guard aud_material_set(7, flag) == 1 else { exit(122) }
@@ -2384,6 +2411,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard let book = featured else { return }
         let current = player.isPlayingBook(book.id)
         let pause = current && player.status.state != 3
+        featuredCard.present(book,current ? player.shelfMark:nil)
         let button = featuredCard.play
         button.title = pause ? "暂停收听" : current || book.progress > 0 ? "继续收听" : "开始收听"
         button.glyph = pause ? "pause-fill" : "play-fill"
@@ -2400,6 +2428,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         actions.selected = selectedBook == row
         actions.configure(book, active: player.isPlayingBook(book.id), state: player.status.state,
                           enabled: peopleMode == 0 && !demo)
+        if player.isPlayingBook(book.id), let mark = player.shelfMark { actions.present(mark) }
         actions.performAction = { [weak self, weak actions, id = book.id] command in
             guard let self, let actions, !self.transitioning, self.retry.isEnabled, !self.demo,
                   self.panel == nil, self.peopleMode == 0, self.window.attachedSheet == nil,
@@ -2589,7 +2618,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

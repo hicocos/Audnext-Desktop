@@ -155,7 +155,9 @@ final class GlassPlayback {
 
 /// Only the artwork grows into place. The native action has its final
 /// bounds from the first frame and disappears immediately on reuse.
-final class ShelfPlayButton: DeskButton {
+final class ShelfPlayButton: DeskButton, GlassSource {
+    weak var cover: ShelfCover?
+    var glassPlane: GlassPlane? { cover?.plane(in:self) }
     private let arrival = GlassSpring()
     func reveal(_ show: Bool) {
         guard show == isHidden else { return }
