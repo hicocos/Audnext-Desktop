@@ -422,7 +422,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 await withCheckedContinuation { done in snapshot(sheet, "toolempty") { done.resume() } }
                 guard clearFilter(), suggestions.isHidden, let firstSuggestion else { exit(175) }
                 suggest(firstSuggestion)
-                guard soleTool?.command.action == "playback", clearFilter() else { exit(176) }
+                guard filter.stringValue == "播放设置" else { exit(183) }
+                guard soleTool?.command.action == "playback" else { exit(176) }
+                guard clearFilter() else { exit(184) }
             }
             if op == "appearance" {
                 guard let readingScale, readingScale.draft == 100 else { exit(165) }
@@ -513,18 +515,22 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         }
     }
 
-    @objc private func suggest(_ key: DeskButton) {
-        guard !running, !filterBox.isHidden else { return }
-        filter.stringValue = key.tag == -1 ? "" : key.title
+    private func setFilter(_ text: String) {
+        guard !running, !filterBox.isHidden, !filter.isComposing else { return }
+        sheet.makeFirstResponder(filter)
+        filter.stringValue = text
+        if let editor = filter.currentEditor() as? NSTextView {
+            if editor.string != text { editor.string = text }
+            editor.selectAll(nil)
+        }
         filterTools(top:true)
-        _ = focusTools()
     }
 
+    @objc private func suggest(_ key: DeskButton) { setFilter(key.title) }
+    @objc private func showAllTools() { setFilter("") }
     private func clearFilter() -> Bool {
-        guard !filterBox.isHidden, !filter.stringValue.isEmpty, !filter.isComposing else { return false }
-        filter.stringValue = ""
-        filterTools(top:true)
-        _ = focusTools()
+        guard !running, !filterBox.isHidden, !filter.stringValue.isEmpty, !filter.isComposing else { return false }
+        showAllTools()
         return true
     }
 
@@ -564,8 +570,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             common.addArrangedSubview(key)
         }
         suggestions.addArrangedSubview(common)
-        let reset = DeskButton(title:"查看全部设置",target:self,action:#selector(suggest(_:)),kind:.link,height:30)
-        reset.tag = -1
+        let reset = DeskButton(title:"查看全部设置",target:self,action:#selector(showAllTools),kind:.link,height:30)
         suggestions.addArrangedSubview(reset)
     }
 
