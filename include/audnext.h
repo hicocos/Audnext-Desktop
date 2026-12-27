@@ -221,6 +221,7 @@ typedef struct AudGlassLens {
                    // 28 moving cover, inset = flight phase (0..1), 8..512 px per side
                    // 29 light only, same coordinates as 24/25, inset = 1 for focus
                    // 30 mini window, 31 floating control group
+                   // 32 settings rail, 33 inset row, 34 moving category lens
     uint32_t dark;
 } AudGlassLens;
 // Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
@@ -228,6 +229,10 @@ typedef struct AudGlassLens {
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
 // Normalized edge illumination from aud_reader_status_levels, no clock or state.
 double aud_glass_light_level(uint64_t history);
+// A 120 x 120 premultiplied BGRA plate underneath a native symbol.
+// 0 lagoon, 1 iris, 2 blue, 3 orange, 4 rose, 5 leaf, 6 slate.
+// Owned, free with aud_image_free. Unsupported palettes return null.
+AudImage *aud_glass_badge(uint32_t palette);
 AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
 // Exact spring response. Preserve velocity on retarget. dt is in seconds.

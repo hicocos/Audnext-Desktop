@@ -25,7 +25,7 @@ using Windows::Foundation::Point;
 
 enum Role : uint32_t { control, rail, player, sheet, loginForm, selection, primary, inverse, albumCard,
                        thumb, field, readout, jacket, reading, transportGroup, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, toolTray, chosenPreset, coverHighlight,
-                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory };
+                       albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory, settingsRail, settingsCard, category };
 
 struct Layer {
     FrameworkElement target{nullptr};
@@ -317,6 +317,14 @@ struct GlassState {
     Scene cover,albumPlane,alternatePlane;
     Brush alternateBrush{nullptr};
     uint32_t alternateMode{};
+    std::array<Brush,7> badges{nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr};
+    Plane sheetSource;
+    uint64_t settingsRevision{};
+    Timer categoryTimer{nullptr};
+    motion::Spring category;
+    double categoryGoal{};
+    bool categoryChosen{};
+    motion::Clock::time_point categoryTick{};
     Scene presetSurface;
     weak_ref<FrameworkElement> presetHost;
     Scene dockCover,dockPlane;
@@ -356,6 +364,12 @@ void MainWindow::setupGlass() {
         GetEnvironmentVariableW(L"AUDNEXT_TEST_TRANSPARENCY",enabled,2)==1 && enabled[0]==L'1';
     auto ui=Root().DispatcherQueue();
     const auto weak=get_weak();
+    g.categoryTimer=ui.CreateTimer();
+    g.categoryTimer.Interval(16ms);
+    g.categoryTimer.Tick([weak](auto&& timer,auto&&) {
+        if (auto self=weak.get(); self && self->glassLayout()) self->animateCategoryLens();
+        else timer.Stop();
+    });
     g.redraw=ui.CreateTimer();
     g.redraw.IsRepeating(false);
     g.redraw.Interval(30ms);
@@ -420,6 +434,14 @@ void MainWindow::setupGlass() {
             if (self->LibraryOverlay().Visibility()==Visibility::Visible) self->glassPopup(self->LibraryPlate());
             else {
                 ++self->glass_->popup;
+                ++self->glass_->settingsRevision;
+                self->glass_->sheetSource={};
+                self->glass_->categoryTimer.Stop();
+                self->glass_->categoryChosen=false;
+                self->CategoryLens().Visibility(Visibility::Collapsed);
+                self->CategoryLens().Background(nullptr);
+                self->CategoryTray().Background(nullptr);
+                self->LibraryClose().ClearValue(Control::BackgroundProperty());
                 self->LibraryPlate().Background(self->glass_->paper(self->Root().ActualTheme()==ElementTheme::Dark));
             }
         }
@@ -675,6 +697,9 @@ void MainWindow::closeGlass() {
     g.readout.linger.Stop();
     g.readout.patch={};
     g.selectionTimer.Stop();
+    g.categoryTimer.Stop();
+    g.sheetSource={};
+    ++g.settingsRevision;
     g.redraw.Stop();
     clearReflection();
     ++g.popup;
@@ -1263,6 +1288,15 @@ void MainWindow::updateMaterial() {
                              :desk::color(dark ? 0x3E505B:0xCFDCDF);
     auto transparent=desk::color(0,0);
     if (!clear) {
+        g.categoryTimer.Stop();
+        g.sheetSource={};
+        ++g.settingsRevision;
+        CategoryTray().Background(nullptr);
+        CategoryLens().Background(nullptr);
+        LibraryClose().ClearValue(Control::BackgroundProperty());
+        for (auto& card:settingCards_) card.ClearValue(Border::BackgroundProperty());
+        for (auto& group:toolGroups_)
+            for (auto& action:group.commands) action.second.ClearValue(Control::BackgroundProperty());
         g.redraw.Stop();
         g.sources={};
         g.presetSurface.reset();
@@ -1993,6 +2027,17 @@ void MainWindow::paintPreset(Border const& ring) {
     const auto dark=ring.ActualTheme()==ElementTheme::Dark;
     ring.Background(desk::color(dark ? 0x165046:0xB6F4DC));
     auto& g=*glass_;
+    if (g.sheetSource.scene && visible(ring) &&
+        std::any_of(settings_.begin(),settings_.end(),[&](auto const& row){return row.ring==ring;})) {
+        const auto point=ring.TransformToVisual(LibraryPlate()).TransformPoint({});
+        auto spec=geometry(ring,point,g.sheetSource,chosenPreset,16);
+        Pixels image(aud_glass_render(g.sheetSource.scene.get(),spec),aud_image_free);
+        if (auto brush=imageBrush(image.get(),spec.width,spec.height)) {
+            ring.BorderThickness({});
+            ring.Background(brush);
+        }
+        return;
+    }
     auto host=g.presetHost.get();
     if (!host || !g.presetSurface || !visible(host) || !visible(ring) ||
         (ring==RateHighlight() ? host!=RateContent():ring==SoundRing() ? host!=SoundContent():host!=JumpContent())) return;
@@ -2010,6 +2055,155 @@ void MainWindow::paintPreset(Border const& ring) {
     }
 }
 
+// Settings are sampled from the one frozen, application-owned background.
+// Nested settings roles in the optical renderer see only the frost level.
+void MainWindow::styleCommand(Button const& button,Border const& badge,BitmapIcon const& arrow,uint32_t palette) {
+    if (!glass_ || !usesGlass()) return;
+    auto& g=*glass_;
+    if (palette>=g.badges.size()) palette=0;
+    auto& paintBadge=g.badges[palette];
+    if (!paintBadge) {
+        Pixels raw(aud_glass_badge(palette),aud_image_free);
+        paintBadge=imageBrush(raw.get(),120,120);
+    }
+    if (paintBadge) {
+        badge.Background(paintBadge);
+        badge.CornerRadius({});
+        badge.Child().as<BitmapIcon>().Foreground(desk::color(0xFFFFFF));
+    }
+    auto move=[weak=get_weak(),symbol=winrt::make_weak(badge),end=winrt::make_weak(arrow)](bool on) {
+        auto self=weak.get();
+        if (!self) return;
+        auto mark=symbol.get();
+        auto hint=end.get();
+        if (!mark || !hint) return;
+        const bool animated=self->glassMoves();
+        auto adjust=[animated](FrameworkElement const& view,float x,float y) {
+            if (animated) {
+                Vector3Transition shift;
+                shift.Duration(225ms);
+                view.TranslationTransition(shift);
+            } else view.TranslationTransition(nullptr);
+            view.Translation({animated ? x:0.f,animated ? y:0.f,0});
+        };
+        adjust(mark,0,on ? -2.f:0.f);
+        adjust(hint,on ? 3.f:0.f,0);
+        hint.Opacity(on ? 1.:0.68);
+    };
+    button.PointerEntered([move](auto&&,auto&&){move(true);});
+    button.PointerExited([move](auto&&,auto&&){move(false);});
+    button.GotFocus([move](auto&& sender,auto&&) {
+        if (sender.template as<Button>().FocusState()==FocusState::Keyboard) move(true);
+    });
+    button.LostFocus([move](auto&&,auto&&){move(false);});
+}
+
+void MainWindow::placeCategoryLens(bool animate) {
+    if (!glass_ || glass_->closed) return;
+    auto& g=*glass_;
+    auto face=CategoryLens();
+    auto chosen=std::find_if(toolGroups_.begin(),toolGroups_.end(),[this](auto const& row) {
+        return unbox_value_or<bool>(row.tab.Tag(),false) && row.card.Visibility()==Visibility::Visible &&
+            row.tab.Visibility()==Visibility::Visible;
+    });
+    if (!glassLayout() || CategoryRail().Visibility()!=Visibility::Visible ||
+        chosen==toolGroups_.end() || !visible(chosen->tab)) {
+        g.categoryTimer.Stop();
+        g.categoryChosen=false;
+        face.Visibility(Visibility::Collapsed);
+        return;
+    }
+    const auto tab=chosen->tab;
+    const auto y=tab.TransformToVisual(CategoryTray()).TransformPoint({}).Y;
+    const auto active=g.categoryChosen && glassMoves() && animate;
+    g.categoryChosen=true;
+    g.categoryGoal=y;
+    face.Visibility(Visibility::Visible);
+    if (!active) {
+        g.categoryTimer.Stop();
+        g.category={y,0};
+        face.Background(desk::color(tab.ActualTheme()==ElementTheme::Dark ? 0x165046:0xBBF0E2));
+    } else if (!g.categoryTimer.IsRunning()) {
+        g.categoryTick=motion::Clock::now();
+        g.categoryTimer.Start();
+    }
+    animateCategoryLens();
+}
+
+void MainWindow::animateCategoryLens() {
+    auto& state=*glass_;
+    auto face=CategoryLens();
+    if (!state.categoryChosen || !glassLayout() || !visible(LibraryPlate())) {
+        state.categoryTimer.Stop();
+        return;
+    }
+    auto& y=state.category;
+    const auto dt=motion::elapsed(state.categoryTick);
+    const bool live=y.step(state.categoryGoal,dt,glassMoves(),AUD_SPRING_NAV);
+    const float stretch=static_cast<float>(std::min(0.22,std::abs(y.speed)*0.000115));
+    face.Translation({0,static_cast<float>(y.value),0});
+    face.CenterPoint({static_cast<float>(face.ActualWidth()/2),20.5f,0});
+    face.Scale({1-stretch*0.14f,1+stretch,1});
+    if (!live) state.categoryTimer.Stop();
+}
+
+winrt::fire_and_forget MainWindow::paintLibrary() {
+    auto lifetime=get_strong();
+    if (!glass_ || !usesGlass()) co_return;
+    auto& g=*glass_;
+    const auto ticket=++g.settingsRevision;
+    const auto scene=g.sheetSource;
+    if (!scene.scene || !visible(LibraryPlate()) || LibraryOverlay().Visibility()!=Visibility::Visible) co_return;
+    try {
+        winrt::apartment_context ui;
+        // Coalesce the scroll, layout and selection changes in a panel reply.
+        co_await winrt::resume_after(16ms);
+        co_await ui;
+        if (!usesGlass() || g.settingsRevision!=ticket || !visible(LibraryPlate())) co_return;
+        std::vector<Layer> items;
+        auto add=[&](FrameworkElement const& target,Role role,float radius,float inset) {
+            if (!visible(target)) return;
+            auto pos=target.TransformToVisual(LibraryPlate()).TransformPoint({});
+            if (role==category) {
+                pos=CategoryTray().TransformToVisual(LibraryPlate()).TransformPoint({});
+                pos.X+=10;
+                pos.Y+=static_cast<float>(g.categoryGoal);
+            }
+            if (pos.Y+target.ActualHeight()<0 || pos.Y>LibraryPlate().ActualHeight()) return;
+            auto spec=geometry(target,pos,scene,role,radius,inset);
+            if (!spec.width || !spec.height) return;
+            items.emplace_back(Layer{target,spec,scene.scene});
+        };
+        add(LibraryClose(),primary,18,0);
+        if (CategoryRail().Visibility()==Visibility::Visible) {
+            add(CategoryTray(),settingsRail,24,3);
+            add(CategoryLens(),category,20,0);
+            for (auto const& group:toolGroups_) {
+                if (group.card.Visibility()!=Visibility::Visible) continue;
+                for (auto const& entry:group.commands) add(entry.second,settingsCard,17,1.5f);
+            }
+        }
+        for (auto const& card:settingCards_) add(card,settingsCard,17,1.5f);
+        for (auto const& row:settings_) if (row.ring) add(row.ring,chosenPreset,16,0);
+        co_await winrt::resume_background();
+        for (auto& layer:items)
+            layer.pixels=Pixels(aud_glass_render(layer.scene.get(),layer.spec),aud_image_free);
+        co_await ui;
+        if (!usesGlass() || ticket!=g.settingsRevision || !visible(LibraryPlate())) co_return;
+        for (auto& layer:items) {
+            auto brush=imageBrush(layer.pixels.get(),layer.spec.width,layer.spec.height);
+            if (!brush) continue;
+            if (layer.spec.role==settingsCard) {
+                if (auto button=layer.target.try_as<Button>()) button.BorderThickness({});
+                else if (auto card=layer.target.try_as<Border>()) card.BorderThickness({});
+            }
+            paint(layer.target,brush);
+        }
+    } catch (hresult_error const&) {
+        // The native style remains readable on a detached or closing sheet.
+    }
+}
+
 // Sample an already composited, bounded app viewport once per opening.
 // The entire overlay is a sibling of PageScene. The sign-in path uses
 // only the illustration, never a bitmap of editable or protected fields.
@@ -2017,6 +2211,10 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
     auto lifetime=get_strong();
     auto& g=*glass_;
     const auto ticket=++g.popup;
+    if (target==LibraryPlate()) {
+        ++g.settingsRevision;
+        g.sheetSource={};
+    }
     g.presetSurface.reset();
     g.presetHost=weak_ref<FrameworkElement>{};
     try {
@@ -2072,6 +2270,11 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target) {
         co_await ui;
         if (usesGlass() && ticket==g.popup && visible(target) && result) {
             if (auto brush=imageBrush(result.get(),spec.width,spec.height)) paint(target,brush);
+            if (library && LibraryOverlay().Visibility()==Visibility::Visible) {
+                g.sheetSource={page.scene,-origin.X,-origin.Y,page.width,page.height};
+                placeCategoryLens(false);
+                paintLibrary();
+            }
             if (selectionSurface) {
                 g.presetSurface=std::move(selectionSurface);
                 g.presetHost=winrt::make_weak(target);

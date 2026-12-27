@@ -1332,7 +1332,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 co_await ui;
                 ratePreview(editingRate_.percent);
             }
-            const auto delay=name==L"arrival" || name==L"focusroll" ? 115:
+            const auto delay=name==L"toolslide" ? 82:name==L"arrival" || name==L"focusroll" ? 115:
                 name==L"focusenter" ? 158:name==L"focusreturn" ? 67:400;
             co_await winrt::resume_after(std::chrono::milliseconds(delay));
             co_await ui;
@@ -1434,6 +1434,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"inbox") requestPanel("tools");
     else if (name == L"tools") {
+        chooseCategory("外观与隐私");
+        snapshot(L"toolslide");
+    }
+    else if (name == L"toolslide") {
+        if (selectedGroup_!="外观与隐私") ExitProcess(160);
+        snapshot(L"toolstyle");
+    }
+    else if (name == L"toolstyle") {
+        chooseCategory("播放与声音");
         ToolFilter().Text(L"封面 缓存");
         filterTools(true);
         if (std::count_if(toolGroups_.begin(),toolGroups_.end(),[](auto const& group) {

@@ -101,7 +101,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     if (key==Key::Escape && fine_.held) { finishFine(false); return true; }
     const bool nudging=key==Key::Number1 || key==Key::Number2;
     if ((busy_ && !(nudging && rateWriting_)) || composing_) return false;
-    if (key==Key::K && ToolFilter().Visibility()==Visibility::Visible) {
+    if (key==Key::K && ToolSearchWell().Visibility()==Visibility::Visible) {
         ToolFilter().Focus(FocusState::Keyboard); ToolFilter().SelectAll(); return true;
     }
     if (LibraryOverlay().Visibility()==Visibility::Visible) return false;

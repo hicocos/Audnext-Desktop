@@ -2,7 +2,25 @@ import AppKit
 import UniformTypeIdentifiers
 
 @MainActor
-private final class CommandButton: DeskButton {
+protocol SettingsSurface: AnyObject {}
+
+private final class CommandButton: DeskButton, SettingsSurface {
+    var menuArrow: (CommandButton, UInt16) -> Bool = { _,_ in false }
+    override var acceptsFirstResponder: Bool { destination && isEnabled || super.acceptsFirstResponder }
+    override func keyDown(with event: NSEvent) {
+        if destination, event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty,
+           menuArrow(self,event.keyCode) { return }
+        super.keyDown(with: event)
+    }
+    private let menuLens = GlassLens()
+    private let activation = GlassSpring()
+    override var hovering: Bool {
+        didSet {
+            if destination, hovering != oldValue {
+                activation.set(hovering ? 1 : 0, in: self, curve: hovering ? AUD_SPRING_CONTROL : AUD_SPRING_LEAVE)
+            }
+        }
+    }
     let command: PanelCommand
     private let destination: Bool
 
@@ -91,41 +109,58 @@ private final class CommandButton: DeskButton {
         guard destination else { super.draw(dirtyRect); return }
         let hot = (hovering || isHighlighted) && isEnabled
         if Glass.clear {
-            Glass.card(self, hot: hot)
+            if !menuLens.draw(self, as: .settingsCard, radius: 17, inset: 1.5) {
+                Glass.card(self, hot: hot)
+            } else if hot {
+                NSColor.white.withAlphaComponent(Glass.dark(self) ? 0.055 : 0.17).setFill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 17, yRadius: 17).fill()
+            }
             drawGlint()
         } else {
             (hot ? Palette.hover : Palette.rail).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
         }
         let center = bounds.midY
-        let mark = NSRect(x: 13, y: center-17, width: 34, height: 34)
-        Palette.soft.setFill()
-        NSBezierPath(roundedRect: mark, xRadius: 10, yRadius: 10).fill()
-        if let image = Artwork.icon(glyph ?? "settings", 18) {
-            Artwork.draw(image, rect: mark.insetBy(dx: 8,dy: 8), color: Palette.accent)
+        let amount = Glass.moves ? activation.value : 0
+        let push: CGFloat = isHighlighted && Glass.moves ? 1 : 0
+        let shade = Glass.clear ? GlassScene.badge(command.badge ?? 0) : nil
+        let side: CGFloat = (shade == nil ? 34 : 42) + 1.6*amount - 2*push
+        let mark = NSRect(x: 35-side/2, y: center-side/2-amount*1.7+push, width: side, height: side)
+        if let shade { Glass.paint(shade, in: mark) }
+        else {
+            Palette.soft.setFill()
+            NSBezierPath(roundedRect: mark, xRadius: 10, yRadius: 10).fill()
+        }
+        if let image = Artwork.icon(glyph ?? "settings", 19) {
+            Artwork.draw(image, rect: NSRect(x:mark.midX-9.5,y:mark.midY-10,width:19,height:19),
+                         color: shade == nil ? Palette.accent : .white)
         }
         if let arrow = Artwork.icon("chevron-right",15) {
-            Artwork.draw(arrow, rect: NSRect(x: bounds.width-30, y: center-7, width: 15, height: 15),
+            Artwork.draw(arrow, rect: NSRect(x: bounds.width-33+3*amount, y: center-7, width: 15, height: 15),
                          color: hot ? Palette.accent : Palette.secondary)
         }
         let hint = command.hint ?? ""
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        let label = NSRect(x: 60, y: center+(hint.isEmpty ? -10 : -20), width: bounds.width-96, height: 21)
+        let label = NSRect(x: 66, y: center+(hint.isEmpty ? -10 : -20), width: bounds.width-105, height: 21)
         (title as NSString).draw(in: label, withAttributes: [
             .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .paragraphStyle: paragraph,
             .foregroundColor: hot ? Palette.accent : Palette.ink])
-        let detail = NSRect(x: 60, y: center+2, width: bounds.width-96, height: 18)
+        let detail = NSRect(x: 66, y: center+2, width: bounds.width-105, height: 18)
         (hint as NSString).draw(in: detail, withAttributes: [
             .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph, .foregroundColor: Palette.secondary])
     }
 }
 
-private final class PanelCard: NSStackView {
+private final class PanelCard: NSStackView, SettingsSurface {
+    var insetGlass = false
+    private let face = GlassLens()
     var highlighted = false
     override func draw(_ dirtyRect: NSRect) {
         if Glass.clear {
-            Glass.card(self, selected: highlighted)
+            if !insetGlass || highlighted || !face.draw(self, as: .settingsCard, radius: 17, inset: 1.5) {
+                Glass.card(self, selected: highlighted)
+            }
         } else {
             (highlighted ? Palette.soft : Palette.rail).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 13, yRadius: 13).fill()
@@ -156,7 +191,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var preferences = [String:PreferenceRow]()
     private var rowCount = 0
     private let categories = NSScrollView()
-    private let tabs = NSStackView()
+    private let tabs = GlassChoiceGrid()
     private var bodyLeading: NSLayoutConstraint!
     private var bodyWidth: NSLayoutConstraint!
     private let spinner = NSProgressIndicator()
@@ -230,9 +265,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         categories.prepareVerticalList()
         categories.isHidden = true
         tabs.orientation = .vertical
-        tabs.spacing = 5
+        tabs.rail = true
+        tabs.radius = 20
+        tabs.spacing = 4
         tabs.alignment = .leading
-        tabs.edgeInsets = NSEdgeInsets(top: 8,left: 0,bottom: 12,right: 0)
+        tabs.edgeInsets = NSEdgeInsets(top: 11,left: 10,bottom: 11,right: 10)
         tabs.translatesAutoresizingMaskIntoConstraints = false
         categories.documentView = tabs
         scroll.contentView = TopAlignedClip(frame: .zero)
@@ -249,10 +286,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             categories.leadingAnchor.constraint(equalTo: note.leadingAnchor),
             categories.topAnchor.constraint(equalTo: scroll.topAnchor),
             categories.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
-            categories.widthAnchor.constraint(equalToConstant: 166),
+            categories.widthAnchor.constraint(equalToConstant: 174),
             tabs.leadingAnchor.constraint(equalTo: categories.contentView.leadingAnchor),
             tabs.topAnchor.constraint(equalTo: categories.contentView.topAnchor),
-            tabs.widthAnchor.constraint(equalToConstant: 158),
+            tabs.widthAnchor.constraint(equalToConstant: 166),
             heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
             heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             close.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -334,6 +371,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             let image = ["home.edit": "shortcuts", "sync.center": "sync"][op] ?? op
             await withCheckedContinuation { done in snapshot(sheet, image) { done.resume() } }
             if op == "tools" {
+                guard let first = toolGroups.first(where: { $0.id == "播放与声音" }),
+                      let look = toolGroups.first(where: { $0.id == "外观与隐私" }) else { exit(159) }
+                chooseCategory(look.tab)
+                await withCheckedContinuation { done in snapshot(sheet, "toolslide") { done.resume() } }
+                guard look.tab.selected, !look.box.isHidden, first.box.isHidden else { exit(160) }
+                await withCheckedContinuation { done in snapshot(sheet, "toolstyle") { done.resume() } }
+                chooseCategory(first.tab)
                 filter.stringValue = "封面 缓存"
                 filterTools(top: true)
                 let shown = toolGroups.filter { !$0.box.isHidden }
@@ -383,6 +427,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             let found = matches.contains { $0.tab === group.tab }
             group.tab.isHidden = !found
             group.tab.selected = found && !all && group.id == selectedGroup
+            group.tab.setAccessibilityValue(group.tab.selected ? 1 : 0)
             group.box.isHidden = !found || (!all && !group.tab.selected)
             let direct = group.commands.filter { button in
                 let words = [button.title, button.command.hint ?? "", button.command.keywords ?? ""]
@@ -391,6 +436,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             }
             for button in group.commands { button.isHidden = !direct.isEmpty && !direct.contains(button) }
         }
+        let chosen = toolGroups.first { $0.tab.selected }
+        tabs.select(chosen?.tab, animate: selecting)
+        if selecting, let chosen { chosen.tab.scrollToVisible(chosen.tab.bounds) }
         note.stringValue = matches.isEmpty ? "未找到匹配的功能，试试“下载”“字幕”或“同步”。" :
             query.isEmpty ? "" : "找到 \(matches.count) 个分类，按回车或 ↓ 移到第一个功能"
         if top {
@@ -401,8 +449,58 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
 
     @objc private func chooseCategory(_ sender: DeskButton) {
         guard !running, let group = toolGroups.first(where: { $0.tab === sender }) else { return }
+        let prior = toolGroups.firstIndex { $0.id == selectedGroup } ?? 0
+        let current = toolGroups.firstIndex { $0.tab === sender } ?? 0
+        let different = selectedGroup != group.id || !sender.selected
         selectedGroup = group.id
         filterTools(top: true, selecting: true)
+        if different {
+            backdrop.layoutSubtreeIfNeeded()
+            SettingsMotion.reveal(group.commands.filter { !$0.isHidden }, direction: prior <= current ? 1 : -1)
+        }
+    }
+
+    private func moveCategory(_ tab: DeskButton, key: UInt16) -> Bool {
+        let shown = toolGroups.filter { !$0.tab.isHidden }
+        guard !running, let index = shown.firstIndex(where: { $0.tab === tab }) else { return false }
+        var next = index
+        switch key {
+        case 124: // Right enters the action column.
+            if !tab.selected { chooseCategory(tab) }
+            if let first = shown[index].commands.first(where: { !$0.isHidden }) {
+                first.scrollToVisible(first.bounds)
+                sheet.makeFirstResponder(first)
+            }
+            return true
+        case 125: next = min(index+1,shown.count-1)
+        case 126: next = max(0,index-1)
+        case 115: next = 0
+        case 119: next = shown.count-1
+        default: return false
+        }
+        let target = shown[next].tab
+        sheet.makeFirstResponder(target)
+        chooseCategory(target)
+        return true
+    }
+
+    private func moveCommand(_ button: CommandButton, key: UInt16) -> Bool {
+        let shown = toolGroups.filter { !$0.box.isHidden }
+        guard !running else { return false }
+        if key == 123, let group = shown.first(where: { $0.commands.contains(button) }) {
+            group.tab.scrollToVisible(group.tab.bounds)
+            return sheet.makeFirstResponder(group.tab)
+        }
+        guard key == 125 || key == 126 else { return false }
+        let items = shown.flatMap { $0.commands }.filter { !$0.isHidden }
+        guard let index = items.firstIndex(of: button) else { return false }
+        let next = index + (key == 125 ? 1 : -1)
+        if next < 0 { return focusTools() }
+        if items.indices.contains(next) {
+            items[next].scrollToVisible(items[next].bounds)
+            sheet.makeFirstResponder(items[next])
+        }
+        return true
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -428,6 +526,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         totals.removeAll()
         preferences.removeAll()
         rowCount = 0
+        tabs.select(nil, animate: false)
         toolGroups.removeAll()
         for v in tabs.arrangedSubviews { tabs.removeArrangedSubview(v); v.removeFromSuperview() }
         categories.isHidden = true
@@ -981,12 +1080,15 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let symbols = ["volume","bookmark","download","history","user-round","sun","book-open"]
         let standard = (61...67).contains(item.flags)
         let glyph = standard ? symbols[item.flags-61] : "bell"
-        let tab = DeskButton(title: item.title, target: self, action: #selector(chooseCategory(_:)),
-                             kind: .rail, glyph: glyph, height: 41, size: 14)
+        let tab = SettingsCategory(title: item.title, target: self, action: #selector(chooseCategory(_:)),
+                                   kind: .rail, glyph: glyph, height: 41, size: 14)
+        tab.selectionBehind = true
+        tab.setAccessibilityRole(.radioButton)
+        tab.navigate = { [weak self] key, code in self?.moveCategory(key, key: code) ?? false }
         tab.toolTip = item.title
         tab.inset = 12
         tab.gap = 10
-        tab.widthAnchor.constraint(equalToConstant: 158).isActive = true
+        tab.widthAnchor.constraint(equalToConstant: 146).isActive = true
         tabs.addArrangedSubview(tab)
         let box = NSStackView()
         box.orientation = .vertical
@@ -1008,6 +1110,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             words.append(command.hint ?? "")
             words.append(command.keywords ?? "")
             let button = CommandButton(command,self,#selector(performCommand(_:)),menu: true)
+            button.menuArrow = { [weak self] key, code in self?.moveCommand(key, key: code) ?? false }
+            button.controlHeight = 68
             button.widthAnchor.constraint(equalToConstant: 434).isActive = true
             box.addArrangedSubview(button)
             commands.append(button)
@@ -1049,6 +1153,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         clear()
         rowCount = data.rows.count
         let tools = data.flags == 61
+        let isSettings = data.rows.contains { (70...72).contains($0.flags) }
         filterBox.isHidden = !tools
         categories.isHidden = !tools
         if tools {
@@ -1119,6 +1224,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             }
             let box = PanelCard()
             box.highlighted = item.flags == 1
+            box.insetGlass = isSettings
             box.orientation = .vertical
             box.alignment = .leading
             box.spacing = 8
@@ -1182,5 +1288,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let position = min(CGFloat(data.offset ?? 0), max(0, list.bounds.height - clip.bounds.height))
         clip.scroll(to: NSPoint(x: 0, y: position))
         scroll.reflectScrolledClipView(clip)
+        if tools && position == 0 {
+            SettingsMotion.reveal(toolGroups.filter { !$0.box.isHidden }.flatMap { $0.commands }.filter { !$0.isHidden })
+        }
     }
 }

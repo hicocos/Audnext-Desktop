@@ -73,6 +73,7 @@ private:
         std::string label,action,key,confirm,prompt,value;
         int64_t arg{};
         std::string icon,tone,hint,keywords;
+        uint32_t badge{};
     };
     struct PanelEntry {
         std::string key, title, info, detail;
@@ -206,6 +207,16 @@ private:
     std::string selectedGroup_;
     void filterTools(bool scroll, bool selecting = false);
     void appendCategory(PanelEntry const& row);
+    void chooseCategory(std::string const& id);
+    bool moveCategory(Microsoft::UI::Xaml::Controls::Button const& button,Windows::System::VirtualKey key);
+    void styleCommand(Microsoft::UI::Xaml::Controls::Button const& button,
+                      Microsoft::UI::Xaml::Controls::Border const& badge,
+                      Microsoft::UI::Xaml::Controls::BitmapIcon const& arrow, uint32_t palette);
+    void revealCategory(int direction);
+    void placeCategoryLens(bool animate);
+    void animateCategoryLens();
+    winrt::fire_and_forget paintLibrary();
+    std::vector<Microsoft::UI::Xaml::Controls::Border> settingCards_;
     void materialChoices(Microsoft::UI::Xaml::Controls::StackPanel const& body, PanelEntry const& row);
     winrt::fire_and_forget performPanel(PanelCommand command);
     void closeLibrary();

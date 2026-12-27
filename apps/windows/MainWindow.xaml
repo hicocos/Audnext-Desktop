@@ -1785,17 +1785,25 @@
                             <TextBlock Grid.Column="1" x:Name="LibraryTitle" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </Grid>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <TextBox x:Name="ToolFilter" PlaceholderForeground="{ThemeResource DeskHint}" Visibility="Collapsed" Width="248" PlaceholderText="查找设置和功能  Ctrl+K"
-                                     Background="{ThemeResource DeskRail}" CornerRadius="17" Padding="14,6" AutomationProperties.Name="查找设置和功能" MaxLength="80"/>
+                            <Grid x:Name="ToolSearchWell" Visibility="Collapsed">
+                                <TextBox x:Name="ToolFilter" PlaceholderForeground="{ThemeResource DeskHint}" Width="248" PlaceholderText="查找设置和功能  Ctrl+K"
+                                         Background="{ThemeResource DeskRail}" CornerRadius="19" Padding="35,7,10,7" AutomationProperties.Name="查找设置和功能" MaxLength="80"/>
+                                <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
+                                            HorizontalAlignment="Left" IsHitTestVisible="False" Margin="12,0,0,0" AutomationProperties.AccessibilityView="Raw"/>
+                            </Grid>
                             <ProgressRing x:Name="LibraryWait" Width="22" Height="22" IsActive="False"/>
                         </StackPanel>
-                        <Button Grid.Column="2" x:Name="LibraryClose" Style="{StaticResource CallToAction}" Content="完成"/>
+                        <Button Grid.Column="2" x:Name="LibraryClose" Style="{StaticResource CallToAction}" CornerRadius="18" Content="完成"/>
                     </Grid>
                     <TextBlock Grid.Row="1" x:Name="LibraryNote" TextWrapping="Wrap" Style="{StaticResource Note}" AutomationProperties.LiveSetting="Polite"/>
                     <Grid Grid.Row="2">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <ScrollViewer x:Name="CategoryRail" Width="190" Margin="0,0,15,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="Categories" Spacing="5" Padding="0,4,12,12" AutomationProperties.Name="功能分类"/>
+                            <Grid x:Name="CategoryTray" VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="0,0,8,0">
+                                <Border x:Name="CategoryLens" VerticalAlignment="Top" Height="41" Margin="10,0" CornerRadius="20"
+                                        IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                                <StackPanel x:Name="Categories" Spacing="4" Padding="10,11" AutomationProperties.Name="功能分类"/>
+                            </Grid>
                         </ScrollViewer>
                         <ScrollViewer Grid.Column="1" x:Name="LibraryScroll" VerticalScrollBarVisibility="Auto">
                             <StackPanel x:Name="LibraryRows" Spacing="12" Padding="0,0,13,10"/>

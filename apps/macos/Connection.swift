@@ -40,6 +40,7 @@ final class LANMonitor {
 struct PanelCommand: Decodable, Sendable {
     let label, action, key, confirm, prompt, value: String
     let icon, tone, hint, keywords: String?
+    let badge: UInt32?
     let arg: Int64
 }
 

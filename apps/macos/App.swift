@@ -2641,7 +2641,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolslide", "toolstyle", "toolsearch", "account", "points", "storage", "listen", "sound", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()
@@ -2649,6 +2649,7 @@ func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     let delay: Double
     switch name {
     case "arrival", "focusroll": delay = 0.115
+    case "toolslide": delay = 0.082
     case "focusenter": delay = 0.158
     case "focusreturn": delay = 0.067
     default: delay = 0.4

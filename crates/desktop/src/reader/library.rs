@@ -491,6 +491,15 @@ impl Reader {
                     _ => continue,
                 };
                 cmd.icon = icon;
+                cmd.badge = Some(match icon {
+                    "equalizer" | "library" | "compass" | "notebook" => 1,
+                    "volume" | "download" | "bell" | "playlist" => 2,
+                    "book-open" | "bookmark" | "sun" | "star" => 3,
+                    "heart" | "history" | "clock" => 4,
+                    "home" | "square-pen" | "user-round" => 5,
+                    "hard-drive" | "settings" | "sliders" => 6,
+                    _ => 0,
+                });
                 cmd.hint = match cmd.action.as_str() {
                     "playback" => format!(
                         "快进快退 {} 秒  ·  {}  ·  {}",

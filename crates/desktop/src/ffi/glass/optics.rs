@@ -68,7 +68,17 @@ impl Finish {
             0 => (paper, if dark { 0.28 } else { 0.48 }, 16., 0.18, 0.055),
             1 => (paper, if dark { 0.32 } else { 0.38 }, 25., 0.80, 0.016),
             2 => (paper, if dark { 0.39 } else { 0.42 }, 39., 0.59, 0.028),
-            3 => (paper, if dark { 0.86 } else { 0.81 }, 30., 1., 0.012),
+            3 => (
+                if dark {
+                    [53., 36., 16.]
+                } else {
+                    [255., 254., 236.]
+                },
+                if dark { 0.68 } else { 0.63 },
+                43.,
+                1.,
+                0.031,
+            ),
             4 => (paper, if dark { 0.71 } else { 0.79 }, 38., 1., 0.023),
             5 => (
                 if dark {
@@ -156,6 +166,31 @@ impl Finish {
             // more of the curved tide here, then protect the text plane.
             30 => (paper, if dark { 0.29 } else { 0.32 }, 44., 0.12, 0.037),
             31 => (paper, if dark { 0.4 } else { 0.61 }, 18., 0.14, 0.066),
+            // A second frosted optical plane holds the settings rail and
+            // its controls. Both sample the same colour field as the page.
+            32 => (
+                if dark {
+                    [39., 31., 13.]
+                } else {
+                    [251., 249., 230.]
+                },
+                if dark { 0.68 } else { 0.66 },
+                35.,
+                1.,
+                0.043,
+            ),
+            33 => (paper, if dark { 0.84 } else { 0.86 }, 16., 1., 0.02),
+            34 => (
+                if dark {
+                    [99., 106., 5.]
+                } else {
+                    [211., 251., 157.]
+                },
+                if dark { 0.81 } else { 0.76 },
+                21.,
+                1.,
+                0.086,
+            ),
             _ => return None,
         };
         Some(Self {
@@ -238,7 +273,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     if matches!(lens.role, 3 | 21) {
         return raster(&scene.soft, &scene.soft, &scene.frost, lens);
     }
-    if lens.role == 22 {
+    if matches!(lens.role, 22 | 32..=34) {
         // A moving selection inside a frosted panel must not reveal
         // sharp fragments of an underlying cover, label, or chapter.
         return raster(&scene.frost, &scene.frost, &scene.frost, lens);
@@ -399,11 +434,15 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     let disc = lens.role == 15;
     let console = matches!(
         lens.role,
-        2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30 | 31
+        2 | 8 | 13 | 14 | 16..=18 | 21 | 22 | 26 | 27 | 30..=34
     );
-    let bevel = radius
-        .min(half * 0.57)
-        .clamp(1., if jacket { 9. } else { 17. });
+    let max_bevel = match lens.role {
+        33 => 4.5,
+        32 => 10.,
+        12 | 19 => 9.,
+        _ => 17.,
+    };
+    let bevel = radius.min(half * 0.57).clamp(1., max_bevel);
     let depth = material.depth.min(half * 0.62);
     let dx = 1. / lens.scene_width;
     let dy = 1. / lens.scene_height;
@@ -415,6 +454,8 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         0.91
     } else if lens.role == 26 {
         0.68
+    } else if lens.role == 33 {
+        if material.dark { 0.27 } else { 0.76 }
     } else if lens.role == 18 {
         if material.dark { 0.29 } else { 0.61 }
     } else if matches!(lens.role, 13 | 27) {
@@ -451,16 +492,17 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
         let saturated = mix([luma; 3], light, 1.19);
         let wash = mix(saturated, tint, amount);
-        if !matches!(lens.role, 21 | 22 | 26 | 30 | 31) {
+        if !matches!(lens.role, 3 | 21 | 22 | 26 | 30..=34) {
             return wash;
         }
         // A pale sky and a dark jacket must both support the same label.
         let y = wash[0] * 0.072 + wash[1] * 0.715 + wash[2] * 0.213;
         let limit = if lens.role == 26 { 77. } else { 58. };
+        let floor = if lens.role == 3 { 206. } else { 197. };
         if material.dark && y > limit {
             wash.map(|c| c * limit / y)
-        } else if !material.dark && y < 197. {
-            mix(wash, [255.; 3], (197. - y) / (255. - y))
+        } else if !material.dark && y < floor {
+            mix(wash, [255.; 3], (floor - y) / (255. - y))
         } else {
             wash
         }
@@ -482,7 +524,9 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
         for (i, px) in line.chunks_exact_mut(4).enumerate() {
             let x = (i as f32 + 0.5) / lens.scale - w;
             let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
-            let dye = if lens.role == 17 {
+            let dye = if lens.role == 3 {
+                material.dye + (0.5 - (x / (2. * w))) * 0.07
+            } else if lens.role == 17 {
                 material.dye * (0.66 + 0.34 * (0.5 - x / (2. * w)).powi(2))
             } else {
                 material.dye
@@ -509,7 +553,9 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             }
             let shadow = if lens.inset > 0. && coverage < 1. && (!book || d < 0.5) {
                 let k = (1. + d / lens.inset).clamp(0., 1.);
-                let alpha = if material.dark {
+                let alpha = if lens.role == 33 {
+                    0.11
+                } else if material.dark {
                     0.39
                 } else if console {
                     0.27
@@ -595,7 +641,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 surface = mix(surface, [22., 11., 3.], 0.22 * binding * seam);
                 surface = mix(surface, [255.; 3], 0.21 * binding * pearl);
             }
-            if matches!(lens.role, 17 | 22) {
+            if matches!(lens.role, 17 | 22 | 34) {
                 let rule = 1. - smooth((d * lens.scale - 0.18) / 1.05);
                 surface = mix(
                     surface,

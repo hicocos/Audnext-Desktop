@@ -75,6 +75,8 @@ pub(super) struct Command {
     // Presentation is additive. It must never decide whether a command is
     // allowed, requires a prompt or needs confirmation.
     pub icon: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<u32>,
     pub tone: &'static str,
     pub hint: String,
     /// Additional local search terms. Not shown or sent with the command.

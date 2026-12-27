@@ -178,7 +178,8 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 auto field = [&](wchar_t const* name) { return command.HasKey(name) ? text(name) : std::string{}; };
                 list.push_back({text(L"label"), text(L"action"), text(L"key"), text(L"confirm"),
                     text(L"prompt"), text(L"value"), static_cast<int64_t>(command.GetNamedNumber(L"arg")),
-                    field(L"icon"), field(L"tone"),field(L"hint"),field(L"keywords")});
+                    field(L"icon"),field(L"tone"),field(L"hint"),field(L"keywords"),
+                    static_cast<uint32_t>(command.GetNamedNumber(L"badge",0.))});
             }
             return list;
         };

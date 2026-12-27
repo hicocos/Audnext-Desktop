@@ -48,13 +48,25 @@ void MainWindow::filterTools(bool scroll, bool selecting) {
         }
         group.tab.Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
         group.tab.Style(desk::style(chosen ? L"NavSelected" : L"NavAction"));
+        group.tab.Tag(box_value(chosen));
+        group.tab.Height(41);
+        group.tab.CornerRadius({20,20,20,20});
+        group.tab.Padding({12,0,9,0});
+        if (glassLayout()) group.tab.Background(desk::color(0,0));
+        else group.tab.ClearValue(Control::BackgroundProperty());
+        Automation::AutomationProperties::SetItemStatus(group.tab,chosen ? L"已选中":L"");
         group.card.Visibility(visible && (chosen || all) ? Visibility::Visible : Visibility::Collapsed);
         if (visible) ++matches;
     }
     LibraryNote().Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
     LibraryNote().Text(!matches ? hstring(L"未找到匹配的功能，试试“下载”“字幕”或“同步”。") :
         hstring(L"找到 "+std::to_wstring(matches)+L" 个分类，按 Enter 或 ↓ 移到第一个功能"));
-    if (scroll) LibraryScroll().ScrollToVerticalOffset(0);
+    if (scroll) {
+        LibraryScroll().ScrollToVerticalOffset(0);
+        LibraryPlate().UpdateLayout();
+        placeCategoryLens(selecting);
+        paintLibrary();
+    }
 }
 
 void MainWindow::appendCategory(PanelEntry const& row) {
@@ -74,11 +86,14 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     tab.Content(entry);
     desk::tip(tab,title.Text());
     tab.Click([weak=get_weak(),id=row.title](auto&&,auto&&) {
-        if (auto self=weak.get(); self && !self->busy_) {
-            self->selectedGroup_=id;
-            self->filterTools(true,true);
-        }
+        if (auto self=weak.get(); self && !self->busy_) self->chooseCategory(id);
     });
+    auto arrows=[weak=get_weak()](auto&& sender,auto&& args) {
+        if (::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
+        if (auto self=weak.get(); self && !self->busy_ &&
+            self->moveCategory(sender.template as<Button>(),args.Key())) args.Handled(true);
+    };
+    tab.KeyDown(arrows);
     Categories().Children().Append(tab);
     Border card;
     StackPanel body;
@@ -105,7 +120,7 @@ void MainWindow::appendCategory(PanelEntry const& row) {
         button.Style(desk::style(usesGlass() ? L"GlassMenu":L"PanelMenu"));
         Grid line;
         ColumnDefinition a,b,c;
-        a.Width({36,GridUnitType::Pixel});
+        a.Width({42,GridUnitType::Pixel});
         c.Width({20,GridUnitType::Pixel});
         line.ColumnDefinitions().Append(a);
         line.ColumnDefinitions().Append(b);
@@ -114,8 +129,8 @@ void MainWindow::appendCategory(PanelEntry const& row) {
         Border plate;
         plate.Background(desk::color(0x23C8AB,33));
         plate.CornerRadius({10,10,10,10});
-        plate.Height(36);
-        auto glyph=desk::icon(cmd.icon.empty() ? hstring(L"settings") : winrt::to_hstring(cmd.icon));
+        plate.Height(42);
+        auto glyph=desk::icon(cmd.icon.empty() ? hstring(L"settings") : winrt::to_hstring(cmd.icon),19);
         glyph.Foreground(desk::color(0x129986));
         plate.Child(glyph);
         plate.VerticalAlignment(VerticalAlignment::Center);
@@ -143,6 +158,9 @@ void MainWindow::appendCategory(PanelEntry const& row) {
         Grid::SetColumn(arrow,2);
         line.Children().Append(arrow);
         button.Content(line);
+        button.MinHeight(68);
+        button.KeyDown(arrows);
+        styleCommand(button,plate,arrow,cmd.badge);
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(button,caption.Text());
         button.Click([weak=get_weak(),cmd](auto&&,auto&&){
             if (auto self=weak.get(); self && !self->busy_) self->performPanel(cmd);
@@ -158,6 +176,14 @@ void MainWindow::appendCategory(PanelEntry const& row) {
 
 void MainWindow::setupLibrary() {
     watchSearch(ToolFilter(),[this]{ filterTools(true); });
+    auto scrolled=[weak=get_weak()](auto&&,auto&& args) {
+        if (auto self=weak.get(); self && self->usesGlass()) {
+            self->clearReflection();
+            if (!args.IsIntermediate()) self->paintLibrary();
+        }
+    };
+    CategoryRail().ViewChanged(scrolled);
+    LibraryScroll().ViewChanged(scrolled);
     ToolFilter().KeyDown([this](auto&&,auto&& args) {
         if (composing_) return;
         using Key=Windows::System::VirtualKey;
@@ -220,11 +246,13 @@ void MainWindow::closeLibrary() {
         enqueue(std::move(cancel));
     }
     toolGroups_.clear();
+    settingCards_.clear();
     settings_.clear();
     selectedGroup_.clear();
     Categories().Children().Clear();
     CategoryRail().Visibility(Visibility::Collapsed);
     LibraryNote().Visibility(Visibility::Visible);
+    ToolSearchWell().Visibility(Visibility::Collapsed);
     ToolFilter().Visibility(Visibility::Collapsed);
     ToolFilter().Text(L"");
     LibraryOverlay().Visibility(Visibility::Collapsed);
@@ -485,13 +513,18 @@ void MainWindow::renderLibrary(PanelData const& data) {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(LibraryBack(),target);
     }
     toolGroups_.clear();
+    settingCards_.clear();
     settings_.clear();
     settingRows_=data.rows.size();
     const bool tools=data.flags==61;
     Categories().Children().Clear();
     CategoryRail().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
     LibraryNote().Visibility(Visibility::Visible);
-    ToolFilter().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
+    ToolSearchWell().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
+    ToolFilter().Visibility(ToolSearchWell().Visibility());
+    const bool appearance=std::any_of(data.rows.begin(),data.rows.end(),[](auto const& row) {
+        return row.flags>=70 && row.flags<=72;
+    });
     ToolFilter().Width(Root().ActualWidth()<660 ? 165 : 248);
     LibraryTitle().Text(winrt::to_hstring(data.title));
     LibraryNote().Text(winrt::to_hstring(data.note));
@@ -681,6 +714,7 @@ void MainWindow::renderLibrary(PanelData const& data) {
         if (tools) { appendCategory(row); continue; }
         Border card;
         card.Style(desk::style(row.flags==1 ? L"PanelHighlight" : usesGlass() ? L"GlassCard":L"PanelCard"));
+        if (appearance && row.flags!=1) settingCards_.push_back(card);
         StackPanel content;
         content.Spacing(8);
         auto text = [&](std::string const& value, double size, double opacity) {
@@ -747,6 +781,9 @@ void MainWindow::renderLibrary(PanelData const& data) {
     if (tools) filterTools(false);
     LibraryScroll().UpdateLayout();
     LibraryScroll().ScrollToVerticalOffset(static_cast<double>(data.offset));
+    placeCategoryLens(false);
+    paintLibrary();
+    if (tools && !data.offset) revealCategory(1);
     if (tools) ToolFilter().Focus(FocusState::Programmatic);
     else LibraryClose().Focus(FocusState::Programmatic);
 }

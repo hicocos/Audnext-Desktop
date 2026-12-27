@@ -9,6 +9,7 @@ enum Glass {
         case control, rail, player, sheet, login, selection, primary, inverse, album, thumb
         case field, readout, jacket, reading, transport, playKey, keyLight, selectedItem, hoveredItem, sleeve, pearl, tray, preset, highlight
         case albumLight, roomLight, coverKey, previewLine, crossing, soundLight, miniature, accessory
+        case settingsRail, settingsCard, category
     }
     static private(set) var flags = aud_material_flags()
     // Only the isolated native screenshot harness supplies a simulated
@@ -200,6 +201,16 @@ final class GlassScene: @unchecked Sendable {
                            .union(.byteOrder32Little),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+    @MainActor private static var badges = [UInt32: CGImage]()
+    @MainActor static func badge(_ palette: UInt32) -> CGImage? {
+        if let image = badges[palette] { return image }
+        guard let raw = aud_glass_badge(palette) else { return nil }
+        defer { aud_image_free(raw) }
+        let image = Self.image(raw,120,120)
+        badges[palette] = image
+        return image
+    }
+
     static func readingRim() -> CGImage? {
         guard let image = aud_glass_reading_rim() else { return nil }
         defer { aud_image_free(image) }
@@ -313,14 +324,14 @@ final class GlassLens {
             guard Glass.enabled else { return false }
             let color: NSColor
             switch role {
-            case .selection, .selectedItem: color = Palette.soft
+            case .selection, .selectedItem, .category: color = Palette.soft
             case .reading: color = Palette.color(0x143D45)
             case .previewLine: color = Palette.color(0x233852)
             case .primary, .playKey, .coverKey: color = Palette.primary
             case .inverse: color = Palette.nightInk
             case .control, .field: color = Palette.rail
             case .album, .player, .rail, .miniature: color = Palette.paper
-            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset, .highlight, .albumLight, .roomLight, .crossing, .soundLight, .accessory: return false
+            case .thumb, .sheet, .login, .readout, .jacket, .transport, .keyLight, .hoveredItem, .sleeve, .pearl, .tray, .preset, .highlight, .albumLight, .roomLight, .crossing, .soundLight, .accessory, .settingsCard, .settingsRail: return false
             }
             let edge = inset + 0.5
             guard frame.width > 2*edge, frame.height > 2*edge else { return false }
@@ -344,7 +355,8 @@ final class GlassLens {
         }
         // A control on an already frosted sheet tints the sheet itself.
         // Sampling the original page again would expose sharp cover fragments.
-        if owner is GlassSheet && view !== owner && role != .primary && role != .preset { return false }
+        if owner is GlassSheet && view !== owner &&
+            ![Glass.Role.primary, .preset, .settingsRail, .settingsCard, .category].contains(role) { return false }
         guard let plane, !plane.frame.isEmpty, frame.width > 2, frame.height > 2 else { return false }
         var local = owner.convert(frame, from: view)
         local.origin.x -= plane.frame.minX
@@ -620,11 +632,13 @@ final class GlassSheet: NSView, GlassSource {
             guard !Task.isCancelled, Glass.clear else { return }
             self?.backdrop = scene
             self?.needsDisplay = true
-            guard let self, self.floating else { return }
+            guard let self else { return }
+            // Components under this sheet sample only the blurred level.
+            // Redraw once after capture, never on every playback update.
             var pending = self.subviews
             while let view = pending.popLast() {
-                if view is GlassChoiceGrid { view.needsDisplay = true }
-                else { pending.append(contentsOf: view.subviews) }
+                if view is GlassChoiceGrid || view is SettingsSurface { view.needsDisplay = true }
+                pending.append(contentsOf: view.subviews)
             }
         }
     }
@@ -802,6 +816,7 @@ final class GlassChoiceGrid: NSStackView {
     override func viewDidHide() {
         super.viewDidHide()
         plate.clear()
+        underlay.clear()
     }
     private weak var origin: DeskButton?
     private weak var target: DeskButton?
@@ -810,6 +825,8 @@ final class GlassChoiceGrid: NSStackView {
     private let fraction = GlassSpring()
     var radius: CGFloat = 16
     var well = false
+    var rail = false
+    private let underlay = GlassLens()
 
     func step(from button: DeskButton, key: UInt16) -> Bool {
         let rows = arrangedSubviews.compactMap { $0 as? NSStackView }
@@ -849,6 +866,9 @@ final class GlassChoiceGrid: NSStackView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if rail && Glass.clear {
+            underlay.draw(self, as: .settingsRail, radius: 24, inset: 3)
+        }
         if well {
             let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 19, yRadius: 19)
             if Glass.clear {
@@ -878,7 +898,7 @@ final class GlassChoiceGrid: NSStackView {
             rect = rect.insetBy(dx: -min(5,abs(dx*fraction.velocity)*0.004),
                                 dy: -min(3,abs(dy*fraction.velocity)*0.004))
         } else { presented = rect }
-        if Glass.clear, plate.draw(self,rect:rect,as:.preset,radius:radius) { return }
+        if Glass.clear, plate.draw(self,rect:rect,as:rail ? .category:.preset,radius:radius) { return }
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.6, dy: 0.6), xRadius: radius, yRadius: radius)
         Palette.soft.setFill()
         path.fill()
