@@ -14,9 +14,17 @@ final class ListeningTable: NSTableView {
 
 final class ReaderWindow: NSWindow {
     var immersive = false { didSet { if oldValue != immersive { Glass.titlebar(self) } } }
+    var roomActivity: () -> Void = {}
     var space: () -> Bool = { false }
     var escape: () -> Bool = { false }
     override func sendEvent(_ event: NSEvent) {
+        if immersive {
+            switch event.type {
+            case .mouseMoved,.leftMouseDown,.leftMouseUp,.leftMouseDragged,.rightMouseDown,.scrollWheel,.keyDown:
+                roomActivity()
+            default: break
+            }
+        }
         if event.type == .keyDown, event.keyCode == 53 {
             if (firstResponder as? Timeline)?.cancelFine() == true || (firstResponder as? CueRail)?.cancelDrag() == true { return }
         }

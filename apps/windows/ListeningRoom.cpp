@@ -26,6 +26,55 @@ hstring cueTime(int64_t ms,bool hours) {
     return hstring(label);
 }
 
+// De-emphasize secondary tools after sustained playback. This runs on
+// regular status updates. The transport, timer and exit remain untouched.
+void MainWindow::restRoom(bool dim,bool immediate) {
+    auto& m=*roomMotion_;
+    if (dim==m.resting) return;
+    m.resting=dim;
+    ScalarTransition fade{nullptr};
+    if (!immediate && glassMoves() && usesGlass()) {
+        fade=ScalarTransition();
+        fade.Duration(std::chrono::milliseconds(dim ? 460:120));
+    }
+    auto apply=[&](auto const& control,double opacity) {
+        control.OpacityTransition(fade);
+        control.Opacity(dim ? opacity:1.);
+    };
+    for (auto const& button:{BackToShelf(),SkipButton(),ChooseSound(),LikeTrack(),MoreTools(),Bookmarks()})
+        apply(button,0.72);
+    apply(RoomArrows(),0.64);
+    apply(RoomEdit(),0.64);
+    apply(RoomKey(),0.44);
+}
+
+void MainWindow::wakeRoom() {
+    if (!room_ || !roomMotion_) return;
+    roomMotion_->lastInput=motion::Clock::now();
+    restRoom(false);
+}
+
+void MainWindow::updateRoomActivity(bool playing) {
+    auto& m=*roomMotion_;
+    if (!playing || compact_ || !glassMoves() || !usesGlass() || m.held || m.pull.active || m.keyed ||
+        roomManual_>=0 || LibraryOverlay().Visibility()==Visibility::Visible || JumpOptions().IsOpen()) {
+        wakeRoom();
+        return;
+    }
+    if (m.resting || motion::Clock::now()-m.lastInput < std::chrono::seconds(6)) return;
+    BOOL reader{};
+    ::SystemParametersInfoW(SPI_GETSCREENREADER,0,&reader,0);
+    auto focused=Input::FocusManager::GetFocusedElement(Root().XamlRoot()).try_as<Control>();
+    if (reader || (focused && focused.FocusState()==FocusState::Keyboard)) wakeRoom();
+    else restRoom(true);
+}
+
+void MainWindow::previewIdleRoom() {
+    if (!offlineSmoke_ || !room_) ExitProcess(144);
+    roomMotion_->lastInput-=std::chrono::seconds(7);
+    updateRoomActivity(audio_.state==2);
+}
+
 void MainWindow::setupRoom() {
     setupCoverMove();
     roomMotion_=std::make_shared<RoomMotion>();
@@ -50,6 +99,7 @@ void MainWindow::setupRoom() {
     RoomNext().Click([this](auto&&,auto&&){ browseRoom(1); });
     RoomBody().SizeChanged([this](auto&&,auto&&){ sizeRoom(); });
     RoomBody().PointerWheelChanged([this](auto&&,auto&& args){
+        if (room_) wakeRoom();
         if (!room_ || busy_ || roomCount_<2) return;
         auto properties=args.GetCurrentPoint(RoomBody()).Properties();
         if (properties.IsHorizontalMouseWheel()) return;
@@ -60,6 +110,7 @@ void MainWindow::setupRoom() {
         if (steps) browseRoom(-steps);
     });
     Root().PreviewKeyDown([this](auto&&,auto&& args) {
+        if (room_) wakeRoom();
         if (!room_ || compact_ || busy_ || composing_ || LibraryOverlay().Visibility()==Visibility::Visible ||
             ::GetKeyState(VK_CONTROL)<0 || ::GetKeyState(VK_MENU)<0 || ::GetKeyState(VK_SHIFT)<0) return;
         auto source=args.OriginalSource().template try_as<DependencyObject>();
@@ -133,6 +184,7 @@ void MainWindow::toggleRoom() {
     roomEditor_=CaptionPanel().Visibility()==Visibility::Visible;
     roomRequested_=roomEditor_;
     room_=true;
+    wakeRoom();
     CaptionPanel().Visibility(Visibility::Collapsed);
     AlbumBody().Visibility(Visibility::Collapsed);
     RoomBody().Visibility(Visibility::Visible);
@@ -155,6 +207,7 @@ void MainWindow::toggleRoom() {
 
 void MainWindow::hideRoom() {
     if (JumpOptions().IsOpen()) JumpOptions().Hide();
+    restRoom(false,true);
     room_=roomRequested_=roomEditor_=false;
     resetRoomMotion();
     roomManual_=roomCurrent_=-1;
@@ -468,6 +521,7 @@ void MainWindow::renderRoom(bool force) {
     if (!room_) return;
     const bool active=follows_ && activePlayer();
     RoomEdit().IsEnabled(active);
+    updateRoomActivity(active && audio_.state==2);
     if (active && !roomRequested_ && !album_.key.empty() && !busy_) {
         roomRequested_=true;
         loadCaptions(0,-1);

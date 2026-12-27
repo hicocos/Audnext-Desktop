@@ -6,7 +6,8 @@ hstring cueTime(int64_t ms,bool hours);
 struct RoomMotion {
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
     motion::Spring origin,emphasis,progress;
-    motion::Clock::time_point last{};
+    motion::Clock::time_point last{},lastInput{};
+    bool resting{};
     AudGlassLines plan{};
     int focus{-1},boundOrigin{-1};
     bool preview{},active{},hasText{},arrange{};

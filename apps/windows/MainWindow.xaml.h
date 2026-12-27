@@ -622,6 +622,10 @@ private:
     void showCoverBand(double phase);
     void stopCoverMove();
     void setupRoom();
+    void wakeRoom();
+    void previewIdleRoom();
+    void restRoom(bool dim,bool immediate=false);
+    void updateRoomActivity(bool playing);
     void toggleRoom();
     void exitRoom(bool editor);
     void hideRoom();

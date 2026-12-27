@@ -127,6 +127,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
     private var returnToEditor = false
     private var focusing: Bool { !room.isHidden }
+    private var lastInput: TimeInterval = 0
+    private var resting = false
     override var acceptsFirstResponder: Bool { true }
     private let scroll = ListeningScroll()
     private let emptyDirectory = NSTextField(labelWithString: "")
@@ -819,11 +821,42 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         else { closePanel() }
     }
 
+    // The playback clock already ticks while listening. No idle timer,
+    // hidden buttons, layout changes or extra keyboard focus stops.
+    func wakeRoom() {
+        lastInput = ProcessInfo.processInfo.systemUptime
+        if resting { setResting(false) }
+    }
+
+    private func setResting(_ dim: Bool, immediate: Bool = false) {
+        guard resting != dim else { return }
+        resting = dim
+        let animate = !immediate && Glass.clear && Glass.moves && window?.isVisible == true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? (dim ? 0.46:0.12):0
+            func apply(_ controls: [NSView], _ alpha: CGFloat) {
+                for item in controls {
+                    let opacity: CGFloat = dim ? alpha:1
+                    if animate { item.animator().alphaValue = opacity }
+                    else { item.alphaValue = opacity }
+                }
+            }
+            apply([back,skip,effects,love,more,marks,syncButton],0.72)
+            apply(room.secondaryControls,0.64)
+            apply([room.playbackKey],0.44)
+        }
+    }
+
     private func refreshRoom(force: Bool = false) {
         guard focusing else { return }
         let anchor = controller.queue.track != 0 && controller.segment.upper > 0 && follows ?
             min(current,controller.segment.upper-1) : current
         room.update(at:anchor,transcript:captions.transcript,active:follows && controller.active,playing:state == 2,force:force)
+        guard state == 2, follows, Glass.moves, Glass.clear, room.browsedLine == nil,
+              window?.isKeyWindow == true, window?.attachedSheet == nil,
+              !(window?.firstResponder is NSControl), !NSWorkspace.shared.isVoiceOverEnabled,
+              NSEvent.pressedMouseButtons == 0 else { wakeRoom(); return }
+        setResting(ProcessInfo.processInfo.systemUptime-lastInput >= 6)
     }
 
     @objc private func toggleFocus() {
@@ -840,6 +873,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         focusButton.selected = true
         focusButton.toolTip = "退出专注 (Esc)"
         room.isHidden = false
+        wakeRoom()
         (window as? ReaderWindow)?.immersive = true
         refreshRoom(force: true)
         window?.makeFirstResponder(self)
@@ -851,6 +885,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private func leaveFocus(editor: Bool) {
         locator?.dismiss()
         let origin = travel.origin(room.art,in:self)
+        setResting(false,immediate:true)
         (window as? ReaderWindow)?.immersive = false
         room.end()
         appearance = nil
@@ -1290,7 +1325,19 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                 window.setContentSize(NSSize(width: 744, height: 544))
                 snapshot(window, "compact") { [weak self] in
                     window.setFrame(frame, display: true)
-                    self?.closePanel()
+                    guard let self else { return }
+                    self.toggleFocus()
+                    Task { [weak self] in
+                        try? await Task.sleep(nanoseconds:400_000_000)
+                        guard let self, focusing else { exit(144) }
+                        // Advance only the inactivity deadline, never the audio clock.
+                        lastInput -= 7
+                        refreshRoom()
+                        await withCheckedContinuation { done in snapshot(window,"focuscalm") { done.resume() } }
+                        wakeRoom()
+                        guard !resting else { exit(144) }
+                        closePanel()
+                    }
                 }
             }
         default: break

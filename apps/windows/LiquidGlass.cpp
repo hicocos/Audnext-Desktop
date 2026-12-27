@@ -1089,6 +1089,7 @@ void MainWindow::clearReflection(DependencyObject const& scope) {
 }
 
 void MainWindow::glassPointer(Input::PointerRoutedEventArgs const& args, int mode) {
+    if (room_) wakeRoom();
     if (!glassMoves()) return;
     auto& g=*glass_;
     try {

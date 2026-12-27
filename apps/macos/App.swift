@@ -215,6 +215,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         window.delegate = self
+        window.roomActivity = { [weak self] in self?.panel?.wakeRoom() }
         window.space = { [weak self] in
             guard let self, self.loginView.isHidden, !self.transitioning || self.panel != nil else { return false }
             if window.immersive, let panel { panel.shortcut("play"); return true }

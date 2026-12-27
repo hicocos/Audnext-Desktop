@@ -43,6 +43,7 @@ final class ListeningRoom: NSView {
     var seek: (Int64) -> Void = { _ in }
     var showsText: Bool { useText }
     var browsedLine: Int? { browsing }
+    var secondaryControls: [NSView] { [previous,jump,next,edit] }
     var destination: Int64 { browsing.map { startTime($0) } ?? position }
     override var isFlipped: Bool { true }
 

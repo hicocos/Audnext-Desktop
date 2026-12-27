@@ -1312,6 +1312,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                 previewJump(locator_.length/2);
                 if (JumpSlider().Value()!=4000 || locator_.at!=12000) ExitProcess(138);
             }
+            if (name==L"focuscalm") {
+                co_await winrt::resume_after(std::chrono::milliseconds(400));
+                co_await ui;
+                previewIdleRoom();
+            }
             if (name==L"focusroll") {
                 co_await winrt::resume_after(std::chrono::milliseconds(420));
                 co_await ui;
@@ -1661,6 +1666,11 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"compact") {
         AppWindow().MoveAndResize(normalBounds_);
+        toggleRoom();
+        snapshot(L"focuscalm");
+    }
+    else if (name == L"focuscalm") {
+        wakeRoom();
         leaveAlbum();
     }
     else if (name == L"player") leaveAlbum();
