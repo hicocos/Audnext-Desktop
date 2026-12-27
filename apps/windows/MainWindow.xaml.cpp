@@ -1460,7 +1460,16 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         previewTrim();
         saveSkip();
     }
-    else if (name == L"nightplayer") rememberDisplay(2, 0);
+    else if (name == L"nightplayer") {
+        albumPage(true);
+        if (!readingNotes_ || AlbumNotes().Visibility()!=Visibility::Visible) ExitProcess(118);
+        snapshot(L"synopsis");
+    }
+    else if (name == L"synopsis") {
+        albumPage(false);
+        if (readingNotes_ || chapterMatches_.size()!=2 || audio_.audible!=frames_) ExitProcess(118);
+        rememberDisplay(2, 0);
+    }
     else if (name == L"timer") {
         SleepOptions().Hide();
         if (offlineSmoke_) {

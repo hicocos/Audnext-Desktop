@@ -536,6 +536,8 @@ private:
     void audio(Action action, int32_t command = 0, int64_t at = 0, int skipDirection = 0);
     void jump(int64_t position);
     void sizeAlbum(double width, double height);
+    void albumPage(bool notes,bool animate=true);
+    bool readingNotes_{};
     void displayAlbum(Result const& result, Request const* opening=nullptr);
     void renderStatus(AudStatus status);
     void checkPlayer(AudStatus status);

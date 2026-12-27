@@ -121,6 +121,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (!album) return false;
         if (room_) exitRoom(roomEditor_);
         else if (CaptionPanel().Visibility()==Visibility::Visible) closeCaptions();
+        else if (readingNotes_) albumPage(false);
         else if (!ChapterQuery().Text().empty()) ChapterQuery().Text(L"");
         else leaveAlbum();
         return true;
@@ -128,7 +129,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (compact_) return false;
         if (room_) exitRoom(roomReading_ || roomEditor_);
         if (CaptionPanel().Visibility() == Visibility::Visible) { CaptionSearch().Focus(FocusState::Keyboard); CaptionSearch().SelectAll(); }
-        else if (album) { ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
+        else if (album) { if (readingNotes_) albumPage(false); ChapterQuery().Focus(FocusState::Keyboard); ChapterQuery().SelectAll(); }
         else { SearchBox().Focus(FocusState::Keyboard); SearchBox().SelectAll(); }
         return true;
     case Key::K:
@@ -192,7 +193,7 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
         if (!album || !follows_) return false;
         if (room_) followRoom();
         else if (CaptionPanel().Visibility() == Visibility::Visible) followCues();
-        else showChapter(highlighted_,true);
+        else { if (readingNotes_) albumPage(false); showChapter(highlighted_,true); }
         break;
     case Key::R:
         if (!album || !follows_) return false;

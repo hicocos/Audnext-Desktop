@@ -119,8 +119,11 @@ void MainWindow::findChapters(bool reset) {
     }
     NoChapter().Visibility(total == 0 ? Visibility::Visible : Visibility::Collapsed);
     NoChapter().Text(query.empty() ? L"这本书没有分章，可直接播放" : L"没有匹配的章节，试试章名或序号");
-    if (total == 0) ChapterHeading().Text(query.empty() ? L"暂无章节" : L"没有匹配章节");
-    else ChapterHeading().Text((query.empty() ? L"目录  ·  " : L"匹配  ·  ") + std::to_wstring(total) + L" 章");
+    std::wstring label=total ? (query.empty() ? L"共 " : L"匹配 ") + std::to_wstring(total) + L" 章" :
+        query.empty() ? L"未分章":L"没有匹配章节";
+    if (query.empty() && album_.duration>0) label+=L"  ·  "+chapterTime(album_.duration);
+    ChapterHeading().Text(label);
+    ToolTipService::SetToolTip(ChapterHeading(),box_value(hstring(label)));
     auto select = followChapter_ ? highlighted_ : -1;
     auto position = std::find(chapterMatches_.begin(),chapterMatches_.end(),select);
     auto group = position == chapterMatches_.end() ? size_t{0} :

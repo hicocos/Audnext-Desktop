@@ -838,50 +838,52 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <Border x:Name="CoverFrame" Width="191" MaxHeight="239" CornerRadius="11" HorizontalAlignment="Center"
-                            Background="{ThemeResource DeskChip}">
-                        <Grid>
-                            <FontIcon x:Name="CoverPlaceholder" Glyph="&#xE736;" FontSize="38" Opacity="0.48"/>
-                            <Image x:Name="EntryThumbnail" Stretch="UniformToFill" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
-                            <Image x:Name="Artwork" Stretch="UniformToFill" AutomationProperties.Name="专辑封面"/>
-                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                <Border x:Name="CoverSpot"/>
-                            </Canvas>
-                            <Border x:Name="CoverGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
-                            <Border x:Name="CoverTap" Background="Transparent" AutomationProperties.AccessibilityView="Raw" ToolTipService.ToolTip="查看完整简介"/>
-                            <Button x:Name="CoverKey" Style="{StaticResource PlayDisc}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                    Margin="0,0,11,11" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                    MinWidth="0" MinHeight="0" AutomationProperties.Name="播放当前专辑">
-                                <Viewbox IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
-                                    <Grid Width="48" Height="48">
-                                        <BitmapIcon x:Name="CoverKeyGlyph" UriSource="ms-appx:///Controls/play-fill.png" Width="20" Height="20"/>
-                                        <Image x:Name="CoverKeyMotion" Visibility="Collapsed" Stretch="Fill"/>
-                                        <Grid x:Name="CoverKeyTrack" Visibility="Collapsed" Width="41" Height="41" RenderTransformOrigin="0.5,0.5">
-                                            <Grid.RenderTransform><RotateTransform Angle="-90"/></Grid.RenderTransform>
-                                            <Ellipse Stroke="#33FFFFFF" StrokeThickness="2"/>
-                                            <Ellipse x:Name="CoverKeyArc" Stroke="#97EBD7" StrokeThickness="2"
-                                                     StrokeDashArray="61.26,63" StrokeDashCap="Round"/>
+                    <Canvas x:Name="CoverSlot">
+                        <Border x:Name="CoverFrame" Width="191" Height="239" CornerRadius="11" HorizontalAlignment="Center"
+                                Background="{ThemeResource DeskChip}">
+                            <Grid>
+                                <FontIcon x:Name="CoverPlaceholder" Glyph="&#xE736;" FontSize="38" Opacity="0.48"/>
+                                <Image x:Name="EntryThumbnail" Stretch="UniformToFill" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                <Image x:Name="Artwork" Stretch="UniformToFill" AutomationProperties.Name="专辑封面"/>
+                                <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                    <Border x:Name="CoverSpot"/>
+                                </Canvas>
+                                <Border x:Name="CoverGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                                <Border x:Name="CoverTap" Background="Transparent" AutomationProperties.AccessibilityView="Raw" ToolTipService.ToolTip="查看完整简介"/>
+                                <Button x:Name="CoverKey" Style="{StaticResource PlayDisc}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                        Margin="0,0,11,11" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                        MinWidth="0" MinHeight="0" AutomationProperties.Name="播放当前专辑">
+                                    <Viewbox IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                        <Grid Width="48" Height="48">
+                                            <BitmapIcon x:Name="CoverKeyGlyph" UriSource="ms-appx:///Controls/play-fill.png" Width="20" Height="20"/>
+                                            <Image x:Name="CoverKeyMotion" Visibility="Collapsed" Stretch="Fill"/>
+                                            <Grid x:Name="CoverKeyTrack" Visibility="Collapsed" Width="41" Height="41" RenderTransformOrigin="0.5,0.5">
+                                                <Grid.RenderTransform><RotateTransform Angle="-90"/></Grid.RenderTransform>
+                                                <Ellipse Stroke="#33FFFFFF" StrokeThickness="2"/>
+                                                <Ellipse x:Name="CoverKeyArc" Stroke="#97EBD7" StrokeThickness="2"
+                                                         StrokeDashArray="61.26,63" StrokeDashCap="Round"/>
+                                            </Grid>
                                         </Grid>
-                                    </Grid>
-                                </Viewbox>
-                            </Button>
-                        </Grid>
-                    </Border>
-                    <StackPanel Grid.Row="1" Spacing="5" Margin="0,5,0,0">
+                                    </Viewbox>
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </Canvas>
+                    <StackPanel Grid.Row="1" Spacing="2" Margin="0,5,0,0">
                         <TextBlock x:Name="AlbumTitle" FontSize="23" FontWeight="Bold" TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
                         <TextBlock x:Name="Credits" Style="{StaticResource Note}" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                        <TextBlock x:Name="Summary" Style="{StaticResource Note}" TextAlignment="Center" IsTextSelectionEnabled="True"
-                                   TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"/>
-                        <Button x:Name="FullDescription" Style="{StaticResource Quiet}" Foreground="{ThemeResource DeskAccent}" Padding="10,4"
-                                HorizontalAlignment="Center" ToolTipService.ToolTip="查看完整书名、演职人员和简介">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <TextBlock Text="完整简介" FontSize="13"/>
-                                <BitmapIcon UriSource="ms-appx:///Controls/chevron-right.png" Width="13" Height="13"/>
-                            </StackPanel>
+                        <Button x:Name="FullDescription" Style="{StaticResource Quiet}" Foreground="{ThemeResource DeskAccent}" Padding="8,2"
+                                HorizontalAlignment="Center" MinHeight="0" Height="28" CornerRadius="14" AutomationProperties.Name="查看专辑简介">
+                            <Grid ColumnSpacing="5">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <BitmapIcon x:Name="SummaryIcon" UriSource="ms-appx:///Controls/book-open.png" Width="14" Height="14"/>
+                                <TextBlock Grid.Column="1" x:Name="Summary" TextTrimming="CharacterEllipsis" FontSize="13" MaxLines="1"/>
+                            </Grid>
                         </Button>
                     </StackPanel>
-                    <StackPanel Grid.Row="2" Spacing="6">
+                    <StackPanel Grid.Row="2" Spacing="5">
+                        <Border Background="{ThemeResource DeskRule}" Height="1" Margin="2,0,2,3"/>
                         <TextBlock x:Name="DownloadInfo" FontSize="12" Foreground="{ThemeResource DeskMuted}" TextAlignment="Center"
                                    TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                         <ProgressBar x:Name="TransferBar" Minimum="0" Maximum="1" Visibility="Collapsed" AutomationProperties.Name="专辑下载进度"/>
@@ -910,84 +912,110 @@
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="AlbumDirectory" Grid.Column="1" RowSpacing="10">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <Grid ColumnSpacing="9">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="ChapterHeading" VerticalAlignment="Center" FontSize="21" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                        <Button Grid.Column="1" x:Name="ReadAlong" Style="{StaticResource SoftAction}" ToolTipService.ToolTip="导入本机字幕并跟随播放">
+                        <Grid x:Name="AlbumTabs" Height="34" CornerRadius="17" VerticalAlignment="Center" AutomationProperties.Name="专辑详情">
+                            <Canvas IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Border x:Name="AlbumTabsLens" Canvas.Top="2" Height="30" CornerRadius="15" Visibility="Collapsed"/>
+                            </Canvas>
+                            <StackPanel Margin="2" Orientation="Horizontal" Spacing="2">
+                                <ToggleButton x:Name="ChapterTab" Height="30" MinHeight="0" Padding="12,1" Style="{StaticResource ShelfChoice}" Content="目录" MinWidth="61"/>
+                                <ToggleButton x:Name="SynopsisTab" Height="30" MinHeight="0" Padding="12,1" Style="{StaticResource ShelfChoice}" Content="简介" MinWidth="61"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="ChapterHeading" Grid.Column="1" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="2" x:Name="ReadAlong" Style="{StaticResource SoftAction}" ToolTipService.ToolTip="导入本机字幕并跟随播放"
+                                AutomationProperties.Name="字幕跟读">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <BitmapIcon UriSource="ms-appx:///Controls/book-open.png" Width="16" Height="16"/>
-                                <TextBlock Text="字幕跟读"/>
+                                <TextBlock x:Name="ReadAlongTitle" Text="字幕跟读"/>
                             </StackPanel>
                         </Button>
                     </Grid>
-                    <Grid Grid.Row="1" ColumnSpacing="5">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="ChapterQuery" PlaceholderForeground="{ThemeResource DeskHint}" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
-                                 CornerRadius="17" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="35,7,12,7"
-                                 ToolTipService.ToolTip="输入标题、序号或范围，如 1,5-12"/>
-                        <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="15" Height="15" HorizontalAlignment="Left"
-                                    IsHitTestVisible="False" Margin="13,0,0,0" Foreground="{ThemeResource DeskMuted}"/>
-                        <ComboBox Grid.Column="1" x:Name="ChapterGroup" MinWidth="100" MaxWidth="132" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
-                        <ToggleButton Grid.Column="2" x:Name="ChapterReverse" ToolTipService.ToolTip="切换目录顺序" AutomationProperties.Name="倒序"
-                                      Padding="9,6" CornerRadius="10" BorderThickness="0" Background="Transparent">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <BitmapIcon UriSource="ms-appx:///Controls/arrow-up-down.png" Width="15" Height="15"/>
-                                <TextBlock x:Name="ReverseLabel" Text="倒序"/>
-                            </StackPanel>
-                        </ToggleButton>
-                        <Button Grid.Column="3" x:Name="LocateChapter" Style="{StaticResource Quiet}" ToolTipService.ToolTip="定位到正在播放的章节" AutomationProperties.Name="定位">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="16" Height="16"/>
-                                <TextBlock x:Name="LocateLabel" Text="定位"/>
-                            </StackPanel>
-                        </Button>
-                        <Button x:Name="JumpTime" Grid.Column="4" Style="{StaticResource Quiet}" AutomationProperties.Name="跳转" ToolTipService.ToolTip="跳到指定时间">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <BitmapIcon UriSource="ms-appx:///Controls/clock.png" Width="16" Height="16"/>
-                                <TextBlock x:Name="JumpLabel" Text="跳转"/>
-                            </StackPanel>
-                            <Button.Flyout>
-                                <Flyout x:Name="JumpOptions">
-                                    <StackPanel Width="286" Spacing="12">
-                                        <TextBlock Text="跳到指定时间" FontWeight="SemiBold" FontSize="17"/>
-                                        <TextBox x:Name="JumpTarget" PlaceholderText="时:分:秒" FontFamily="Consolas" MaxLength="24" AutomationProperties.Name="整书时间"/>
-                                        <TextBlock x:Name="JumpHint" TextWrapping="Wrap" Opacity="0.8"/>
-                                        <Button x:Name="ApplyJump" Style="{StaticResource AccentButtonStyle}" Content="跳转"/>
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
+                    <Grid x:Name="ChapterSurface" Grid.Row="1" RowSpacing="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0" ColumnSpacing="5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="ChapterQuery" PlaceholderForeground="{ThemeResource DeskHint}" MaxLength="120" PlaceholderText="搜章名、序号或范围" AutomationProperties.Name="搜索章节"
+                                     CornerRadius="17" Background="{ThemeResource DeskRail}" BorderThickness="1" BorderBrush="Transparent" Padding="35,7,12,7"
+                                     ToolTipService.ToolTip="输入标题、序号或范围，如 1,5-12"/>
+                            <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="15" Height="15" HorizontalAlignment="Left"
+                                        IsHitTestVisible="False" Margin="13,0,0,0" Foreground="{ThemeResource DeskMuted}"/>
+                            <ComboBox Grid.Column="1" x:Name="ChapterGroup" MinWidth="100" MaxWidth="132" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
+                            <ToggleButton Grid.Column="2" x:Name="ChapterReverse" ToolTipService.ToolTip="切换目录顺序" AutomationProperties.Name="倒序"
+                                          Padding="9,6" CornerRadius="10" BorderThickness="0" Background="Transparent">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/arrow-up-down.png" Width="15" Height="15"/>
+                                    <TextBlock x:Name="ReverseLabel" Text="倒序"/>
+                                </StackPanel>
+                            </ToggleButton>
+                            <Button Grid.Column="3" x:Name="LocateChapter" Style="{StaticResource Quiet}" ToolTipService.ToolTip="定位到正在播放的章节" AutomationProperties.Name="定位">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/audio-lines.png" Width="16" Height="16"/>
+                                    <TextBlock x:Name="LocateLabel" Text="定位"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="JumpTime" Grid.Column="4" Style="{StaticResource Quiet}" AutomationProperties.Name="跳转" ToolTipService.ToolTip="跳到指定时间">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/clock.png" Width="16" Height="16"/>
+                                    <TextBlock x:Name="JumpLabel" Text="跳转"/>
+                                </StackPanel>
+                                <Button.Flyout>
+                                    <Flyout x:Name="JumpOptions">
+                                        <StackPanel Width="286" Spacing="12">
+                                            <TextBlock Text="跳到指定时间" FontWeight="SemiBold" FontSize="17"/>
+                                            <TextBox x:Name="JumpTarget" PlaceholderText="时:分:秒" FontFamily="Consolas" MaxLength="24" AutomationProperties.Name="整书时间"/>
+                                            <TextBlock x:Name="JumpHint" TextWrapping="Wrap" Opacity="0.8"/>
+                                            <Button x:Name="ApplyJump" Style="{StaticResource AccentButtonStyle}" Content="跳转"/>
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </Grid>
+                        <Canvas Grid.Row="1" x:Name="ChapterRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                        <ListView x:Name="Chapters" Grid.Row="1" SelectionMode="Single" Background="Transparent" Padding="0,5,0,0"
+                                  BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DeskRule}" AutomationProperties.Name="章节目录"/>
+                        <TextBlock Grid.Row="1" x:Name="NoChapter" HorizontalAlignment="Center" Visibility="Collapsed" Style="{StaticResource Note}"/>
+                        <Grid Grid.Row="2" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ViewQueue" Style="{StaticResource Quiet}" Visibility="Collapsed" AutomationProperties.Name="当前播放队列" Content="队列"/>
+                            <Button Grid.Column="1" x:Name="PlayChapter" Style="{StaticResource SoftAction}" AutomationProperties.Name="播放选中章节" ToolTipService.ToolTip="播放选中章节">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Width="14" Height="14"/>
+                                    <TextBlock Text="播放选中"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" x:Name="ChapterActions" Style="{StaticResource Quiet}" ToolTipService.ToolTip="循环本章、在章首加书签或分享章节">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/more-horizontal.png" Width="16" Height="16"/>
+                                    <TextBlock x:Name="ChapterActionsLabel" Text="章节操作"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
                     </Grid>
-                    <Canvas Grid.Row="2" x:Name="ChapterRowGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
-                    <ListView x:Name="Chapters" Grid.Row="2" SelectionMode="Single" Background="Transparent" Padding="0,5,0,0"
-                              BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DeskRule}" AutomationProperties.Name="章节目录"/>
-                    <TextBlock Grid.Row="2" x:Name="NoChapter" HorizontalAlignment="Center" Visibility="Collapsed" Style="{StaticResource Note}"/>
-                    <Grid Grid.Row="3" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="ViewQueue" Style="{StaticResource Quiet}" Visibility="Collapsed" AutomationProperties.Name="当前播放队列" Content="队列"/>
-                        <Button Grid.Column="1" x:Name="PlayChapter" Style="{StaticResource SoftAction}" AutomationProperties.Name="播放选中章节" ToolTipService.ToolTip="播放选中章节">
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <BitmapIcon UriSource="ms-appx:///Controls/play-fill.png" Width="14" Height="14"/>
-                                <TextBlock Text="播放选中"/>
+                    <Grid x:Name="AlbumNotes" Grid.Row="1" Visibility="Collapsed" CornerRadius="22">
+                        <Border x:Name="NotesGlass" CornerRadius="22" Background="{ThemeResource DeskRail}" IsHitTestVisible="False"
+                                AutomationProperties.AccessibilityView="Raw"/>
+                        <ScrollViewer x:Name="NotesScroll" Margin="24" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto"
+                                      AutomationProperties.Name="专辑简介" IsTabStop="True">
+                            <StackPanel Spacing="9">
+                                <TextBlock x:Name="NotesTitle" TextWrapping="Wrap" FontSize="24" FontWeight="Bold" IsTextSelectionEnabled="True"/>
+                                <TextBlock x:Name="NotesCredits" Style="{StaticResource Note}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                <TextBlock x:Name="NotesDetails" TextWrapping="Wrap" Foreground="{ThemeResource DeskAccent}" FontSize="13"
+                                           FontWeight="Medium" IsTextSelectionEnabled="True"/>
+                                <TextBlock x:Name="NotesBody" Margin="0,12,0,8" FontSize="16" LineHeight="28" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                             </StackPanel>
-                        </Button>
-                        <Button Grid.Column="2" x:Name="ChapterActions" Style="{StaticResource Quiet}" ToolTipService.ToolTip="循环本章、在章首加书签或分享章节">
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <BitmapIcon UriSource="ms-appx:///Controls/more-horizontal.png" Width="16" Height="16"/>
-                                <TextBlock x:Name="ChapterActionsLabel" Text="章节操作"/>
-                            </StackPanel>
-                        </Button>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </Grid>

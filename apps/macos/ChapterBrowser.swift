@@ -12,6 +12,7 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
     private let group = NSPopUpButton(frame: .zero, pullsDown: false)
     private let reverse = DeskButton(title: "倒序", target: nil, action: nil, glyph: "arrow-up-down")
     private let source: [Chapter]
+    private let duration: Int64
     private let count = 100
     private var results: [Int] = []
     private(set) var visible: [Int] = []
@@ -20,11 +21,12 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
     private var current = -1
     var changed: (Int?) -> Void = { _ in }
 
-    init(_ source: [Chapter]) {
+    init(_ source: [Chapter], duration: Int64) {
         self.source = source
+        self.duration = duration
         super.init()
-        heading.font = .systemFont(ofSize: 20, weight: .bold)
-        heading.textColor = Palette.ink
+        heading.font = .systemFont(ofSize: 13, weight: .medium)
+        heading.textColor = Palette.secondary
         heading.lineBreakMode = .byTruncatingTail
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         search.controlSize = .large
@@ -82,8 +84,14 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         reverse.selected = reverse.state == .on
         if reverse.selected { results.reverse() }
         follow = query.isEmpty
-        heading.stringValue = results.isEmpty ? (follow ? "暂无章节" : "没有匹配章节") :
-            (follow ? "目录" : "匹配") + "  ·  \(results.count) 章"
+        var label = results.isEmpty ? (follow ? "未分章" : "没有匹配章节") :
+            (follow ? "共 " : "匹配 ") + "\(results.count) 章"
+        if follow && duration > 0 {
+            let time = timestamp(duration)
+            label += "  ·  " + (duration < 3_600_000 ? String(time.dropFirst(3)):time)
+        }
+        heading.stringValue = label
+        heading.toolTip = label
         group.removeAllItems()
         group.isHidden = results.count <= count
         if !group.isHidden {

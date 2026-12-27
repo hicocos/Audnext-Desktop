@@ -385,7 +385,7 @@ void MainWindow::setupGlass() {
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
     for (FrameworkElement const& view: std::vector<FrameworkElement>{
         Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), SearchBox(), HomeShortcuts(), ContinuePanel(),
-        AlbumView(), AlbumToolPlate(), AlbumHeader(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), RoomField()}) {
+        AlbumView(), AlbumToolPlate(), AlbumHeader(), NotesGlass(), DownloadButton(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
         view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
@@ -738,7 +738,7 @@ void MainWindow::discardAlbumGlass() {
     if (g.colour) g.colour.Stop();
     g.colour=nullptr;
     AlbumColour().Background(nullptr);
-    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio(),CoverKey(),RoomKey()})
+    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio(),CoverKey(),RoomKey(),DownloadButton()})
         button.ClearValue(Control::BackgroundProperty());
     ChapterQuery().ClearValue(Control::BackgroundProperty());
     g.cover.reset();
@@ -747,6 +747,8 @@ void MainWindow::discardAlbumGlass() {
     // A window can change albums without a resize. Clear optical pixels
     // immediately, even while the next cover is still being decoded.
     CoverGlass().Background(nullptr);
+    AlbumTabs().Background(nullptr);
+    NotesGlass().Background(nullptr);
     AlbumAura().Background(nullptr);
     RoomAura().Background(nullptr);
     AlbumTransportLens().Background(nullptr);
@@ -767,7 +769,8 @@ void MainWindow::discardAlbumGlass() {
                layer.spec.role==albumLight || layer.spec.role==roomLight || layer.spec.role==coverKey ||
                layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
-               layer.target==ChapterQuery() || layer.target==ReadAlong() ||
+               layer.target==ChapterQuery() || layer.target==ReadAlong() || layer.target==AlbumTabs() ||
+               layer.target==NotesGlass() || layer.target==DownloadButton() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
     });
 }
@@ -1187,6 +1190,7 @@ void MainWindow::updateMaterial() {
         prepareAlbumGlass();
     }
     CaptionPanel().Background(clear ? transparent:playerPaper);
+    if (!clear) NotesGlass().Background(railFill);
     TransportBar().Background(enabled ? transparent:paper);
     TransportBar().BorderThickness(enabled ? Thickness{}:Thickness{0,1,0,0});
     LibraryPlate().Background(paper);
@@ -1337,12 +1341,14 @@ void MainWindow::tickReadout() {
 
 Media::Brush MainWindow::tabBrush(Grid const& bar,double x,double width) {
     const bool dark=bar.ActualTheme()==ElementTheme::Dark;
-    const auto scene=glass_->sources[dark ? 1:0];
-    if (usesGlass() && scene && visible(Root())) {
-        auto at=bar.TransformToVisual(Root()).TransformPoint({static_cast<float>(x),2});
+    const bool local=bar==AlbumTabs() && glass_->albumPlane;
+    const auto scene=local ? glass_->albumPlane:glass_->sources[dark ? 1:0];
+    const auto surface=local ? AlbumView():Root();
+    if (usesGlass() && scene && visible(surface)) {
+        auto at=bar.TransformToVisual(surface).TransformPoint({static_cast<float>(x),2});
         const auto scale=static_cast<float>(std::min(2.,bar.XamlRoot().RasterizationScale()));
         AudGlassLens spec{static_cast<uint32_t>(std::round(width*scale)),static_cast<uint32_t>(std::round(30*scale)),
-            scale,at.X,at.Y,static_cast<float>(Root().ActualWidth()),static_cast<float>(Root().ActualHeight()),
+            scale,at.X,at.Y,static_cast<float>(surface.ActualWidth()),static_cast<float>(surface.ActualHeight()),
             15,0,selection,dark ? 1u:0u};
         Pixels pixels(aud_glass_render(scene.get(),spec),aud_image_free);
         if (auto brush=imageBrush(pixels.get(),spec.width,spec.height)) return brush;
@@ -1592,8 +1598,11 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
-                    add(ChapterQuery(),stage,field,18);
+                    add(AlbumTabs(),stage,control,17);
+                    if (readingNotes_) add(NotesGlass(),stage,albumCard,22);
+                    else add(ChapterQuery(),stage,field,18);
                     add(ReadAlong(),stage,control,18);
+                    add(DownloadButton(),stage,control,17);
                 }
                 if (focus && visible(RoomMarker())) add(RoomMarker(),stage,reading,18);
                 add(DeckPlate(),stage,player,26,5);

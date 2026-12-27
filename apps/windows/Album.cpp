@@ -818,6 +818,7 @@ void MainWindow::displayDownload(Result const& result) {
     auto text = info.state == 0 ?
         hstring(info.allowed ? L"下载后可从离线书架收听" : L"此专辑暂不可下载") : winrt::to_hstring(result.downloadText);
     if (info.local) text = hstring(offline_ ? L"离线收听  ·  " : L"本机副本  ·  ") + text;
+    DownloadInfo().MinHeight(info.state==0 ? 18.:34.);
     if (text != DownloadInfo().Text()) {
         DownloadInfo().Text(text);
         ToolTipService::SetToolTip(DownloadInfo(),box_value(text));
@@ -845,8 +846,32 @@ void MainWindow::displayDownload(Result const& result) {
 }
 
 void MainWindow::setupPlayback() {
-    CoverTap().Tapped([this](auto&&,auto&&){ requestPanel("album.description"); });
-    FullDescription().Click([this](auto&&,auto&&){ requestPanel("album.description"); });
+    // A Canvas contributes no minimum size. Compute the crop from the
+    // actual space after headers, licences, download progress and text scale.
+    CoverSlot().SizeChanged([this](auto&&,auto&& args) {
+        const double width=args.NewSize().Width,height=args.NewSize().Height;
+        if (width<1 || height<1) return;
+        const auto h=std::floor(std::min({height,width*1.09,366.}));
+        const auto w=std::round(h*0.8);
+        CoverFrame().Width(w);
+        CoverFrame().Height(h);
+        Canvas::SetLeft(CoverFrame(),std::round((width-w)/2));
+        Canvas::SetTop(CoverFrame(),std::round((height-h)*0.48));
+        const auto key=std::clamp(std::round(h*0.2),32.,48.);
+        const auto inset=std::round(key*0.24);
+        CoverKey().Width(key);
+        CoverKey().Height(key);
+        CoverKey().Margin(Thickness{0,0,inset,inset});
+        queueGlass();
+    });
+    AlbumDirectory().SizeChanged([this](auto&&,auto&& args) {
+        const auto width=args.NewSize().Width;
+        ReadAlongTitle().Visibility(width<385 ? Visibility::Collapsed:Visibility::Visible);
+        const double pad=width<440 ? 16.:24.;
+        NotesScroll().Margin({pad,pad,pad,pad});
+    });
+    CoverTap().Tapped([this](auto&&,auto&&){ albumPage(!readingNotes_); });
+    FullDescription().Click([this](auto&&,auto&&){ albumPage(!readingNotes_); });
     TimeMode().Click([this](auto&&,auto&&){ advanceClock(false); });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
     DownloadButton().Click([this](auto&&, auto&&) {
@@ -941,6 +966,9 @@ void MainWindow::resetAlbum() {
     AlbumTitle().Text(L"");
     Credits().Text(L"");
     Summary().Text(L"");
+    readingNotes_=false;
+    for (auto const& field:{NotesTitle(),NotesCredits(),NotesDetails(),NotesBody(),ChapterHeading()}) field.Text(L"");
+    ToolTipService::SetToolTip(ChapterHeading(),nullptr);
     for (auto const& text : {Credits(),AlbumTitle(),PlayerStatus(),DownloadInfo()})
         ToolTipService::SetToolTip(text,nullptr);
     arrangingChapters_=true;
@@ -963,11 +991,55 @@ void MainWindow::resetAlbum() {
     BrowserView().IsHitTestVisible(true);
 }
 
+void MainWindow::albumPage(bool notes,bool animate) {
+    if (animate && (room_ || AlbumView().Visibility()!=Visibility::Visible ||
+        AlbumDirectory().Visibility()!=Visibility::Visible)) return;
+    const bool changed=notes!=readingNotes_;
+    readingNotes_=notes;
+    selectTab(3,notes ? 1:0,animate);
+    ChapterSurface().Visibility(notes ? Visibility::Collapsed:Visibility::Visible);
+    ChapterHeading().Visibility(notes ? Visibility::Collapsed:Visibility::Visible);
+    AlbumNotes().Visibility(notes ? Visibility::Visible:Visibility::Collapsed);
+    const auto tip=notes ? L"返回目录":L"查看完整书名、演职人员和简介";
+    desk::tip(FullDescription(),tip);
+    ToolTipService::SetToolTip(CoverTap(),box_value(hstring(tip)));
+    SummaryIcon().UriSource(desk::symbol(notes ? L"playlist":L"book-open"));
+    auto first=album_.summary.substr(0,album_.summary.find_first_of("\r\n"));
+    Summary().Text(notes ? hstring(L"返回目录"):first.empty() ? hstring(L"专辑信息"):winrt::to_hstring(first));
+    queueGlass();
+    refreshGlassRows();
+    if (!animate || !changed || !glassMoves()) return;
+    using namespace Microsoft::UI::Xaml::Media::Animation;
+    // Keep the segmented control in place. Neither the search field nor
+    // the reader is rebuilt when the other surface comes forward.
+    auto incoming=notes ? AlbumNotes():ChapterSurface();
+    Media::TranslateTransform slide;
+    incoming.RenderTransform(slide);
+    Storyboard intro;
+    auto reveal=[&](auto const& target,hstring const& name,double from,double to,int ms) {
+        DoubleAnimation change;
+        change.From(from);
+        change.To(to);
+        change.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(ms)));
+        change.FillBehavior(FillBehavior::Stop);
+        CubicEase ease;
+        ease.EasingMode(EasingMode::EaseOut);
+        change.EasingFunction(ease);
+        Storyboard::SetTarget(change,target);
+        Storyboard::SetTargetProperty(change,name);
+        intro.Children().Append(change);
+    };
+    reveal(incoming,L"Opacity",0.34,1.,190);
+    reveal(slide,L"X",notes ? 18.:-16.,0.,280);
+    intro.Completed([weak=get_weak()](auto&&,auto&&){ if (auto self=weak.get()) self->queueGlass(); });
+    intro.Begin();
+}
+
 void MainWindow::sizeAlbum(double width, double height) {
     if (height < 1 || width < 1) return;
     const bool tight = height < 600;
     const bool narrow = width < 905;
-    const bool dense = height < 515;
+    const bool dense = height < 495;
     const double side=(std::clamp)(width*0.323,200.0,368.0);
     auto showLabels = narrow ? Visibility::Collapsed : Visibility::Visible;
     AlbumTools().Spacing(narrow ? 3 : 6);
@@ -983,18 +1055,15 @@ void MainWindow::sizeAlbum(double width, double height) {
     SleepLabel().Visibility(width < 760 ? Visibility::Collapsed : Visibility::Visible);
     AlbumBody().ColumnSpacing(narrow ? 18 : 26);
     AlbumHeader().Width(side);
-    AlbumHeader().Padding(tight ? Thickness{10,12,10,10} : Thickness{18,21,18,16});
+    AlbumHeader().Padding(tight ? Thickness{12,14,12,9} : Thickness{18,22,18,14});
     AlbumHeader().RowSpacing(tight ? 4 : 8);
-    const auto cover = (std::clamp)(height-(tight ? 330.0 : 402.0),84.0,(std::min)(310.0,side*0.85));
-    CoverFrame().Width(std::round(cover*0.8));
-    CoverFrame().MaxHeight(cover);
-    const auto key=std::clamp(std::round(cover*0.2),32.,48.);
-    const auto inset=std::round(key*0.24);
-    CoverKey().Width(key);
-    CoverKey().Height(key);
-    CoverKey().Margin(Thickness{0,0,inset,inset});
-    Summary().Visibility(tight ? Visibility::Collapsed : Visibility::Visible);
-    Credits().Visibility(dense ? Visibility::Collapsed : Visibility::Visible);
+    FullDescription().Visibility(dense ? Visibility::Collapsed : Visibility::Visible);
+    Credits().Visibility(dense || album_.credits.empty() ? Visibility::Collapsed : Visibility::Visible);
+    NotesTitle().FontSize(std::min(30.,readingSize(24)));
+    NotesBody().FontSize(readingSize(16));
+    NotesBody().LineHeight(readingSize(27));
+    NotesCredits().FontSize(readingSize(14));
+    NotesDetails().FontSize(readingSize(13));
     DownloadInfo().MaxLines(2);
     AlbumView().RowSpacing(tight ? 7 : 13);
     const double pad=narrow ? 18 : 27;
@@ -1043,9 +1112,24 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     for (auto at = credits.find('\n'); at != std::string::npos; at = credits.find('\n',at+1))
         credits.replace(at,1,"  ·  ");
     Credits().Text(winrt::to_hstring(credits));
+    Credits().Visibility(credits.empty() || (AlbumView().ActualHeight()>0 && AlbumView().ActualHeight()<495) ?
+        Visibility::Collapsed:Visibility::Visible);
     ToolTipService::SetToolTip(Credits(),box_value(winrt::to_hstring(album_.credits)));
     ToolTipService::SetToolTip(AlbumTitle(),box_value(AlbumTitle().Text()));
-    Summary().Text(album_.summary.empty() ? hstring(L"暂无简介") : winrt::to_hstring(album_.summary));
+    NotesTitle().Text(AlbumTitle().Text());
+    NotesCredits().Text(winrt::to_hstring(album_.credits));
+    NotesCredits().Visibility(album_.credits.empty() ? Visibility::Collapsed:Visibility::Visible);
+    std::wstring details;
+    if (!album_.chapters.empty()) details=L"共 "+std::to_wstring(album_.chapters.size())+L" 章";
+    if (album_.duration>0) {
+        if (!details.empty()) details+=L"  ·  ";
+        details+=L"全长 "+timestamp(album_.duration);
+    }
+    NotesDetails().Text(details);
+    NotesDetails().Visibility(details.empty() ? Visibility::Collapsed:Visibility::Visible);
+    NotesBody().Text(album_.summary.empty() ? hstring(L"暂无简介"):winrt::to_hstring(album_.summary));
+    NotesScroll().ChangeView(nullptr,box_value(0.).as<Windows::Foundation::IReference<double>>(),nullptr,true);
+    albumPage(false,false);
     CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
     Artwork().Source(nullptr);
     if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);

@@ -165,15 +165,22 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
     private let bookName = NSTextField(labelWithString: "")
     private let bookCredits = NSTextField(labelWithString: "")
-    private let bookSummary = NSTextField(wrappingLabelWithString: "")
+    private let pages = ShelfChoices(["目录","简介"],size:14)
+    private let notes = AlbumNotes(frame:.zero)
+    private var inNotes: Bool { pages.selectedSegment == 1 }
+    private var summaryLine: String {
+        let line = String(album.summary.prefix(100)).components(separatedBy:.newlines).first ?? ""
+        return line.isEmpty ? "专辑信息" : line
+    }
     private let chapters = ListeningTable()
-    private lazy var directory = ChapterBrowser(album.chapters)
+    private lazy var directory = ChapterBrowser(album.chapters,duration:album.duration)
     private lazy var actionsButton = DeskButton(title: "章节操作", target: self, action: #selector(chapterActions), kind: .plain, glyph: "more-horizontal")
     private lazy var elapsed = DeskButton(title: "", target: self, action: #selector(cycleTime), kind: .caption)
-    private lazy var fullInfo = DeskButton(title: "完整简介", target: self, action: #selector(showInfo), kind: .link, glyph: "chevron-right")
+    private lazy var fullInfo = DeskButton(title: "专辑简介", target: self, action: #selector(showInfo), kind: .link, glyph: "book-open")
     private let status = NSTextField(labelWithString: "")
     private let bars = OutputBars()
     private let downloadInfo = NSTextField(wrappingLabelWithString: "")
+    private let downloadDivider = PaintedView(Palette.rule)
     private let progress = DownloadMeter(frame: .zero)
     private lazy var shared = DeskButton(title: "", target: self, action: #selector(openSharedTime), kind: .link)
     private lazy var save = DeskButton(title: "下载专辑", target: self, action: #selector(toggleDownload), kind: .soft, glyph: "download")
@@ -249,11 +256,16 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let start = backdrop.frame.maxX + pad
         let space = w-start-pad
         let heading = directory.heading
-        readButton.frame = NSRect(x: w-pad-110, y: top, width: 110, height: 33)
-        heading.frame = NSRect(x: start, y: top+3, width: max(90,space-140), height: 31)
+        pages.frame = NSRect(x:start,y:top,width:128,height:34)
+        readButton.iconOnly = space < 385
+        let readWidth: CGFloat = readButton.iconOnly ? 34:110
+        readButton.frame = NSRect(x: w-pad-readWidth, y: top, width: readWidth, height: 34)
+        let meta = pages.frame.maxX + 13
+        heading.frame = NSRect(x: meta,y: top+9,width: max(0, readButton.frame.minX-meta-6),height:21)
         let barY = top+43
         directory.tools.frame = NSRect(x: start, y: barY, width: space, height: 34)
         let bottom = top+contentHeight
+        notes.frame = NSRect(x:start,y:barY,width:space,height:max(1,bottom-barY))
         let toolWidth: CGFloat = narrow ? 34 : 107
         actionsButton.frame = NSRect(x: w-pad-toolWidth, y: bottom-34, width: toolWidth, height: 34)
         pick.frame = NSRect(x: actionsButton.frame.minX-116, y: bottom-34, width: 111, height: 34)
@@ -268,37 +280,44 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     private func layoutBookInfo(_ side: CGFloat, _ height: CGFloat) {
-        let tight = height < 371
-        let shallow = height < 307
-        let inset: CGFloat = side < 270 ? 12 : 18
+        let tight = height < 418
+        let shallow = height < 313
+        let inset: CGFloat = side < 270 ? 12:18
         let available = side-2*inset
-        let bookHeight = max(80, min(round(height - (tight ? 203 : 249)), 310, round(side*0.86)))
-        let bookWidth = round(bookHeight * 0.80)
-        let y: CGFloat = tight ? 12 : 21
-        artwork.frame = NSRect(x: round((side-bookWidth)/2), y: y, width: bookWidth, height: bookHeight)
-        backlight.frame = NSRect(x: 0, y: 0, width: side, height: min(height,artwork.frame.maxY+54))
-        backlight.needsDisplay = true
-        artworkKey.align()
-        let textY = artwork.frame.maxY + (tight ? 9 : 15)
-        bookName.frame = NSRect(x: inset, y: textY, width: available, height: 33)
-        bookCredits.frame = NSRect(x: inset, y: textY+34, width: available, height: 23)
-        let bottom = height - (tight ? 9 : 16)
+        // Reserve both transfer lines even while the byte count is short.
+        // The cover and its play target should not jump as the ETA changes.
+        let bottom = height - (tight ? 9:14)
         let rowWidth: CGFloat = (save.isHidden ? 0 : 108) + (remove.isHidden ? 0 : 83)
         let x = max(1, round((side-rowWidth)/2))
-        save.frame = NSRect(x: x, y: bottom-32, width: 107, height: 32)
-        remove.frame = NSRect(x: x+(save.isHidden ? 0 : 108), y: bottom-32, width: 83, height: 32)
-        let infoY = bottom - (rowWidth > 0 ? 32 : 0) - 40
-        downloadInfo.frame = NSRect(x: inset, y: infoY, width: available, height: 33)
+        save.frame = NSRect(x:x, y:bottom-32, width:107, height:32)
+        remove.frame = NSRect(x:x+(save.isHidden ? 0:108), y:bottom-32, width:83, height:32)
+        let statusHeight: CGFloat = download.state == 0 && available >= 180 ? 18:34
+        let infoY = bottom - (rowWidth > 0 ? 36:0) - statusHeight - (progress.isHidden ? 0:7)
+        downloadInfo.frame = NSRect(x:inset, y:infoY, width:available, height:statusHeight)
         downloadInfo.maximumNumberOfLines = 2
         downloadInfo.preferredMaxLayoutWidth = available
-        progress.frame = NSRect(x: inset+5, y: downloadInfo.frame.maxY + 2, width: available-10, height: 3)
-        fullInfo.frame = NSRect(x: round((side-110)/2), y: min(infoY-32,textY+(tight ? 58 : 82)), width: 110, height: 29)
-        bookSummary.frame = NSRect(x: inset, y: textY+60, width: available, height: 20)
-        bookSummary.isHidden = tight || fullInfo.frame.minY < bookSummary.frame.maxY
-        if shallow || fullInfo.frame.minY < bookCredits.frame.maxY {
-            fullInfo.frame = NSRect(x: side-101, y: 6, width: 95, height: 29)
-            if fullInfo.kind != .soft { fullInfo.kind = .soft }
-        } else if fullInfo.kind != .link { fullInfo.kind = .link }
+        progress.frame = NSRect(x:inset+5,y:downloadInfo.frame.maxY+1,width:available-10,height:3)
+        let rule = infoY - (tight ? 6:10)
+        downloadDivider.frame = NSRect(x:inset+2,y:rule,width:available-4,height:1)
+        let header: CGFloat = tight ? 14:22
+        let gap: CGFloat = tight ? 11:16
+        let creditHeight: CGFloat = album.credits.isEmpty || shallow ? 0:21
+        let linkHeight: CGFloat = shallow ? 0:28
+        let text = 31 + creditHeight + linkHeight
+        let space = rule - header - gap - text - (tight ? 4:8)
+        let bookHeight = max(52,min(floor(space),366,round(side * 0.98)))
+        let bookWidth = round(bookHeight * 0.80)
+        let y = header + max(0,round((space-bookHeight)*0.48))
+        artwork.frame = NSRect(x:round((side-bookWidth)/2),y:y,width:bookWidth,height:bookHeight)
+        backlight.frame = NSRect(x:0,y:0,width:side,height:min(height,artwork.frame.maxY+54))
+        backlight.needsDisplay = true
+        artworkKey.align()
+        let textY = artwork.frame.maxY + gap
+        bookName.frame = NSRect(x:inset,y:textY,width:available,height:31)
+        bookCredits.isHidden = creditHeight == 0
+        bookCredits.frame = NSRect(x:inset,y:bookName.frame.maxY,width:available,height:creditHeight)
+        fullInfo.isHidden = shallow
+        fullInfo.frame = NSRect(x:inset,y:bookCredits.frame.maxY,width:available,height:linkHeight)
     }
 
     private func layoutPlayback(_ w: CGFloat, _ h: CGFloat, _ pad: CGFloat, _ footer: CGFloat) {
@@ -331,7 +350,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         bookName.font = .systemFont(ofSize: min(25,ReadingStyle.text(22)), weight: .bold)
         needsLayout = true
         bookCredits.font = .systemFont(ofSize: min(17, ReadingStyle.text(13)))
-        bookSummary.font = .systemFont(ofSize: ReadingStyle.text(13))
+        fullInfo.font = .systemFont(ofSize:min(16,ReadingStyle.text(13)),weight:.medium)
+        notes.display(album)
         chapters.rowHeight = max(53, ReadingStyle.text(32) + 15)
         chapters.reloadData()
     }
@@ -347,21 +367,22 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         credits.toolTip = album.credits
         backdrop.rgb = album.tint
         artwork.corner = 11
-        let summary = bookSummary
-        summary.stringValue = album.summary.isEmpty ? "暂无简介" : album.summary
-        summary.isSelectable = true
-        summary.toolTip = album.summary
-        for field in [title, credits, summary, downloadInfo] {
+        for field in [title, credits, downloadInfo] {
             field.alignment = .center
             field.maximumNumberOfLines = 1
             field.lineBreakMode = .byTruncatingTail
             if field !== title { field.textColor = Palette.secondary }
         }
+        pages.setAccessibilityLabel("专辑详情")
+        pages.selectedSegment = 0
+        pages.action = #selector(switchPage)
+        pages.target = self
         fullInfo.toolTip = "查看完整书名、演职人员和简介"
-        fullInfo.glyph = nil
-        fullInfo.title = "完整简介  ›"
+        fullInfo.setAccessibilityLabel("查看专辑简介")
+        fullInfo.title = summaryLine
         fullInfo.iconSize = 13
-        fullInfo.inset = 6
+        fullInfo.inset = 8
+        fullInfo.gap = 5
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
         artwork.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(showInfo)))
         artwork.toolTip = fullInfo.toolTip
@@ -497,6 +518,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         shared.title = album.sharedTarget < 0 ? "分享位置已失效" : "分享位置  ·  \(preciseTime(album.sharedTarget))"
         shared.toolTip = "跳到分享位置"
         shared.isEnabled = canPlay && album.sharedTarget >= 0
+        save.opticalRole = .control
         save.inset = 9
         remove.inset = 6
         more.toolTip = "收藏音频、分享与本书收听明细"
@@ -506,14 +528,14 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             button.inset = 10
             button.iconSize = 15
         }
-        for v: NSView in [backlight, artwork, artworkKey, title, fullInfo, credits, summary, downloadInfo, progress, save, remove] {
+        for v: NSView in [backlight, artwork, artworkKey, title, fullInfo, credits, downloadDivider, downloadInfo, progress, save, remove] {
             backdrop.addSubview(v)
         }
         emptyDirectory.alignment = .center
         emptyDirectory.textColor = Palette.secondary
         updateEmptyDirectory()
         for v: NSView in [back, focusButton, shared, more, effects, marks, love, skip, timer, syncButton, backdrop,
-                          heading, directory.tools, readButton, divider, scroll, emptyDirectory,
+                          pages, heading, directory.tools, readButton, divider, scroll, emptyDirectory, notes,
                           queue, pick, actionsButton, captions, room, slider, bars, status, elapsed,
                           previousChapter, rewind, play, advance, nextChapter, speed, level, segment, instant, stop, mini] {
             addSubview(v)
@@ -526,7 +548,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     private func updateEmptyDirectory() {
-        emptyDirectory.isHidden = !directory.visible.isEmpty || !captions.isHidden
+        emptyDirectory.isHidden = inNotes || focusing || !directory.visible.isEmpty || !captions.isHidden
         emptyDirectory.stringValue = directory.search.stringValue.isEmpty ? "这本书没有分章，可直接播放" : "没有匹配的章节，试试章名或序号"
     }
 
@@ -707,7 +729,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
         previousChapter.isEnabled = active
         let order = controller.queue
-        queue.isHidden = !active || order.total == 0 || !captions.isHidden || focusing
+        queue.isHidden = !active || order.total == 0 || inNotes || !captions.isHidden || focusing
         if oldHidden != [mini.isHidden,love.isHidden,queue.isHidden] { needsLayout = true }
         if !queue.isHidden { queue.title = "队列 \(order.number)/\(order.total)" }
         let tracks = active && order.track != 0
@@ -755,6 +777,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     override func cancelOperation(_ sender: Any?) {
         if focusing { leaveFocus(editor: returnToEditor) }
         else if captions.presented { clearCaptions() }
+        else if inNotes { showDirectory() }
         else { closePanel() }
     }
 
@@ -808,18 +831,41 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     private func setCaptionMode(_ visible: Bool) {
-        pick.isHidden = visible
-        actionsButton.isHidden = visible
-        directory.tools.isHidden = visible
-        chapters.enclosingScrollView?.isHidden = visible
-        directory.heading.isHidden = visible
+        let hideList = visible || inNotes
+        for view: NSView in [pick,actionsButton,directory.tools,scroll,directory.heading,divider] {
+            view.isHidden = hideList
+        }
+        pages.isHidden = visible
+        notes.isHidden = visible || !inNotes
         readButton.isHidden = visible
         backdrop.isHidden = visible
-        divider.isHidden = visible
-        queue.isHidden = visible || !(1...3).contains(state) || controller.queue.total == 0
-        emptyDirectory.isHidden = visible || !directory.visible.isEmpty
+        queue.isHidden = hideList || !(1...3).contains(state) || controller.queue.total == 0
+        emptyDirectory.isHidden = hideList || !directory.visible.isEmpty
         needsLayout = true
     }
+
+    @objc private func switchPage() {
+        guard !closing, !focusing, captions.isHidden else { return }
+        setCaptionMode(false)
+        fullInfo.title = inNotes ? "返回目录":summaryLine
+        fullInfo.glyph = inNotes ? "playlist":"book-open"
+        fullInfo.setAccessibilityLabel(inNotes ? "返回目录":"查看专辑简介")
+        fullInfo.toolTip = inNotes ? "返回目录":"查看完整书名、演职人员和简介"
+        artwork.toolTip = fullInfo.toolTip
+        if inNotes {
+            Glass.reveal(notes,from:18)
+        } else {
+            Glass.reveal(scroll,from:-16)
+            Glass.reveal(directory.tools,from:-10)
+            scroll.markSelection()
+        }
+    }
+    private func showDirectory() {
+        guard inNotes else { return }
+        pages.selectedSegment = 0
+        switchPage()
+    }
+
     @objc private func readAlong() {
         guard follows, controller.active else { return }
         setCaptionMode(true)
@@ -839,10 +885,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             if action == "locate" { clearCaptions() }
         }
         switch action {
-        case "find": window?.makeFirstResponder(directory.search); directory.search.selectText(nil)
+        case "find": showDirectory(); window?.makeFirstResponder(directory.search); directory.search.selectText(nil)
         case "play" where play.isEnabled: toggle()
         case "time" where directory.jump.isEnabled: jumpTime()
-        case "locate" where directory.locate.isEnabled: directory.locateCurrent()
+        case "locate" where directory.locate.isEnabled: showDirectory(); directory.locateCurrent()
         case "marks" where !marks.isHidden: bookmarks()
         case "volume": level.open()
         case "speed" where speed.isEnabled: speed.open()
@@ -858,7 +904,12 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     @objc private func likeCurrent() { controller.likeCurrent() }
     @objc private func openQueue() { controller.tools("order.current") }
     @objc private func chooseSound() { controller.sound.open(from: effects) }
-    @objc private func showInfo() { controller.tools("album.description") }
+    @objc private func showInfo() {
+        guard !closing, !focusing, captions.isHidden else { return }
+        window?.makeFirstResponder(self)
+        pages.selectedSegment = inNotes ? 0:1
+        switchPage()
+    }
 
     @objc private func cycleTime() {
         controller.advanceClock(twoModes:slider.span.label == "本集" || !(1...3).contains(state))
@@ -1041,6 +1092,12 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                         try await controller.setNight(true)
                         guard window.appearance?.name == .darkAqua else { exit(96) }
                         await withCheckedContinuation { done in snapshot(window, "nightplayer") { done.resume() } }
+                        let visible = directory.visible
+                        showInfo()
+                        guard inNotes, !notes.isHidden else { exit(118) }
+                        await withCheckedContinuation { done in snapshot(window,"synopsis") { done.resume() } }
+                        cancelOperation(nil)
+                        guard !inNotes, directory.visible == visible, controller.status.audible == testFrames else { exit(118) }
                         try await controller.setNight(false)
                         guard window.appearance == nil else { exit(96) }
                         try await LibraryPanel(shelf).previewNotebook(window, key: album.key, position: value.position)

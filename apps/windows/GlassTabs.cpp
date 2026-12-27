@@ -38,7 +38,7 @@ struct Segment {
 }
 
 struct GlassTabs {
-    std::array<Segment,3> segments;
+    std::array<Segment,4> segments;
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 };
 
@@ -70,6 +70,12 @@ void MainWindow::setupTabs() {
         };
         bar.Loaded(layout);
         bar.SizeChanged(layout);
+        if (group>=3) {
+            bar.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
+            AlbumView().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
+            AlbumDirectory().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
+            RoomBody().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),layout);
+        }
         bar.Unloaded([weak,group](auto&&,auto&&) {
             if (auto self=weak.get();self && self->tabs_) {
                 auto& item=self->tabs_->segments[group];
@@ -175,6 +181,7 @@ void MainWindow::setupTabs() {
     bind(0,FeedStrip(),FeedStripLens(),{RecentFeed(),SeriesFeed()});
     bind(1,SearchModes(),SearchModesLens(),{FindBooks(),FindAuthors(),FindNarrators(),FindLocal()});
     bind(2,SortStrip(),SortStripLens(),{ByRelevance(),ByTitle(),ByRecent()});
+    bind(3,AlbumTabs(),AlbumTabsLens(),{ChapterTab(),SynopsisTab()});
 }
 
 void MainWindow::refreshTabs() {
@@ -200,7 +207,8 @@ void MainWindow::commitTab(size_t group,int index) {
         selectTab(group,item.selected);
         return;
     }
-    if (group==0) switchFeed(index==1,true);
+    if (group==3) albumPage(index==1);
+    else if (group==0) switchFeed(index==1,true);
     else if (group==1) {
         constexpr uint32_t scopes[]{0,256,512,3};
         changeSearch(scopes[index],SearchBox().Text(),false);
@@ -224,9 +232,11 @@ void MainWindow::drawTab(size_t group,bool layout) {
     auto& item=tabs_->segments[group];
     if (!glassLayout() || compact_ || item.selected<0 || !item.bar.IsLoaded() || item.bar.ActualWidth()<10 ||
         (group==0 && HomeHeading().Visibility()!=Visibility::Visible) ||
-        (group!=0 && CatalogBar().Visibility()!=Visibility::Visible) ||
+        ((group==1 || group==2) && CatalogBar().Visibility()!=Visibility::Visible) ||
         (group==2 && OrderBar().Visibility()!=Visibility::Visible) ||
-        item.bar.Visibility()!=Visibility::Visible || BrowserView().Visibility()!=Visibility::Visible ||
+        (group<3 && BrowserView().Visibility()!=Visibility::Visible) ||
+        (group==3 && (AlbumView().Visibility()!=Visibility::Visible || room_ || AlbumDirectory().Visibility()!=Visibility::Visible)) ||
+        item.bar.Visibility()!=Visibility::Visible ||
         item.options[item.selected].Visibility()!=Visibility::Visible) {
         item.lens.Visibility(Visibility::Collapsed);
         item.pressed=item.dragging=item.live=false;
