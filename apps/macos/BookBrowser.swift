@@ -175,7 +175,14 @@ final class CoverArt: NSView {
     }
 }
 
-final class ContinueCard: NSView {
+final class ContinueCard: NSView, GlassSource {
+    var glassPlane: GlassPlane? {
+        guard let scene = Glass.scene(3) else { return nil }
+        let width = bounds.height * 2.69565
+        let visible = min(width, bounds.width * 0.67)
+        return GlassPlane(scene: scene, frame: NSRect(x: bounds.width - (width + visible) * 0.5,
+                                                      y: 0, width: width, height: bounds.height))
+    }
     let artwork = CoverArt()
     let name = NSTextField(labelWithString: "")
     let detail = NSTextField(labelWithString: "")
@@ -216,6 +223,8 @@ final class ContinueCard: NSView {
             button.setAccessibilityLabel(label)
             pager.addSubview(button)
         }
+        pager.opticalRole = .inverse
+        more.opticalRole = .inverse
         pager.addSubview(counter)
         for v: NSView in [artwork, heading, name, progress, detail, play, more, pager] { addSubview(v) }
     }

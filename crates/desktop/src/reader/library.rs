@@ -438,7 +438,7 @@ impl Reader {
         let mut display = group(
             66,
             "外观与隐私",
-            "主题 深色 浅色 夜间 字体 字号 系统媒体 锁屏 显示 封面 网格 首页 快捷方式",
+            "主题 材质 液态玻璃 经典 透明度 动效 深色 浅色 夜间 字体 字号 系统媒体 锁屏 显示 封面 网格 首页 快捷方式",
             style,
         );
         display.info = if self.media_public {
@@ -483,7 +483,7 @@ impl Reader {
                     "inbox" => ("bell", "查看站内消息和未读提醒"),
                     "inbox.announcement" => ("compass", "查看站点最近的公告"),
                     "feedback" => ("square-pen", "向当前站点提交反馈"),
-                    "appearance" => ("sun", "主题、文字与封面大小"),
+                    "appearance" => ("sun", "液态玻璃、动效、明暗与字号"),
                     "home.edit" => ("home", "选择常用入口并调整排列顺序"),
                     "media.privacy" => ("audio-lines", "切换系统媒体面板中显示的内容"),
                     "about.help" => ("book-open", "查看操作指南与快捷键"),

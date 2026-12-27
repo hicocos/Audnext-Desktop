@@ -1,0 +1,293 @@
+//! The same glass is drawn behind AppKit and WinUI controls. A scene is a
+//! read-only background, never the control itself. Prepare its blur pyramid
+//! once, then sample in scene coordinates for every lens on that surface.
+mod optics;
+use super::Image;
+use image::ImageFormat;
+use std::ptr::{null, null_mut};
+
+struct Level {
+    width: usize,
+    height: usize,
+    pixels: Image,
+}
+
+impl Level {
+    fn new(width: usize, height: usize, pixels: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels: Image(pixels),
+        }
+    }
+
+    fn half(&self) -> Self {
+        let width = (self.width / 2).max(1);
+        let height = (self.height / 2).max(1);
+        let input = &self.pixels.0;
+        let mut data = vec![0; width * height * 4];
+        let dx = if self.width > 1 { 4 } else { 0 };
+        let dy = if self.height > 1 { 4 * self.width } else { 0 };
+        for y in 0..height {
+            for x in 0..width {
+                let from = (y * self.width + x) * 8;
+                let to = (y * width + x) * 4;
+                for c in 0..3 {
+                    let p = from + c;
+                    let sum = u16::from(input[p])
+                        + u16::from(input[p + dx])
+                        + u16::from(input[p + dy])
+                        + u16::from(input[p + dx + dy]);
+                    data[to + c] = ((sum + 2) / 4) as u8;
+                }
+                data[to + 3] = 255;
+            }
+        }
+        Self::new(width, height, data)
+    }
+
+    // Three separable box passes approximate a Gaussian. Transpose after
+    // each axis to keep reads contiguous. Clamp at the window's edges.
+    fn blur_axis(&self, target: &mut [u8], r: usize) {
+        let stride = self.width * 4;
+        let count = (r * 2 + 1) as u32;
+        for (y, line) in self.pixels.0.chunks_exact(stride).enumerate() {
+            let mut sum = [0u32; 3];
+            for x in 0..(2 * r + 1) {
+                let from = x.saturating_sub(r).min(self.width - 1) * 4;
+                for c in 0..3 {
+                    sum[c] += u32::from(line[from + c]);
+                }
+            }
+            for x in 0..self.width {
+                let to = (x * self.height + y) * 4;
+                let drop = x.saturating_sub(r) * 4;
+                let add = (x + r + 1).min(self.width - 1) * 4;
+                for c in 0..3 {
+                    target[to + c] = ((sum[c] + count / 2) / count) as u8;
+                    sum[c] = sum[c] - u32::from(line[drop + c]) + u32::from(line[add + c]);
+                }
+                target[to + 3] = 255;
+            }
+        }
+    }
+
+    fn blur(mut self, radius: usize) -> Self {
+        let mut temp = Self::new(self.height, self.width, vec![0; self.pixels.0.len()]);
+        for _ in 0..3 {
+            self.blur_axis(&mut temp.pixels.0, radius);
+            temp.blur_axis(&mut self.pixels.0, radius);
+        }
+        self
+    }
+}
+
+struct Scene {
+    base: Level,
+    soft: Level,
+    frost: Level,
+}
+
+impl Scene {
+    fn new(base: Level) -> Self {
+        let soft = base.half().half().blur(2);
+        let frost = soft.half().blur(4);
+        Scene { base, soft, frost }
+    }
+
+    fn photo(bytes: &[u8], format: ImageFormat) -> Option<Self> {
+        let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(bytes), format)
+            .into_dimensions()
+            .ok()?;
+        length(w, h)?;
+        let mut pixels = image::load_from_memory_with_format(bytes, format)
+            .ok()?
+            .into_rgba8()
+            .into_raw();
+        for p in pixels.chunks_exact_mut(4) {
+            p.swap(0, 2);
+            p[3] = 255;
+        }
+        Some(Self::new(Level::new(w as usize, h as usize, pixels)))
+    }
+}
+
+fn length(w: u32, h: u32) -> Option<usize> {
+    let n = u64::from(w) * u64::from(h);
+    (w <= 8192 && h <= 8192 && (1..=8_388_608).contains(&n)).then_some((n * 4) as usize)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_glass_scene(
+    source: u32,
+    bytes: *const u8,
+    size: u32,
+    width: u32,
+    height: u32,
+) -> *mut Scene {
+    let scene = match source {
+        0 => Scene::photo(
+            include_bytes!("../../../../../apps/assets/Glass/Day.jpg"),
+            ImageFormat::Jpeg,
+        ),
+        1 => Scene::photo(
+            include_bytes!("../../../../../apps/assets/Glass/Night.jpg"),
+            ImageFormat::Jpeg,
+        ),
+        2 => Scene::photo(
+            include_bytes!("../../../../../apps/assets/Glass/Harbor.jpg"),
+            ImageFormat::Jpeg,
+        ),
+        3 => Scene::photo(
+            include_bytes!("../../../../../apps/assets/Bay.jpg"),
+            ImageFormat::Jpeg,
+        ),
+        4 | 5 if !bytes.is_null() && (1..=33_554_432).contains(&size) => {
+            let data = unsafe { std::slice::from_raw_parts(bytes, size as usize) };
+            if source == 5 {
+                Scene::photo(data, ImageFormat::Png)
+            } else if length(width, height) == Some(data.len()) {
+                Some(Scene::new(Level::new(
+                    width as usize,
+                    height as usize,
+                    data.to_vec(),
+                )))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    scene.map_or(null_mut(), |s| Box::into_raw(Box::new(s)))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_pixels(
+    scene: Option<&Scene>,
+    width: Option<&mut u32>,
+    height: Option<&mut u32>,
+) -> *const Image {
+    let (Some(s), Some(w), Some(h)) = (scene, width, height) else {
+        return null();
+    };
+    *w = s.base.width as u32;
+    *h = s.base.height as u32;
+    &s.base.pixels
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_glass_free(scene: *mut Scene) {
+    if !scene.is_null() {
+        drop(unsafe { Box::from_raw(scene) });
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Lens {
+    width: u32,
+    height: u32,
+    scale: f32,
+    left: f32,
+    top: f32,
+    scene_width: f32,
+    scene_height: f32,
+    radius: f32,
+    inset: f32,
+    role: u32,
+    dark: u32,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_glass_render(scene: Option<&Scene>, lens: Lens) -> *mut Image {
+    scene
+        .and_then(|scene| optics::render(scene, lens))
+        .map_or(null_mut(), |image| Box::into_raw(Box::new(image)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strip(w: usize, h: usize) -> Scene {
+        let data = (0..w * h)
+            .flat_map(|i| [if i % 12 < 6 { 235 } else { 15 }, 82, 43, 255])
+            .collect();
+        Scene::new(Level::new(w, h, data))
+    }
+
+    #[test]
+    fn a_lens_refracts_the_backdrop_and_leaves_the_foreground_clear() {
+        let scene = strip(192, 100);
+        let spec = Lens {
+            width: 96,
+            height: 68,
+            left: 32.,
+            top: 14.,
+            scale: 1.,
+            scene_width: 192.,
+            scene_height: 100.,
+            radius: 27.,
+            inset: 4.,
+            role: 9,
+            dark: 0,
+        };
+        let clear = optics::render(&scene, spec).unwrap();
+        let frost = optics::render(&scene, Lens { role: 3, ..spec }).unwrap();
+        let at = |image: &Image, x: usize, y: usize| image.0[(y * 96 + x) * 4];
+        let range = |image: &Image| {
+            let row = (28..66).map(|x| at(image, x, 32));
+            row.clone().max().unwrap() - row.min().unwrap()
+        };
+        assert!(range(&clear) > 120);
+        assert!(range(&frost) < 6);
+        assert_eq!(clear.0[3], 0);
+        assert!(
+            clear
+                .0
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|v| *v <= p[3]))
+        );
+        // On a straight horizontal rim, a vertical stripe moves along
+        // its own axis. At a round corner the normal also has an x
+        // component. Compare with the unrefracted, equally magnified ray.
+        let bent = (13..25).filter(|&x| {
+            let at_x = 80. + (x as f32 + 0.5 - 48.) * (1. - 0.18);
+            let straight = scene.base.pixels.0[(50 * 192 + at_x as usize) * 4] as f32;
+            let corner = at(&clear, x, 13) as f32;
+            clear.0[(13 * 96 + x) * 4 + 3] == 255 && (straight - corner).abs() > 125.
+        });
+        assert!(bent.count() >= 2);
+    }
+
+    #[test]
+    fn reject_invalid_dimensions_or_missing_pixel_data() {
+        let scene = strip(1, 1);
+        let spec = Lens {
+            width: 32,
+            height: 12,
+            scene_width: 15.,
+            scene_height: 15.,
+            scale: 1.,
+            radius: 6.,
+            ..Lens::default()
+        };
+        for lens in [
+            Lens {
+                scale: f32::NAN,
+                ..spec
+            },
+            Lens {
+                width: u32::MAX,
+                ..spec
+            },
+            Lens { role: 90, ..spec },
+            Lens { inset: 6., ..spec },
+        ] {
+            assert!(optics::render(&scene, lens).is_none());
+        }
+        assert!(optics::render(&scene, spec).is_some());
+        assert!(unsafe { aud_glass_scene(4, null(), 4, 1, 1) }.is_null());
+        assert!(unsafe { aud_glass_scene(4, [0u8; 4].as_ptr(), 4, 2, 1) }.is_null());
+    }
+}

@@ -53,8 +53,22 @@ final class DownloadMeter: NSView {
 }
 
 // Draw the same adaptive base in the window and in cached view snapshots.
-final class LibraryBackground: NSView {
+final class LibraryBackground: NSView, GlassSource {
+    var login = false
+    var glassPlane: GlassPlane? {
+        if !login { return Glass.wallpaper(self) }
+        guard let scene = Glass.scene(2) else { return nil }
+        let scale = max(bounds.width / CGFloat(scene.image.width), bounds.height / CGFloat(scene.image.height))
+        let w = CGFloat(scene.image.width) * scale, h = CGFloat(scene.image.height) * scale
+        let frame = NSRect(x: (bounds.width - w) * 0.35, y: (bounds.height - h) * 0.5, width: w, height: h)
+        return GlassPlane(scene: scene, frame: frame)
+    }
     override func draw(_ dirtyRect: NSRect) {
+        if let plane = glassPlane {
+            NSBezierPath(rect: bounds).addClip()
+            plane.draw()
+            return
+        }
         Palette.paper.setFill()
         bounds.fill()
     }
@@ -63,6 +77,10 @@ final class LibraryBackground: NSView {
 final class PaintedView: NSView {
     let surface: NSColor
     let rounding: CGFloat
+    var opticalRole: Glass.Role?
+    var opticalInset: CGFloat = 0
+    var classicOnly = false
+    private let lens = GlassLens()
     init(_ surface: NSColor, radius: CGFloat = 0) {
         self.surface = surface
         rounding = radius
@@ -70,8 +88,12 @@ final class PaintedView: NSView {
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
+        if Glass.clear && classicOnly { return }
+        if let role = opticalRole,
+           lens.draw(self, as: role, radius: rounding, inset: opticalInset) { return }
         surface.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: rounding, yRadius: rounding).fill()
+        let r = opticalRole == .rail && !Glass.clear ? 0 : rounding
+        NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r).fill()
     }
 }
 

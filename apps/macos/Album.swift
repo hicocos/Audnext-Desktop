@@ -7,18 +7,22 @@ func timestamp(_ ms: Int64) -> String {
 
 private final class AlbumBackdrop: NSView {
     var rgb: UInt32 = 0x228d93
+    private let lens = GlassLens()
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         let shade = Palette.color(Int(rgb))
-        let card = NSBezierPath(roundedRect: bounds, xRadius: 19, yRadius: 19)
-        Palette.rail.setFill()
-        card.fill()
+        let radius: CGFloat = Glass.clear ? 26 : 19
+        let card = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        if !lens.draw(self, as: .album, radius: radius) {
+            Palette.rail.setFill()
+            card.fill()
+        }
         NSGradient(colors: [shade.withAlphaComponent(0.18),shade.withAlphaComponent(0.02)])?.draw(in: card, angle: 95)
     }
 }
 
 @MainActor
-final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
+final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewDelegate {
     private let shelf: Shelf
     private let album: Album
     private let verify: Bool
@@ -52,6 +56,13 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var focusButton = DeskButton(title: "专注收听", target: self, action: #selector(toggleFocus), kind: .soft, glyph: "headphones")
     private lazy var room = ListeningRoom(album,artwork: artwork.image)
     private lazy var roomArt = album.backdrop.flatMap { NSImage(data: $0) }
+    private lazy var roomGlass = GlassScene(album: album.backdrop)
+    private let consoleLens = GlassLens()
+    private let toolsLens = GlassLens()
+    var glassPlane: GlassPlane? {
+        if Glass.clear, focusing, let roomGlass { return GlassPlane(scene: roomGlass, frame: bounds) }
+        return Glass.wallpaper(self)
+    }
     private var returnToEditor = false
     private var focusing: Bool { !room.isHidden }
     override var acceptsFirstResponder: Bool { true }
@@ -63,7 +74,17 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     private var narrowLayout: Bool?
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        if focusing {
+        if let source = glassPlane {
+            source.draw()
+            let pad: CGFloat = bounds.width < 902 ? 8 : 13
+            let start = slider.frame.minY - 9
+            let rect = NSRect(x: pad, y: start, width: bounds.width - 2*pad, height: bounds.height-start)
+            consoleLens.draw(self, rect: rect, as: .player, radius: 26, inset: 6)
+            if !timer.isHidden, !more.isHidden {
+                let tools = timer.frame.union(more.frame).insetBy(dx: -5, dy: -4)
+                toolsLens.draw(self, rect: tools, as: .control, radius: tools.height/2)
+            }
+        } else if focusing {
             Palette.color(0x102632).setFill()
             bounds.fill()
             if !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
@@ -127,7 +148,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         let short = h < 600
         let pad: CGFloat = narrow ? 18 : 27
         let top: CGFloat = short ? 50 : 63
-        let footer: CGFloat = short ? 94 : 109
+        let footer: CGFloat = Glass.clear ? (short ? 96 : 111) : (short ? 94 : 109)
         let contentHeight = max(1, h - top - footer - 9)
         let side = round(max(200, min(w * 0.323, 368)))
         if narrowLayout != narrow {
@@ -174,6 +195,7 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         captions.frame = NSRect(x: pad, y: top, width: w-2*pad, height: contentHeight)
         room.frame = captions.frame
         layoutPlayback(w, h, pad, footer)
+        if Glass.clear { needsDisplay = true }
     }
 
     private func layoutBookInfo(_ side: CGFloat, _ height: CGFloat) {
@@ -208,11 +230,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func layoutPlayback(_ w: CGFloat, _ h: CGFloat, _ pad: CGFloat, _ footer: CGFloat) {
-        let y = round(h - footer * 0.42)
+        let y = round(h - footer * (Glass.clear ? 0.45 : 0.42))
         let narrow = w < 902
         let gap: CGFloat = narrow ? 40 : 49
         let side: CGFloat = narrow ? 32 : 36
-        slider.frame = NSRect(x: pad-5, y: h-footer, width: w-2*pad+10, height: 23)
+        let trackPad = Glass.clear ? pad + 5 : pad - 5
+        slider.frame = NSRect(x: trackPad, y: h-footer + (Glass.clear ? 5 : 0), width: w-2*trackPad, height: 23)
         for (index, button) in [previousChapter,rewind,play,advance,nextChapter].enumerated() {
             let width: CGFloat = button === play ? 48 : 36
             button.frame = NSRect(x: round(w/2)+CGFloat(index-2)*gap-width/2, y: y-width/2, width: width, height: width)
@@ -271,10 +294,12 @@ final class AlbumPanel: NSView, NSTableViewDataSource, NSTableViewDelegate {
         scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
         chapters.style = .plain
-        chapters.backgroundColor = Palette.paper
+        chapters.backgroundColor = .clear
         chapters.headerView = nil
         applyDisplay()
         let heading = directory.heading
+        readButton.opticalRole = .control
+        focusButton.opticalRole = .control
         readButton.inset = 11
         readButton.iconSize = 16
         readButton.toolTip = "导入本机字幕并跟随播放"

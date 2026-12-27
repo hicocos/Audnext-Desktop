@@ -1,0 +1,220 @@
+//! Orthographic rays through a rounded slab of optical glass. Only the
+//! refracted background is rasterized here. The platform draws controls,
+//! text and moving light separately, so the lens is idle between layouts.
+use super::{Image, Lens, Level, Scene, length};
+
+type Bgr = [f32; 3];
+
+fn mix(a: Bgr, b: Bgr, t: f32) -> Bgr {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+impl Level {
+    #[inline]
+    fn sample(&self, u: f32, v: f32) -> Bgr {
+        let x = (self.width as f32 * u - 0.5).clamp(0., (self.width - 1) as f32);
+        let y = (self.height as f32 * v - 0.5).clamp(0., (self.height - 1) as f32);
+        let i = x as usize;
+        let j = y as usize;
+        let k = (i + 1).min(self.width - 1);
+        let l = (j + 1).min(self.height - 1);
+        let at = |x, y| {
+            let start: usize = (y * self.width + x) * 4;
+            let p = &self.pixels.0[start..start + 3];
+            [p[0] as f32, p[1] as f32, p[2] as f32]
+        };
+        let tx = x - i as f32;
+        mix(
+            mix(at(i, j), at(k, j), tx),
+            mix(at(i, l), at(k, l), tx),
+            y - j as f32,
+        )
+    }
+}
+
+struct Finish {
+    tint: Bgr,
+    dye: f32,
+    depth: f32,
+    blur: f32,
+    zoom: f32,
+    dark: bool,
+}
+
+impl Finish {
+    fn new(lens: Lens) -> Option<Self> {
+        let dark = lens.dark != 0 || lens.role == 7;
+        let paper = if dark {
+            [48., 35., 22.]
+        } else {
+            [255., 254., 248.]
+        };
+        let (tint, dye, depth, blur, zoom) = match lens.role {
+            0 => (paper, if dark { 0.28 } else { 0.48 }, 16., 0.18, 0.055),
+            1 => (paper, if dark { 0.32 } else { 0.38 }, 25., 0.80, 0.016),
+            2 => (paper, if dark { 0.47 } else { 0.52 }, 32., 0.74, 0.024),
+            3 => (paper, if dark { 0.86 } else { 0.81 }, 30., 1., 0.012),
+            4 => (paper, if dark { 0.71 } else { 0.79 }, 38., 1., 0.023),
+            5 => (
+                if dark {
+                    [74., 96., 13.]
+                } else {
+                    [202., 244., 153.]
+                },
+                if dark { 0.58 } else { 0.50 },
+                15.,
+                0.2,
+                0.062,
+            ),
+            6 => ([99., 113., 2.], 0.94, 14., 0.25, 0.06),
+            7 => ([55., 38., 15.], 0.49, 14., 0.3, 0.048),
+            8 => (paper, if dark { 0.35 } else { 0.44 }, 26., 0.90, 0.018),
+            9 => (paper, if dark { 0.18 } else { 0.24 }, 28., -1., 0.18),
+            10 => (paper, if dark { 0.42 } else { 0.6 }, 14., 0.55, 0.04),
+            _ => return None,
+        };
+        Some(Self {
+            tint,
+            dye,
+            depth,
+            blur,
+            zoom,
+            dark,
+        })
+    }
+}
+
+// Signed distance inward from the rounded rectangle, and its outward normal.
+// Flat sections have a constant axis-aligned normal, even on long toolbars.
+fn shoulder(x: f32, y: f32, width: f32, height: f32, r: f32) -> (f32, f32, f32) {
+    let u = x.abs() - (width - r);
+    let v = y.abs() - (height - r);
+    if u > 0. && v > 0. {
+        let len = (u * u + v * v).sqrt();
+        (r - len, x.signum() * u / len, y.signum() * v / len)
+    } else if u > v {
+        (r - u, x.signum(), 0.)
+    } else {
+        (r - v, 0., y.signum())
+    }
+}
+
+// Snell's law with air outside and n = 1.48 inside. The surface profile
+// transitions continuously from a flat centre to a circular edge.
+fn offset(sine: f32, depth: f32) -> f32 {
+    let cosine = (1. - sine * sine).sqrt();
+    let transmitted = sine / 1.48;
+    let through = (1. - transmitted * transmitted).sqrt();
+    depth * (sine * through - cosine * transmitted) / (cosine * through + sine * transmitted)
+        * (0.80 + 0.20 * cosine)
+}
+
+fn pack(px: &mut [u8], bgr: Bgr, alpha: f32) {
+    px[3] = (alpha * 255. + 0.5) as u8;
+    for i in 0..3 {
+        px[i] = (bgr[i].clamp(0., 255.) * alpha + 0.5) as u8;
+    }
+}
+
+pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
+    let n = length(lens.width, lens.height)?;
+    let material = Finish::new(lens)?;
+    if !(0.25..=4.).contains(&lens.scale)
+        || !(0.5..=65536.).contains(&lens.scene_width)
+        || !(0.5..=65536.).contains(&lens.scene_height)
+        || !lens.left.is_finite()
+        || !lens.top.is_finite()
+        || !(0.0..=1024.).contains(&lens.radius)
+        || !(0.0..=128.).contains(&lens.inset)
+    {
+        return None;
+    }
+    let w = lens.width as f32 / (2. * lens.scale);
+    let h = lens.height as f32 / (2. * lens.scale);
+    let half = w.min(h) - lens.inset;
+    if half < 1. {
+        return None;
+    }
+    let radius = lens.radius.min(half);
+    let bevel = radius.min(half * 0.57).clamp(1., 17.);
+    let depth = material.depth.min(half * 0.62);
+    let dx = 1. / lens.scene_width;
+    let dy = 1. / lens.scene_height;
+    let mut pixels = vec![0; n];
+    let tint = material.tint;
+    let strength = if material.dark { 0.48 } else { 0.96 };
+    let (mut sharp, mut soft) = (&scene.soft, &scene.frost);
+    if material.blur < 0. {
+        sharp = &scene.base;
+        soft = &scene.base;
+    }
+    let blur = material.blur.max(0.);
+    let stride = lens.width as usize * 4;
+    for (j, line) in pixels.chunks_exact_mut(stride).enumerate() {
+        let y = (j as f32 + 0.5) / lens.scale - h;
+        let sy = (lens.top + h + y * (1. - material.zoom)) * dy;
+        let wash = (0.5 - y / (2. * h)).powi(3);
+        for (i, px) in line.chunks_exact_mut(4).enumerate() {
+            let x = (i as f32 + 0.5) / lens.scale - w;
+            let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
+            let (d, nx, ny) = shoulder(x, y, w - lens.inset, h - lens.inset, radius);
+            let coverage = (d * lens.scale + 0.5).clamp(0., 1.);
+            let shadow = if lens.inset > 0. && coverage < 1. {
+                let k = (1. + d / lens.inset).clamp(0., 1.);
+                let alpha = if material.dark { 0.39 } else { 0.18 };
+                k * k * k * alpha * (0.62 + 0.38 * ny)
+            } else {
+                0.
+            };
+            let shade = [56., 42., 9.];
+            if coverage == 0. {
+                pack(px, shade, shadow);
+                continue;
+            }
+            let slope = (1. - d / bevel).clamp(0., 0.999);
+            let bend = offset(slope, depth);
+            let rx = nx * bend * dx;
+            let ry = ny * bend * dy;
+            let u = sx - rx;
+            let v = sy - ry;
+            let mut light = if blur == 1. {
+                soft.sample(u, v)
+            } else if blur == 0. {
+                sharp.sample(u, v)
+            } else {
+                mix(sharp.sample(u, v), soft.sample(u, v), blur)
+            };
+            // The steepest part reveals a sharper slice of the background,
+            // including a subtle wavelength-dependent displacement.
+            if slope > 0.2 {
+                let mut edge = scene.base.sample(u, v);
+                edge[2] = scene.base.sample(u + rx * 0.043, v + ry * 0.043)[2];
+                edge[0] = scene.base.sample(u - rx * 0.043, v - ry * 0.043)[0];
+                let clear = if lens.role == 3 { 0.29 } else { 0.77 };
+                light = mix(light, edge, clear * smooth((slope - 0.2) * 1.55));
+            }
+            let luma = 0.072 * light[0] + 0.715 * light[1] + 0.213 * light[2];
+            let saturated = mix([luma; 3], light, 1.19);
+            let mut surface = mix(saturated, tint, material.dye * (1. - 0.45 * slope.powi(3)));
+            // A thin caustic, a recessed inner band and two lights grazing
+            // opposite shoulders. Keep the reading plane calm at the centre.
+            let side = nx * -0.51 + ny * -0.86;
+            let rim = 1. - smooth((d - 0.4) / 1.1);
+            let ring = smooth((slope - 0.15) * 2.25) * (1. - smooth((slope - 0.62) * 3.4));
+            let shade_factor = ring * (0.014 + 0.044 * (1. - side) * 0.5);
+            surface = mix(surface, [42., 33., 6.], shade_factor);
+            let light = 0.016
+                + wash * if lens.role == 6 { 0.134 } else { 0.059 }
+                + slope.powi(4) * (0.048 + 0.31 * side.abs().powi(3))
+                + rim * (0.23 + 0.62 * side.abs() + 0.10 * side);
+            surface = mix(surface, [255.; 3], (strength * light).min(0.96));
+            let alpha = coverage + shadow * (1. - coverage);
+            pack(px, mix(shade, surface, coverage / alpha), alpha);
+        }
+    }
+    Some(Image(pixels))
+}

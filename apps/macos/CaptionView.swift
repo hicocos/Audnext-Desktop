@@ -141,7 +141,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         scroll.layer?.masksToBounds = true
         table.headerView = nil
         table.style = .plain
-        table.backgroundColor = Palette.paper
+        table.backgroundColor = .clear
         let column = NSTableColumn(identifier: .init("text"))
         column.resizingMask = .autoresizingMask
         column.width = 680
@@ -195,8 +195,7 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
-        Palette.paper.setFill()
-        bounds.fill()
+        if !Glass.clear { Palette.paper.setFill(); bounds.fill() }
     }
 
     private func droppedFile(_ sender: NSDraggingInfo) -> URL? {

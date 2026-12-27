@@ -4,6 +4,7 @@ mod audio;
 mod captions;
 mod downloads;
 mod ffi;
+mod material;
 mod notes;
 pub mod playback;
 mod progress;

@@ -1,0 +1,408 @@
+import AppKit
+import QuartzCore
+
+/// Material settings are local to the computer. Resolve accessibility and
+/// colour for the current view, including a dark player over a light library.
+@MainActor
+enum Glass {
+    enum Role: UInt32 { case control, rail, player, sheet, login, selection, primary, inverse, album, thumb, field }
+    static private(set) var flags = aud_material_flags()
+    static var classic: Bool { flags & AUD_MATERIAL_CLASSIC != 0 }
+    static var clear: Bool {
+        !classic && flags & AUD_MATERIAL_OPAQUE == 0 &&
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency &&
+            !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+    static var moves: Bool {
+        clear && flags & AUD_MATERIAL_STILL == 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+    static func dark(_ view: NSView) -> Bool {
+        view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+    static func refresh(force: Bool = false) {
+        let previous = flags
+        flags = aud_material_flags()
+        guard previous != flags || force else { return }
+        if !clear { scenes.removeAllObjects() }
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            view.needsLayout = true
+            view.subviews.forEach(redraw)
+        }
+        for window in NSApp.windows {
+            if let root = window.contentView { redraw(root) }
+        }
+    }
+    private static let scenes: NSCache<NSNumber, GlassScene> = {
+        let cache = NSCache<NSNumber, GlassScene>()
+        cache.totalCostLimit = 60 * 1024 * 1024
+        return cache
+    }()
+    static func scene(_ id: UInt32) -> GlassScene? {
+        guard clear else { return nil }
+        let key = NSNumber(value: id)
+        if let cached = scenes.object(forKey: key) { return cached }
+        guard let scene = GlassScene(aud_glass_scene(id, nil, 0, 0, 0)) else { return nil }
+        scenes.setObject(scene, forKey: key, cost: scene.cost)
+        return scene
+    }
+    static func paint(_ image: CGImage, in rect: NSRect) {
+        NSImage(cgImage: image, size: rect.size).draw(in: rect, from: .zero, operation: .sourceOver,
+            fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+    }
+    static func wallpaper(_ view: NSView) -> GlassPlane? {
+        guard let scene = scene(dark(view) ? 1 : 0) else { return nil }
+        return GlassPlane(scene: scene, frame: view.bounds)
+    }
+}
+
+/// The immutable Rust scene is retained while a worker is sampling it.
+/// No access to AppKit or the reader happens on the rendering queue.
+final class GlassScene: @unchecked Sendable {
+    let raw: OpaquePointer
+    let id = UUID()
+    let image: CGImage
+    var cost: Int { image.width * image.height * 9 }
+
+    init?(_ scene: OpaquePointer?) {
+        guard let scene else { return nil }
+        var w: UInt32 = 0, h: UInt32 = 0
+        let pixels = aud_glass_pixels(scene, &w, &h)
+        guard let image = Self.image(pixels, w, h) else { aud_glass_free(scene); return nil }
+        self.image = image
+        raw = scene
+    }
+    convenience init?(album data: Data?) {
+        guard let data, data.count < 32*1024*1024 else { return nil }
+        self.init(data.withUnsafeBytes { bytes in
+            aud_glass_scene(5, bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count), 0, 0)
+        })
+    }
+    deinit { aud_glass_free(raw) }
+
+    private static func image(_ pixels: OpaquePointer?, _ w: UInt32, _ h: UInt32) -> CGImage? {
+        guard let pixels, let bytes = aud_image_bytes(pixels),
+              let provider = CGDataProvider(data: Data(bytes: bytes, count: Int(aud_image_size(pixels))) as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGImage(width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: Int(w) * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
+                           .union(.byteOrder32Little),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+    func render(_ spec: AudGlassLens) -> CGImage? {
+        guard let pixels = aud_glass_render(raw, spec) else { return nil }
+        defer { aud_image_free(pixels) }
+        return Self.image(pixels, spec.width, spec.height)
+    }
+}
+
+struct GlassPlane {
+    let scene: GlassScene
+    let frame: NSRect
+    @MainActor func draw() { Glass.paint(scene.image, in: frame) }
+}
+
+@MainActor
+protocol GlassSource: NSView {
+    var glassPlane: GlassPlane? { get }
+}
+
+/// Each exposed surface retains just its most recent bitmap. A live resize can
+/// supersede queued work. An outgoing scene never paints into a new account.
+@MainActor
+final class GlassLens {
+    private struct Key: Equatable {
+        let scene: UUID
+        let rect: NSRect
+        let extent: NSSize
+        let role: Glass.Role
+        let radius, inset, scale: CGFloat
+        let dark: Bool
+    }
+    private var requested: Key?
+    private var finished: Key?
+    private var previous: CGImage?
+    private var pending: Task<Void, Never>?
+    deinit { pending?.cancel() }
+
+    func clear() {
+        pending?.cancel()
+        pending = nil
+        previous = nil
+        requested = nil
+        finished = nil
+    }
+
+    /// Convert both the view and the source to top-left screen coordinates.
+    /// NSStackView, NSClipView and custom controls can have opposite axes.
+    @discardableResult
+    func draw(_ view: NSView, rect: NSRect? = nil, as role: Glass.Role, radius: CGFloat,
+              inset: CGFloat = 0, source: GlassPlane? = nil) -> Bool {
+        guard Glass.clear else { clear(); return false }
+        let frame = rect ?? view.bounds
+        var plane = source
+        var owner = view
+        while plane == nil {
+            if let value = (owner as? GlassSource)?.glassPlane {
+                plane = value
+            } else if let parent = owner.superview {
+                owner = parent
+            } else { break }
+        }
+        guard let plane, !plane.frame.isEmpty, frame.width > 2, frame.height > 2 else { return false }
+        var local = owner.convert(frame, from: view)
+        local.origin.x -= plane.frame.minX
+        local.origin.y = owner.isFlipped ? local.minY - plane.frame.minY : plane.frame.maxY - local.maxY
+        let area = frame.width * frame.height
+        let pixelScale = min(view.window?.backingScaleFactor ?? 1, 2, sqrt(630_000 / area))
+        guard pixelScale >= 0.25, frame.width * pixelScale <= 8192, frame.height * pixelScale <= 8192 else { return false }
+        let key = Key(scene: plane.scene.id, rect: local, extent: plane.frame.size, role: role,
+                      radius: radius, inset: inset, scale: pixelScale, dark: Glass.dark(view))
+        if requested != key {
+            pending?.cancel()
+            requested = key
+            let spec = AudGlassLens(width: UInt32((frame.width * pixelScale).rounded()),
+                                    height: UInt32((frame.height * pixelScale).rounded()),
+                                    scale: Float(pixelScale), left: Float(local.minX), top: Float(local.minY),
+                                    scene_width: Float(plane.frame.width), scene_height: Float(plane.frame.height),
+                                    radius: Float(radius), inset: Float(inset), role: role.rawValue,
+                                    dark: key.dark ? 1 : 0)
+            if spec.width * spec.height < 39_000 {
+                previous = plane.scene.render(spec)
+                finished = key
+            } else {
+                pending = Task { [weak self, weak view] in
+                    // Wait for geometry to settle before rasterizing a large panel.
+                    try? await Task.sleep(nanoseconds: 24_000_000)
+                    guard !Task.isCancelled else { return }
+                    let image = await Task.detached(priority: .userInitiated) { plane.scene.render(spec) }.value
+                    guard let self, !Task.isCancelled, self.requested == key else { return }
+                    self.previous = image
+                    self.finished = key
+                    view?.needsDisplay = true
+                }
+            }
+        }
+        guard let previous, finished?.scene == key.scene, finished?.dark == key.dark, finished?.role == key.role else {
+            return false
+        }
+        Glass.paint(previous, in: frame)
+        return true
+    }
+}
+
+/// A spring has a finite lifetime. Moving the mouse changes only the local
+/// reflection and transform, never the expensive blur or the layout.
+@MainActor
+final class GlassFeedback {
+    private var position = NSPoint.zero
+    private var target = NSPoint.zero
+    private var intensity: CGFloat = 0
+    private var destination: CGFloat = 0
+    private var velocity: CGFloat = 0
+    private var compression: CGFloat = 0
+    private var pressure: CGFloat = 0
+    private var speed: CGFloat = 0
+    private var animation: Timer?
+    private var lastTick = 0.0
+
+    func track(_ view: NSView, event: NSEvent?, down: Bool = false) {
+        guard Glass.moves, view.window != nil else { stop(); return }
+        if let event {
+            target = view.convert(event.locationInWindow, from: nil)
+            if intensity < 0.02 { position = target }
+        }
+        destination = event == nil ? 0 : 1
+        pressure = down ? 1 : 0
+        guard animation == nil else { return }
+        lastTick = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak view] timer in
+            MainActor.assumeIsolated {
+                guard let self, let view, view.window?.isVisible == true, !view.isHiddenOrHasHiddenAncestor,
+                      Glass.moves else {
+                    self?.stop()
+                    timer.invalidate()
+                    return
+                }
+                self.step()
+                view.needsDisplay = true
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        animation = timer
+    }
+
+    private func step() {
+        let now = CACurrentMediaTime()
+        let dt = min(1.0 / 32, max(0.001, now - lastTick))
+        lastTick = now
+        func spring(_ x: inout CGFloat, _ v: inout CGFloat, to end: CGFloat) {
+            v += ((end - x) * 360 - v * 27) * dt
+            x += v * dt
+        }
+        spring(&intensity, &velocity, to: destination)
+        spring(&compression, &speed, to: pressure)
+        let reach = min(1, dt * 26)
+        position.x += (target.x - position.x) * reach
+        position.y += (target.y - position.y) * reach
+        if abs(intensity - destination) + abs(velocity) < 0.01 &&
+            abs(compression - pressure) + abs(speed) < 0.01 &&
+            hypot(position.x-target.x, position.y-target.y) < 0.15 {
+            animation?.invalidate()
+            animation = nil
+            intensity = destination
+            compression = pressure
+            velocity = 0
+            speed = 0
+            position = target
+        }
+    }
+
+    func stop() {
+        animation?.invalidate()
+        animation = nil
+        intensity = 0
+        compression = 0
+        velocity = 0
+        speed = 0
+    }
+
+    func transform(in rect: NSRect) {
+        guard Glass.moves, rect.width > 0, rect.height > 0,
+              let g = NSGraphicsContext.current?.cgContext else { return }
+        let emphasis = (intensity * 0.85 - compression * 2.5)
+        g.translateBy(x: rect.midX, y: rect.midY)
+        g.scaleBy(x: 1 + emphasis / max(46, rect.width), y: 1 + emphasis / max(48, rect.height))
+        g.translateBy(x: -rect.midX, y: -rect.midY)
+    }
+
+    func shine(_ path: NSBezierPath, radius: CGFloat, dark: Bool) {
+        guard intensity > 0.001, Glass.moves,
+              let g = NSGraphicsContext.current?.cgContext else { return }
+        let reach = min(185, max(40, path.bounds.width * 0.61))
+        let alpha: CGFloat = (dark ? 0.12 : 0.32) * min(1, intensity)
+        g.saveGState()
+        path.addClip()
+        func glint(_ point: CGPoint, amount: CGFloat) {
+            let values: [CGFloat] = [1,1,1,amount,1,1,1,0]
+            if let glow = CGGradient(colorSpace: CGColorSpaceCreateDeviceRGB(), colorComponents: values,
+                                     locations: [0,1], count: 2) {
+                g.drawRadialGradient(glow, startCenter: point, startRadius: 0, endCenter: point,
+                                     endRadius: reach, options: [])
+            }
+        }
+        glint(position, amount: alpha)
+        g.beginPath()
+        g.addPath(CGPath(roundedRect: path.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        g.setLineWidth(3)
+        g.replacePathWithStrokedPath()
+        g.clip()
+        glint(position, amount: min(1, intensity) * 0.93)
+        g.restoreGState()
+    }
+}
+
+/// A sheet freezes just the app content beneath it at presentation. Never
+/// sample the display, another window, the login form or the sheet itself.
+final class GlassSheet: NSView, GlassSource {
+    private let lens = GlassLens()
+    private var backdrop: GlassScene?
+    private weak var parentView: NSView?
+    private var login = false
+    private var capture: Task<Void, Never>?
+    private var tracking: NSTrackingArea?
+    private let feedback = GlassFeedback()
+
+    var glassPlane: GlassPlane? {
+        guard Glass.clear else { return nil }
+        if login, let scene = Glass.scene(2) {
+            return GlassPlane(scene: scene, frame: bounds)
+        }
+        guard let parentView, let host = parentView.window, let window, let backdrop else {
+            return Glass.wallpaper(self)
+        }
+        let rect = host.convertToScreen(parentView.convert(parentView.bounds, to: nil))
+        let frame = convert(window.convertFromScreen(rect), from: nil)
+        return GlassPlane(scene: backdrop, frame: frame)
+    }
+
+    func open(over parent: NSWindow) {
+        reset()
+        guard let root = parent.contentView else { return }
+        parentView = root
+        func hasLogin(_ view: NSView) -> Bool {
+            if view.isHidden { return false }
+            return (view as? LibraryBackground)?.login == true || view is NSSecureTextField ||
+                view.subviews.contains(where: hasLogin)
+        }
+        login = hasLogin(root)
+        guard Glass.clear, !login else { return }
+        let rect = root.bounds
+        let resolution = parent.backingScaleFactor
+        guard !rect.isEmpty, rect.width * rect.height * resolution * resolution < 16_777_216,
+              let rep = root.bitmapImageRepForCachingDisplay(in: rect) else { return }
+        root.cacheDisplay(in: rect, to: rep)
+        guard let snapshot = rep.cgImage else { return }
+        capture = Task { [weak self] in
+            let scene = await Task.detached(priority: .userInitiated) { () -> GlassScene? in
+                let scale = min(1, 1440 / CGFloat(max(snapshot.width, snapshot.height)))
+                let w = max(1, Int(CGFloat(snapshot.width) * scale))
+                let h = max(1, Int(CGFloat(snapshot.height) * scale))
+                let fmt = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+                guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: fmt) else { return nil }
+                ctx.interpolationQuality = .high
+                ctx.draw(snapshot, in: CGRect(x: 0, y: 0, width: w, height: h))
+                guard let bytes = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+                return GlassScene(aud_glass_scene(4, bytes, UInt32(4*w*h), UInt32(w), UInt32(h)))
+            }.value
+            guard !Task.isCancelled, Glass.clear else { return }
+            self?.backdrop = scene
+            self?.needsDisplay = true
+        }
+    }
+    func reset() {
+        feedback.stop()
+        capture?.cancel()
+        capture = nil
+        parentView = nil
+        backdrop = nil
+        lens.clear()
+        needsDisplay = true
+    }
+
+    static func wrap(_ content: NSView, from button: NSButton) -> NSView {
+        guard Glass.clear, let window = button.window else { return content }
+        let sheet = GlassSheet(frame: NSRect(origin: .zero, size: content.frame.size))
+        sheet.addSubview(content)
+        content.frame = sheet.bounds
+        content.autoresizingMask = [.width, .height]
+        sheet.open(over: window)
+        return sheet
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow,.inVisibleRect,.mouseMoved,.mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseMoved(with event: NSEvent) { feedback.track(self, event: event) }
+    override func mouseExited(with event: NSEvent) { feedback.track(self, event: nil) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.paper.setFill()
+        bounds.fill()
+        if !Glass.clear { resetIfNeeded(); return }
+        if lens.draw(self, as: .sheet, radius: 21) {
+            feedback.shine(NSBezierPath(roundedRect: bounds, xRadius: 21, yRadius: 21), radius: 21, dark: Glass.dark(self))
+        }
+    }
+
+    private func resetIfNeeded() {
+        if backdrop != nil || capture != nil { reset() }
+    }
+}

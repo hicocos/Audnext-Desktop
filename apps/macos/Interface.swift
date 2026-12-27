@@ -81,6 +81,15 @@ class DeskButton: NSButton {
     var leading = false
     var hovering = false { didSet { needsDisplay = true } }
     private var tracking: NSTrackingArea?
+    private let feedback = GlassFeedback()
+    private let lens = GlassLens()
+    var opticalRole: Glass.Role?
+    var selectionBehind = false
+    private var glassRadius: CGFloat {
+        if kind == .round || kind == .main { return bounds.height / 2 }
+        if Glass.clear, bounds.height < 54 { return min(bounds.width, bounds.height) * 0.5 }
+        return min(bounds.height / 2, radius)
+    }
     init(title: String, target: AnyObject?, action: Selector?, kind: Kind = .plain, glyph: String? = nil,
          height: CGFloat = 34, size: CGFloat = 13) {
         super.init(frame: .zero)
@@ -104,13 +113,31 @@ class DeskButton: NSButton {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited],
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        if isEnabled { feedback.track(self, event: event) }
+    }
+    override func mouseMoved(with event: NSEvent) {
+        if isEnabled { feedback.track(self, event: event) }
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        feedback.track(self, event: nil)
+    }
+    override func mouseDown(with event: NSEvent) {
+        if isEnabled { feedback.track(self, event: event, down: true) }
+        super.mouseDown(with: event)
+        feedback.track(self, event: hovering ? event : nil)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { feedback.stop(); lens.clear(); hovering = false }
+    }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
@@ -123,7 +150,7 @@ class DeskButton: NSButton {
                       height: controlHeight)
     }
     private var outline: NSBezierPath {
-        let r = kind == .round || kind == .main ? bounds.height / 2 : min(bounds.height / 2, radius)
+        let r = glassRadius
         return NSBezierPath(roundedRect: bounds, xRadius: r, yRadius: r)
     }
     override func drawFocusRingMask() { outline.fill() }
@@ -151,8 +178,37 @@ class DeskButton: NSButton {
         }
         if selected { bg = Palette.soft; ink = Palette.accent }
         let alpha: CGFloat = isEnabled ? 1 : 0.42
-        bg.withAlphaComponent(bg.alphaComponent * alpha).setFill()
-        outline.fill()
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if Glass.clear, isEnabled, kind != .caption, kind != .heading {
+            feedback.transform(in: bounds)
+        }
+        let active = selected && !selectionBehind
+        let role: Glass.Role? = active ? .selection : (kind == .main || kind == .primary) ? .primary : opticalRole
+        let glass = Glass.clear && !(kind == .caption || kind == .heading)
+        let dark = Glass.dark(self)
+        let visible = isEnabled && glass && (role.map { lens.draw(self, as: $0, radius: glassRadius) } ?? false)
+        if !visible {
+            if glass {
+                if selectionBehind && selected { bg = .clear }
+                else if kind == .soft || kind == .quietOnCard {
+                    if !active { bg = dark ? NSColor.white.withAlphaComponent(hot ? 0.17 : 0.10)
+                                          : NSColor.white.withAlphaComponent(hot ? 0.89 : 0.61) }
+                } else if hot && !active && bg == Palette.hover {
+                    bg = NSColor.white.withAlphaComponent(dark ? 0.10 : 0.51)
+                }
+            }
+            bg.withAlphaComponent(bg.alphaComponent * alpha).setFill()
+            outline.fill()
+            if glass, bg.alphaComponent > 0, kind != .rail || !selectionBehind {
+                NSColor.white.withAlphaComponent(dark ? 0.21 : 0.64).setStroke()
+                outline.lineWidth = 1.7
+                outline.stroke()
+            }
+        }
+        if glass && isEnabled {
+            feedback.shine(outline, radius: glassRadius, dark: dark || kind == .main || kind == .primary)
+        }
         if pressed { NSColor.black.withAlphaComponent(0.1).setFill(); outline.fill() }
         if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast && kind != .link {
             ink.withAlphaComponent(0.7).setStroke()

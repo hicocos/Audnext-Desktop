@@ -348,8 +348,12 @@ final class PlaybackController {
 }
 
 @MainActor
-final class TransportView: NSView {
-    static let height: CGFloat = 96
+final class TransportView: NSView, GlassSource {
+    static let height: CGFloat = 106
+    private let lens = GlassLens()
+    var glassPlane: GlassPlane? {
+        compact ? Glass.wallpaper(self) : nil
+    }
     private let player: PlaybackController
     private let compact: Bool
     private let cover = CoverArt()
@@ -429,10 +433,10 @@ final class TransportView: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let pad: CGFloat = compact ? 19 : w < 860 ? 13 : 22
+        let pad: CGFloat = compact ? 19 : w < 860 ? 20 : 28
         let size: CGFloat = compact ? 46 : w < 860 ? 44 : 48
         let gap: CGFloat = compact ? 42 : w < 860 ? 39 : 48
-        let y: CGFloat = compact ? bounds.height - 37 : 53
+        let y: CGFloat = compact ? bounds.height - 37 : 58
         let side: CGFloat = compact || w >= 860 ? 35 : 31
         let right: [DeskButton] = compact ? [full, pin, love, instant] : [directory, mini, stop, instant, love, level, timer, speed]
         var edge = w-pad
@@ -463,7 +467,8 @@ final class TransportView: NSView {
         } else {
             cover.frame = NSRect(x: pad, y: y-33, width: 53, height: 66)
             full.isHidden = true
-            position.frame = NSRect(x: 5, y: 0, width: w-10, height: 19)
+            let x: CGFloat = Glass.clear ? 23 : 5
+            position.frame = NSRect(x: x, y: Glass.clear ? 7 : 0, width: w-2*x, height: 19)
         }
         let start = cover.frame.maxX + (compact ? 15 : 13)
         let end = compact ? w-pad : center-2*gap-27
@@ -473,6 +478,18 @@ final class TransportView: NSView {
         clock.frame = NSRect(x: start, y: cover.frame.maxY-18, width: lines, height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
+        if Glass.clear {
+            glassPlane?.draw()
+            if lens.draw(self, rect: bounds.insetBy(dx: compact ? 0 : 4, dy: 0),
+                         as: .player, radius: compact ? 23 : 27, inset: compact ? 6 : 7) {
+                if compact, let tint = player.album?.tint {
+                    let color = Palette.color(Int(tint))
+                    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 6), xRadius: 23, yRadius: 23)
+                    NSGradient(colors: [color.withAlphaComponent(0.20),color.withAlphaComponent(0)])?.draw(in: path, angle: -24)
+                }
+                return
+            }
+        }
         Palette.paper.setFill()
         bounds.fill()
         if compact, let tint = player.album?.tint {

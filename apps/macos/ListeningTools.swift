@@ -50,7 +50,8 @@ private func present(_ popup: NSPopover, from button: NSButton, views: [NSView])
     stack.spacing = 11
     stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
     stack.frame.size = NSSize(width: 328, height: stack.fittingSize.height)
-    content.view = stack
+    content.view = GlassSheet.wrap(stack, from: button)
+    if !Glass.moves { popup.animates = false }
     popup.behavior = .transient
     popup.contentViewController = content
     popup.contentSize = stack.frame.size

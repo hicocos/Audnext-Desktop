@@ -20,6 +20,14 @@ const char *aud_page_title(const AudPage *page, uint32_t index);
 const char *aud_page_author(const AudPage *page, uint32_t index);
 void aud_page_free(AudPage *page);
 
+// Local UI preferences, independent of reader handles and cloud preferences.
+// Zero means Liquid Glass with normal transparency and motion.
+#define AUD_MATERIAL_CLASSIC 1u
+#define AUD_MATERIAL_OPAQUE 2u
+#define AUD_MATERIAL_STILL 4u
+uint32_t aud_material_flags(void);
+int32_t aud_material_set(uint32_t mask, uint32_t value); // change masked bits, 1 on success
+
 // Online API. Serialize ALL calls for a reader on a background queue.
 // Return 1 for success, 0 for failure. Pass UTF-8 strings without embedded NULs.
 // The reader owns the error text until its next operation. A page owns its text
@@ -171,8 +179,31 @@ uint64_t aud_reader_request_thumbnail(AudReader *reader, const char *item_id);
 // (pending=0) the optional image belongs to the caller. Page changes cancel.
 AudImage *aud_reader_poll_thumbnail(AudReader *reader, uint64_t token, int32_t *pending);
 uint32_t aud_image_size(const AudImage *image);
-const uint8_t *aud_image_bytes(const AudImage *image); // PNG
+const uint8_t *aud_image_bytes(const AudImage *image); // encoded image, or raw BGRA for glass
 void aud_image_free(AudImage *image);
+
+// Immutable optical background. Independent of the reader and thread-safe.
+// Embedded scenes 0 day, 1 night, 2 sign-in, 3 featured. For 4 pass tightly
+// packed, opaque BGRA8 and dimensions. For 5 pass an album backdrop PNG.
+// Input is copied during the call. Never sample text fields on the login page.
+typedef struct AudGlassScene AudGlassScene;
+AudGlassScene *aud_glass_scene(uint32_t source, const uint8_t *bytes, uint32_t size, uint32_t width, uint32_t height);
+void aud_glass_free(AudGlassScene *scene);
+// Top row first. The scene owns this image until aud_glass_free.
+const AudImage *aud_glass_pixels(const AudGlassScene *scene, uint32_t *width, uint32_t *height);
+typedef struct AudGlassLens {
+    uint32_t width, height; // output pixels, including shadow inset on all sides
+    float scale; // pixels per point or effective pixel
+    float left, top; // top-left of output in scene points, y increases downward
+    float scene_width, scene_height; // displayed scene extent, in points
+    float radius, inset; // points
+    uint32_t role; // 0 control, 1 rail, 2 player, 3 sheet, 4 login, 5 selection,
+                   // 6 primary, 7 inverse, 8 album, 9 slider thumb, 10 field
+    uint32_t dark;
+} AudGlassLens;
+// Owned, top-down premultiplied BGRA8. Free with aud_image_free. On a null
+// return the caller keeps the standard native appearance.
+AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
 
 typedef struct AudStatus {
     int32_t state; // -1 error, 0 stopped, 1 loading, 2 playing, 3 paused, 4 ended

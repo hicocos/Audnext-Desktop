@@ -4,6 +4,7 @@ use super::{
     panels::{Command as Cmd, Entry, Panel},
     *,
 };
+use crate::material::{self, CLASSIC, OPAQUE, STILL};
 use audnext_site::account::{Appearance, Theme};
 use serde::{Deserialize, Serialize};
 
@@ -159,6 +160,15 @@ impl Reader {
         let mut message = String::new();
         match op {
             "appearance" => (),
+            "appearance.material" if n <= 1 => {
+                material::set(CLASSIC, n)?;
+            }
+            "appearance.transparency" if n <= 1 => {
+                material::set(OPAQUE, n * OPAQUE)?;
+            }
+            "appearance.motion" if n <= 1 => {
+                material::set(STILL, n * STILL)?;
+            }
             "appearance.theme" => v.theme = n,
             "appearance.night" => self.remember_display(2, n)?,
             "appearance.font" => v.percent = n,
@@ -186,7 +196,14 @@ impl Reader {
             }
             _ => return Err(INVALID),
         }
-        if !matches!(op, "appearance" | "appearance.save" | "appearance.night") {
+        if matches!(
+            op,
+            "appearance.theme"
+                | "appearance.font"
+                | "appearance.cover"
+                | "appearance.load"
+                | "appearance.reset"
+        ) {
             self.store_display(v)?;
         }
         let mut size = vec![];
@@ -208,6 +225,25 @@ impl Reader {
                 Cmd::new("增大 5%", "appearance.font").arg(i64::from((v.percent + 5).min(150))),
             );
         }
+        let flags = material::flags();
+        let mut material = vec![
+            choice("液态玻璃", "appearance.material", 0, flags & CLASSIC),
+            choice("经典", "appearance.material", 1, flags & CLASSIC),
+        ];
+        for (bit, name, op) in [
+            (OPAQUE, "降低透明度", "appearance.transparency"),
+            (STILL, "减弱动效", "appearance.motion"),
+        ] {
+            if flags & CLASSIC == 0 {
+                let enabled = flags & bit != 0;
+                let label = if enabled {
+                    format!("✓ {name}")
+                } else {
+                    name.to_owned()
+                };
+                material.push(Cmd::new(&label, op).arg(i64::from(!enabled)));
+            }
+        }
         let mut panel = Panel {
             title: "外观与阅读".into(),
             note: if message.is_empty() {
@@ -216,6 +252,12 @@ impl Reader {
                 message
             },
             rows: vec![
+                Entry {
+                    title: "界面材质".into(),
+                    info: "这台电脑的登录页和所有账号共用。系统辅助功能优先。".into(),
+                    actions: material,
+                    ..Default::default()
+                },
                 Entry {
                     title: "明暗模式".into(),
                     actions: THEMES
@@ -263,7 +305,8 @@ impl Reader {
         if !self.offline {
             panel.rows.push(Entry {
                 title: "与账号同步".into(),
-                info: "仅同步明暗模式和字号，封面大小、时间显示和字幕字号只在本机记忆。".into(),
+                info: "仅同步明暗模式和字号。界面材质、动效、封面大小和字幕字号只在本机记忆。"
+                    .into(),
                 actions: vec![
                     Cmd::new("从账号读取", "appearance.load")
                         .confirm("用账号里保存的明暗模式和字号替换本机设置？"),
@@ -279,7 +322,7 @@ impl Reader {
         }
         panel.actions.push(
             Cmd::new("还原本机外观", "appearance.reset")
-                .confirm("恢复跟随系统、100% 字号和标准封面？账号上的设置会保留。"),
+                .confirm("恢复跟随系统、100% 字号和标准封面？界面材质和账号上的设置会保留。"),
         );
         Ok(panel)
     }

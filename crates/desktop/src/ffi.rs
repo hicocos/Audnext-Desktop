@@ -1,5 +1,6 @@
 //! C ABI for include/audnext.h. All pointer lifetimes are specified there.
 mod captions;
+mod glass;
 use crate::{Shelf, reader::Reader};
 use audnext_site::{Result, Section};
 use std::ffi::{CStr, CString, c_char};

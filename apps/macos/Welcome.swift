@@ -5,6 +5,7 @@ final class CoastView: NSView {
     private let scene = Artwork.image("Coast")
 
     override func draw(_ dirtyRect: NSRect) {
+        if Glass.clear { return }
         NSBezierPath(rect: bounds).addClip()
         Palette.nightInk.setFill()
         bounds.fill()
@@ -23,6 +24,7 @@ extension NSSearchField {
 final class EntryField: NSView {
     let field: NSTextField
     private var editing = false
+    private let lens = GlassLens()
     private let searching: Bool
     init(_ field: NSTextField, name: String, hint: String) {
         self.field = field
@@ -55,11 +57,21 @@ final class EntryField: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         let focused = editing || field.currentEditor() != nil
-        let radius: CGFloat = searching ? 17.5 : 9
+        let radius: CGFloat = searching ? 17.5 : Glass.clear ? 15 : 9
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
-        (focused ? Palette.paper : searching ? Palette.chip : Palette.rail).setFill()
-        path.fill()
-        (focused ? Palette.accent : searching && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? Palette.chip : Palette.line).setStroke()
+        if Glass.clear {
+            if !searching || !lens.draw(self, as: .field, radius: radius) {
+                let dark = Glass.dark(self)
+                (dark ? NSColor.black : NSColor.white).withAlphaComponent(
+                    dark ? (focused ? 0.28 : 0.19) : (focused ? 0.82 : 0.56)).setFill()
+                path.fill()
+            }
+            (focused ? Palette.accent : NSColor.white.withAlphaComponent(Glass.dark(self) ? 0.21 : 0.72)).setStroke()
+        } else {
+            (focused ? Palette.paper : searching ? Palette.chip : Palette.rail).setFill()
+            path.fill()
+            (focused ? Palette.accent : searching && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? Palette.chip : Palette.line).setStroke()
+        }
         path.lineWidth = focused ? 1.7 : 1
         path.stroke()
         if searching, let icon = Artwork.icon("search",16) {
@@ -68,4 +80,58 @@ final class EntryField: NSView {
         }
     }
     override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(field) }
+}
+
+/// The secure edit controls are siblings of this surface. Its only source
+/// is the bundled illustration underneath the form.
+final class SignInGlass: NSView {
+    private let lens = GlassLens()
+    override func draw(_ dirtyRect: NSRect) {
+        guard Glass.clear else { lens.clear(); return }
+        let frame = visibleRect
+        if !lens.draw(self, rect: frame, as: .login, radius: 32, inset: 9) {
+            Palette.paper.setFill()
+            NSBezierPath(roundedRect: frame.insetBy(dx: 9, dy: 9), xRadius: 32, yRadius: 32).fill()
+        }
+    }
+}
+
+final class MaterialButton: DeskButton {
+    init() {
+        super.init(title: "界面材质", target: nil, action: nil, kind: .glass, glyph: "sliders", height: 36)
+        target = self
+        action = #selector(openOptions)
+        opticalRole = .inverse
+        radius = 18
+        toolTip = "液态玻璃、经典、透明度与动效"
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    @objc private func openOptions() {
+        let menu = NSMenu()
+        for (i, name) in ["液态玻璃", "经典", "降低透明度", "减弱动效"].enumerated() {
+            if i == 2 {
+                if Glass.classic { break }
+                menu.addItem(.separator())
+            }
+            let item = menu.addItem(withTitle: name, action: #selector(change(_:)), keyEquivalent: "")
+            item.tag = i
+            item.target = self
+            let mask: UInt32 = [1, 1, 2, 4][i]
+            item.state = ((Glass.flags & mask != 0) == (i != 0)) ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -6), in: self)
+    }
+    @objc private func change(_ item: NSMenuItem) {
+        let mask: UInt32 = [1, 1, 2, 4][item.tag]
+        let flags: UInt32 = item.tag < 2 ? UInt32(item.tag) : ((Glass.flags ^ mask) & mask)
+        if aud_material_set(mask, flags) == 1 {
+            Glass.refresh()
+        } else {
+            let alert = NSAlert()
+            alert.messageText = "无法保存界面材质"
+            alert.informativeText = "请检查本机存储权限。"
+            if let window { alert.beginSheetModal(for: window) }
+        }
+    }
 }

@@ -84,6 +84,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let shelf: Shelf
     private let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 672, height: 480),
                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    private let backdrop = GlassSheet()
     private let header = NSTextField(labelWithString: "")
     private let back = DeskButton(title: "", target: nil, action: nil, kind: .round, glyph: "arrow-left")
     private let filter = NSSearchField()
@@ -160,7 +161,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.alignment = .centerY
         heading.spacing = 8
-        let content = sheet.contentView!
+        sheet.contentView = backdrop
+        let content = backdrop
         for view in [heading, close, note, categories, scroll] as [NSView] {
             content.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -227,6 +229,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let h = min(570, max(340, parent.contentLayoutRect.height - 76))
         sheet.appearance = parent.appearance
         sheet.setContentSize(NSSize(width: 672, height: h))
+        backdrop.open(over: parent)
         parent.beginSheet(sheet, completionHandler: nil)
         request(action, key: key, value: value, arg: arg)
     }
@@ -238,6 +241,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         guard panel.flags == 41, actions == ["access.prepare","access.existing","access.wallet","access.preview","access.recover"]
         else { exit(96) }
         sheet.setContentSize(NSSize(width: 672, height: 430))
+        backdrop.open(over: parent)
         parent.beginSheet(sheet, completionHandler: nil)
         render(panel)
         await withCheckedContinuation { done in snapshot(sheet, "access") { done.resume() } }
@@ -253,6 +257,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let data = try await shelf.panel("notebook", scroll: -1)
         guard data.rows.count == 2 else { exit(98) }
         sheet.setContentSize(NSSize(width: 672, height: 530))
+        backdrop.open(over: parent)
         parent.beginSheet(sheet, completionHandler: nil)
         render(data)
         await withCheckedContinuation { done in snapshot(sheet, "notebook") { done.resume() } }
@@ -266,6 +271,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     func preview(_ parent: NSWindow) async throws {
         guard CommandLine.arguments.contains("--download-smoke") else { return }
         sheet.setContentSize(NSSize(width: 672, height: 530))
+        backdrop.open(over: parent)
         parent.beginSheet(sheet, completionHandler: nil)
         for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "recent", "home.edit", "sync.center", "appearance"] {
             let nested = ["account", "points", "sound"].contains(op)
@@ -380,6 +386,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             Task { [shelf] in _ = try? await shelf.panel("access.cancel", arg: key) }
         }
         parent.endSheet(sheet)
+        backdrop.reset()
         filter.stringValue = ""
         selectedGroup = ""
         clear()

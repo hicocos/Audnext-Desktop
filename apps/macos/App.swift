@@ -203,6 +203,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         installMenu()
         window.title = "Audnext"
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         window.delegate = self
         window.space = { [weak self] in
             guard let self, self.loginView.isHidden, !self.transitioning || self.panel != nil else { return false }
@@ -481,11 +483,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         NSApp.mainMenu = bar
     }
 
+    @objc private func displayOptionsChanged() {
+        Glass.refresh(force: true)
+    }
+
     private func layoutLogin() {
+        loginView.login = true
         let coast = CoastView()
         let form = NSStackView()
-        let pane = PaintedView(Palette.paper)
-        for view: NSView in [coast, pane, form] {
+        let pane = NSView()
+        let glass = SignInGlass()
+        let materials = MaterialButton()
+        for view: NSView in [coast, pane, glass, form, materials] {
             view.translatesAutoresizingMaskIntoConstraints = false
             loginView.addSubview(view)
         }
@@ -558,6 +567,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let fitting = coast.widthAnchor.constraint(equalTo: loginView.widthAnchor, multiplier: 0.46)
         fitting.priority = .defaultHigh
         NSLayoutConstraint.activate([
+            materials.leadingAnchor.constraint(equalTo: coast.leadingAnchor, constant: 26),
+            materials.bottomAnchor.constraint(equalTo: coast.bottomAnchor, constant: -23),
+            glass.leadingAnchor.constraint(equalTo: form.leadingAnchor, constant: -36),
+            glass.trailingAnchor.constraint(equalTo: form.trailingAnchor, constant: 36),
+            glass.topAnchor.constraint(equalTo: form.topAnchor, constant: -36),
+            glass.bottomAnchor.constraint(equalTo: form.bottomAnchor, constant: 36),
             logo.widthAnchor.constraint(equalToConstant: 44), logo.heightAnchor.constraint(equalToConstant: 44),
             badge.leadingAnchor.constraint(equalTo: coast.leadingAnchor, constant: 28),
             badge.topAnchor.constraint(equalTo: coast.topAnchor, constant: 26),
@@ -569,10 +584,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             pane.trailingAnchor.constraint(equalTo: loginView.trailingAnchor),
             pane.topAnchor.constraint(equalTo: loginView.topAnchor),
             pane.bottomAnchor.constraint(equalTo: loginView.bottomAnchor),
-            pane.widthAnchor.constraint(greaterThanOrEqualToConstant: 414),
+            pane.widthAnchor.constraint(greaterThanOrEqualToConstant: 456),
             form.centerYAnchor.constraint(equalTo: pane.centerYAnchor),
             form.centerXAnchor.constraint(equalTo: pane.centerXAnchor),
-            form.leadingAnchor.constraint(greaterThanOrEqualTo: pane.leadingAnchor, constant: 22)
+            form.leadingAnchor.constraint(greaterThanOrEqualTo: pane.leadingAnchor, constant: 38)
         ])
     }
 
@@ -603,7 +618,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         table.style = .plain
-        table.backgroundColor = Palette.paper
+        table.backgroundColor = .clear
         scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 12
@@ -630,7 +645,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.loadAlbum(self.books[row].id)
         }
         coverScroll.drawsBackground = false
-        wall.backgroundColors = [Palette.paper]
+        wall.backgroundColors = [.clear]
         coverScroll.hasVerticalScroller = true
         coverScroll.autohidesScrollers = true
         coverScroll.scrollerStyle = .overlay
@@ -710,7 +725,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         bell.imagePosition = .imageLeading
         bell.inset = 8
-        let sidebar = PaintedView(Palette.rail)
+        let sidebar = PaintedView(Palette.rail, radius: 26)
+        sidebar.opticalRole = .rail
+        sidebar.opticalInset = 8
         let wordmark = NSTextField(labelWithString: "Audnext")
         wordmark.font = .systemFont(ofSize: 21, weight: .bold)
         wordmark.textColor = Palette.ink
@@ -721,6 +738,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let brand = NSStackView(views: [logo, wordmark, railToggle])
         brand.spacing = 6
         let border = PaintedView(Palette.rail)
+        border.classicOnly = true
         let separator = PaintedView(Palette.rule)
         separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
         scopes.toolTip = "选择书库范围"
@@ -1052,6 +1070,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             let button = DeskButton(title: link.label, target: self, action: #selector(followShortcut(_:)),
                                     kind: .soft, glyph: symbols[link.key], height: 42, size: 14)
             button.radius = 11
+            button.opticalRole = .control
             button.iconInk = Palette.color(["favorites": 0xDD6575, "lists": 0x697EC8, "marks": 0xCE8C28][link.key] ?? 0x139E8B)
             button.tag = i
             button.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -1121,6 +1140,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func applyDisplay(_ value: AudDisplay, refresh: Bool = false) {
+        Glass.refresh()
         player.timeMode = Int(value.clock)
         guard ReadingStyle.apply(value) else { return }
         wall.changeDensity()
