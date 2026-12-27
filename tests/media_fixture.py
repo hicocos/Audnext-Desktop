@@ -1,5 +1,6 @@
 """Self-contained synthetic speech-player fixtures, no external media or credentials."""
 import progress_fixture as sync
+import catalog_fixture as catalog
 import binascii
 import ctypes as c
 import functools
@@ -40,7 +41,7 @@ def artwork(i):
     return {"media_version_id": V, "resource_id": resource, "url": MEDIA + "covers/" + resource}
 
 
-@functools.lru_cache(maxsize=5)
+@functools.lru_cache(maxsize=16)
 def png(variant=0):
     def chunk(key, data):
         return struct.pack(">I", len(data)) + key + data + struct.pack(">I", binascii.crc32(key + data))
@@ -63,7 +64,9 @@ def png(variant=0):
             radius = min(34, (d % 35 + d // 2) // 3)
             for x in range(max(0, center - radius), min(w, center + radius + 1)):
                 pixels[y][x] = (10, 43, 64)
-    if variant:
+    if variant >= 4:
+        pixels = catalog.picture(variant)
+    elif variant:
         for y in range(h):
             for x in range(w):
                 if variant == 1:
@@ -172,7 +175,7 @@ def respond(h, path, query, body, item, device):
                                              "download": state.downloads and state.fault != "grant"}, "duration_ms": 16000,
                              "media_version_id": V, "timeline": LAYOUT})
     if path.startswith("media/" + V + "/covers/"):
-        resources = [COVER] + [artwork(i)["resource_id"] for i in range(1, 4)]
+        resources = [COVER] + [artwork(i)["resource_id"] for i in range(1, 14)]
         assert h.command == "GET" and path.split("/")[-2] in resources
         variant = resources.index(path.split("/")[-2])
         size = int(path.split("/")[-1])

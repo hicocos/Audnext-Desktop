@@ -308,6 +308,8 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
         choices.push_back(option);
         if (choices.size()>=count) break;
     }
+    if (downloadSmoke_ && catalogStep_==11 && (choices.size()!=2 || p.rows.front().title!="林" ||
+        p.rows.front().info!="作者" || p.rows.back().title!="海")) ExitProcess(204);
     bool empty=choices.empty();
     FindHistoryHint().Visibility(empty?Visibility::Visible:Visibility::Collapsed);
     if (empty) FindHistoryHint().Text(p.rows.empty() ? winrt::to_hstring(p.note) : L"按回车或打开搜索结果后，关键词会出现在这里。");
@@ -339,6 +341,7 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
     FindPalette().Visibility(Visibility::Visible);
     if (glassMoves()) enter(FindPalette(),0,-8);
     queueGlass();
+    if (downloadSmoke_ && catalogStep_==11) snapshot(L"suggest");
 }
 
 bool MainWindow::moveInHistory(Key key) {
@@ -381,5 +384,77 @@ void MainWindow::markMatch(TextBlock const& label,std::vector<AudTextMatch> cons
 void MainWindow::revealResults(int direction) {
     if (!glassMoves() || ResultsPort().ActualHeight()<1) return;
     enter(ResultsPort(),direction*16.f,direction ? 0.f:9.f);
+}
+
+// Isolated --download-smoke journey. All calls use the real selection,
+// query, cursor and contributor handlers. No desktop input is injected.
+void MainWindow::previewCatalog() {
+    switch (catalogStep_++) {
+    case 0:
+        if (rows_.size()!=24 || !grid_ || !Next().IsEnabled()) ExitProcess(187);
+        BookGrid().SelectedIndex(1);
+        snapshot(L"catalog");
+        break;
+    case 1:
+        if (rows_.size()!=6 || index_!=1 || !Previous().IsEnabled()) ExitProcess(188);
+        BookGrid().SelectedIndex(2);
+        SearchBox().Focus(FocusState::Keyboard);
+        changeSearch(0,L"海",true);
+        break;
+    case 2:
+        if (!searchOrigin_ || grid_ || rows_.size()!=2) ExitProcess(189);
+        changeSearch(0,L"林",true);
+        break;
+    case 3:
+        if (grid_ || rows_.size()!=8 || rows_[0].titleMatches.empty() || rows_[0].creditMatches.empty()) ExitProcess(190);
+        BookList().SelectedIndex(0);
+        snapshot(L"matches");
+        break;
+    case 4:
+        if (rows_.size()!=3 || filters_!=2 || !InProgress().IsChecked().Value()) ExitProcess(191);
+        BookList().SelectedIndex(1);
+        snapshot(L"filtered");
+        break;
+    case 5:
+        if (people_!=256 || grid_ || rows_.size()!=6 || !rows_[3].portrait) ExitProcess(192);
+        BookList().SelectedIndex(0);
+        snapshot(L"authors");
+        break;
+    case 6:
+        if (!contributor_ || people_ || !grid_ || rows_.size()!=4 || !SearchBox().Text().empty()) ExitProcess(193);
+        BookGrid().SelectedIndex(2);
+        snapshot(L"works");
+        break;
+    case 7:
+        if (!contributor_ || grid_ || rows_.size()!=1 || rows_.front().title!="潮汐档案") ExitProcess(194);
+        if (!leaveSearchLayer()) ExitProcess(195);
+        break;
+    case 8:
+        if (!contributor_ || rows_.size()!=4 || !leaveSearchLayer()) ExitProcess(196);
+        break;
+    case 9:
+        if (contributor_ || people_!=256 || selectedBook()!=0 || SearchBox().Text()!=L"林") ExitProcess(197);
+        endSearch();
+        break;
+    case 10:
+        if (index_!=1 || selectedBook()!=2 || searchOrigin_ || people_ || !grid_) ExitProcess(198);
+        SearchBox().Focus(FocusState::Keyboard);
+        showHistory(true);
+        break;
+    case 11:
+        if (!rows_.empty() || EmptyPanel().Visibility()!=Visibility::Visible) ExitProcess(199);
+        snapshot(L"nomatches");
+        break;
+    case 12:
+        if (index_!=1 || selectedBook()!=2 || searchOrigin_) ExitProcess(200);
+        request(0);
+        break;
+    case 13:
+        if (!grid_ || rows_.empty() || rows_.front().id!="10000000-0000-4000-8000-000000000043") ExitProcess(201);
+        BookGrid().SelectedIndex(0);
+        openAlbum();
+        break;
+    default: ExitProcess(202);
+    }
 }
 }

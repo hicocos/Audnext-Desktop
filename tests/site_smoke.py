@@ -1,6 +1,7 @@
 """Local HTTPS fixture for the real Swift, C++ and Rust front ends. No site credentials."""
 import ctypes as c
 import media_fixture as media
+import catalog_fixture as catalog
 import progress_fixture as sync
 import offline_fixture as offline
 import json
@@ -289,6 +290,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if state.native_download and path in ("items","discovery/entities"):
+            return catalog.respond(self,path,query,ITEM,OTHER,media,CURSOR)
         if path == "discovery/entities":
             assert query["kind"] in (["authors"], ["narrators"])
             assert query["limit"] == ["24"] and query["include_total"] == ["true"]

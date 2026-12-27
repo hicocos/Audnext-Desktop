@@ -1316,6 +1316,10 @@ void MainWindow::display(Request const& job, Result const& result) {
             snapshot(L"empty");
             return;
         }
+        if (downloadSmoke_ && job.section==AUD_CATALOG) {
+            previewCatalog();
+            return;
+        }
         if (downloadSmoke_ && (job.section == AUD_SHELF || job.section == AUD_HOME)) {
             if (!featured_ || rows_.size() != 5 || !grid_ || BookGrid().Items().Size()!=5) ExitProcess(91);
             snapshot(L"home");
@@ -1333,7 +1337,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             }
             else if (offlineSmoke_ && job.query.empty()) SearchBox().Text(L"森林");
             else if (offlineSmoke_) snapshot(L"shelf");
-            else snapshot(L"catalog");
+            else ExitProcess(203);
         }
     }
 }
@@ -1394,6 +1398,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                     if (placeholders_.size()!=5 || std::count_if(placeholders_.begin(), placeholders_.end(),
                         [](auto const& view) { return view.Visibility()==Visibility::Collapsed; })>=4) break;
                     co_await winrt::resume_after(std::chrono::milliseconds(100));
+                    co_await ui;
+                }
+            }
+            if (name==L"catalog") {
+                for (int i=0;i<14 && std::count_if(placeholders_.begin(),placeholders_.end(),
+                         [](auto const& view){return view.Visibility()==Visibility::Collapsed;})<10;++i) {
+                    co_await winrt::resume_after(std::chrono::milliseconds(80));
                     co_await ui;
                 }
             }
@@ -1613,7 +1624,29 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         filterTools(true);
         requestPanel("tools.now",std::to_string(transportRate_.token),{},4);
     }
-    else if (name == L"catalog") openAlbum();
+    else if (name==L"catalog") request(1);
+    else if (name==L"matches") commitTab(5,2);
+    else if (name==L"filtered") {
+        auto at=AppWindow().Position();
+        auto size=AppWindow().Size();
+        normalBounds_={at.X,at.Y,size.Width,size.Height};
+        const auto scale=Root().XamlRoot().RasterizationScale();
+        AppWindow().Resize({static_cast<int32_t>(784*scale),static_cast<int32_t>(585*scale)});
+        snapshot(L"findcompact");
+    }
+    else if (name==L"findcompact") {
+        if (BrowseHeader().ActualWidth()<702 && Microsoft::UI::Xaml::Controls::Grid::GetRow(ProgressModes())!=1) ExitProcess(205);
+        AppWindow().MoveAndResize(normalBounds_);
+        changeSearch(256,L"林",false);
+    }
+    else if (name==L"authors") openAlbum();
+    else if (name==L"works") SearchBox().Text(L"潮汐");
+    else if (name==L"suggest") {
+        if (FindPalette().Visibility()!=Visibility::Visible ||
+            !moveInHistory(Windows::System::VirtualKey::Down) || !leaveSearchLayer()) ExitProcess(206);
+        changeSearch(0,L"遗失的群岛",false);
+    }
+    else if (name==L"nomatches") endSearch();
     else if (name == L"skip") {
         previewTrim();
         saveSkip();

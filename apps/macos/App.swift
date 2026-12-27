@@ -85,6 +85,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let restoreTest = CommandLine.arguments.contains("--restore-smoke")
     private let clearedTest = CommandLine.arguments.contains("--cleared-smoke")
     private var checkStep = 0
+    private var catalogStep = 0
 
     private var panel: AlbumPanel? { didSet { updatePlayerTheme() } }
     private lazy var syncButton = SyncButton(shelf, global: true)
@@ -2338,7 +2339,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         endSearch()
                         return
                     }
-                    if verifyDownload && (section == 0 || section == 4) {
+                    if verifyDownload && section == 2 {
+                        await previewCatalog()
+                    } else if verifyDownload && (section == 0 || section == 4) {
                         guard grid, featured != nil, books.count == 5, wall.numberOfItems(inSection: 0) == 5 else { exit(91) }
                         if let featured { await images[featured.id]?.value }
                         await withCheckedContinuation { done in snapshot(window, "home") { done.resume() } }
@@ -2424,7 +2427,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         } else if verifyOffline {
                             snapshot(window, "shelf") { [weak self] in self?.checkInlinePlayback() }
                         } else {
-                            snapshot(window, "catalog") { [weak self] in self?.openAlbum() }
+                            exit(204)
                         }
                     }
                 } else if !demo && !verifySite {
@@ -2814,6 +2817,91 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     // CI starts a loopback HTTPS fixture. No real accounts are used here.
+    // The isolated window runs through the same handlers as a user.
+    private func previewCatalog() async {
+        func capture(_ name: String) async {
+            await withCheckedContinuation { done in snapshot(window,name) { done.resume() } }
+        }
+        let step = catalogStep
+        catalogStep += 1
+        switch step {
+        case 0:
+            guard books.count == 24, grid, forward.isEnabled else { exit(187) }
+            wall.selectItems(at:[IndexPath(item:1,section:0)],scrollPosition:.nearestVerticalEdge)
+            window.contentView?.layoutSubtreeIfNeeded()
+            for book in books.prefix(10) { await images[book.id]?.value }
+            await capture("catalog")
+            next()
+        case 1:
+            guard books.count == 6, pageIndex == 1, back.isEnabled else { exit(188) }
+            wall.selectItems(at:[IndexPath(item:2,section:0)],scrollPosition:.nearestVerticalEdge)
+            window.makeFirstResponder(search)
+            search.stringValue = "海"
+            chooseScope(0,submit:true)
+        case 2:
+            guard searchOrigin != nil, !grid, books.count == 2 else { exit(189) }
+            search.stringValue = "林"
+            chooseScope(0,submit:true)
+        case 3:
+            guard !grid, books.count == 8, !books[0].titleMatches.isEmpty, !books[0].creditMatches.isEmpty else { exit(190) }
+            table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+            await capture("matches")
+            progressModes.selectedSegment = 2
+            filterCatalog()
+        case 4:
+            guard books.count == 3, catalogOptions == 2, progressModes.selectedSegment == 2 else { exit(191) }
+            table.selectRowIndexes(IndexSet(integer:1),byExtendingSelection:false)
+            await capture("filtered")
+            let regular = window.frame
+            window.setContentSize(NSSize(width:768,height:546))
+            await capture("findcompact")
+            guard progressModes.frame.maxY <= searchModes.frame.minY else { exit(192) }
+            window.setFrame(regular,display:true)
+            chooseScope(256)
+        case 5:
+            guard peopleMode == 256, !grid, books.count == 6, books[3].portrait else { exit(193) }
+            table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+            await capture("authors")
+            openAlbum()
+        case 6:
+            guard contributor != nil, peopleMode == 0, grid, books.count == 4, search.stringValue.isEmpty else { exit(194) }
+            wall.selectItems(at:[IndexPath(item:2,section:0)],scrollPosition:.nearestVerticalEdge)
+            await capture("works")
+            search.stringValue = "潮汐"
+            controlTextDidChange(Notification(name:NSControl.textDidChangeNotification))
+        case 7:
+            guard contributor != nil, !grid, books.count == 1, books[0].title == "潮汐档案",
+                  leaveSearchLayer() else { exit(195) }
+        case 8:
+            guard contributor != nil, books.count == 4, leaveSearchLayer() else { exit(196) }
+        case 9:
+            guard contributor == nil, peopleMode == 256, selectedBook == 0, search.stringValue == "林" else { exit(197) }
+            endSearch()
+        case 10:
+            guard pageIndex == 1, selectedBook == 2, searchOrigin == nil, peopleMode == 0, grid else { exit(198) }
+            guard let terms = try? await shelf.panel("search.history"), terms.rows.map({ $0.title }) == ["林","海"],
+                  terms.rows.first?.info == "作者" else { exit(205) }
+            window.makeFirstResponder(search)
+            showHistory(explicit:true)
+            await capture("suggest")
+            guard !history.isHidden, history.handle(125), leaveSearchLayer() else { exit(199) }
+            search.stringValue = "遗失的群岛"
+            chooseScope(0)
+        case 11:
+            guard books.isEmpty, !empty.isHidden else { exit(200) }
+            await capture("nomatches")
+            endSearch()
+        case 12:
+            guard pageIndex == 1, selectedBook == 2, searchOrigin == nil else { exit(201) }
+            previous()
+        case 13:
+            guard grid, books.first?.id == "10000000-0000-4000-8000-000000000043" else { exit(202) }
+            selectFirstSearchResult()
+            openAlbum()
+        default: exit(203)
+        }
+    }
+
     private func checkOnline() {
         let step = checkStep
         checkStep += 1
@@ -2854,7 +2942,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

@@ -447,6 +447,8 @@ private:
     void favorite();
     void display(Request const& job, Result const& result);
     void checkOnline();
+    void previewCatalog();
+    unsigned catalogStep_{};
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
     void toggleAlbumAudio();
