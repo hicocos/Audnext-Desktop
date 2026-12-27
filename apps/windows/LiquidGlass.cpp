@@ -321,7 +321,7 @@ struct GlassState {
         if (contrast) return Media::SolidColorBrush(ui.UIElementColor(Windows::UI::ViewManagement::UIElementType::Window));
         return desk::color(dark ? 0x151C22:0xFFFFFF);
     }
-    uint64_t revision{}, popup{}, rowImage{};
+    uint64_t revision{}, popup{}, rowImage{}, finderLoad{};
     std::array<Scene,4> sources;
     Media::Imaging::WriteableBitmap findBitmap{nullptr};
     AudGlassLens findSpec{};
@@ -1452,6 +1452,8 @@ void MainWindow::updateMaterial() {
     SolidRail().Visibility(solid ? Visibility::Visible:Visibility::Collapsed);
     SolidPlayer().Visibility(solid ? TransportBar().Visibility():Visibility::Collapsed);
     Sidebar().Background(enabled ? transparent:railFill);
+    EmptyButton().Style(desk::style(L"CallToAction"));
+    EmptyButton().CornerRadius(enabled ? CornerRadius{17,17,17,17}:CornerRadius{9,9,9,9});
     FindFace().BorderBrush(edge);
     FindFace().BorderThickness(clear ? Thickness{}:Thickness{1,1,1,1});
     if (!clear) {
@@ -1461,6 +1463,7 @@ void MainWindow::updateMaterial() {
     }
     FindPalette().Background(paper);
     refreshFinder();
+    drawSearchArt();
     if (!clear) ChapterQuery().Background(railFill);
     AlbumView().Background(clear ? transparent:solid ?
         desk::color(AlbumView().ActualTheme()==ElementTheme::Dark ? 0x0B151F:0xEBF3F6):playerPaper);
@@ -1491,7 +1494,7 @@ void MainWindow::updateMaterial() {
         input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
         input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
-    for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),PersonBack(),EmptyButton(),
+    for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),PersonBack(),EditKeywords(),
          DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),
          CountOne(),CountTwo(),CountThree(),CountFive(),CountTen(),
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),DownloadButton(),
@@ -1519,6 +1522,7 @@ void MainWindow::updateMaterial() {
     AlbumHeader().CornerRadius(enabled ? CornerRadius{26,26,26,26}:CornerRadius{19,19,19,19});
     if (visible(TransportBar())) layoutTransport();
     if (visible(LibraryOverlay())) glassPopup(LibraryPlate());
+    if (visible(FindPalette())) glassPopup(FindPalette());
     queueGlass();
 }
 
@@ -1918,7 +1922,6 @@ winrt::fire_and_forget MainWindow::drawGlass() {
             if (books) {
                 add(Sidebar(),page,rail,26,8);
                 refreshFinder();
-                if (visible(FindPalette())) add(FindPalette(),page,finderSheet,22,8);
                 moveGlassSelection(false);
                 if (visible(HomeHeading())) add(FeedStrip(),page,control,17);
                 if (visible(CatalogBar())) {
@@ -2418,12 +2421,13 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resiz
     // A detached flyout may finish closing after the settings sheet
     // opens. Its cancellation ticket must never invalidate the sheet.
     const bool library=target==LibraryPlate();
-    auto& generation=library ? g.sheetLoad:g.popup;
+    const bool search=target==FindPalette();
+    auto& generation=library ? g.sheetLoad:search ? g.finderLoad:g.popup;
     const auto ticket=++generation;
     if (library) {
         ++g.settingsRevision;
         if (!resizing) g.sheetSource={};
-    } else {
+    } else if (!search) {
         g.presetSurface.reset();
         g.presetHost=weak_ref<FrameworkElement>{};
     }
@@ -2471,7 +2475,8 @@ winrt::fire_and_forget MainWindow::glassPopup(FrameworkElement target,bool resiz
         if (!page.scene || !usesGlass() || ticket!=generation || !visible(target)) co_return;
         const bool grid=target==RateContent() || target==SoundContent() || target==JumpContent() ||
             target==SleepContent() || target==SkipContent();
-        auto spec=geometry(target,origin,page,library ? sheet:toolTray,library ? 22.f:16.f);
+        auto spec=geometry(target,origin,page,library ? sheet:search ? finderSheet:toolTray,
+                           library || search ? 22.f:16.f,search ? 8.f:0.f);
         std::vector<Layer> tiles;
         if (target==MiniToolsContent()) {
             for (auto const& tool:miniTools_) {

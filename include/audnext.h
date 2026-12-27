@@ -253,6 +253,8 @@ typedef struct AudFinderLight { float focus, pointer, hover, wave; } AudFinderLi
 AudImage *aud_glass_finder(const AudGlassScene *scene, AudGlassLens field, AudFinderLight light);
 // 144 x 144 premultiplied BGRA, underneath the native initial of a contributor.
 AudImage *aud_glass_portrait(uint32_t seed);
+// Magnifier over the illustrated shelf. Signed pointer coordinates -1..1.
+AudImage *aud_glass_catalog(float x, float y, uint32_t dark); // 480 x 288 BGRA
 // A 120 x 120 premultiplied BGRA plate underneath a native symbol.
 // 0 lagoon, 1 iris, 2 blue, 3 orange, 4 rose, 5 leaf, 6 slate.
 // Owned, free with aud_image_free. Unsupported palettes return null.

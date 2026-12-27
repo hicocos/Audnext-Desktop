@@ -99,6 +99,12 @@ void MainWindow::setupShelf() {
             self->waitForShelf({});
     });
     ReturnSearch().Click([this](auto&&,auto&&){ endSearch(); });
+    EditKeywords().Click([this](auto&&,auto&&){
+        if (busy_ || BrowserView().Visibility()!=Visibility::Visible || composing_) return;
+        SearchBox().Focus(Microsoft::UI::Xaml::FocusState::Keyboard);
+        SearchBox().SelectAll();
+        refreshFinder(true);
+    });
     EmptyButton().Click([this](auto&&,auto&&){
         if (busy_ || BrowserView().Visibility()!=Visibility::Visible) return;
         switch (emptyIntent_) {
@@ -106,13 +112,23 @@ void MainWindow::setupShelf() {
         case EmptyIntent::Catalog: if (!demo_ && !offline_) selectSection(AUD_CATALOG); break;
         case EmptyIntent::Transfers: requestPanel("transfers"); break;
         case EmptyIntent::Login: if (offline_ || demo_) logout(); break;
+        case EmptyIntent::RemoveFilter:
+            if (currentSection()==AUD_DOWNLOADS) localFilter_=0;
+            else filters_=0;
+            request(0);
+            break;
+        case EmptyIntent::Libraries: requestPanel("library"); break;
+        case EmptyIntent::ReturnPeople: returnToPeople(); break;
+        case EmptyIntent::Books:
+            filters_=0;
+            changeSearch(0,SearchBox().Text(),false);
+            break;
         case EmptyIntent::Reset:
-            if (!contributor_) searchOrigin_.reset();
-            filters_=localFilter_=searchMode_=0;
+            if (contributor_ || searchOrigin_) { leaveSearchLayer(); break; }
             switching_=true;
             SearchBox().Text(L"");
             switching_=false;
-            request(0,false,true);
+            request(0);
             break;
         }
     });
@@ -300,6 +316,8 @@ void MainWindow::waitForShelf(hstring const& note) {
     ShelfProgress().IsActive(true);
     EmptyPlate().Visibility(Visibility::Collapsed);
     EmptyButton().Visibility(Visibility::Collapsed);
+    EditKeywords().Visibility(Visibility::Collapsed);
+    setSearchArt(false);
     EmptyTitle().Text(SearchBox().Text().empty() ? L"正在读取书架…" : L"正在搜索…");
     EmptyText().Text(note);
     EmptyText().Visibility(note.empty()?Visibility::Collapsed:Visibility::Visible);
@@ -319,18 +337,36 @@ void MainWindow::showShelfMessage(bool error) {
         EmptyText().Visibility(info.empty() || featured_ ? Visibility::Collapsed : Visibility::Visible);
         EmptyPlate().Visibility(featured_ ? Visibility::Collapsed : Visibility::Visible);
         EmptyPanel().Visibility(Visibility::Visible);
+        const bool retryWord=!error && !SearchBox().Text().empty() && !featured_;
+        EditKeywords().Visibility(retryWord ? Visibility::Visible:Visibility::Collapsed);
+        setSearchArt(!error && !featured_ && (retryWord || currentSection()==AUD_CATALOG));
     };
     auto section=currentSection();
     if (error) show(EmptyIntent::Refresh,L"rotate-cw",L"书架暂时无法读取",Status().Text(),L"重新加载");
-    else if (!SearchBox().Text().empty() || (section==AUD_DOWNLOADS && localFilter_) || (section==AUD_CATALOG && filters_))
-        show(EmptyIntent::Reset,L"search",people_?L"没有匹配的名字":L"没有匹配的书目",
-             L"换个关键词，或清除条件查看全部内容。",L"清除搜索和筛选");
+    else if ((section==AUD_DOWNLOADS && localFilter_) || (section==AUD_CATALOG && !people_ && filters_))
+        show(EmptyIntent::RemoveFilter,L"filter",L"当前筛选下没有书目",
+             SearchBox().Text().empty() ? L"试试放宽条件，查看其他书目。":L"保留关键词，看看其他条件下的书目。",L"清除筛选");
+    else if (people_ && !SearchBox().Text().empty())
+        show(EmptyIntent::Books,L"search",people_==256 ? L"没有匹配的作者":L"没有匹配的演播者",
+             L"试试在书名、作者和演播信息中一起查找。",L"在书目中搜索");
+    else if (!SearchBox().Text().empty()) {
+        auto heading=contributor_ ? L"此人的作品中没有匹配项":section==AUD_DOWNLOADS ?
+            L"本机下载中没有匹配项":L"没有找到相关书目";
+        show(EmptyIntent::Reset,L"search",heading,
+             section==AUD_DOWNLOADS ? L"本次仅检索本机内容。":L"可缩短关键词，或检查书名和人名的写法。",
+             contributor_ ? L"查看全部作品":searchOrigin_ ? L"结束搜索":L"清空关键词");
+    }
+    else if (contributor_)
+        show(EmptyIntent::ReturnPeople,L"library",L"暂无可听作品",L"可返回查看其他人的作品。",L"返回人物列表");
+    else if (people_)
+        show(EmptyIntent::Libraries,L"library",people_==256 ? L"当前书库暂无作者":L"当前书库暂无演播者",
+             L"换个书库范围再试。",L"切换书库");
     else if (demo_) show(EmptyIntent::Refresh,L"library",L"暂时没有示例",L"",L"重新加载");
     else if (section==AUD_DOWNLOADS) {
         if (offline_) show(EmptyIntent::Login,L"download",L"暂无本机下载",L"登录后，可在专辑页下载整本书。",L"返回登录");
         else show(EmptyIntent::Transfers,L"download",L"暂无本机下载",L"在专辑页选择下载，之后就能在这里离线收听。",L"下载管理");
     } else if (section==AUD_CATALOG)
-        show(EmptyIntent::Refresh,L"library",L"当前书库暂无书目",L"可以刷新书库，或切换左侧书库范围。",L"重新加载");
+        show(EmptyIntent::Libraries,L"library",L"当前书库暂无书目",L"可以切换书库范围，或稍后刷新。",L"切换书库");
     else if (section==AUD_SHELF)
         show(EmptyIntent::Catalog,L"heart",L"还没有收藏",L"在书库中收藏喜欢的专辑，方便下次打开。",L"去书库看看");
     else if (section==AUD_LISTENING)

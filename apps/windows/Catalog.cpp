@@ -3,6 +3,7 @@
 #include "GlassMotion.h"
 #include "Interface.h"
 #include <cmath>
+#include <cstring>
 #include <winrt/Microsoft.UI.Xaml.Documents.h>
 #include <winrt/Microsoft.UI.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
@@ -15,6 +16,12 @@ using Key = Windows::System::VirtualKey;
 
 struct FinderMotion {
     motion::Spring focus, pointer, brightness;
+    motion::Spring slide, lift;
+    Windows::Foundation::Point goal{};
+    Microsoft::UI::Dispatching::DispatcherQueueTimer artTime{nullptr};
+    Media::Imaging::WriteableBitmap art{nullptr};
+    motion::Clock::time_point artTick{};
+    bool illustrated{};
     motion::Clock::time_point tick{}, wave{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
     double target{};
@@ -52,6 +59,29 @@ void enter(FrameworkElement const& view,float x,float y,int delay=0) {
 void MainWindow::setupFinder() {
     finder_=std::make_shared<FinderMotion>();
     auto weak=get_weak();
+    finder_->artTime=Root().DispatcherQueue().CreateTimer();
+    finder_->artTime.Interval(16ms);
+    finder_->artTime.Tick([weak](auto&& timer,auto&&){
+        if (auto self=weak.get()) self->drawSearchArt();
+        else timer.Stop();
+    });
+    EmptySearchArt().PointerMoved([weak](auto&&,auto&& e) {
+        if (auto self=weak.get();self && self->glassMoves() && self->usesGlass()) {
+            auto view=self->EmptySearchArt();
+            const auto p=e.GetCurrentPoint(view).Position();
+            const double x=(p.X/std::max(1.,view.ActualWidth())-0.5)/0.35;
+            const double y=(p.Y/std::max(1.,view.ActualHeight())-0.5)/0.43;
+            auto& f=*self->finder_;
+            f.goal={static_cast<float>(std::clamp(x,-1.,1.)),static_cast<float>(std::clamp(y,-1.,1.))};
+            if (!f.artTime.IsRunning()) self->drawSearchArt();
+        }
+    });
+    EmptySearchArt().PointerExited([weak](auto&&,auto&&) {
+        if (auto self=weak.get()) { self->finder_->goal={}; self->drawSearchArt(); }
+    });
+    ResultsPort().SizeChanged([weak](auto&&,auto&&) {
+        if (auto self=weak.get();self && self->finder_->illustrated) self->drawSearchArt();
+    });
     finder_->timer=Root().DispatcherQueue().CreateTimer();
     finder_->timer.Interval(16ms);
     finder_->timer.Tick([weak](auto&& timer,auto&&) {
@@ -86,7 +116,10 @@ void MainWindow::setupFinder() {
         if (auto self=weak.get()) { self->layoutCatalog(); self->refreshFinder(); }
     });
     ShelfContent().SizeChanged([weak](auto&&,auto&&) {
-        if (auto self=weak.get()) self->layoutCatalog();
+        if (auto self=weak.get()) {
+            self->hideHistory();
+            self->layoutCatalog();
+        }
     });
     BrowserView().RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
         if (auto self=weak.get();self && self->BrowserView().Visibility()!=Visibility::Visible) {
@@ -182,12 +215,12 @@ void MainWindow::layoutCatalog() {
     LocalOptions().HorizontalAlignment(wrapLocal ? HorizontalAlignment::Left:HorizontalAlignment::Right);
     CatalogBar().RowSpacing((two && filters) || wrapLocal ? 7:0);
     if (finder_->requested && FindWell().IsLoaded() && FindWell().ActualWidth()>0) {
-        auto source=FindWell().TransformToVisual(ShelfContent()).TransformPoint({});
-        auto pad=ShelfContent().Padding();
+        auto source=FindWell().TransformToVisual(Root()).TransformPoint({});
+        auto start=BrowseHeader().TransformToVisual(Root()).TransformPoint({});
         double w=std::min(width,std::clamp(FindWell().ActualWidth()+16.,336.,446.));
-        double x=std::clamp(source.X-pad.Left-8.,0.,width-w);
+        double x=std::clamp(source.X-8.,double(start.X),double(start.X)+(width-w));
         FindPalette().Width(w);
-        FindPalette().Margin({x,-11,0,0});
+        FindPalette().Margin({x,source.Y+FindWell().ActualHeight()-1,0,0});
     }
     queueGlass();
 }
@@ -228,6 +261,51 @@ bool MainWindow::leaveSearchLayer() {
     return true;
 }
 
+
+void MainWindow::setSearchArt(bool show) {
+    if (!finder_) return;
+    auto& f=*finder_;
+    f.illustrated=show;
+    f.slide=f.lift={};
+    f.goal={};
+    f.artTick={};
+    drawSearchArt();
+}
+
+void MainWindow::drawSearchArt() {
+    if (!finder_) return;
+    auto& f=*finder_;
+    const bool visible=f.illustrated && EmptyPanel().Visibility()==Visibility::Visible && glassLayout()
+        && ResultsPort().ActualHeight()>=200 && BrowserView().Visibility()==Visibility::Visible;
+    EmptySearchArt().Visibility(visible ? Visibility::Visible:Visibility::Collapsed);
+    if (f.illustrated) EmptyPlate().Visibility(visible ? Visibility::Collapsed:Visibility::Visible);
+    if (!visible) {
+        f.artTime.Stop();
+        f.art=nullptr;
+        EmptySearchArt().Source(nullptr);
+        return;
+    }
+    const double w=ResultsPort().ActualHeight()>=255 ? 180:116;
+    EmptySearchArt().Width(w);
+    EmptySearchArt().Height(w*0.6);
+    const auto dt=motion::elapsed(f.artTick);
+    const bool motion=glassMoves() && usesGlass();
+    const bool x=f.slide.step(motion ? f.goal.X:0.,dt,motion,AUD_SPRING_NAV);
+    const bool y=f.lift.step(motion ? f.goal.Y:0.,dt,motion,AUD_SPRING_NAV);
+    if (x || y) { if (!f.artTime.IsRunning()) f.artTime.Start(); }
+    else { f.artTime.Stop(); f.artTick={}; }
+    std::unique_ptr<AudImage,decltype(&aud_image_free)> art(
+        aud_glass_catalog(static_cast<float>(f.slide.value),static_cast<float>(f.lift.value),
+                          Root().ActualTheme()==ElementTheme::Dark ? 1:0),aud_image_free);
+    if (!art || aud_image_size(art.get())!=480*288*4) return;
+    if (!f.art) {
+        f.art=Media::Imaging::WriteableBitmap(480,288);
+        EmptySearchArt().Source(f.art);
+    }
+    std::memcpy(f.art.PixelBuffer().data(),aud_image_bytes(art.get()),aud_image_size(art.get()));
+    f.art.Invalidate();
+}
+
 void MainWindow::showHistory(bool explicitRequest) {
     if (!finder_ || busy_ || demo_ || contributor_ || composing_ || compact_ ||
         BrowserView().Visibility()!=Visibility::Visible || LibraryOverlay().Visibility()==Visibility::Visible ||
@@ -247,6 +325,7 @@ void MainWindow::hideHistory() {
     finder_->requested=false;
     finder_->choices.clear();
     FindPalette().Visibility(Visibility::Collapsed);
+    FindPalette().Background(nullptr);
     FindHistoryRows().Children().Clear();
     FindRoutes().Children().Clear();
     FindRoutes().ColumnDefinitions().Clear();
@@ -339,6 +418,7 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
     }
     layoutCatalog();
     FindPalette().Visibility(Visibility::Visible);
+    glassPopup(FindPalette());
     if (glassMoves()) enter(FindPalette(),0,-8);
     queueGlass();
     if (downloadSmoke_ && catalogStep_==11) snapshot(L"suggest");

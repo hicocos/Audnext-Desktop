@@ -555,13 +555,18 @@
                         </GridView>
                         <StackPanel x:Name="EmptyPanel" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center"
                                     MaxWidth="400" Visibility="Collapsed">
+                            <Image x:Name="EmptySearchArt" Width="180" Height="108" Stretch="Uniform" Visibility="Collapsed"
+                                   HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
                             <Border x:Name="EmptyPlate" Width="52" Height="52" CornerRadius="26" Background="{ThemeResource DeskSoft}" HorizontalAlignment="Center">
                                 <BitmapIcon x:Name="EmptyIcon" UriSource="ms-appx:///Controls/library.png" Width="24" Height="24" Foreground="{ThemeResource DeskAccent}"/>
                             </Border>
                             <ProgressRing x:Name="ShelfProgress" IsActive="False" Width="26" Height="26" HorizontalAlignment="Center" Visibility="Collapsed"/>
                             <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="EmptyText" Style="{StaticResource Note}" MaxLines="3" TextTrimming="CharacterEllipsis" TextAlignment="Center" TextWrapping="Wrap"/>
-                            <Button x:Name="EmptyButton" HorizontalAlignment="Center" Style="{StaticResource SoftAction}" Content="重新加载"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="9">
+                                <Button x:Name="EmptyButton" Style="{StaticResource SoftAction}" Content="重新加载"/>
+                                <Button x:Name="EditKeywords" Style="{StaticResource SoftAction}" Visibility="Collapsed" Content="换个关键词"/>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -598,24 +603,6 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-                <!-- A light-dismissed child of the browser keeps the native
-                     editor, IME and keyboard focus in this window. -->
-                <Border x:Name="FindPalette" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed" Padding="21,18,21,20"
-                        HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource DeskPaper}" CornerRadius="24">
-                    <StackPanel Spacing="6">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="FindPaletteTitle" Foreground="{ThemeResource DeskInk}" Margin="8,0,0,0" Text="最近搜索" FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="15"/>
-                            <Button x:Name="ManageHistory" Grid.Column="1" Style="{StaticResource Quiet}" FontSize="13"
-                                    Content="管理" Foreground="{ThemeResource DeskAccent}" AutomationProperties.Name="管理搜索历史"/>
-                        </Grid>
-                        <StackPanel x:Name="FindHistoryRows" Spacing="2"/>
-                        <TextBlock x:Name="FindHistoryHint" Margin="8,1,8,6" TextWrapping="Wrap" Style="{StaticResource Note}" Visibility="Collapsed"/>
-                        <Border x:Name="FindSeparator" Height="1" Background="{ThemeResource DeskRule}" Margin="8,1"/>
-                        <Grid x:Name="FindRoutes" ColumnSpacing="4"/>
-                    </StackPanel>
-                </Border>
             </Grid>
         </Grid>
         <Grid x:Name="AlbumView" Grid.Row="1" Background="{ThemeResource DeskPaper}" Visibility="Collapsed" Padding="27,14,27,16" RowSpacing="13">
@@ -1849,6 +1836,24 @@
             </Grid>
         </Border>
         </Grid>
+        <!-- A light-dismissed sibling of the browser keeps the native
+             editor, IME and keyboard focus in this window. -->
+        <Border x:Name="FindPalette" Grid.RowSpan="2" Visibility="Collapsed" Padding="21,18,21,20"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource DeskPaper}" CornerRadius="24">
+            <StackPanel Spacing="6">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FindPaletteTitle" Foreground="{ThemeResource DeskInk}" Margin="8,0,0,0" Text="最近搜索" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="15"/>
+                    <Button x:Name="ManageHistory" Grid.Column="1" Style="{StaticResource Quiet}" FontSize="13"
+                            Content="管理" Foreground="{ThemeResource DeskAccent}" AutomationProperties.Name="管理搜索历史"/>
+                </Grid>
+                <StackPanel x:Name="FindHistoryRows" Spacing="2"/>
+                <TextBlock x:Name="FindHistoryHint" Margin="8,1,8,6" TextWrapping="Wrap" Style="{StaticResource Note}" Visibility="Collapsed"/>
+                <Border x:Name="FindSeparator" Height="1" Background="{ThemeResource DeskRule}" Margin="8,1"/>
+                <Grid x:Name="FindRoutes" ColumnSpacing="4"/>
+            </StackPanel>
+        </Border>
         <Canvas x:Name="CoverPlane" Grid.RowSpan="2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
             <Border x:Name="FlyingCover" Visibility="Collapsed" CornerRadius="12" BorderBrush="#4DFFFFFF" BorderThickness="1">
                 <Grid IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">

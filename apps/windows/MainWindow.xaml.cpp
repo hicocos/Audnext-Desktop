@@ -506,6 +506,7 @@ void MainWindow::clearPage() {
     localRows_.clear();
     localRefreshIn_ = 0;
     EmptyPanel().Visibility(Visibility::Collapsed);
+    setSearchArt(false);
     EmptyText().Text(L"");
     DetailButton().Visibility(Visibility::Collapsed);
     PlaySelected().Visibility(Visibility::Collapsed);
@@ -617,7 +618,7 @@ void MainWindow::selectionChanged() {
     for (size_t row = 0; row < actions_.size(); ++row) revealPlay(row);
     PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
     DetailButton().Content(winrt::box_value(hstring(people_ ? L"查看作品" : L"专辑详情")));
-    DetailButton().Visibility(!demo_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
+    DetailButton().Visibility(!demo_ && !people_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
                               Visibility::Visible : Visibility::Collapsed);
     if (i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) {
         FavoriteButton().Visibility(Visibility::Collapsed);
@@ -1210,6 +1211,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     BookGrid().IsHitTestVisible(true);
     ReloadButton().IsEnabled(true);
     EmptyPanel().Visibility(Visibility::Collapsed);
+    setSearchArt(false);
     EmptyText().Text(L"");
     OrderBar().IsHitTestVisible(true);
     LocalFilter().IsEnabled(true);

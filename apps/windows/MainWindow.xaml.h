@@ -308,6 +308,8 @@ private:
     std::shared_ptr<FinderMotion> finder_;
     void setupFinder();
     void refreshFinder(bool sweep=false);
+    void drawSearchArt();
+    void setSearchArt(bool show);
     void paintFinder(AudFinderLight state,bool animating);
     void layoutCatalog();
     void showHistory(bool explicitRequest);
@@ -326,7 +328,7 @@ private:
     void waitForShelf(hstring const& note);
     std::optional<SearchOrigin> searchOrigin_,returning_;
     bool focusResults_{};
-    enum class EmptyIntent { Refresh, Catalog, Transfers, Reset, Login };
+    enum class EmptyIntent { Refresh, Catalog, Transfers, Reset, Login, RemoveFilter, Books, ReturnPeople, Libraries };
     EmptyIntent emptyIntent_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer readingShelf_{nullptr};
     uint32_t searchMode_{};

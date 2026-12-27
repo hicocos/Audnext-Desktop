@@ -529,7 +529,11 @@ final class TopAlignedClip: NSClipView {
 
 @MainActor
 final class ShelfMessage: NSStackView {
-    enum Intent { case refresh, search, catalog, transfers, reset, login }
+    enum Intent { case refresh, search, catalog, transfers, reset, login, removeFilter, books, people, library }
+    private let illustration = SearchIllustration(frame:.zero)
+    private let edit = DeskButton(title:"换个关键词",target:nil,action:nil,kind:.soft)
+    private var artWidth: NSLayoutConstraint!
+    private var showsArt = false
     private let plate = PaintedView(Palette.soft, radius: 26)
     private let glyph = NSImageView()
     private let loading = NSProgressIndicator()
@@ -563,7 +567,17 @@ final class ShelfMessage: NSStackView {
         button.inset = 15
         button.target = self
         button.action = #selector(activate)
-        for item: NSView in [plate,loading,title,detail,button] { addArrangedSubview(item) }
+        edit.target = self
+        edit.action = #selector(revise)
+        button.kind = .primary
+        edit.isHidden = true
+        let actions = NSStackView(views:[button,edit])
+        actions.spacing = 9
+        artWidth = illustration.widthAnchor.constraint(equalToConstant:180)
+        artWidth.isActive = true
+        illustration.heightAnchor.constraint(equalTo:illustration.widthAnchor,multiplier:0.60).isActive = true
+        illustration.setAccessibilityElement(false)
+        for item: NSView in [plate,illustration,loading,title,detail,actions] { addArrangedSubview(item) }
         setCustomSpacing(15,after: detail)
         isHidden = true
     }
@@ -576,21 +590,34 @@ final class ShelfMessage: NSStackView {
         detail.toolTip = nil
         title.stringValue = ""
     }
-    func wait(_ note: String = "") {
+    func wait(_ note: String = "", searching: Bool = false) {
+        showsArt = false
+        illustration.isHidden = true
+        edit.isHidden = true
         plate.isHidden = true
         loading.isHidden = false
         loading.startAnimation(nil)
-        title.stringValue = "正在读取书架…"
+        title.stringValue = searching ? "正在搜索…":"正在读取书架…"
         detail.stringValue = note
         detail.isHidden = note.isEmpty
         button.isHidden = true
         isHidden = false
     }
-    func show(_ heading: String, _ body: String, _ action: Intent, icon: String, compact: Bool = false) {
+    func sizeArt(_ available: CGFloat) {
+        let visible = showsArt && Glass.enabled && available >= 200
+        artWidth.constant = available >= 255 ? 180:116
+        illustration.isHidden = !visible
+        if showsArt { plate.isHidden = visible }
+    }
+    func show(_ heading: String, _ body: String, _ action: Intent, icon: String, compact: Bool = false,
+              editQuery: Bool = false, resetLabel: String = "清空关键词") {
         intent = action
+        edit.isHidden = !editQuery
+        showsArt = !compact && (icon == "search" || action == .library || action == .people || action == .removeFilter)
         loading.stopAnimation(nil)
         loading.isHidden = true
         plate.isHidden = compact
+        sizeArt((superview?.frame.height ?? 600)-210)
         glyph.image = Artwork.icon(icon,24)
         title.stringValue = heading
         detail.stringValue = body
@@ -601,11 +628,16 @@ final class ShelfMessage: NSStackView {
         case .catalog: button.title = "去书库看看"
         case .search: button.title = "重新搜索"
         case .transfers: button.title = "下载管理"
-        case .reset: button.title = "清除搜索和筛选"
+        case .reset: button.title = resetLabel
+        case .removeFilter: button.title = "清除筛选"
+        case .books: button.title = "在书目中搜索"
+        case .people: button.title = "返回人物列表"
+        case .library: button.title = "切换书库"
         case .login: button.title = "返回登录"
         }
         button.isHidden = false
         isHidden = false
     }
+    @objc private func revise() { perform(.search) }
     @objc private func activate() { perform(intent) }
 }

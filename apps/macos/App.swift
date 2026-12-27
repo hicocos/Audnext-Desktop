@@ -355,6 +355,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         adjustRail()
         sizeCatalog()
         sizeHome()
+        if !empty.isHidden { empty.sizeArt(browser.bounds.height - 210) }
     }
 
     @objc private func toggleRail() {
@@ -1745,12 +1746,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !transitioning, !browser.isHidden, panel == nil else { return }
         switch intent {
         case .reset:
-            if contributor == nil { searchOrigin = nil }
-            search.stringValue = ""
+            if !leaveSearchLayer() {
+                search.stringValue = ""
+                load(0)
+            }
+        case .removeFilter:
+            if currentSection == 3 { localFilter = 0 } else { catalogOptions = 0 }
+            load(0)
+        case .library: scopePicker()
+        case .people: returnToPeople()
+        case .books:
             catalogOptions = 0
-            searchMode = 0
-            localFilter = 0
-            load(0, fresh: true)
+            chooseScope(0)
         case .search: find()
         case .catalog: allBooks()
         case .transfers: showTransfers()
@@ -1759,9 +1766,22 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
     private func showEmptyResults(_ query: String) {
-        if !query.isEmpty || (currentSection == 3 && localFilter != 0) || (currentSection == 2 && catalogOptions != 0) {
-            let heading = peopleMode != 0 ? "没有匹配的名字" : "没有匹配的书目"
-            empty.show(heading, "换个关键词，或清除条件查看全部内容。", .reset, icon: "search")
+        if (currentSection == 3 && localFilter != 0) || (currentSection == 2 && peopleMode == 0 && catalogOptions != 0) {
+            empty.show("当前筛选下没有书目", query.isEmpty ? "试试放宽条件，查看其他书目。":"保留关键词，看看其他条件下的书目。",
+                       .removeFilter,icon:"filter",editQuery:!query.isEmpty)
+        } else if peopleMode != 0 && !query.isEmpty {
+            empty.show(peopleMode == 256 ? "没有匹配的作者":"没有匹配的演播者","试试在书名、作者和演播信息中一起查找。",
+                       .books,icon:"search",editQuery:true)
+        } else if !query.isEmpty {
+            let heading = contributor != nil ? "此人的作品中没有匹配项":currentSection == 3 ?
+                "本机下载中没有匹配项":"没有找到相关书目"
+            empty.show(heading,currentSection == 3 ? "本次仅检索本机内容。":"可缩短关键词，或检查书名和人名的写法。",
+                       .reset,icon:"search",editQuery:true,
+                       resetLabel:contributor != nil ? "查看全部作品":searchOrigin != nil ? "结束搜索":"清空关键词")
+        } else if contributor != nil {
+            empty.show("暂无可听作品","可返回查看其他人的作品。",.people,icon:"library")
+        } else if peopleMode != 0 {
+            empty.show(peopleMode == 256 ? "当前书库暂无作者":"当前书库暂无演播者","换个书库范围再试。",.library,icon:"library")
         } else if demo {
             empty.show("没有匹配的示例", "可以搜索书名或作者。", .search, icon: "search")
         } else if currentSection == 3 {
@@ -1774,7 +1794,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         } else if currentSection == 4 {
             empty.show(featured == nil ? "书架等你来填满" : "暂时没有其他书目", "", .catalog, icon: "library", compact: featured != nil)
         } else {
-            empty.show("当前书库暂无书目", "可以刷新书库，或切换左侧书库范围。", .refresh, icon: "library")
+            empty.show("当前书库暂无书目", "可以切换书库范围，或稍后刷新。", .library, icon: "library")
         }
     }
     private func selectFirstSearchResult() {
@@ -1874,7 +1894,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard let featuredHeight, let progressTop, let progressLeft, let localTop,
               !demo, [2,3].contains(currentSection) else { return }
         let width = window.contentLayoutRect.width - (railCompact ? 76:200) - 45
-        let wrap = !progressModes.isHidden && width < 710
+        let wrap = !progressModes.isHidden && width < 732
         let wrapLocal = !localOptions.isHidden && !searchModes.isHidden && width < 560
         let orderWidth: CGFloat = sortControl.isHidden ? 0:max(128,sortControl.fittingSize.width)
         let offset = floor((width - 247 + 225 - orderWidth) * 0.5)
@@ -2216,7 +2236,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 try? await Task.sleep(nanoseconds: editing ? 460_000_000 : 230_000_000)
                 guard let self, !Task.isCancelled, !self.browser.isHidden,
                       !self.retry.isEnabled, self.empty.isHidden else { return }
-                self.empty.wait()
+                self.empty.wait(searching:!query.isEmpty)
             }
         }
         request = Task {
@@ -2661,7 +2681,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         (grid ? coverScroll : shelfScroll).markSelection()
         let row = selectedBook
         details.title = peopleMode == 0 ? "专辑详情" : "查看作品"
-        details.isHidden = demo || !books.indices.contains(row)
+        details.isHidden = demo || peopleMode != 0 || !books.indices.contains(row)
         let selected = books.indices.contains(row) ? books[row] : nil
         playSelected.isHidden = details.isHidden || peopleMode != 0 || selected?.quickPlay != true
         let current = selected.map { player.isPlayingBook($0.id) } ?? false
@@ -2854,8 +2874,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             await capture("filtered")
             let regular = window.frame
             window.setContentSize(NSSize(width:768,height:546))
+            sizeCatalog()
             await capture("findcompact")
-            guard progressModes.frame.maxY <= searchModes.frame.minY else { exit(192) }
+            let progress = progressModes.frame
+            let scopes = searchModes.frame
+            let order = sortControl.frame
+            guard !progress.isEmpty, !scopes.isEmpty, !order.isEmpty, !progress.intersects(scopes),
+                  !progress.intersects(order), !scopes.intersects(order), progress.maxX <= browser.bounds.maxX,
+                  order.maxX <= browser.bounds.maxX else { exit(192) }
             window.setFrame(regular,display:true)
             chooseScope(256)
         case 5:

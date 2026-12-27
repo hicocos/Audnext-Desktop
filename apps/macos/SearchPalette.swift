@@ -3,7 +3,13 @@ import AppKit
 /// Shown only on a deliberate visit to search. Commands are short-lived
 /// tokens validated against the account's current history by the reader.
 @MainActor
-final class SearchPalette: NSView {
+final class SearchPalette: NSView, GlassSource {
+    private var source: GlassScene?
+    private var capture: Task<Void,Never>?
+    var glassPlane: GlassPlane? {
+        guard Glass.clear, let source else { return nil }
+        return GlassPlane(scene:source,frame:bounds)
+    }
     private let lens = GlassLens()
     private let header = NSTextField(labelWithString:"")
     private let manage = DeskButton(title:"管理",target:nil,action:nil,kind:.link)
@@ -72,6 +78,9 @@ final class SearchPalette: NSView {
         header.stringValue = ""
         hint.stringValue = ""
         cursor = nil
+        capture?.cancel()
+        capture = nil
+        source = nil
         reader = nil
         anchor = nil
         lens.clear()
@@ -120,10 +129,29 @@ final class SearchPalette: NSView {
         let h: CGFloat = 65 + (commands.isEmpty ? 47 : CGFloat(commands.count)*41) + (offline ? 0:48)
         let top = host.isFlipped ? f.maxY - 1:f.minY - h + 1
         frame = NSRect(x:max(8,min(f.minX-8,host.bounds.maxX-w-10)),y:top,width:w,height:h)
+        // Limit the capture to the region under this panel. It is still
+        // hidden, so its labels can never be reflected into the material.
+        if Glass.clear, let root = host.window?.contentView {
+            captureBackdrop(root,area:root.convert(frame,from:host))
+        }
         isHidden = false
         needsDisplay = true
         needsLayout = true
         revealCatalog(self,picker:true)
+    }
+
+    private func captureBackdrop(_ root: NSView, area: NSRect) {
+        if root.bounds.contains(area), let bitmap = root.bitmapImageRepForCachingDisplay(in:area) {
+            root.cacheDisplay(in:area,to:bitmap)
+            if let image = bitmap.cgImage {
+                capture = Task { [weak self] in
+                    let backdrop = await GlassScene.frosted(image)
+                    guard let self, !Task.isCancelled, self.requested, Glass.clear else { return }
+                    self.source = backdrop
+                    self.needsDisplay = true
+                }
+            }
+        }
     }
     override func viewDidHide() {
         super.viewDidHide()

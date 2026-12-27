@@ -291,3 +291,50 @@ final class ContributorCell: NSTableCellView {
         }
     }
 }
+
+/// Only the illustration tracks the pointer. No automatic movement or
+/// background timers while the reader is waiting for input.
+final class SearchIllustration: NSView {
+    private let slide = GlassSpring(), lift = GlassSpring()
+    private var tracking: NSTrackingArea?
+    private var texture: CGImage?
+    private var pose = NSPoint(x:-5,y:-5)
+    private var night = false
+    override var isFlipped: Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseEnteredAndExited,.mouseMoved],
+                                  owner:self,userInfo:nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with:event) }
+    override func mouseMoved(with event: NSEvent) {
+        guard Glass.clear, Glass.moves else { return }
+        let p = convert(event.locationInWindow,from:nil)
+        let dx = (p.x-bounds.midX)/max(1,bounds.width*0.35)
+        let dy = (p.y-bounds.midY)/max(1,bounds.height*0.43)
+        slide.set(min(1,max(-1,dx)),in:self,curve:AUD_SPRING_NAV)
+        lift.set(min(1,max(-1,dy)),in:self,curve:AUD_SPRING_NAV)
+    }
+    override func mouseExited(with event: NSEvent) {
+        slide.set(0,in:self)
+        lift.set(0,in:self)
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        slide.set(0,in:self,animate:false)
+        lift.set(0,in:self,animate:false)
+        texture = nil
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let next = Glass.clear && Glass.moves ? NSPoint(x:slide.value,y:lift.value):.zero
+        if texture == nil || next != pose || night != Glass.dark(self) {
+            night = Glass.dark(self)
+            pose = next
+            texture = GlassScene.searchArt(pose,night:night)
+        }
+        if let texture { Glass.paint(texture,in:bounds) }
+    }
+}

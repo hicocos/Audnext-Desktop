@@ -290,10 +290,32 @@ final class GlassScene: @unchecked Sendable {
         GlassScene(aud_glass_banner(storage.raw, cover?.storage.raw, ratio, dark ? 1:0))
     }
 
+    /// Only the reduced, prefiltered pyramid survives the read.
+    static func frosted(_ snapshot: CGImage) async -> GlassScene? {
+        await Task.detached(priority: .userInitiated) { () -> GlassScene? in
+            let scale = min(1, 1440 / CGFloat(max(snapshot.width, snapshot.height)))
+            let w = max(1, Int(CGFloat(snapshot.width) * scale))
+            let h = max(1, Int(CGFloat(snapshot.height) * scale))
+            let fmt = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: fmt) else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(snapshot, in: CGRect(x: 0, y: 0, width: w, height: h))
+            guard let bytes = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            return GlassScene(aud_glass_scene(6, bytes, UInt32(4*w*h), UInt32(w), UInt32(h)))
+        }.value
+    }
+
     func finder(_ spec: AudGlassLens, _ light: AudFinderLight) -> CGImage? {
         guard let pixels = aud_glass_finder(storage.raw, spec, light) else { return nil }
         defer { aud_image_free(pixels) }
         return Self.image(pixels, spec.width, spec.height)
+    }
+
+    static func searchArt(_ offset: NSPoint, night: Bool) -> CGImage? {
+        guard let raw = aud_glass_catalog(Float(offset.x),Float(offset.y),night ? 1:0) else { return nil }
+        defer { aud_image_free(raw) }
+        return Self.image(raw,480,288)
     }
 
     static func portrait(_ seed: UInt32) -> CGImage? {
@@ -658,18 +680,7 @@ final class GlassSheet: NSView, GlassSource {
         root.cacheDisplay(in: rect, to: rep)
         guard let snapshot = rep.cgImage else { return }
         capture = Task { @MainActor [weak self] in
-            let scene = await Task.detached(priority: .userInitiated) { () -> GlassScene? in
-                let scale = min(1, 1440 / CGFloat(max(snapshot.width, snapshot.height)))
-                let w = max(1, Int(CGFloat(snapshot.width) * scale))
-                let h = max(1, Int(CGFloat(snapshot.height) * scale))
-                let fmt = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-                guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
-                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: fmt) else { return nil }
-                ctx.interpolationQuality = .high
-                ctx.draw(snapshot, in: CGRect(x: 0, y: 0, width: w, height: h))
-                guard let bytes = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-                return GlassScene(aud_glass_scene(6, bytes, UInt32(4*w*h), UInt32(w), UInt32(h)))
-            }.value
+            let scene = await GlassScene.frosted(snapshot)
             guard !Task.isCancelled, Glass.clear else { return }
             self?.backdrop = scene
             self?.needsDisplay = true

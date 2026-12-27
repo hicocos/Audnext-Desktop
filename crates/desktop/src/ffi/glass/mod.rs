@@ -4,6 +4,7 @@
 mod alarm;
 mod album;
 mod badge;
+mod catalog;
 mod finder;
 mod motion;
 mod mount;
