@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class Timeline: NSSlider {
     private var tracking: NSTrackingArea?
+    fileprivate var marks: [Float] = []
     private let bubble = SeekHint(frame: .zero)
     private(set) var dragging = false
     private(set) var hover: Double?
@@ -69,6 +70,7 @@ final class Timeline: NSSlider {
     }
     override func viewDidHide() {
         super.viewDidHide()
+        (cell as? TrackCell)?.invalidate()
         if bubble.superview != nil || hover != nil { clearPreview() }
     }
     func clearPreview() {
@@ -93,9 +95,22 @@ final class Timeline: NSSlider {
         if dragging { preview(Int64(doubleValue)) }
         else { onSeek(Int64(doubleValue)) }
     }
-    func update(value: Int64, duration: Int64, key: String) {
+    func update(value: Int64, duration: Int64, key: String, chapters: [Chapter], offset: Int64 = 0) {
         if mediaKey != key {
             mediaKey = key
+            // Only normalized positions leave this view. A single-track
+            // queue displays the chapters within its playback window.
+            marks.removeAll(keepingCapacity: true)
+            if duration > 0 {
+                for chapter in chapters where chapter.offset > offset {
+                    let local = chapter.offset - offset
+                    if local >= duration { break }
+                    marks.append(Float(local) / Float(duration))
+                    if marks.count > 512 { marks.removeAll(); break }
+                }
+            }
+            (cell as? TrackCell)?.invalidate()
+            needsDisplay = true
             if hover != nil || bubble.superview != nil { clearPreview() }
         }
         guard !dragging else { return }
@@ -155,6 +170,25 @@ private final class SeekHint: NSView {
 
 /// Use the same track geometry and keyboard behavior in audio tool popovers.
 final class MixerSlider: NSSlider {
+    var graduations: UInt32 = 20
+    private var tracking: NSTrackingArea?
+    fileprivate var pointed = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { pointed = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { pointed = false; needsDisplay = true }
+    override func viewDidHide() {
+        super.viewDidHide()
+        pointed = false
+        (cell as? TrackCell)?.invalidate()
+    }
     override init(frame: NSRect) {
         super.init(frame: frame)
         cell = TrackCell()
@@ -170,16 +204,72 @@ final class MixerSlider: NSSlider {
 }
 
 private final class TrackCell: NSSliderCell {
-    private static let day = GlassScene.thumb(false)
-    private static let night = GlassScene.thumb(true)
     private let opening = GlassSpring()
-    func held(_ pressed: Bool, in slider: NSSlider) {
-        opening.set(pressed ? 1 : 0, in: slider)
+    private let emphasis = GlassSpring()
+    private let follow = GlassSpring()
+    private var pressed = false
+    private var showingGlass = false
+    private var previous: CGImage?
+    private var stamp: [Float] = []
+
+    func invalidate() {
+        previous = nil
+        stamp = []
+    }
+
+    private var fraction: CGFloat {
+        CGFloat(min(1, max(0, (doubleValue-minValue)/max(1,maxValue-minValue))))
+    }
+
+    func held(_ down: Bool, in slider: NSSlider) {
+        pressed = down
+        follow.set(fraction, in: slider, animate: false)
+        opening.set(down ? 1 : 0, in: slider)
         slider.needsDisplay = true
+    }
+
+    private func drawGlass(_ slider: NSSlider) -> Bool {
+        guard Glass.clear, isEnabled else { invalidate(); return false }
+        let bounds = slider.bounds
+        guard bounds.width >= 44, bounds.height >= 12 else { return false }
+        let time = slider as? Timeline
+        let mixer = slider as? MixerSlider
+        let hovered = pressed || time?.emphasized == true || mixer?.pointed == true
+        emphasis.set(hovered ? 1 : 0, in: slider)
+        follow.set(fraction, in: slider, animate: pressed)
+        let scale = min(2, slider.window?.backingScaleFactor ?? 1, 8192/bounds.width)
+        guard scale >= 0.5 else { return false }
+        let height = min(24, bounds.height)
+        let frame = NSRect(x: 0, y: bounds.midY - height/2, width: bounds.width, height: height)
+        var spec = AudGlassTrack()
+        spec.width = UInt32((frame.width * scale).rounded())
+        spec.height = UInt32((frame.height * scale).rounded())
+        spec.scale = Float(scale)
+        spec.padding = Float(knobThickness)/2
+        spec.value = Float(fraction)
+        spec.preview = -1
+        if let at = time?.hover, !pressed { spec.preview = Float((at-minValue)/max(1,maxValue-minValue)) }
+        spec.hover = Float(emphasis.value)
+        spec.press = Float(opening.value)
+        spec.velocity = Float(min(1,max(-1,(fraction-follow.value)*frame.width/62)))
+        spec.dark = Glass.dark(slider) ? 1 : 0
+        spec.steps = mixer?.graduations ?? 0
+        let key: [Float] = [Float(spec.width),Float(spec.height),spec.scale,spec.padding,
+            (spec.value*Float(spec.width)*8).rounded(), spec.preview, spec.hover,
+            spec.press, spec.velocity, Float(spec.dark), Float(spec.steps)]
+        if previous == nil || stamp != key {
+            previous = GlassScene.track(spec, marks: time?.marks ?? [])
+            stamp = key
+        }
+        guard let previous else { return false }
+        Glass.paint(previous, in: frame)
+        return true
     }
 
     override func drawBar(inside rect: NSRect, flipped: Bool) {
         guard let slider = controlView as? NSSlider else { return }
+        showingGlass = drawGlass(slider)
+        if showingGlass { return }
         let inset = CGFloat(knobThickness) / 2
         let height: CGFloat = (slider as? Timeline)?.emphasized != false ? 5 : 3
         let track = NSRect(x: inset, y: slider.bounds.midY-height/2,
@@ -202,15 +292,7 @@ private final class TrackCell: NSSliderCell {
     }
     override func drawKnob(_ rect: NSRect) {
         guard let slider = controlView as? NSSlider else { return }
-        if Glass.clear, isEnabled, let lens = Glass.dark(slider) ? Self.night : Self.day {
-            let active = (slider as? Timeline)?.emphasized != false
-            let base: CGFloat = active ? 24 : 20
-            let w = base + (36 - base) * opening.value
-            let h = min(slider.bounds.height, (active ? 19 : 16) + 3 * opening.value)
-            let frame = NSRect(x: rect.midX - w/2, y: slider.bounds.midY - h/2, width: w, height: h)
-            Glass.paint(lens, in: frame)
-            return
-        }
+        if showingGlass { return }
         let radius: CGFloat = (slider as? Timeline)?.emphasized != false ? 6.5 : 4.5
         let dot = NSRect(x: rect.midX-radius, y: slider.bounds.midY-radius, width: 2*radius, height: 2*radius)
         Palette.track.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()

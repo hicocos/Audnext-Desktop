@@ -317,6 +317,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             let name = i == 0 ? "片头" : "片尾"
             bar.minValue = 0
             bar.maxValue = 180
+            bar.graduations = 36
             bar.isContinuous = true
             bar.target = self
             bar.action = #selector(moveSkip(_:))
@@ -800,6 +801,7 @@ final class RateButton: DeskButton {
         setAccessibilityLabel("播放倍速")
         slider.minValue = 50
         slider.maxValue = 300
+        slider.graduations = 50
         slider.altIncrementValue = 5
         slider.isContinuous = true
         slider.target = self

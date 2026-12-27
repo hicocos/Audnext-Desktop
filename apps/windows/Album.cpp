@@ -623,8 +623,8 @@ void MainWindow::setupPlayback() {
         if (auto self = weak.get()) {
             // A pause while dragging is not a seek. A queue change must
             // not apply a stale thumb position to the following episode.
-            auto captures=(self->scrubbingBar_ ? self->NowSeek() : self->SeekBar()).PointerCaptures();
-            if (::GetKeyState(VK_LBUTTON) < 0 || (self->seekPressed_ && captures && captures.Size() != 0)) {
+            if (self->seekPressed_ || ::GetKeyState(VK_LBUTTON)<0) {
+                self->scrub_.Interval(std::chrono::milliseconds(220));
                 self->scrub_.Start();
                 return;
             }
@@ -635,7 +635,8 @@ void MainWindow::setupPlayback() {
                     self->transportEnd() == self->scrubTo_)
                     self->seekNow(static_cast<int64_t>(self->NowSeek().Value()));
             } else {
-                if (self->album_.key == self->scrubKey_ && self->AlbumView().Visibility()==Visibility::Visible)
+                if (self->album_.key == self->scrubKey_ && self->album_.duration==self->scrubTo_ &&
+                    self->AlbumView().Visibility()==Visibility::Visible)
                     self->jump(static_cast<int64_t>(self->SeekBar().Value()));
             }
         }

@@ -4,6 +4,7 @@
 
 namespace winrt::Audnext::implementation {
 struct GlassState;
+struct GlassTracks;
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
@@ -236,6 +237,12 @@ private:
     void loadFeatured();
     void setupShelf();
     std::shared_ptr<GlassState> glass_;
+    std::shared_ptr<GlassTracks> tracks_;
+    bool glassMoves() const;
+    void setupTracks();
+    void refreshTracks(bool reset=false);
+    void drawTrack(size_t index);
+    void trackPreview(bool dock,float fraction);
     void setupGlass();
     void closeGlass();
     void updateGlassFrame();

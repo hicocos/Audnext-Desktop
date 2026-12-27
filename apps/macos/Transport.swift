@@ -598,7 +598,8 @@ final class TransportView: NSView, GlassSource {
         } else {
             timeText = (episode ? "本集 " : "") + "\(timestamp(pos-start)) / \(timestamp(end-start))"
         }
-        position.update(value: pos-start, duration: end-start, key: "\(album.key):\(start):\(end)")
+        position.update(value: pos-start, duration: end-start, key: "\(album.key):\(start):\(end)",
+                        chapters: album.chapters, offset: start)
         displayTime()
         let action = s.state == 3 ? "继续播放" : "暂停"
         play.showPlayback(s.state)

@@ -648,7 +648,11 @@
                                             <NumberBox x:Name="IntroSeconds" Grid.Column="2" Width="78" Minimum="0" Maximum="180" Value="0" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片头秒数"/>
                                             <Button Grid.Column="3" x:Name="IntroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17" Padding="13,4" AutomationProperties.Name="片头加一秒"/>
                                         </Grid>
-                                        <Slider x:Name="IntroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片头秒数"/>
+                                        <Grid>
+                                            <Slider x:Name="IntroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片头秒数"/>
+                                            <Border x:Name="IntroSliderTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
+                                                    AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                                        </Grid>
                                         <Button x:Name="UseIntro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
                                     </StackPanel>
                                     <StackPanel Spacing="2">
@@ -662,7 +666,11 @@
                                             <NumberBox x:Name="OutroSeconds" Grid.Column="2" Width="78" Minimum="0" Maximum="180" Value="0" SpinButtonPlacementMode="Hidden" AutomationProperties.Name="片尾秒数"/>
                                             <Button Grid.Column="3" x:Name="OutroMore" Style="{StaticResource SoftAction}" Content="+" FontSize="17" Padding="13,4" AutomationProperties.Name="片尾加一秒"/>
                                         </Grid>
-                                        <Slider x:Name="OutroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片尾秒数"/>
+                                        <Grid>
+                                            <Slider x:Name="OutroSlider" Minimum="0" Maximum="180" StepFrequency="1" SmallChange="1" LargeChange="10" Height="29" AutomationProperties.Name="调节片尾秒数"/>
+                                            <Border x:Name="OutroSliderTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
+                                                    AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                                        </Grid>
                                         <Button x:Name="UseOutro" Style="{StaticResource SoftAction}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
                                     </StackPanel>
                                     <TextBlock x:Name="SkipGuide" Text="每项可设 0–180 秒，0 为关闭。过短的章节会完整播放。" TextWrapping="Wrap" Style="{StaticResource Note}"/>
@@ -957,8 +965,12 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Slider x:Name="SeekBar" Grid.ColumnSpan="3" Height="25" MinHeight="0" StepFrequency="1" SmallChange="1000" LargeChange="15000" IsThumbToolTipEnabled="False"
-                        AutomationProperties.Name="整书播放位置" />
+                <Grid x:Name="SeekBarFrame" Grid.ColumnSpan="3">
+                    <Slider x:Name="SeekBar" Height="25" MinHeight="0" StepFrequency="1" SmallChange="1000" LargeChange="15000" IsThumbToolTipEnabled="False"
+                            AutomationProperties.Name="整书播放位置" />
+                    <Border x:Name="SeekBarTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
+                            AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                </Grid>
                 <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock x:Name="PlayerStatus" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
                                AutomationProperties.LiveSetting="Polite"/>
@@ -1016,9 +1028,13 @@
                                         <Button x:Name="RateUp" Style="{StaticResource SoftAction}" Content="+" FontSize="20" HorizontalAlignment="Right"
                                                 AutomationProperties.Name="加速 0.05 倍"/>
                                     </Grid>
-                                    <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5"
-                                            Value="100" SmallChange="5" LargeChange="25" IsThumbToolTipEnabled="False"
-                                            AutomationProperties.Name="倍速百分比"/>
+                                    <Grid>
+                                        <Slider x:Name="RateSlider" Minimum="50" Maximum="300" StepFrequency="5"
+                                                Value="100" SmallChange="5" LargeChange="25" IsThumbToolTipEnabled="False"
+                                                AutomationProperties.Name="倍速百分比"/>
+                                        <Border x:Name="RateSliderTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
+                                                AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                                    </Grid>
                                     <Grid>
                                         <TextBlock Text="本书单独记忆倍速" VerticalAlignment="Center"/>
                                         <ToggleSwitch x:Name="RateSeparate" AutomationProperties.Name="本书单独记忆倍速"
@@ -1050,8 +1066,12 @@
                                 <StackPanel x:Name="VolumeContent" Background="{ThemeResource DeskPaper}" Width="308" Padding="18,16" Spacing="10">
                                     <TextBlock Text="音量与设备" FontSize="18" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="VolumeValue" TextWrapping="Wrap" Foreground="{ThemeResource DeskMuted}" AutomationProperties.LiveSetting="Polite"/>
-                                    <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
-                                            AutomationProperties.Name="应用音量"/>
+                                    <Grid>
+                                        <Slider x:Name="VolumeLevel" Minimum="0" Maximum="100" StepFrequency="1" Value="100"
+                                                AutomationProperties.Name="应用音量"/>
+                                        <Border x:Name="VolumeLevelTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
+                                                AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                                    </Grid>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Button x:Name="VolumeMute" Style="{StaticResource SoftAction}" Content="静音"/>
                                         <Button x:Name="ChangeOutput" Style="{StaticResource SoftAction}" Content="音频输出…"/>
@@ -1148,8 +1168,12 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-                <Slider x:Name="NowSeek" Grid.ColumnSpan="3" VerticalAlignment="Center" IsThumbToolTipEnabled="False"
-                        AutomationProperties.Name="当前播放位置" StepFrequency="1" SmallChange="1000" LargeChange="15000" Height="24" MinHeight="0"/>
+                <Grid x:Name="NowSeekFrame" Grid.ColumnSpan="3" VerticalAlignment="Center">
+                    <Slider x:Name="NowSeek" IsThumbToolTipEnabled="False"
+                            AutomationProperties.Name="当前播放位置" StepFrequency="1" SmallChange="1000" LargeChange="15000" Height="24" MinHeight="0"/>
+                    <Border x:Name="NowSeekTrack" VerticalAlignment="Center" Height="24" IsHitTestVisible="False"
+                            AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed"/>
+                </Grid>
                 <StackPanel x:Name="TransportActions" Grid.Row="1" Grid.Column="1" Orientation="Horizontal"
                             VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="11">
                     <Button x:Name="NowPrevious" Style="{StaticResource IconAction}" AutomationProperties.Name="上一章" ToolTipService.ToolTip="上一章">

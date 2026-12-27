@@ -107,7 +107,6 @@ struct GlassState {
     }
     uint64_t revision{}, popup{};
     std::array<Scene,4> sources;
-    std::array<Brush,2> thumbs{nullptr,nullptr};
     std::array<Brush,4> wallpapers{nullptr,nullptr,nullptr,nullptr};
     std::vector<Layer> layers;
     Scene room;
@@ -119,51 +118,8 @@ struct GlassState {
     bool outside{};
 };
 
-namespace {
-Primitives::Thumb horizontalThumb(DependencyObject const& node) {
-    for (int i=0, count=Media::VisualTreeHelper::GetChildrenCount(node); i<count; ++i) {
-        auto child=Media::VisualTreeHelper::GetChild(node,i);
-        auto grip=child.try_as<Primitives::Thumb>();
-        if (grip && grip.Name()==L"HorizontalThumb") return grip;
-        if (auto found=horizontalThumb(child)) return found;
-    }
-    return nullptr;
-}
-
-// The slider still owns focus, capture, track clicks, keyboard and touch.
-// Shape changes are post-layout transforms, with no change to media time.
-void styleSlider(GlassState& state, Slider const& slider, bool dragging=false, bool hovering=false, bool ensure=false) {
-    if (!slider.IsLoaded()) return;
-    auto grip=horizontalThumb(slider);
-    if (!grip) return;
-    if (!state.clear || !slider.IsEnabled()) {
-        grip.ScaleTransition(nullptr);
-        grip.Scale({1,1,1});
-        grip.ClearValue(Control::BorderBrushProperty());
-        grip.ClearValue(Control::TemplateProperty());
-        return;
-    }
-    const uint32_t dark=slider.ActualTheme()==ElementTheme::Dark ? 1:0;
-    auto& source=state.thumbs[dark];
-    if (!source) {
-        Pixels pixels(aud_glass_thumb(dark),aud_image_free);
-        source=imageBrush(pixels.get(),72,44);
-    }
-    if (!source) return;
-    auto resource=Application::Current().Resources().Lookup(box_value(hstring(L"GlassThumb")));
-    if (ensure && grip.BorderBrush()==source) return;
-    grip.BorderBrush(source);
-    grip.Template(resource.as<ControlTemplate>());
-    grip.CenterPoint({9,9,0});
-    if (state.moving && !grip.ScaleTransition()) {
-        Vector3Transition transition;
-        transition.Duration(155ms);
-        grip.ScaleTransition(transition);
-    }
-    if (!state.moving) grip.ScaleTransition(nullptr);
-    const float x=dragging || grip.IsDragging() ? 1.38f : hovering ? 1.06f:0.88f;
-    grip.Scale({x, x>1 ? 1.f:0.88f,1});
-}
+bool MainWindow::glassMoves() const {
+    return glassLayout() && glass_->moving;
 }
 
 void MainWindow::setupGlass() {
@@ -181,6 +137,7 @@ void MainWindow::setupGlass() {
     g.redraw.Tick([weak](auto&&,auto&&) {
         if (auto self=weak.get(); self && self->glassLayout()) {
             self->updateGlassFrame();
+            self->refreshTracks();
             if (self->usesGlass()) self->drawGlass();
             else self->moveGlassSelection(false);
         }
@@ -284,23 +241,7 @@ void MainWindow::setupGlass() {
             else self->updateMaterial();
         }
     });
-    for (auto const& slider : {SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()}) {
-        auto rest=[weak](auto&& sender,auto&&) {
-            if (auto self=weak.get()) styleSlider(*self->glass_,sender.template as<Slider>());
-        };
-        slider.Loaded(rest);
-        slider.IsEnabledChanged(rest);
-        slider.ActualThemeChanged(rest);
-        slider.PointerEntered([weak](auto&& sender,auto&&) {
-            if (auto self=weak.get()) styleSlider(*self->glass_,sender.template as<Slider>(),false,true);
-        });
-        slider.PointerExited(rest);
-        slider.PointerCaptureLost(rest);
-        slider.AddHandler(UIElement::PointerPressedEvent(),box_value<Input::PointerEventHandler>([weak](auto&& sender,auto&&) {
-            if (auto self=weak.get()) styleSlider(*self->glass_,sender.template as<Slider>(),true);
-        }),true);
-        slider.AddHandler(UIElement::PointerReleasedEvent(),box_value<Input::PointerEventHandler>(rest),true);
-    }
+    setupTracks();
     if (auto native=get_strong().try_as<::IWindowNative>()) native->get_WindowHandle(&g.host);
     g.playback=ui.CreateTimer();
     g.playback.Interval(16ms);
@@ -365,6 +306,8 @@ void MainWindow::closeGlass() {
     if (!glass_) return;
     auto& g=*glass_;
     g.closed=true;
+    refreshTracks(true);
+    tracks_.reset();
     g.playback.Stop();
     g.selectionTimer.Stop();
     g.redraw.Stop();
@@ -588,8 +531,7 @@ void MainWindow::updateMaterial() {
                 if (frame) positionCover(frame,false);
             }
         }
-        for (auto const& slider:{SeekBar(),NowSeek(),RateSlider(),VolumeLevel(),IntroSlider(),OutroSlider()})
-            styleSlider(g,slider);
+        refreshTracks(true);
     }
     if (!motion || !clear) clearReflection();
     if (g.started && !change) { queueGlass(); return; }
@@ -895,7 +837,6 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 }
             }
             if (album) {
-                if (visible(SeekBar())) styleSlider(g,SeekBar(),false,false,true);
                 const auto stage=plane(AlbumView(),room ? room:scenes[tone]);
                 if (visible(AlbumBody())) {
                     add(AlbumGlass(),stage,albumCard,26);
@@ -908,9 +849,6 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                 add(ToggleAudio(),stage,primary,24);
             }
             if (visible(TransportBar())) {
-                // A previously collapsed slider can receive its first template
-                // after Loaded. Ensure its optical thumb is ready before paint.
-                styleSlider(g,NowSeek(),false,false,true);
                 add(TransportBar(),page,player,compact_ ? 23.f:27.f,compact_ ? 6.f:7.f);
                 add(NowToggle(),page,primary,24);
             }

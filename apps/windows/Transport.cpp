@@ -184,6 +184,8 @@ bool MainWindow::shortcut(Windows::System::VirtualKey key) {
 
 void MainWindow::clearPreview() {
     previewAlbum_=previewBar_=false;
+    trackPreview(false,-1);
+    trackPreview(true,-1);
     SeekHint().Visibility(Visibility::Collapsed);
     SeekHeading().Text(L"");
     SeekPosition().Text(L"");
@@ -215,7 +217,8 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
     if (dock) NowTime().Text(L"定位到 "+clock);
     else Elapsed().Text(L"定位到 "+clock);
     const auto fraction=static_cast<double>(time-start)/(end-start);
-    Windows::Foundation::Point origin{static_cast<float>(10.0+fraction*(slider.ActualWidth()-20.0)),0};
+    trackPreview(dock,static_cast<float>(fraction));
+    Windows::Foundation::Point origin{static_cast<float>(9.0+fraction*(slider.ActualWidth()-18.0)),0};
     const auto point=slider.TransformToVisual(Root()).TransformPoint(origin);
     const auto width=SeekHint().Width();
     SeekPlacement().X((std::clamp)(point.X-width/2,10.0,(std::max)(10.0,Root().ActualWidth()-width-10)));
@@ -229,21 +232,38 @@ void MainWindow::scrubPreview(bool dock, int64_t position) {
 void MainWindow::setupTimeline(Slider const& slider, bool dock) {
     // The native Slider owns pointer capture. Respect its pressed state
     // without replacing its normal thumb tracking, keyboard, or touch input.
-    slider.PointerPressed([this](auto&&,auto&&) { seekPressed_ = true; });
-    auto released = [this](auto&&,auto&&) { seekPressed_ = false; };
-    slider.PointerReleased(released);
-    slider.PointerCaptureLost(released);
-    slider.PointerCanceled([this,dock](auto&&,auto&&) {
-        seekPressed_ = false;
-        if (scrubbingBar_ == dock) scrub_.Stop();
+    auto watch=[slider](RoutedEvent const& event,Input::PointerEventHandler const& handler) {
+        slider.AddHandler(event,box_value(handler),true);
+    };
+    watch(UIElement::PointerPressedEvent(),[this](auto&&,auto&&) { seekPressed_=true; });
+    auto cancel=[this,dock] {
+        seekPressed_=false;
+        if (scrubbingBar_==dock) scrub_.Stop();
         clearPreview();
+        if (busy_) return;
+        if (dock) renderTransport();
+        else if (AlbumView().Visibility()==Visibility::Visible) renderStatus(follows_ ? audio_ : AudStatus{});
+    };
+    watch(UIElement::PointerCanceledEvent(),[cancel](auto&&,auto&&) { cancel(); });
+    watch(UIElement::PointerCaptureLostEvent(),[this,cancel](auto&&,auto&& args) {
+        if (seekPressed_ && args.Pointer().IsInContact()) cancel();
+        seekPressed_=false;
+    });
+    watch(UIElement::PointerReleasedEvent(),[this,dock](auto&&,auto&&) {
+        seekPressed_=false;
+        if (scrubbingBar_!=dock || !scrub_.IsRunning()) return;
+        // Let Slider finish its release event. Keyboard repeats keep the
+        // original debounce even when they immediately follow a drag.
+        scrub_.Stop();
+        scrub_.Interval(std::chrono::milliseconds(16));
+        scrub_.Start();
     });
     slider.PointerMoved([this,dock](auto&& object, auto&& args) {
         if (busy_ || moving_ || seekPressed_ || scrub_.IsRunning()) return;
         auto view = object.template as<Slider>();
-        const auto w = view.ActualWidth() - 20;
+        const auto w = view.ActualWidth() - 18;
         if (!view.IsEnabled() || w < 1) return;
-        const double x = args.GetCurrentPoint(view).Position().X - 10;
+        const double x = args.GetCurrentPoint(view).Position().X - 9;
         auto value = view.Minimum() + (view.Maximum()-view.Minimum())*(std::clamp)(x/w,0.0,1.0);
         if (dock) previewBar_ = true;
         else previewAlbum_ = true;
@@ -268,6 +288,7 @@ void MainWindow::setupTimeline(Slider const& slider, bool dock) {
         scrubTo_ = dock ? transportEnd() : album_.duration;
         scrubPreview(dock, static_cast<int64_t>(event.NewValue()));
         scrub_.Stop();
+        scrub_.Interval(std::chrono::milliseconds(220));
         scrub_.Start();
     });
 }
@@ -327,8 +348,8 @@ void MainWindow::layoutTransport() {
     NowFrame().Width(stacked ? 62 : 53);
     NowFrame().Height(stacked ? 77 : 66);
     NowTitle().FontSize(stacked ? 18 : 16);
-    Grid::SetRow(NowSeek(),stacked ? 1 : 0);
-    NowSeek().Margin(stacked ? Thickness{0,5,0,4} : Thickness{-7,-3,-7,0});
+    Grid::SetRow(NowSeekFrame(),stacked ? 1 : 0);
+    NowSeekFrame().Margin(stacked ? Thickness{0,5,0,4} : Thickness{-7,-3,-7,0});
     Grid::SetRow(TransportActions(),stacked ? 2 : 1);
     TransportActions().Spacing(stacked ? 7 : tight ? 4 : 11);
     TransportActions().Margin(stacked ? Thickness{}:Thickness{0,0,tight ? 9.0:15.0,0});
@@ -348,7 +369,7 @@ void MainWindow::layoutTransport() {
         control.Width(tight ? 28 : 35);
     if (glassLayout()) {
         TransportGrid().Padding(stacked ? Thickness{22,16,22,16} : tight ? Thickness{19,7,19,15} : Thickness{26,7,26,15});
-        if (!stacked) NowSeek().Margin(Thickness{0,-2,0,0});
+        if (!stacked) NowSeekFrame().Margin(Thickness{0,-2,0,0});
     } else {
         TransportGrid().Padding(stacked ? Thickness{20,14,20,14} : tight ? Thickness{13,0,13,11} : Thickness{22,0,22,11});
     }

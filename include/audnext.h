@@ -206,6 +206,19 @@ typedef struct AudGlassLens {
 AudImage *aud_glass_render(const AudGlassScene *scene, AudGlassLens lens);
 AudImage *aud_glass_thumb(uint32_t dark); // owned BGRA8, 72 x 44, includes the track under the thumb
 
+// Native sliders still own focus, capture, range, keyboard and value.
+// Raster dimensions are pixels. Padding is measured in points at scale.
+// Velocity only deforms the grip. The marker always stays at the true value.
+typedef struct AudGlassTrack {
+    uint32_t width, height;
+    float scale, padding, value, preview; // normalized values, preview < 0 hides the pointer
+    float hover, press, velocity;        // [0,1], [0,1] and [-1,1]
+    uint32_t dark, steps;                // steps = 0 for a media timeline
+} AudGlassTrack;
+// The optional borrowed marks are up to 512 chapter starts in [0,1].
+// Returns an owned BGRA image. Release with aud_image_free.
+AudImage *aud_glass_track(AudGlassTrack track, const float *marks, uint32_t count);
+
 // White play/pause foreground with a brief glint and a separate buffering
 // arc. Returns an owned 96 x 96 premultiplied BGRA image. Pass the previous
 // visible mix (0 play ... 1 pause) to reverse without jumping. elapsed_ms < 0

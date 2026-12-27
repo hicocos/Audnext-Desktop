@@ -2,6 +2,7 @@
 //! read-only background, never the control itself. Prepare its blur pyramid
 //! once, then sample in scene coordinates for every lens on that surface.
 mod optics;
+mod track;
 mod transport;
 use super::Image;
 use image::ImageFormat;

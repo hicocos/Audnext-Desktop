@@ -566,7 +566,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let allowed = canPlay
         remove.isEnabled = !changingDownload && !active
         if download.state == 4 { save.isEnabled = !changingDownload && !active }
-        slider.update(value: position, duration: album.duration, key: album.key)
+        slider.update(value: position, duration: album.duration, key: album.key, chapters: album.chapters)
         slider.isEnabled = allowed
         rewind.isEnabled = active
         advance.isEnabled = active

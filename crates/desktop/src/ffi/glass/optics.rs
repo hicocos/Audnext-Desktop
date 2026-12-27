@@ -90,7 +90,7 @@ impl Finish {
 
 // Signed distance inward from the rounded rectangle, and its outward normal.
 // Flat sections have a constant axis-aligned normal, even on long toolbars.
-fn shoulder(x: f32, y: f32, width: f32, height: f32, r: f32) -> (f32, f32, f32) {
+pub(super) fn shoulder(x: f32, y: f32, width: f32, height: f32, r: f32) -> (f32, f32, f32) {
     let u = x.abs() - (width - r);
     let v = y.abs() - (height - r);
     if u > 0. && v > 0. {
@@ -121,6 +121,16 @@ fn pack(px: &mut [u8], bgr: Bgr, alpha: f32) {
 }
 
 pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
+    raster(&scene.base, &scene.soft, &scene.frost, lens)
+}
+
+/// A moving grip only needs the thin strip of track directly underneath it.
+/// No blur pyramid is necessary for clear glass.
+pub(super) fn grip(track: &Level, lens: Lens) -> Option<Image> {
+    raster(track, track, track, lens)
+}
+
+fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image> {
     let n = length(lens.width, lens.height)?;
     let material = Finish::new(lens)?;
     if !(0.25..=4.).contains(&lens.scale)
@@ -147,11 +157,11 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
     let mut pixels = vec![0; n];
     let tint = material.tint;
     let strength = if material.dark { 0.48 } else { 0.96 };
-    let (mut sharp, mut soft) = (&scene.soft, &scene.frost);
-    if material.blur < 0. {
-        sharp = &scene.base;
-        soft = &scene.base;
-    }
+    let (sharp, soft) = if material.blur < 0. {
+        (base, base)
+    } else {
+        (soft, frost)
+    };
     let blur = material.blur.max(0.);
     let sample = |u, v| {
         if blur == 1. {
@@ -207,9 +217,9 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
             // The steepest part reveals a sharper slice of the background,
             // including a subtle wavelength-dependent displacement.
             if slope > 0.2 {
-                let mut edge = scene.base.sample(u, v);
-                edge[2] = scene.base.sample(u + rx * 0.043, v + ry * 0.043)[2];
-                edge[0] = scene.base.sample(u - rx * 0.043, v - ry * 0.043)[0];
+                let mut edge = base.sample(u, v);
+                edge[2] = base.sample(u + rx * 0.043, v + ry * 0.043)[2];
+                edge[0] = base.sample(u - rx * 0.043, v - ry * 0.043)[0];
                 let clear = if lens.role == 3 { 0.29 } else { 0.77 };
                 light = mix(light, edge, clear * smooth((slope - 0.2) * 1.55));
             }

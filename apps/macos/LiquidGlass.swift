@@ -205,10 +205,13 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(image, 96, 96)
     }
 
-    static func thumb(_ dark: Bool) -> CGImage? {
-        guard let image = aud_glass_thumb(dark ? 1 : 0) else { return nil }
+    static func track(_ spec: AudGlassTrack, marks: [Float]) -> CGImage? {
+        let raw = marks.withUnsafeBufferPointer { buffer in
+            aud_glass_track(spec, buffer.baseAddress, UInt32(buffer.count))
+        }
+        guard let image = raw else { return nil }
         defer { aud_image_free(image) }
-        return Self.image(image, 72, 44)
+        return Self.image(image, spec.width, spec.height)
     }
 
     func render(_ spec: AudGlassLens) -> CGImage? {

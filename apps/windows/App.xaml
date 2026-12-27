@@ -112,14 +112,6 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
-            <!-- Keep WinUI's Slider and its 18px hit geometry. The slider
-                 animates Thumb.Background, so use the independent border
-                 brush for the refracted track inside the optical thumb. -->
-            <ControlTemplate x:Key="GlassThumb" TargetType="Thumb">
-                <Grid Background="Transparent">
-                    <Border Margin="-4,-2" Background="{TemplateBinding BorderBrush}" IsHitTestVisible="False"/>
-                </Grid>
-            </ControlTemplate>
             <Style x:Key="AudioPopover" TargetType="FlyoutPresenter">
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="CornerRadius" Value="16"/>
