@@ -1353,7 +1353,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                     }
                     guard controller.status.position == 12_000, controller.status.state == 3,
                           controller.status.audible == testFrames else { exit(128) }
-                    guard instant.nearby()?.items.count == 4 else { exit(136) }
+                    guard controller.pins.count == 3, controller.pins.last == 13_600,
+                          instant.nearby()?.items.count == 5 else { exit(136) }
                     controller.timeMode = 1
                     update(3,12_000)
                     await slider.previewChapter()

@@ -1648,7 +1648,7 @@ void MainWindow::checkPlayer(AudStatus value) {
         playerStep_=-1;
         MenuFlyout nearby;
         bookmarkMenu(nearby);
-        if (nearby.Items().Size()!=4) ExitProcess(136);
+        if (bookmarkTimes_.size()!=3 || bookmarkTimes_.back()!=13600 || nearby.Items().Size()!=5) ExitProcess(136);
         timeMode_=1;
         renderStatus(value);
         if (SeekBar().Minimum()!=8000 || SeekBar().Maximum()!=16000 || SeekBar().Value()!=12000 ||
