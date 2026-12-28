@@ -32,6 +32,7 @@ jobs:
       - run: cargo run --locked --release -p audnext-desktop --example shelf_bench
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
+      - run: python3 tests/update_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
       - name: Verify automatic sign-in with an isolated macOS keychain

@@ -499,6 +499,7 @@ impl Reader {
                         | "home.edit"
                         | "about.help"
                         | "about"
+                        | "about.check"
                         | "tools.now"
                 ) && cmd.confirm.is_empty()
                     && cmd.prompt.is_empty();
@@ -611,6 +612,7 @@ impl Reader {
                     "about.help" if has_player => "快捷键 帮助 使用说明 操作指南",
                     "about.help" => "快捷键 倍速 变速 速度 片头片尾 跳过片头 跳过片尾 定时",
                     "about" => "更新 正式版 日志 升级",
+                    "about.check" => "最新 升级 版本提醒 安装程序 便携包",
                     _ => "",
                 };
             }

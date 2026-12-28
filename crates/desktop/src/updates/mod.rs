@@ -469,3 +469,6 @@ unsafe extern "C" fn aud_update_snapshot_free(data: *mut c_char) {
         drop(unsafe { CString::from_raw(data) });
     }
 }
+
+#[cfg(test)]
+mod tests;

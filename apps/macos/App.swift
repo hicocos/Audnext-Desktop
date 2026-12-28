@@ -38,6 +38,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private weak var shelfCover: NSView?
     private weak var shelfPicture: NSImage?
     private lazy var libraryTools = LibraryPanel(shelf)
+    private let updates = DesktopUpdates()
+    private lazy var loginUpdate = DeskButton(title: "检查更新", target: self, action: #selector(checkUpdates),
+                                               kind: .plain, height: 27, size: 13)
     private lazy var explore = DeskButton(title: "发现", target: self, action: #selector(openDiscover), kind: .rail, glyph: "compass", height: 37, size: 14)
     private lazy var readingTools = DeskButton(title: "我的收听", target: self, action: #selector(openLibrary), kind: .rail, glyph: "sliders", height: 37, size: 14)
     private lazy var bell = DeskButton(title: "消息", target: self, action: #selector(openInbox), kind: .plain, glyph: "bell", height: 34, size: 13)
@@ -319,6 +322,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         mark("main_to_window")
+        let updatePreview = CommandLine.arguments.contains("--update-smoke")
+        if updatePreview || !(verifySite || verifyDownload || verifyOffline || verifyUI || rememberTest ||
+                              restoreTest || clearedTest || CommandLine.arguments.contains("--measure-startup")) {
+            updates.changed = { [weak self] visible in
+                self?.readingTools.title = visible ? "我的收听 · 更新" : "我的收听"
+            }
+            updates.start(window)
+        }
+        if updatePreview {
+            guard ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"] != nil else { exit(233) }
+            return
+        }
         if verifyOffline {
             guard ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"] != nil else { exit(EXIT_FAILURE) }
             snapshot(window, "login") { [weak self] in self?.local.performClick(nil) }
@@ -497,6 +512,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let bar = NSMenu()
         let app = NSMenu(title: "Audnext")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
+        app.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         app.addItem(withTitle: "外观与阅读…", action: #selector(appearanceOptions), keyEquivalent: ",").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "退出 Audnext", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -637,7 +653,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         startHelp.inset = 4
         accountAccess.title = "注册 · 续期 · 找回密码"
         accountAccess.toolTip = "填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"
-        append(NSStackView(views: [accountAccess, NSView(), startHelp]), 8)
+        loginUpdate.inset = 4
+        append(NSStackView(views: [accountAccess, NSView(), loginUpdate, startHelp]), 8)
         notice.textColor = Palette.secondary
         notice.alignment = .center
         notice.font = .systemFont(ofSize: 12)
@@ -780,6 +797,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 self.showLogin(data.note)
                 return
             }
+            if data.navigate == "updates" { self.checkUpdates() }
             if data.navigate == "releases", let url = URL(string: "https://github.com/hicocos/Audnext-Desktop/releases") {
                 NSWorkspace.shared.open(url)
             }
@@ -3261,7 +3279,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 // Render only the isolated fixture's own test views.
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
-    guard CommandLine.arguments.contains("--offline-smoke") ||
+    guard (name == "update" && CommandLine.arguments.contains("--update-smoke")) ||
+          CommandLine.arguments.contains("--offline-smoke") ||
           (["lists", "listdetail", "listmove", "listadd", "home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
@@ -3370,6 +3389,7 @@ extension ShelfWindow {
         if mini.isKeyWindow { showMain() }
         libraryTools.show(window, action: demo || !loginView.isHidden ? "about.start" : "about.help")
     }
+    @objc private func checkUpdates() { updates.show() }
     @objc private func openDiscover() { libraryTools.show(window, action: "discover") }
     @objc private func openLibrary() {
         libraryTools.show(window, action: "tools")
@@ -3385,7 +3405,6 @@ extension ShelfWindow {
             while !Task.isCancelled {
                 if let data = try? await shelf.panel("badge", arg: reload),
                    !Task.isCancelled, let self {
-                    readingTools.title = data.next.isEmpty ? "我的收听" : "我的收听 · 更新"
                     bell.title = data.value > 0 ? data.title : (data.flags != 0 ? "新公告" : "消息")
                     bell.contentTintColor = (data.value > 0 || data.flags != 0) ? .systemRed : nil
                     bell.image = NSImage(systemSymbolName: (data.value > 0 || data.flags != 0) ? "bell.badge.fill" : "bell", accessibilityDescription: "消息中心")
