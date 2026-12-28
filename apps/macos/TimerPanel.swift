@@ -54,7 +54,7 @@ final class TimerPlate: NSView, SettingsSurface {
             hint = "选择下方的时间或章数"
         }
         if headline.stringValue != main { headline.stringValue = main }
-        if detail.stringValue != hint { detail.stringValue = hint; detail.toolTip = hint }
+        if detail.stringValue != hint { detail.stringValue = hint }
         if wallMinute != minute {
             wallMinute = minute
             face = GlassScene.alarm(Int32(minute))

@@ -111,7 +111,7 @@ void MainWindow::appendCategory(PanelEntry const& row) {
     title.VerticalAlignment(VerticalAlignment::Center);
     entry.Children().Append(title);
     tab.Content(entry);
-    desk::tip(tab,title.Text());
+    desk::label(tab,title.Text());
     tab.Click([weak=get_weak(),id=row.title](auto&&,auto&&) {
         if (auto self=weak.get(); self && !self->busy_) self->chooseCategory(id);
     });
@@ -524,7 +524,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             footer.Children().Append(state);
             card.Children().Append(footer);
             choice.Content(card);
-            desk::tip(choice,title.Text());
+            desk::label(choice,title.Text());
             Automation::AutomationProperties::SetItemStatus(choice,selected ? L"已选中":L"");
             if (mini) miniLayouts_.push_back({choice,preview,state});
             else materialControls_.emplace_back(cmd,choice);
@@ -570,7 +570,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
             toggle.HorizontalAlignment(HorizontalAlignment::Right);
             toggle.MinWidth(0);
             toggle.IsOn(cmd.arg==0);
-            desk::tip(toggle,label.Text());
+            desk::label(toggle,label.Text());
             materialControls_.emplace_back(cmd,toggle);
             label.Margin({0,0,56,0});
             label.TextWrapping(TextWrapping::Wrap);
@@ -691,8 +691,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
             label.TextTrimming(TextTrimming::CharacterEllipsis);
             body.Children().Append(label);
             b.Content(body);
-            if (!cmd.confirm.empty()) desk::tip(b,winrt::to_hstring(cmd.confirm));
-            else if (title.size()>16) desk::tip(b,title);
+            if (!cmd.confirm.empty()) Automation::AutomationProperties::SetHelpText(b,winrt::to_hstring(cmd.confirm));
             Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(b,title);
             b.Click([weak=get_weak(), cmd](auto&&,auto&&) {
                 if (auto self=weak.get()) self->performPanel(cmd);

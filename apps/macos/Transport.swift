@@ -806,8 +806,7 @@ final class TransportView: NSView, GlassSource {
                 cover.layer?.add(reveal,forKey:"audnext.unfold")
             }
             name.title = album.title
-            name.toolTip = "打开《\(album.title)》"
-            cover.toolTip = name.toolTip
+            cover.setAccessibilityLabel("打开《\(album.title)》")
             cover.image = player.artwork
             lastKey = album.key
             needsDisplay = true
@@ -835,8 +834,6 @@ final class TransportView: NSView, GlassSource {
             caption = device.isEmpty && !notice.isEmpty ? notice : state
         }
         if chapter.stringValue != caption { chapter.stringValue = caption }
-        let tip = [notice, state, player.sourceName].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        if chapter.toolTip != tip { chapter.toolTip = tip }
         let prefix = span.label.isEmpty ? "" : span.label + " "
         let clockPair = prefix + timestamp(pos-span.start) + " / " + timestamp(span.duration)
         if player.timeMode == 2 {
@@ -1062,7 +1059,7 @@ final class TransportView: NSView, GlassSource {
         lastKey = nil
         name.title = ""
         name.toolTip = nil
-        cover.toolTip = nil
+        cover.setAccessibilityLabel(nil)
         cover.image = nil
         chapter.stringValue = ""
         chapter.toolTip = nil

@@ -54,7 +54,7 @@ void MainWindow::clearSelectionPreview() {
     ToolTipService::SetToolTip(PickedTitle(),nullptr);
     PickedArt().Source(nullptr);
     PickedCover().Visibility(Visibility::Collapsed);
-    desk::tip(PickedCover(),L"打开选中的专辑");
+    desk::label(PickedCover(),L"打开选中的专辑");
     Grid::SetColumn(FooterLabels(),0);
     Grid::SetColumnSpan(FooterLabels(),2);
     FooterColour().Visibility(Visibility::Collapsed);
@@ -76,8 +76,7 @@ void MainWindow::reflectSelection() {
         const auto text=valid ? winrt::to_hstring(rows_[row].title):hstring{};
         PickedTitle().Text(text);
         if (valid) {
-            ToolTipService::SetToolTip(PickedTitle(),box_value(text+L"\n"+winrt::to_hstring(rows_[row].subtitle)));
-            desk::tip(PickedCover(),L"打开专辑 · "+text);
+            desk::label(PickedCover(),L"打开专辑 · "+text);
         } else ToolTipService::SetToolTip(PickedTitle(),nullptr);
         if (valid && glassMoves()) {
             PickedCover().TranslationTransition(nullptr);

@@ -90,10 +90,8 @@ final class ContinueCard: NSView, GlassSource {
         artwork.jacket = nil
         artwork.placeholder = (book.title,Palette.bookplate(book.id))
         artwork.image = nil
-        artwork.toolTip = "查看专辑 · " + book.title
         heading.stringValue = book.local.state == 4 ? book.localHeading : book.group == 3 ? "系列续听" : book.group == 2 ? "最近上架" : "接着听"
         name.stringValue = book.title
-        name.toolTip = book.title
         present(book,nil)
         play.title = book.progress > 0 ? "继续收听" : "开始收听"
         play.setAccessibilityLabel(play.title + " · " + book.title)
@@ -121,7 +119,6 @@ final class ContinueCard: NSView, GlassSource {
         let text = mark?.summary ?? (book.local.state == 4 ? book.localDetail : book.subtitle)
         if detail.stringValue != text {
             detail.stringValue = text
-            detail.toolTip = book.local.state == 4 ? book.subtitle : text
         }
         progress.isHidden = mark?.fraction == nil && book.progress < 0
         let fraction = mark?.fraction ?? (CGFloat(max(0,book.progress)) / 10000)

@@ -641,7 +641,6 @@ final class ShelfMessage: NSStackView {
         glyph.image = Artwork.icon(icon,24)
         title.stringValue = heading
         detail.stringValue = body
-        detail.toolTip = body
         detail.isHidden = body.isEmpty || compact
         switch action {
         case .refresh: button.title = "重新加载"

@@ -96,7 +96,6 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
                 reflect(confirmed.0, fast: confirmed.1)
                 descriptionLine.stringValue = (error as? ShelfError)?.message ?? "音效未保存，请重试"
                 descriptionLine.textColor = Palette.danger
-                descriptionLine.toolTip = descriptionLine.stringValue
             }
         }
     }

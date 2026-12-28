@@ -478,7 +478,7 @@ void MainWindow::showCaptionPage(size_t group) {
         ListViewItem row;
         row.HorizontalContentAlignment(HorizontalAlignment::Stretch);
         row.Content(line);
-        ToolTipService::SetToolTip(row,box_value(winrt::to_hstring(cue.text)));
+        desk::label(row,winrt::to_hstring(cue.text));
         rows.Append(row);
         if (playing && followingCues_) selected=static_cast<int>(i-start);
     }

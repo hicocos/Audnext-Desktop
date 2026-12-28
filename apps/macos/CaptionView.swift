@@ -298,7 +298,6 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
                 let prefix = doc.preview ? "预览，确认后替换副本  ·  " : ""
                 notice.stringValue = doc.lines.isEmpty ? "\(mode)  ·  仅在本机保存，不上传到站点" :
                     "\(prefix)\(mode)  ·  \(doc.filename)  ·  \(doc.lines.count) 句  ·  校时 \(doc.shift) ms"
-                notice.toolTip = notice.stringValue
                 if op != 4 { search.stringValue = ""; following = true }
                 rebuild()
                 onDocument()
@@ -438,9 +437,8 @@ final class CaptionView: NSView, NSTableViewDelegate, NSTableViewDataSource, NSS
         cell.name.font = .systemFont(ofSize: CGFloat(size.selectedItem?.tag ?? 17), weight: current ? .semibold : .regular)
         cell.name.maximumNumberOfLines = 2
         cell.name.textColor = current ? Palette.accent : Palette.ink
-        cell.name.toolTip = cue.text
         cell.time.stringValue = timestamp(cue.start)
-        cell.time.toolTip = preciseTime(cue.start) + " – " + preciseTime(cue.end)
+        cell.time.setAccessibilityHelp(preciseTime(cue.start) + " – " + preciseTime(cue.end))
         return cell
     }
 

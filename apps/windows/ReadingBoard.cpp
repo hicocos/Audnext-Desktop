@@ -34,7 +34,6 @@ TextBlock field(std::string const& value,double size,bool strong=false) {
     text.TextTrimming(TextTrimming::CharacterEllipsis);
     text.FontSize(size);
     text.VerticalAlignment(VerticalAlignment::Center);
-    if (!value.empty()) ToolTipService::SetToolTip(text,box_value(text.Text()));
     return text;
 }
 std::vector<AudTextMatch> hits(hstring const& value,hstring const& query) {

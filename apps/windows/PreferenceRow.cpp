@@ -64,7 +64,7 @@ bool MainWindow::appendPreference(StackPanel const& content, PanelEntry const& e
         input.OnContent(box_value(hstring{}));
         input.OffContent(box_value(hstring{}));
         input.IsOn(entry.at!=0);
-        desk::tip(input,title.Text());
+        desk::label(input,title.Text());
         Automation::AutomationProperties::SetHelpText(input,winrt::to_hstring(entry.info));
         Border face;
         face.VerticalAlignment(VerticalAlignment::Center);
@@ -118,7 +118,7 @@ bool MainWindow::appendPreference(StackPanel const& content, PanelEntry const& e
             auto label=winrt::to_hstring(cmd.label);
             if (label.size()>1 && label[0]==L'✓' && label[1]==L' ') label=hstring(std::wstring_view(label).substr(2));
             button.Content(box_value(label));
-            desk::tip(button,title.Text()+L"，"+label);
+            desk::label(button,title.Text()+L"，"+label);
             button.Click([weak,ordinal,i](auto&& sender,auto&&) {
                 if (auto self=weak.get(); self && ordinal<self->settings_.size()) {
                     auto& row=self->settings_[ordinal];

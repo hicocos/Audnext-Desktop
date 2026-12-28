@@ -83,7 +83,7 @@ void MainWindow::buildSoundPanel(PanelData const& panel) {
     state.fast.MinWidth(0);
     state.fast.OnContent(box_value(hstring{}));
     state.fast.OffContent(box_value(hstring{}));
-    desk::tip(state.fast,L"快节奏，缩短较长的静音");
+    desk::label(state.fast,L"快节奏，缩短较长的静音");
     Border face;
     face.HorizontalAlignment(HorizontalAlignment::Center);
     face.VerticalAlignment(VerticalAlignment::Center);
@@ -168,7 +168,7 @@ void MainWindow::buildSoundPanel(PanelData const& panel) {
             if (auto content=label.get()) content.Width(std::max(55.,args.NewSize().Width-28.));
         };
         key.SizeChanged(fit);
-        desk::tip(key,name.Text()+L"  ·  "+detail.Text());
+        desk::label(key,name.Text()+L"  ·  "+detail.Text());
         key.Click([weak,index](auto&&,auto&&) {
             if (auto self=weak.get()) self->chooseSettingSound(index);
         });

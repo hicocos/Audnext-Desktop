@@ -321,8 +321,7 @@ private final class ReadingLine: DeskButton {
         revision += 1
         item = line
         title = line?.title ?? ""
-        toolTip = line.map { "从 "+preciseTime($0.start)+" 听 · "+$0.title }
-        setAccessibilityLabel(toolTip ?? "")
+        setAccessibilityLabel(line.map { "从 "+preciseTime($0.start)+" 听 · "+$0.title } ?? "")
         if line == nil { isHidden = true }
     }
     override func mouseDown(with event: NSEvent) {

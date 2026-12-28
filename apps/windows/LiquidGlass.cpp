@@ -85,8 +85,9 @@ AudGlassLens geometry(FrameworkElement const& view, Point origin, Plane const& p
 }
 }
 
-// Only the view under the pointer owns a sampled bitmap. The patch sits
-// inside the original artwork clip and below all interactive controls.
+// The cover keeps a single native image. Move a translucent reflection
+// over it, reusing the same texture as the pointer moves. Only the
+// material sample refracts the pixels beneath the pointer.
 struct CoverLight {
     Border layer{nullptr};
     Media::Imaging::WriteableBitmap bitmap{nullptr};
@@ -129,6 +130,15 @@ struct CoverLight {
         AudGlassLens spec{px,px,px/side,x+(zoom*sw-width)/2,y+(zoom*sh-height)/2,
             zoom*sw,zoom*sh,radius,inset,sample ? sampleLens:coverHighlight,
             sample && canvas.ActualTheme()==ElementTheme::Dark ? 1u:0u};
+        if (!sample) {
+            // Surface light depends on radius and size, never on the crop.
+            spec.left=spec.top=0;
+            if (!layer.RenderTransform().try_as<Media::TranslateTransform>())
+                layer.RenderTransform(Media::TranslateTransform{});
+            auto offset=layer.RenderTransform().as<Media::TranslateTransform>();
+            offset.X(x);
+            offset.Y(y);
+        }
         if (bitmap && !std::memcmp(&stamp,&spec,sizeof(stamp))) return;
         Pixels patch(aud_glass_render(scene.get(),spec),aud_image_free);
         if (!patch) { clear(); return; }
@@ -151,7 +161,7 @@ struct CoverLight {
             auto offset=layer.RenderTransform().as<Media::TranslateTransform>();
             offset.X(x);
             offset.Y(y);
-        } else layer.Translation({x,y,0});
+        }
         stamp=spec;
     }
 };
@@ -692,7 +702,9 @@ void MainWindow::setupGlass() {
             }
             const auto amount=static_cast<float>(state.brightness.value*0.85-state.press.value*2.5);
             view.CenterPoint({w/2,h/2,0});
-            if (view!=self->ContinuePanel())
+            const bool artwork=view==self->CoverFrame() || view==self->RoomFrame() || view==self->NowFrame() ||
+                view==self->ContinueCoverFrame() || shelfArt(view);
+            if (!artwork && view!=self->ContinuePanel())
                 view.Scale({1+amount/std::max(46.f,w),1+amount/std::max(48.f,h),1});
             if (state.direction) view.Translation({state.direction*static_cast<float>(state.press.value)*2.4f,0,0});
             state.lightOffset.X(origin.X);
@@ -1193,7 +1205,7 @@ void MainWindow::positionCover(Border const& cover, bool hover) {
     }
     if (!glass_->moving) cover.TranslationTransition(nullptr);
     const bool lifted=hover && glass_->moving;
-    cover.Translation({0,lifted ? -3.f:0.f,lifted ? 20.f:9.f});
+    cover.Translation({0,0,lifted ? 14.f:9.f});
 }
 
 void MainWindow::queueGlass() {
@@ -1523,7 +1535,7 @@ void MainWindow::updateMaterial() {
         input.BorderBrush(clear ? desk::color(0xFFFFFF,dark ? 64:181):edge);
         input.CornerRadius(enabled ? CornerRadius{15,15,15,15}:CornerRadius{9,9,9,9});
     }
-    for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),PersonBack(),EditKeywords(),
+    for (auto const& button:{OfflineButton(),TransferButton(),PersonBack(),EditKeywords(),
          DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),
          CountOne(),CountTwo(),CountThree(),CountFive(),CountTen(),
          ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),ManageDownloads(),DownloadButton(),

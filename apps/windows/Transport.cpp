@@ -844,9 +844,8 @@ void MainWindow::clearTransport() {
     NowCover().Source(nullptr);
     NowTitle().Text(L"");
     NowChapter().Text(L"");
-    ToolTipService::SetToolTip(NowTitle(),nullptr);
-    ToolTipService::SetToolTip(NowFrame(),nullptr);
-    ToolTipService::SetToolTip(NowChapter(),nullptr);
+    desk::label(NowFrame(),L"");
+    desk::label(NowChapter(),L"");
     NowTime().Text(L"");
     refreshPlayingSettings();
     TransportBar().Visibility(Visibility::Collapsed);
@@ -858,7 +857,6 @@ void MainWindow::refreshPlayingSettings() {
     auto set=[](TextBlock const& field,hstring const& text) {
         if (field.Text()==text) return;
         field.Text(text);
-        ToolTipService::SetToolTip(field,box_value(text));
     };
     if (!activePlayer() || !transportRate_.token || panel.token!=std::to_string(transportRate_.token)) {
         if (panel.play.IsEnabled()) {
@@ -934,9 +932,7 @@ void MainWindow::renderTransport() {
     if (tintedKey_ != playing_.key || NowTitle().Text()!=playingTitle) {
         tintedKey_ = playing_.key;
         NowTitle().Text(playingTitle);
-        auto hint=box_value(hstring(L"打开《")+NowTitle().Text()+L"》");
-        ToolTipService::SetToolTip(NowTitle(),hint);
-        ToolTipService::SetToolTip(NowFrame(),hint);
+        desk::label(NowFrame(),hstring(L"打开《")+NowTitle().Text()+L"》");
         layoutTransport();
     }
     const auto start = transportStart(), end = transportEnd();
@@ -971,8 +967,8 @@ void MainWindow::renderTransport() {
         }
     }
     if (caption!=NowChapter().Text()) NowChapter().Text(caption);
-    if (unbox_value_or<hstring>(ToolTipService::GetToolTip(NowChapter()),hstring{})!=tip)
-        ToolTipService::SetToolTip(NowChapter(),box_value(tip));
+    if (Microsoft::UI::Xaml::Automation::AutomationProperties::GetName(NowChapter())!=tip)
+        desk::label(NowChapter(),tip);
     const bool single = queue_.track != 0;
     NowNext().IsEnabled(single ? queue_.number < queue_.total : next != playing_.chapters.end());
     if (trackButtons_!=single) {

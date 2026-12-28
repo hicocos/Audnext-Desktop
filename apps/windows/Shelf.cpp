@@ -77,8 +77,7 @@ void MainWindow::layoutRail(bool force) {
         item.Height(dense ? 33 : 39);
         item.HorizontalContentAlignment(folded ? HorizontalAlignment::Center : HorizontalAlignment::Left);
         item.Padding(folded ? Thickness{} : Thickness{14,0,14,0});
-        if (item!=ReadingTools() && item!=ProfileButton())
-            ToolTipService::SetToolTip(item,box_value(Automation::AutomationProperties::GetName(item)));
+        ToolTipService::SetToolTip(item,folded ? box_value(Automation::AutomationProperties::GetName(item)):nullptr);
     }
     RailSession().Orientation(folded ? Orientation::Vertical : Orientation::Horizontal);
     RailSession().Spacing(folded ? 0 : 6);
@@ -87,7 +86,7 @@ void MainWindow::layoutRail(bool force) {
     LanButton().Padding(folded ? Thickness{2,4,2,4} : Thickness{8,4,8,4});
     LanStatus().FontSize(folded ? 11 : 13);
     AccountButton().Content(box_value(hstring(folded ? L"账号" : L"最近账号")));
-    desk::tip(AccountButton(),L"最近账号");
+    desk::label(AccountButton(),L"最近账号");
 }
 
 void MainWindow::setupShelf() {
@@ -436,8 +435,8 @@ void MainWindow::searchControls() {
     SearchModes().Visibility(modes && !contributor_ ? Visibility::Visible : Visibility::Collapsed);
     PersonBack().Visibility(contributor_ ? Visibility::Visible:Visibility::Collapsed);
     PersonName().Text(contributor_ ? winrt::to_hstring(contributor_->name):L"");
-    if (contributor_) desk::tip(PersonBack(),hstring(contributor_->mode==256 ? L"返回作者列表 · ":L"返回演播者列表 · ")+PersonName().Text());
-    else desk::tip(PersonBack(),L"返回人物列表");
+    if (contributor_) desk::label(PersonBack(),hstring(contributor_->mode==256 ? L"返回作者列表 · ":L"返回演播者列表 · ")+PersonName().Text());
+    else desk::label(PersonBack(),L"返回人物列表");
     LocalOptions().Visibility(!demo_ && local ? Visibility::Visible : Visibility::Collapsed);
     selectTab(1,local ? 3:searchMode_==256 ? 1:searchMode_==512 ? 2:0);
     const bool persons=catalog && searchMode_!=0;
@@ -447,10 +446,10 @@ void MainWindow::searchControls() {
         NotStarted().Content(box_value(hstring(local ? L"可离线":L"未开始")));
         InProgress().Content(box_value(hstring(local ? L"任务":L"在听")));
         CompletedBooks().Content(box_value(hstring(local ? L"需处理":L"已听完")));
-        desk::tip(AnyProgress(),local ? L"全部下载":L"全部收听进度");
-        desk::tip(NotStarted(),local ? L"可离线收听":L"未开始");
-        desk::tip(InProgress(),local ? L"下载任务":L"在听");
-        desk::tip(CompletedBooks(),local ? L"需处理":L"已听完");
+        desk::label(AnyProgress(),local ? L"全部下载":L"全部收听进度");
+        desk::label(NotStarted(),local ? L"可离线收听":L"未开始");
+        desk::label(InProgress(),local ? L"下载任务":L"在听");
+        desk::label(CompletedBooks(),local ? L"需处理":L"已听完");
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(ProgressModes(),
             local ? L"下载状态筛选":L"收听进度筛选");
     }
@@ -667,7 +666,6 @@ void MainWindow::changeFeature(int step) {
     FeatureSwitch().Visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed);
     ContinuePlay().Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
     ContinueTitle().Text(winrt::to_hstring(book.title));
-    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),box_value(ContinueTitle().Text()));
     updateBookActions(true);
     ContinuePanel().Visibility(Visibility::Visible);
     featureMotion(step);
@@ -696,6 +694,7 @@ void MainWindow::loadFeatured() {
     job.action=Action::Thumbnail;
     job.serial=serial_;
     job.index=UINT32_MAX;
+    job.coverRank=0;
     job.item=featured_->id;
     {
         std::lock_guard lock{mutex_};

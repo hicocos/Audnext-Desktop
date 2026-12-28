@@ -150,7 +150,6 @@ void MainWindow::openDirectory() {
     DirectoryPanel().RequestedTheme(Root().ActualTheme());
     DirectoryCover().Source(NowCover().Source());
     DirectoryTitle().Text(winrt::to_hstring(playing_.title));
-    ToolTipService::SetToolTip(DirectoryTitle(),box_value(DirectoryTitle().Text()));
     DirectoryResults().MinHeight(static_cast<double>((std::min)(playing_.chapters.size(),directoryPageSize)*43-3));
     directoryFollowing_=true;
     updateDirectory(true);
@@ -165,7 +164,6 @@ void MainWindow::clearDirectory() {
     directoryChapter_=-1;
     DirectoryCover().Source(nullptr);
     DirectoryTitle().Text(L"");
-    ToolTipService::SetToolTip(DirectoryTitle(),nullptr);
     DirectoryStatus().Text(L"");
     DirectoryCount().Text(L"");
     DirectorySearch().Text(L"");
@@ -275,7 +273,7 @@ void MainWindow::renderDirectory() {
         line.Children().Append(name);
         line.Children().Append(duration);
         row.Content(line);
-        desk::tip(row,name.Text()+L"   ·   时长 "+duration.Text());
+        desk::label(row,name.Text()+L"   ·   时长 "+duration.Text());
         row.Click([weak=get_weak(),index,key=directoryKey_](auto&&,auto&&){
             if (auto self=weak.get(); self && self->directoryKey_==key) self->chooseDirectoryChapter(index);
         });

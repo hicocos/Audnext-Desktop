@@ -124,7 +124,6 @@ final class MiniTools: NSObject {
         revision += 1
         token = player.transportRate.token
         now.stringValue = player.album?.title ?? ""
-        now.toolTip = now.stringValue
         update()
         GlassSheet.show(popup,body:stack,from:anchor)
         SettingsMotion.reveal(keys)

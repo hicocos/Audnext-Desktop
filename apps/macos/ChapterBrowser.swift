@@ -37,19 +37,22 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
         finder.setContentHuggingPriority(.defaultLow, for: .horizontal)
         finder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         search.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        search.toolTip = "输入标题、序号或范围，如 1,5-12"
+        search.setAccessibilityHelp("输入标题、序号或范围，如 1,5-12")
         search.delegate = self
         reverse.setButtonType(.pushOnPushOff)
         reverse.target = self
         reverse.action = #selector(filter)
-        reverse.toolTip = "切换目录顺序"
+        reverse.setAccessibilityHelp("切换目录顺序")
+        group.bezelStyle = .texturedRounded
+        group.contentTintColor = Palette.accent
+        group.font = .systemFont(ofSize: 13,weight: .medium)
         group.setAccessibilityLabel("选择目录分组")
         group.target = self
         group.action = #selector(changeGroup)
         locate.target = self
         locate.action = #selector(locateCurrent)
-        locate.toolTip = "定位到正在播放的章节"
-        jump.toolTip = "全书或章内定位 (⌘J)，也可以点目录里的时长"
+        locate.setAccessibilityHelp("定位到正在播放的章节")
+        jump.setAccessibilityHelp("全书或章内定位 (⌘J)，也可以点目录里的时长")
         for button in [reverse,locate,jump] {
             button.inset = 8
             button.iconSize = 15
@@ -91,7 +94,6 @@ final class ChapterBrowser: NSObject, NSSearchFieldDelegate {
             label += "  ·  " + (duration < 3_600_000 ? String(time.dropFirst(3)):time)
         }
         heading.stringValue = label
-        heading.toolTip = label
         group.removeAllItems()
         group.isHidden = results.count <= count
         if !group.isHidden {
@@ -182,23 +184,19 @@ final class ChapterRowCell: NSTableCellView {
     func show(_ chapter: Chapter, index: Int, playing: Bool, position: Int64, enabled: Bool, hasTools: Bool) {
         active = playing
         number.title = String(index+1)
-        number.toolTip = "从章首播放 · " + chapter.name
-        number.setAccessibilityLabel(number.toolTip)
+        number.setAccessibilityLabel("从章首播放 · " + chapter.name)
         number.isEnabled = enabled
         extra.isHidden = !hasTools
-        extra.toolTip = "章节操作 · " + chapter.name
-        extra.setAccessibilityLabel(extra.toolTip)
+        extra.setAccessibilityLabel("章节操作 · " + chapter.name)
         name.font = .systemFont(ofSize: ReadingStyle.text(15),weight: active ? .semibold : .medium)
         name.stringValue = chapter.name
         name.textColor = active ? Palette.accent : Palette.ink
-        name.toolTip = chapter.name
         time.font = .monospacedDigitSystemFont(ofSize: ReadingStyle.text(12), weight: .regular)
         let length = max(0,chapter.end-chapter.offset)
         time.title = length < 3_600_000 ? String(timestamp(length).dropFirst(3)) : timestamp(length)
         time.isEnabled = enabled && length > 0
         let duration = "起点 " + preciseTime(chapter.offset) + "  ·  时长 " + preciseTime(length)
-        time.toolTip = time.isEnabled ? "章内定位  ·  "+duration:duration
-        time.setAccessibilityLabel("第 \(index+1) 章，"+(time.toolTip ?? ""))
+        time.setAccessibilityLabel("第 \(index+1) 章，" + (time.isEnabled ? "章内定位  ·  " : "") + duration)
         meter.isHidden = !playing
         if playing { update(position, in: chapter) }
         needsLayout = true

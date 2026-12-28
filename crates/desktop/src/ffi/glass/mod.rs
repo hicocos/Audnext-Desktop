@@ -458,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_cover_highlight_returns_to_the_print_at_the_rim() {
+    fn moving_cover_highlight_never_repaints_or_displaces_the_print() {
         let scene = strip(144, 144);
         let spec = Lens {
             width: 96,
@@ -475,8 +475,23 @@ mod tests {
         let patch = optics::render(&scene, spec).unwrap();
         let at = |x: usize| &patch.0[(48 * 96 + x) * 4..][..4];
         assert_eq!(at(7), [0; 4]);
-        assert!((1..255).contains(&at(12)[3]));
-        assert_eq!(at(48)[3], 255);
+        assert!(at(48)[3] > 0);
+        assert!(patch.0.chunks_exact(4).all(|p| p[3] <= 23));
+        // A different image, aspect fill and pointer origin give exactly
+        // the same transparent overlay. No displaced letters can appear.
+        let other = strip(55, 181);
+        let moved = optics::render(
+            &other,
+            Lens {
+                left: -31.5,
+                top: 78.25,
+                scene_width: 112.,
+                scene_height: 368.,
+                ..spec
+            },
+        )
+        .unwrap();
+        assert_eq!(patch.0, moved.0);
         assert_eq!(at(88), [0; 4]);
         assert!(
             patch

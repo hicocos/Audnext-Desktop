@@ -192,11 +192,9 @@ void MainWindow::toggleRoom() {
     RoomFallback().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
     RoomTitle().Text(AlbumTitle().Text());
     RoomCredits().Text(Credits().Text());
-    ToolTipService::SetToolTip(RoomTitle(),box_value(RoomTitle().Text()));
-    ToolTipService::SetToolTip(RoomCredits(),box_value(RoomCredits().Text()));
     if (!album_.backdrop.empty()) showImage(RoomImage(),album_.backdrop);
     FocusTitle().Text(L"退出专注");
-    desk::tip(FocusButton(),L"退出专注 (Esc)");
+    desk::label(FocusButton(),L"退出专注 (Esc)");
     FocusButton().Focus(FocusState::Programmatic);
     showTimerOptions(timerOptions_);
     prepareAlbumGlass();
@@ -220,8 +218,6 @@ void MainWindow::hideRoom() {
     RoomImage().Source(nullptr);
     RoomTitle().Text(L"");
     RoomCredits().Text(L"");
-    ToolTipService::SetToolTip(RoomTitle(),nullptr);
-    ToolTipService::SetToolTip(RoomCredits(),nullptr);
     for (auto& row : roomLines_) {
         ++row.revision;
         row.time=row.index=-1;
@@ -231,7 +227,7 @@ void MainWindow::hideRoom() {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(row.button,L"");
     }
     FocusTitle().Text(L"专注收听");
-    desk::tip(FocusButton(),L"专注收听 (Ctrl+I)");
+    desk::label(FocusButton(),L"专注收听 (Ctrl+I)");
     AlbumBody().Visibility(Visibility::Visible);
     showTimerOptions(timerOptions_);
     prepareAlbumGlass();
@@ -410,7 +406,7 @@ void MainWindow::bindRoomLines(int first) {
             row.text.FontSize(20);
             row.text.Measure({100000.f,1000.f});
             row.advance=row.text.DesiredSize().Width/20.;
-            desk::tip(row.button,roomCount_ ? L"从 "+cueTime(at,true)+L" 听 · "+title:title);
+            desk::label(row.button,roomCount_ ? L"从 "+cueTime(at,true)+L" 听 · "+title:title);
         }
         row.button.Width(m.width);
         row.button.IsTabStop(roomCount_ && i>=m.plan.first && i<m.plan.first+m.plan.visible);
@@ -590,7 +586,7 @@ void MainWindow::renderRoom(bool force) {
     RoomTabs().Visibility(hasText ? Visibility::Visible:Visibility::Collapsed);
     selectTab(4,text ? 0:1,switched && hadTabs);
     RoomEditLabel().Text(hasText || (captions_ && captions_->preview) ? L"管理字幕":L"导入字幕");
-    desk::tip(RoomEdit(),RoomEditLabel().Text());
+    desk::label(RoomEdit(),RoomEditLabel().Text());
     RoomLocate().Visibility(roomManual_>=0 ? Visibility::Visible:Visibility::Collapsed);
     RoomPrevious().Visibility(count>1 ? Visibility::Visible:Visibility::Collapsed);
     RoomNext().Visibility(count>1 ? Visibility::Visible:Visibility::Collapsed);

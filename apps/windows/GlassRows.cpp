@@ -161,7 +161,7 @@ uint8_t MainWindow::coverRank(uint32_t row) {
 }
 
 void MainWindow::prioritizeCovers() {
-    if (currentSection()!=AUD_CATALOG || rows_.empty()) return;
+    if (rows_.empty() || demo_) return;
     {
         std::lock_guard lock{mutex_};
         if (coversPending_.empty()) return;
@@ -171,7 +171,7 @@ void MainWindow::prioritizeCovers() {
     for (uint32_t row=0;row<rows_.size();++row) rank.push_back(coverRank(row));
     std::lock_guard lock{mutex_};
     for (auto& job:coversPending_) {
-        if (!job.proof && job.serial==serial_ && job.index<rank.size()) job.coverRank=rank[job.index];
+        if (!job.proof && job.operation!="paper" && job.serial==serial_ && job.index<rank.size()) job.coverRank=rank[job.index];
     }
 }
 

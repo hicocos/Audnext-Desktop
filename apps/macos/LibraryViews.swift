@@ -155,7 +155,6 @@ final class BookActions: NSObject {
     private var live = ""
     private var duration = ""
     private var itemID = ""
-    private var credits = ""
     private var playable = false
     private var menuOpen = false
     private var directDetail = false
@@ -239,7 +238,6 @@ final class BookActions: NSObject {
             options.cancelTrackingWithoutAnimation()
             menuOpen = false
         }
-        credits = book.subtitle
         if itemID != book.id {
             itemID = book.id
             inside = false
@@ -262,7 +260,6 @@ final class BookActions: NSObject {
         if !active {
             let short = badge != nil ? book.byline:nil
             detail?.displayMatches(short ?? book.subtitle,ranges:short == nil ? book.creditMatches:book.bylineMatches)
-            detail?.toolTip = book.subtitle
             meter?.isHidden = book.completed || book.shelfFraction <= 0 || book.shelfFraction >= 10000
             meter?.fraction = CGFloat(max(0, book.shelfFraction)) / 10000
             host?.needsLayout = true
@@ -271,22 +268,22 @@ final class BookActions: NSObject {
         let pause = active && state != 3
         let label = pause ? "暂停收听" : active || book.progress > 0 ? "继续收听" : "立即播放"
         play.showPlayback(active ? state:0)
-        play.toolTip = label + " · " + book.title
-        play.setAccessibilityLabel(play.toolTip)
+        play.toolTip = label
+        play.setAccessibilityLabel(label + " · " + book.title)
         self.enabled = enabled
         saved = catalog && enabled ? book.favorite:nil
         if let saved {
             heart.glyph = saved ? "heart-fill":"heart"
             let tint = badge == nil ? Palette.favoriteInk : Palette.color(0xFF91AA)
             heart.iconInk = saved && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? tint:nil
-            heart.toolTip = (saved ? "取消收藏 · ":"加入收藏 · ") + book.title
-            heart.setAccessibilityLabel(heart.toolTip)
+            heart.toolTip = saved ? "取消收藏":"加入收藏"
+            heart.setAccessibilityLabel((saved ? "取消收藏 · ":"加入收藏 · ") + book.title)
             heart.setAccessibilityValue(saved ? 1:0)
         }
         directDetail = badge != nil && book.favorite == nil && book.local.state == 0
         more.glyph = directDetail ? "book-open":"more-horizontal"
-        more.toolTip = (directDetail ? "专辑详情":"更多操作") + " · " + book.title
-        more.setAccessibilityLabel(more.toolTip)
+        more.toolTip = directDetail ? "专辑详情":"更多操作"
+        more.setAccessibilityLabel((directDetail ? "专辑详情":"更多操作") + " · " + book.title)
         options.removeAllItems()
         if playable { add(label, .play) }
         if book.local.state == 0 || book.local.resolved != 0 { add("专辑详情",.detail) }
@@ -307,8 +304,6 @@ final class BookActions: NSObject {
         if detail?.stringValue != mark.line {
             detail?.stringValue = mark.line
         }
-        let hint = credits.isEmpty ? mark.summary : credits + "\n" + mark.summary
-        if detail?.toolTip != hint { detail?.toolTip = hint }
         let hidden = mark.fraction == nil
         if meter?.isHidden != hidden {
             meter?.isHidden = hidden
@@ -432,10 +427,8 @@ final class BookCell: NSTableCellView {
         time.isHidden = book.duration <= 0 && book.localBadge == nil
         time.textColor = book.local.state >= 5 || book.local.due != 0 ? Palette.danger : book.local.state > 0 ? Palette.accent : Palette.secondary
         time.stringValue = book.localBadge ?? (book.duration > 0 ? timestamp(book.duration) : "")
-        time.toolTip = book.localBadge == nil ? nil : book.subtitle
         completion.setAccessibilityLabel((book.local.state > 0 && book.local.state <= 3 ? "下载进度 · " : "收听进度 · ") + book.title)
         detail.displayMatches(book.subtitle,ranges:book.creditMatches)
-        detail.toolTip = book.subtitle
         needsLayout = true
     }
 

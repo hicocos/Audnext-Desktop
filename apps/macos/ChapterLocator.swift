@@ -63,7 +63,7 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         field.frame = NSRect(x:18,y:83,width:168,height:32)
         field.placeholderString = "时:分:秒"
         field.font = .monospacedDigitSystemFont(ofSize:17,weight:.medium)
-        field.toolTip = "输入秒数、分:秒或时:分:秒，可精确到毫秒"
+        field.setAccessibilityHelp("输入秒数、分:秒或时:分:秒，可精确到毫秒")
         field.delegate = self
         total.frame = NSRect(x:193,y:90,width:139,height:20)
         total.font = .monospacedDigitSystemFont(ofSize:13,weight:.regular)
@@ -162,7 +162,6 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
             if let number = index {
                 title.stringValue = "第 \(number+1) 章  ·  "+album.chapters[number].name
             } else { title.stringValue = album.title }
-            title.toolTip = title.stringValue
             if let chapter {
                 let position = local ? "全书位置  "+preciseTime(selected) : "章内位置  "+clock(selected-chapter.offset)
                 hint.stringValue = position+"  ·  距章末  "+clock(chapter.end-selected)
@@ -170,7 +169,6 @@ final class ChapterLocator: NSObject, NSTextFieldDelegate {
         } else {
             hint.stringValue = "请输入 0 至 "+clock(length)+" 之间的时间，不含终点。"
         }
-        hint.toolTip = hint.stringValue
         let choice = valid ? options.first { length*Int64($0.tag)/4 == time }:nil
         for option in options { option.selected = option === choice }
         choices.select(choice)

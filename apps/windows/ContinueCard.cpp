@@ -222,7 +222,7 @@ void MainWindow::featureMotion(int step) {
     ContinueBevel().Background(nullptr);
     ContinueCover().Source(nullptr);
     showBookplate();
-    ToolTipService::SetToolTip(ContinueCoverFrame(),box_value(hstring(L"查看专辑 · ")+ContinueTitle().Text()));
+    desk::label(ContinueCoverFrame(),hstring(L"查看专辑 · ")+ContinueTitle().Text());
     auto cached=std::find_if(featureImages_.begin(),featureImages_.end(),
         [this](auto const& entry) { return entry.id==featured_->id; });
     if (cached!=featureImages_.end()) {
@@ -265,7 +265,7 @@ void MainWindow::discardFeature() {
     BannerGlass().Background(nullptr);
     ContinueBevel().Background(nullptr);
     ContinuePlaceholder().Child(nullptr);
-    ToolTipService::SetToolTip(ContinueCoverFrame(),nullptr);
+    desk::label(ContinueCoverFrame(),L"");
     ContinueCover().Source(nullptr);
     featureWheel_=0;
     featureWheelAt_=0;

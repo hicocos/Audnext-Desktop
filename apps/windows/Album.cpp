@@ -77,7 +77,7 @@ void MainWindow::loadCover(uint32_t row, uint64_t serial) {
     Request job;
     job.action = Action::Thumbnail;
     job.section = static_cast<uint32_t>(currentSection());
-    if (job.section==AUD_CATALOG) job.coverRank=coverRank(row);
+    job.coverRank=coverRank(row);
     job.serial = serial;
     job.index = row;
     job.item = rows_[row].id;
@@ -211,7 +211,7 @@ void MainWindow::reflectFavorite(size_t index,bool animate) {
     icon.UriSource(desk::symbol(row.favorite ? L"heart-fill":L"heart"));
     if (grid_ && !catalogContrast_) icon.Foreground(desk::color(row.favorite ? 0xFF91AA:0xFFFFFF));
     else icon.Foreground(row.favorite ? savedInk_:saveInk_);
-    desk::tip(action.saveBook,label+L" · "+winrt::to_hstring(row.title));
+    desk::label(action.saveBook,label+L" · "+winrt::to_hstring(row.title));
     Automation::AutomationProperties::SetItemStatus(action.saveBook,row.favorite ? L"已收藏":L"未收藏");
     if (!animate || !glassMoves()) return;
     // The artwork and hit area stay still. Only the glyph springs back.
@@ -325,7 +325,7 @@ void MainWindow::updateBookActions(bool force) {
         const bool running = current && pause;
         ContinuePlayLabel().Text(running ? L"暂停收听" : current || featured_->progress > 0 ? L"继续收听" : L"开始收听");
         ContinueGlyph().UriSource(desk::symbol(running ? L"pause-fill" : L"play-fill"));
-        desk::tip(ContinuePlay(), ContinuePlayLabel().Text() + L" · " + winrt::to_hstring(featured_->title));
+        desk::label(ContinuePlay(), ContinuePlayLabel().Text() + L" · " + winrt::to_hstring(featured_->title));
     }
     for (size_t i = 0; i < actions_.size() && i < rows_.size(); ++i) {
         auto const& book = rows_[i];
@@ -352,7 +352,6 @@ void MainWindow::updateBookActions(bool force) {
             }
             view.time.Style(desk::style(local.state>=5 || local.due ? L"TransferWarning":L"TransferAccent"));
             view.time.Text(label);
-            ToolTipService::SetToolTip(view.time,box_value(winrt::to_hstring(book.subtitle)));
         } else if (view.badge && finished) {
             view.time.Text(L"已听完");
         } else if (view.badge && current) {
@@ -361,7 +360,7 @@ void MainWindow::updateBookActions(bool force) {
             view.time.Text(std::to_wstring(book.duration/3600000)+L" 小时");
         } else view.time.Text(hstring(book.duration > 0 ? timestamp(book.duration) : L""));
         if (view.signal) view.signal.Visibility(current ? Visibility::Visible:Visibility::Collapsed);
-        desk::tip(view.play, text + L" · " + winrt::to_hstring(book.title));
+        desk::label(view.play, text + L" · " + winrt::to_hstring(book.title));
     }
     refreshShelfDisc();
     selectionChanged();
@@ -392,7 +391,6 @@ void MainWindow::updateShelfPositions(bool restore) {
             const auto text=active ? summary:featured_->local.state==4 ? localSummary(*featured_):winrt::to_hstring(featured_->subtitle);
             if (ContinueSubtitle().Text()!=text) {
                 ContinueSubtitle().Text(text);
-                ToolTipService::SetToolTip(ContinueSubtitle(),box_value(featured_->local.state==4 ? winrt::to_hstring(featured_->subtitle):text));
             }
             const double position=active && ratio>=0 ? 10000.*ratio:featured_->progress;
             ContinueProgress().Visibility(position>=0 ? Visibility::Visible:Visibility::Collapsed);
@@ -413,10 +411,6 @@ void MainWindow::updateShelfPositions(bool restore) {
             if (!active) markMatch(view.detail,compactCredit ? book.bylineMatches:book.creditMatches);
         }
         if (restore) view.detail.FontWeight({static_cast<uint16_t>(active ? 600:400)});
-        const auto meta=winrt::to_hstring(book.subtitle);
-        const auto hint=active ? (meta.empty() ? summary:meta+L"\n"+summary):meta;
-        if (unbox_value_or<hstring>(ToolTipService::GetToolTip(view.detail),hstring{})!=hint)
-            ToolTipService::SetToolTip(view.detail,box_value(hint));
         const double position=active && ratio>=0 ? 10000.*ratio:book.shelfFraction();
         const bool show=active ? position>=0:!book.completed && position>0 && position<10000;
         view.meter.Visibility(show ? Visibility::Visible:Visibility::Collapsed);
@@ -566,7 +560,7 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
         more.Content(desk::icon(L"more-horizontal",18));
         more.Flyout(menu);
         more.DoubleTapped(consume);
-        desk::tip(more,L"更多操作 · " + winrt::to_hstring(book.title));
+        desk::label(more,L"更多操作 · " + winrt::to_hstring(book.title));
         Grid::SetColumn(more,view.saveBook ? 4:3);
         line.Children().Append(more);
     } else {
@@ -591,7 +585,7 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
         icon.Foreground(desk::color(0xFFFFFF));
         lens.Child(icon);
         more.Content(lens);
-        desk::tip(more,hstring(direct ? L"专辑详情 · ":L"更多操作 · ")+winrt::to_hstring(book.title));
+        desk::label(more,hstring(direct ? L"专辑详情 · ":L"更多操作 · ")+winrt::to_hstring(book.title));
         if (direct) more.Click([invoke](auto&&,auto&&) { invoke(1); });
         else {
             more.Flyout(menu);
@@ -745,7 +739,7 @@ void MainWindow::addRows(int selection) {
                 link.Children().Append(desk::icon(L"chevron-right",13));
                 open.Content(link);
                 open.Margin({0,0,12,0});
-                desk::tip(open,L"查看作品 · "+name);
+                desk::label(open,L"查看作品 · "+name);
                 open.Click([weak=get_weak(),i,serial=serial_,id=row.id](auto&&,auto&&) {
                     if (auto self=weak.get();self && self->serial_==serial && i<self->rows_.size() &&
                         self->rows_[i].id==id) self->openContributor(i);
@@ -847,7 +841,7 @@ void MainWindow::addRows(int selection) {
         if (grid_) Grid::SetRow(text,1);
         else if (!demo_) Grid::SetColumn(text,1);
         line.Children().Append(text);
-        ToolTipService::SetToolTip(line,box_value(name+L"\n"+info));
+        desk::label(line,name+L"\n"+info);
         if (grid_) {
             GridViewItem cell;
             cell.Margin({2,0,2,5});
@@ -1057,11 +1051,9 @@ void MainWindow::displayDownload(Result const& result) {
     const auto hint=winrt::to_hstring(result.downloadText.empty() ? result.downloadCaption:result.downloadText);
     if (title!=DownloadSource().Text() || caption!=DownloadInfo().Text() || previous.until!=info.until) {
         RoomSourceLabel().Text(offline_ ? L"离线收听":L"本机播放");
-        desk::tip(RoomSource(),hstring(L"下载管理 · ")+hint);
+        desk::label(RoomSource(),hstring(L"下载管理 · ")+hint);
         DownloadSource().Text(title);
         DownloadInfo().Text(caption);
-        ToolTipService::SetToolTip(DownloadInfo(),box_value(hint));
-        ToolTipService::SetToolTip(DownloadPlate(),box_value(hint));
         const auto now=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         const bool alert=info.state>4 || (info.state==4 && info.until<=now+3*86400);
         DownloadSource().Style(desk::style(alert ? L"TransferWarning":L"TransferAccent"));
@@ -1219,9 +1211,6 @@ void MainWindow::resetAlbum() {
     readingNotes_=false;
     for (auto const& field:{NotesTitle(),NotesCredits(),NotesDetails(),ChapterHeading()}) field.Text(L"");
     NotesBody().Blocks().Clear();
-    ToolTipService::SetToolTip(ChapterHeading(),nullptr);
-    for (auto const& text : {Credits(),AlbumTitle(),PlayerStatus(),DownloadInfo()})
-        ToolTipService::SetToolTip(text,nullptr);
     arrangingChapters_=true;
     ChapterQuery().Text(L"");
     ChapterGroup().Items().Clear();
@@ -1239,7 +1228,6 @@ void MainWindow::resetAlbum() {
     DownloadSource().Text(L"");
     RoomSource().Visibility(Visibility::Collapsed);
     ToolTipService::SetToolTip(RoomSource(),nullptr);
-    ToolTipService::SetToolTip(DownloadPlate(),nullptr);
     download_ = {};
     album_ = {};
     follows_ = false;
@@ -1258,8 +1246,7 @@ void MainWindow::albumPage(bool notes,bool animate) {
     ChapterHeading().Visibility(notes ? Visibility::Collapsed:Visibility::Visible);
     AlbumNotes().Visibility(notes ? Visibility::Visible:Visibility::Collapsed);
     const auto tip=notes ? L"返回目录":L"查看完整书名、演职人员和简介";
-    desk::tip(FullDescription(),tip);
-    ToolTipService::SetToolTip(CoverTap(),box_value(hstring(tip)));
+    desk::label(FullDescription(),tip);
     SummaryIcon().UriSource(desk::symbol(notes ? L"playlist":L"book-open"));
     auto first=album_.summary.substr(0,album_.summary.find_first_of("\r\n"));
     Summary().Text(notes ? hstring(L"返回目录"):first.empty() ? hstring(L"专辑信息"):winrt::to_hstring(first));
@@ -1376,8 +1363,6 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     Credits().Text(winrt::to_hstring(credits));
     Credits().Visibility(credits.empty() || (AlbumView().ActualHeight()>0 && AlbumView().ActualHeight()<495) ?
         Visibility::Collapsed:Visibility::Visible);
-    ToolTipService::SetToolTip(Credits(),box_value(winrt::to_hstring(album_.credits)));
-    ToolTipService::SetToolTip(AlbumTitle(),box_value(AlbumTitle().Text()));
     NotesTitle().Text(AlbumTitle().Text());
     NotesCredits().Text(winrt::to_hstring(album_.credits));
     NotesCredits().Visibility(album_.credits.empty() ? Visibility::Collapsed:Visibility::Visible);
@@ -1512,7 +1497,6 @@ void MainWindow::renderStatus(AudStatus status) {
         for (auto const& glyph:{AlbumPlayGlyph(),CoverKeyGlyph(),RoomKeyGlyph()})
             glyph.UriSource(desk::symbol(paused ? L"play-fill" : L"pause-fill"));
         for (auto const& key:{CoverKey(),RoomKey()}) desk::tip(key,playAction+L"当前专辑");
-        ToolTipService::SetToolTip(RoomTap(),box_value(playAction+L" (空格)"));
         desk::tip(ToggleAudio(),playAction + L" (空格)");
     }
     MiniButton().Visibility(active ? Visibility::Visible : Visibility::Collapsed);
@@ -1606,8 +1590,6 @@ void MainWindow::renderStatus(AudStatus status) {
     if (active && GetTickCount64()<markUntil_) label=markResult_.c_str();
     if (active && volume_.disconnected) label = L"音频设备已断开，已暂停。点音量按钮选择输出设备。";
     PlayerStatus().Text(label);
-    auto tip = active ? L"已解码约 " + std::to_wstring(delivery_.buffered_ms / 1000) + L" 秒的音频" : label;
-    ToolTipService::SetToolTip(PlayerStatus(), box_value(hstring(tip)));
 }
 
 void MainWindow::checkPlayer(AudStatus value) {

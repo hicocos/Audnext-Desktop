@@ -134,7 +134,6 @@ void MainWindow::previewJump(int64_t time,bool typing) {
             JumpTitle().Text(AlbumTitle().Text());
             JumpHint().Text(L"可输入秒数、分:秒或时:分:秒，精确到毫秒");
         }
-        ToolTipService::SetToolTip(JumpTitle(),box_value(JumpTitle().Text()));
         JumpHint().ClearValue(TextBlock::ForegroundProperty());
         JumpHint().Opacity(0.8);
     } else {
@@ -142,7 +141,6 @@ void MainWindow::previewJump(int64_t time,bool typing) {
         JumpHint().Foreground(desk::color(JumpContent().ActualTheme()==ElementTheme::Dark ? 0xFFB4A6:0x982635));
         JumpHint().Opacity(1);
     }
-    ToolTipService::SetToolTip(JumpHint(),box_value(JumpHint().Text()));
     int selected=-1;
     int i=0;
     for (auto const& key:{JumpStart(),JumpQuarter(),JumpHalf(),JumpThreeQuarters()}) {
@@ -247,8 +245,6 @@ void MainWindow::setupChapters() {
         JumpTitle().Text(L"");
         JumpLength().Text(L"");
         JumpHint().Text(L"");
-        ToolTipService::SetToolTip(JumpTitle(),nullptr);
-        ToolTipService::SetToolTip(JumpHint(),nullptr);
         movePreset(JumpPointRing(),4,-1,-1);
         movePreset(JumpModeRing(),2,-1,-1);
     });
@@ -306,7 +302,6 @@ void MainWindow::findChapters(bool reset) {
         query.empty() ? L"未分章":L"没有匹配章节";
     if (query.empty() && album_.duration>0) label+=L"  ·  "+chapterTime(album_.duration);
     ChapterHeading().Text(label);
-    ToolTipService::SetToolTip(ChapterHeading(),box_value(hstring(label)));
     auto select = followChapter_ ? highlighted_ : -1;
     auto position = std::find(chapterMatches_.begin(),chapterMatches_.end(),select);
     auto group = position == chapterMatches_.end() ? size_t{0} :
@@ -347,11 +342,11 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         go.FontSize(13);
         go.IsEnabled(playable());
         go.IsTabStop(false);
-        desk::tip(go,L"从章首播放 · " + title);
+        desk::label(go,L"从章首播放 · " + title);
         extra.Style(desk::style(L"IconAction"));
         extra.Content(desk::icon(L"more-horizontal",17));
         extra.Visibility(playable() && !album_.key.empty() ? Visibility::Visible : Visibility::Collapsed);
-        desk::tip(extra,L"章节操作 · " + title);
+        desk::label(extra,L"章节操作 · " + title);
         auto invoke = [weak=get_weak(),visible,original,source=winrt::make_weak(go)](bool tools) {
             if (auto self=weak.get(); self && visible<self->chapterLabels_.size() &&
                 self->chapterLabels_[visible].number==source.get()) self->invokeChapter(visible,original,tools);
@@ -401,7 +396,7 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         time.Style(desk::style(L"Quiet"));
         time.VerticalAlignment(VerticalAlignment::Center);
         time.IsEnabled(playable() && length>0);
-        desk::tip(time,hstring(L"章内定位  ·  起点 "+jumpClock(chapter.offset)+L"  ·  时长 "+jumpClock(length)));
+        desk::label(time,hstring(L"章内定位  ·  起点 "+jumpClock(chapter.offset)+L"  ·  时长 "+jumpClock(length)));
         time.DoubleTapped(consume);
         time.Click([weak=get_weak(),visible,original,source=winrt::make_weak(time)](auto&&,auto&&) {
             if (auto self=weak.get();self && visible<self->chapterLabels_.size() &&
@@ -420,7 +415,7 @@ void MainWindow::renderChapters(size_t group, int32_t select) {
         ListViewItem row;
         row.HorizontalContentAlignment(HorizontalAlignment::Stretch);
         row.Content(line);
-        ToolTipService::SetToolTip(row,box_value(winrt::to_hstring(chapter.name)+L"   ·   时长 "+hstring(chapterTime(chapter.end-chapter.offset))));
+        desk::label(row,title+L"   ·   时长 "+hstring(chapterTime(length)));
         rows.Append(row);
     }
     Chapters().ItemsSource(rows);

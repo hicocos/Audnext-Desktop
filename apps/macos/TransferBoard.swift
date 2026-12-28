@@ -129,7 +129,6 @@ final class PanelBoard: NSObject {
         value.font = .systemFont(ofSize: size,weight: bold ? .semibold : .regular)
         value.textColor = bold ? Palette.ink : Palette.secondary
         value.lineBreakMode = .byTruncatingTail
-        value.toolTip = text
         value.widthAnchor.constraint(equalToConstant:w).isActive = true
         return value
     }
@@ -170,7 +169,6 @@ final class PanelBoard: NSObject {
         space.stringValue = "总时长 \(s.duration)  ·  已保存 \(s.size)"
         pending.stringValue = "排队与下载 \(s.pending)    暂停 \(s.paused)    失败 \(s.failed)"
         free.stringValue = s.free.isEmpty ? "本机共 \(s.count) 本" : "磁盘可用 \(s.free)"
-        for label in [header,space,pending,free] { label.toolTip = label.stringValue }
     }
 
     func key(_ commands:[PanelCommand], _ title:String, _ glyph:String?,
@@ -377,10 +375,9 @@ final class PanelBoard: NSObject {
             let status = item.transfer?.caption ?? ""
             if caption.stringValue != status {
                 caption.stringValue = status
-                caption.toolTip = status
                 caption.isHidden = status.isEmpty
             }
-            if label.stringValue != item.info { label.stringValue = item.info; label.toolTip = item.info }
+            if label.stringValue != item.info { label.stringValue = item.info }
             setBar(bar,item)
         }
         return true

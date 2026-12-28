@@ -139,12 +139,10 @@ final class CatalogFooter: NSView {
             leading.constant = book == nil ? 24:65
             centre.constant = book == nil ? 0:11
             title.stringValue = book?.title ?? ""
-            title.toolTip = book.map { $0.title + "\n" + $0.subtitle }
             title.isHidden = book == nil
             jacket.isHidden = book == nil
             jacket.bookID = id
-            jacket.toolTip = book.map { "打开专辑 · " + $0.title }
-            jacket.setAccessibilityLabel(jacket.toolTip)
+            jacket.setAccessibilityLabel(book.map { "打开专辑 · " + $0.title })
             if book != nil {
                 revealCatalog(jacket)
                 revealCatalog(title)

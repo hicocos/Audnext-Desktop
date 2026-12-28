@@ -32,7 +32,6 @@ TextBlock caption(std::string const& text, double size, bool bold=false) {
     out.Text(winrt::to_hstring(text));
     out.TextTrimming(TextTrimming::CharacterEllipsis);
     out.VerticalAlignment(VerticalAlignment::Center);
-    if (!text.empty()) ToolTipService::SetToolTip(out,box_value(out.Text()));
     return out;
 }
 void setMeter(ProgressBar const& bar,int state,int fraction,int listened) {
@@ -143,7 +142,6 @@ void MainWindow::showTransferTotals(TransferSummary const& s) {
         auto field=transferTotals_[i];
         if (field.Text()!=text) {
             field.Text(text);
-            ToolTipService::SetToolTip(field,box_value(field.Text()));
         }
     };
     value(0,std::to_wstring(s.ready)+L" 本可离线收听");
@@ -457,7 +455,7 @@ void MainWindow::addTransferRow(PanelEntry const& row) {
         auto extra=row.actions.begin();
         if (extra!=row.actions.end() && extra->tone!="remove") {
             auto button=transferAction(*extra);
-            desk::tip(button,winrt::to_hstring(extra->label)+L" · "+title.Text());
+            desk::label(button,winrt::to_hstring(extra->label)+L" · "+title.Text());
             actions.Children().Append(button);
             ++extra;
         }
@@ -507,13 +505,11 @@ void MainWindow::refreshTransfers(PanelData const& data) {
         auto text=winrt::to_hstring(row.info);
         if (view.info.Text()!=text) {
             view.info.Text(text);
-            ToolTipService::SetToolTip(view.info,box_value(text));
         }
         auto detail=winrt::to_hstring(row.caption);
         if (view.caption.Text()!=detail) {
             view.caption.Text(detail);
             view.caption.Visibility(detail.empty() ? Visibility::Collapsed:Visibility::Visible);
-            ToolTipService::SetToolTip(view.caption,box_value(detail));
         }
         setMeter(view.meter,row.state,row.fraction,row.listened);
     }

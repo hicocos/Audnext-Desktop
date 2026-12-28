@@ -230,7 +230,6 @@ final class ContributorCell: NSTableCellView {
         self.choose = choose
         name.font = .systemFont(ofSize:ReadingStyle.text(15),weight:.semibold)
         name.displayMatches(person.title,ranges:person.titleMatches)
-        name.toolTip = person.title
         count.font = .systemFont(ofSize:ReadingStyle.text(13))
         count.stringValue = person.subtitle
         open.setAccessibilityLabel("查看作品 · " + person.title)

@@ -194,7 +194,6 @@ final class CoverTile: NSCollectionViewItem {
         subtitle.displayMatches(book.byline ?? book.subtitle,ranges:book.byline == nil ? book.creditMatches:book.bylineMatches)
         meter.isHidden = book.completed || book.shelfFraction <= 0 || book.shelfFraction >= 10000
         meter.fraction = CGFloat(max(0, book.shelfFraction)) / 10000
-        surface.toolTip = book.title + "\n" + book.subtitle
         surface.setAccessibilityLabel(book.title + " " + book.subtitle)
     }
     var coverView: ShelfCover { picture }

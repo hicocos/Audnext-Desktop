@@ -116,7 +116,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var local = DeskButton(title: "离线书架", target: self, action: #selector(openOffline), kind: .soft, glyph: "download", height: 36, size: 13)
     private lazy var accountAccess = DeskButton(title: "注册·续期·找回", target: self, action: #selector(recoverAccount), kind: .link, glyph: nil, height: 27, size: 13)
     private lazy var startHelp = DeskButton(title: "使用帮助", target: self, action: #selector(openGuide), kind: .plain, glyph: nil, height: 27, size: 13)
-    private lazy var sample = DeskButton(title: "浏览示例书架", target: self, action: #selector(openDemo), kind: .soft, glyph: "library", height: 36, size: 13)
     private let heading = NSTextField(labelWithString: "")
     private let identity = NSTextField(labelWithString: "")
     private let empty = ShelfMessage(frame: .zero)
@@ -481,7 +480,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             panel?.failed(error)
         } else {
             status.stringValue = (error as? ShelfError)?.message ?? "播放失败"
-            status.toolTip = status.stringValue
         }
     }
 
@@ -636,8 +634,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             field.target = self
             field.action = #selector(loginReturn(_:))
         }
-        remember.toolTip = "仅在个人电脑上启用。续期凭据由 macOS 钥匙串保护。"
-        saveAccount.toolTip = "使用系统钥匙串保护最近使用的账号和站点，不保存密码。"
+        remember.setAccessibilityHelp("仅在个人电脑上启用。续期凭据由 macOS 钥匙串保护。")
+        saveAccount.setAccessibilityHelp("使用系统钥匙串保护最近使用的账号和站点，不保存密码。")
         forget.isHidden = true
         let choice = NSStackView(views: [saveAccount, remember, NSView(), forget])
         choice.spacing = 12
@@ -645,14 +643,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         signIn.title = "登录"
         signIn.keyEquivalent = "\r"
         append(signIn, 10)
-        local.toolTip = "打开上次登录账号已下载的专辑，无需连接站点"
-        let options = NSStackView(views: [local, sample])
-        options.distribution = .fillEqually
-        options.spacing = 10
-        append(options, 10)
+        local.setAccessibilityHelp("打开上次登录账号已下载的专辑，无需连接站点")
+        append(local, 10)
         startHelp.inset = 4
         accountAccess.title = "注册 · 续期 · 找回密码"
-        accountAccess.toolTip = "填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"
+        accountAccess.setAccessibilityHelp("填写站点和用户名后，可注册新账号、续期或用恢复码重置密码")
         loginUpdate.inset = 4
         append(NSStackView(views: [accountAccess, NSView(), loginUpdate, startHelp]), 8)
         notice.textColor = Palette.secondary
@@ -758,7 +753,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         playSelected.keyEquivalent = "\r"
         playSelected.keyEquivalentModifierMask = .command
-        playSelected.toolTip = "播放或续听选中的专辑 (⌘↩)"
+        playSelected.setAccessibilityHelp("播放或续听选中的专辑 (⌘↩)")
         playSelected.isHidden = true
         let buttons = NSStackView(views: [playSelected, details, favorite, retry, back, selectionBar.counter, forward])
         buttons.spacing = 6
@@ -882,7 +877,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         profileButton.toolTip = "账号中心"
         profileButton.iconSize = 21
         profileButton.setAccessibilityLabel("账号中心")
-        readingTools.toolTip = "偏好、账号与收听工具 (⌘K)"
+        readingTools.setAccessibilityHelp("偏好、账号与收听工具 (⌘K)")
         let nav = NSStackView(views: [scopes, sections, lists, favoriteTracks, allNotes, listeningLog])
         nav.orientation = .vertical
         nav.spacing = 3
@@ -920,7 +915,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             button.iconSize = 15
         }
         syncButton.useCompactIcon(true)
-        search.toolTip = "搜索书名、作者或粘贴本站分享链接 (⌘F)"
+        search.setAccessibilityHelp("搜索书名、作者或粘贴本站分享链接 (⌘F)")
         feedHeading.orientation = .horizontal
         feedHeading.alignment = .centerY
         feedHeading.spacing = 10
@@ -1022,7 +1017,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 item.iconOnly = compact
                 item.leading = !compact && item !== self.scopes
                 item.controlHeight = dense ? 32 : 37
-                if item.toolTip == nil { item.toolTip = item.title }
+                item.toolTip = compact ? item.title : nil
                 if item !== self.profileButton { item.setAccessibilityLabel(item.title) }
             }
             self.scopes.glyph = compact ? "filter" : "library"
@@ -1035,11 +1030,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             sessionButtons.spacing = compact ? 1 : 5
             let insecure = self.site.stringValue.hasPrefix("http://")
             self.accountButton.title = compact ? (insecure ? "未加密" : "账号") : (insecure ? "未加密 · 账号" : "最近账号")
-            self.accountButton.toolTip = insecure ? "未加密连接与最近账号" : "最近账号"
+            self.accountButton.toolTip = compact && insecure ? "未加密连接与最近账号" : nil
             self.accountButton.inset = compact ? 2 : 6
             self.exitButton.glyph = compact ? "log-out" : nil
             self.exitButton.iconOnly = compact
-            self.exitButton.toolTip = self.exitButton.title
+            self.exitButton.toolTip = compact ? self.exitButton.title : nil
             self.exitButton.setAccessibilityLabel(self.exitButton.title)
             self.identity.isHidden = compact || (!self.demo && !self.offline)
         }
@@ -1364,7 +1359,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func busyLogin(_ value: Bool) {
         transitioning = value
-        for control: NSControl in [signIn, local, sample, accountAccess, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
+        for control: NSControl in [signIn, local, accountAccess, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
     }
 
     private func showLogin(_ message: String = "") {
@@ -1525,7 +1520,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
-    @objc private func openDemo() {
+    private func openDemo() {
         guard !transitioning else { return }
         openBrowser(demo: true, label: "10 万本模拟书目 · 本地索引")
     }
@@ -2140,7 +2135,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     return
                 }
                 status.stringValue = (error as? ShelfError)?.message ?? "无法播放这本书"
-                status.toolTip = status.stringValue
             }
             if !verifySite && !verifyOffline {
                 monitorDownloads(currentSection == 3, query: search.stringValue, index: pageIndex)
@@ -2454,7 +2448,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 }
                 if !demo && !offline {
                     scopes.title = page.scope
-                    scopes.toolTip = "选择书库范围 · " + page.scope
                     scopes.setAccessibilityLabel("选择书库范围 · " + page.scope)
                     favoriteTracks.isHidden = !page.supportsTracks
                     if section == 2 && peopleMode == 0 && !query.contains("://") { showOrder(page, searching: !query.isEmpty) }
@@ -2502,7 +2495,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 }
                 if section == 4 && !page.counts.isEmpty {
                     status.stringValue = page.counts
-                    status.toolTip = page.counts
                 }
                 if section == 2 {
                     selectionBar.position(page.counts,index:pageIndex,more:page.hasNext)
@@ -2651,7 +2643,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let count = filtered ? (page.isEmpty ? "匹配 \(books.count) 本" : "本页匹配 \(books.count) 本") : ""
         status.stringValue = [page,count,filtered ? "本机" + value.text : value.text]
             .filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        status.toolTip = status.stringValue
     }
 
     // Refresh visible rows in place. License expiry and playback can change
@@ -2806,9 +2797,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !demo, !transitioning, books.indices.contains(row), peopleMode == 0 || books[row].portrait else { return }
         let id = books[row].id
         guard needsImage(id), images[id] == nil else { return }
-        guard currentSection == 2 else { requestImage(id); return }
         queuedCovers.insert(row)
-        if coverPump == nil, images.count < 3 {
+        if coverPump == nil, images.count < 4 {
             // Let the list finish its layout and any Back restoration first.
             coverPump = Task { [weak self] in
                 guard let self, !Task.isCancelled else { return }
@@ -2819,7 +2809,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func startVisibleCovers() {
-        guard currentSection == 2, !queuedCovers.isEmpty, images.count < 3 else { return }
+        guard !queuedCovers.isEmpty, images.count < 4 else { return }
         let selected = selectedBook
         let scroll = grid ? coverScroll:shelfScroll
         var visible = Set<Int>()
@@ -2833,7 +2823,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             rank($0) == rank($1) ? $0 < $1 : rank($0) < rank($1)
         }
         for row in order {
-            if images.count >= 3 { break }
+            if images.count >= 4 { break }
             queuedCovers.remove(row)
             guard books.indices.contains(row), needsImage(books[row].id) else { continue }
             requestImage(books[row].id)
@@ -2961,7 +2951,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             return
         }
         favorite.title = saved ? "取消收藏" : "加入收藏"
-        favorite.toolTip = favorite.title
         favorite.setAccessibilityLabel(favorite.title)
         favorite.glyph = saved ? "heart-fill" : "heart"
         favorite.isHidden = false
@@ -2983,7 +2972,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         cell.name.font = .systemFont(ofSize: ReadingStyle.text(15), weight: .semibold)
         cell.detail.font = .systemFont(ofSize: ReadingStyle.text(13))
         cell.name.displayMatches(book.title,ranges:book.titleMatches)
-        cell.name.toolTip = book.title
         cell.updateProgress(book)
         bind(cell.actions, to: row)
         cell.art.isHidden = demo

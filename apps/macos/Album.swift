@@ -392,11 +392,9 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let title = bookName
         title.stringValue = album.title
         title.lineBreakMode = .byTruncatingTail
-        title.toolTip = album.title
         title.textColor = Palette.ink
         let credits = bookCredits
         credits.stringValue = album.credits.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        credits.toolTip = album.credits
         backdrop.rgb = album.tint
         artwork.corner = 11
         for field in [title, credits, downloadInfo] {
@@ -409,7 +407,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         pages.selectedSegment = 0
         pages.action = #selector(switchPage)
         pages.target = self
-        fullInfo.toolTip = "查看完整书名、演职人员和简介"
+        fullInfo.setAccessibilityHelp("查看完整书名、演职人员和简介")
         fullInfo.setAccessibilityLabel("查看专辑简介")
         fullInfo.title = summaryLine
         fullInfo.iconSize = 13
@@ -417,7 +415,6 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         fullInfo.gap = 5
         artwork.image = album.artwork.flatMap { NSImage(data: $0) }
         artwork.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(showInfo)))
-        artwork.toolTip = fullInfo.toolTip
         for key in [artworkKey,room.playbackKey] {
             key.target = self
             key.action = #selector(toggle)
@@ -434,10 +431,10 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         focusButton.opticalRole = .control
         readButton.inset = 11
         readButton.iconSize = 16
-        readButton.toolTip = "导入本机字幕并跟随播放"
+        readButton.setAccessibilityHelp("导入本机字幕并跟随播放")
         captions.onExit = { [weak self] in self?.setCaptionMode(false) }
         captions.onDocument = { [weak self] in self?.refreshRoom(force: true) }
-        focusButton.toolTip = "专注收听 (⌘I)"
+        focusButton.setAccessibilityHelp("专注收听 (⌘I)")
         focusButton.inset = 10
         room.source.target = self
         room.source.action = #selector(openTransfers)
@@ -556,7 +553,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         downloadTitle.lineBreakMode = .byTruncatingTail
         downloadPlate.opticalRole = .settingsCard
         downloadSeal.setAccessibilityElement(false)
-        manage.toolTip = "下载管理，查看队列和更新许可"
+        manage.setAccessibilityHelp("下载管理，查看队列和更新许可")
         manage.setAccessibilityLabel("下载管理")
         remove.toolTip = "移除本机下载"
         remove.setAccessibilityLabel("移除本机下载")
@@ -571,14 +568,14 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         progress.setAccessibilityLabel("专辑下载进度")
         shared.isHidden = album.sharedTarget == -1
         shared.title = album.sharedTarget < 0 ? "分享位置已失效" : "分享位置  ·  \(preciseTime(album.sharedTarget))"
-        shared.toolTip = "跳到分享位置"
+        shared.setAccessibilityHelp("跳到分享位置")
         shared.isEnabled = canPlay && album.sharedTarget >= 0
         save.opticalRole = .control
         save.inset = 9
         remove.inset = 6
         more.toolTip = "收藏音频、分享与本书收听明细"
         marks.isHidden = album.key.isEmpty
-        actionsButton.toolTip = "循环本章、在章首加书签或分享章节"
+        actionsButton.setAccessibilityHelp("循环本章、在章首加书签或分享章节")
         for button in [pick, actionsButton, queue] {
             button.inset = 10
             button.iconSize = 15
@@ -634,13 +631,11 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let due = value.state == 4 && Double(value.until) - Date().timeIntervalSince1970 <= 3*86400
         room.source.isHidden = !value.local || value.state != 4
         room.source.title = offline ? "离线收听":"本机播放"
-        room.source.toolTip = "下载管理 · " + tooltip
+        room.source.setAccessibilityHelp("下载管理 · " + tooltip)
         room.source.setAccessibilityLabel(room.source.title + "，打开下载管理")
         downloadTitle.stringValue = value.heading
-        downloadTitle.toolTip = tooltip
         downloadTitle.textColor = value.state > 4 || due ? Palette.danger:Palette.accent
         downloadInfo.stringValue = value.caption
-        downloadInfo.toolTip = tooltip
         downloadInfo.textColor = value.state > 4 || due ? Palette.danger:Palette.secondary
         let percent = value.total > 0 ? Int32(min(1,max(0,Double(value.bytes)/Double(value.total)))*10000) : -1
         downloadSeal.display(value.state,percent)
@@ -802,7 +797,6 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         for key in [artworkKey,room.playbackKey] {
             key.update(play,state:state,at:position,length:album.duration)
         }
-        room.art.toolTip = play.toolTip
         let oldHidden = [mini.isHidden,love.isHidden,queue.isHidden]
         mini.isHidden = !active
         controller.renderSkips(rewind,advance)
@@ -813,7 +807,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         segment.refresh()
         timer.isEnabled = active
         timer.refresh()
-        back.toolTip = active ? "返回书架并保持播放" : "返回书架"
+        back.setAccessibilityHelp(active ? "返回书架并保持播放" : "返回书架")
         let anchor = active && controller.queue.track != 0 && controller.segment.upper > 0 ?
             min(current, controller.segment.upper-1) : current
         if active && focusing && !captions.presented { captions.start(anchor,editor: false) }
@@ -875,7 +869,6 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
         status.font = .systemFont(ofSize: 13, weight: active ? .semibold : .regular)
         status.textColor = active ? Palette.ink : Palette.secondary
-        status.toolTip = status.stringValue + (active ? String(format: "  ·  已解码约 %.1f 秒的音频", Double(controller.delivery.buffered_ms) / 1000) : "")
     }
 
     override func keyDown(with event: NSEvent) {
@@ -941,7 +934,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         appearance = NSAppearance(named: .darkAqua)
         focusButton.title = "退出专注"
         focusButton.selected = true
-        focusButton.toolTip = "退出专注 (Esc)"
+        focusButton.setAccessibilityHelp("退出专注 (Esc)")
         room.isHidden = false
         wakeRoom()
         (window as? ReaderWindow)?.immersive = true
@@ -961,7 +954,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         appearance = nil
         focusButton.title = "专注收听"
         focusButton.selected = false
-        focusButton.toolTip = "专注收听 (⌘I)"
+        focusButton.setAccessibilityHelp("专注收听 (⌘I)")
         if editor && captions.presented { captions.showEditor(true) }
         else { captions.end() }
         setCaptionMode(captions.presented)
@@ -994,8 +987,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         fullInfo.title = inNotes ? "返回目录":summaryLine
         fullInfo.glyph = inNotes ? "playlist":"book-open"
         fullInfo.setAccessibilityLabel(inNotes ? "返回目录":"查看专辑简介")
-        fullInfo.toolTip = inNotes ? "返回目录":"查看完整书名、演职人员和简介"
-        artwork.toolTip = fullInfo.toolTip
+        fullInfo.setAccessibilityHelp(inNotes ? "返回目录":"查看完整书名、演职人员和简介")
         if inNotes {
             Glass.reveal(notes,from:18)
         } else {
@@ -1044,7 +1036,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
     }
 
-    func showMessage(_ text: String) { status.stringValue = text; status.toolTip = text }
+    func showMessage(_ text: String) { status.stringValue = text }
     @objc private func likeCurrent() { controller.likeCurrent() }
     @objc private func openQueue() { controller.tools("order.current") }
     @objc private func chooseSound() { controller.sound.open(from: effects) }

@@ -632,10 +632,14 @@ final class GlassFeedback {
         let y = Float(view.isFlipped ? frame.minY-source.minY:source.maxY-frame.maxY)
         let radius = Float(max(1,(size*0.5*min(1,intensity)).rounded()))
         let inset = sample ? max(3,Float(size/2)-radius + Float(compression)*3) : 0
-        let key = [x,y,Float(source.width),Float(source.height),Float(px),radius,inset]
+        // A cover highlight is a clear reflection. Moving the pointer does
+        // not require a new texture or a second copy of the cover.
+        let key: [Float] = sample
+            ? [x,y,Float(source.width),Float(source.height),Float(px),radius,inset]
+            : [Float(px),radius,Float(size)]
         if patch == nil || key != patchKey || patchSource != scene.id {
             let spec = AudGlassLens(width:px,height:px,scale:Float(CGFloat(px)/size),
-                left:x,top:y,scene_width:key[2],scene_height:key[3],radius:radius,
+                left:x,top:y,scene_width:Float(source.width),scene_height:Float(source.height),radius:radius,
                 inset:inset,role:sample ? Glass.Role.sample.rawValue:Glass.Role.highlight.rawValue,
                 dark:sample && Glass.dark(view) ? 1:0)
             patch = scene.render(spec)

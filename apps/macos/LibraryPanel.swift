@@ -45,8 +45,7 @@ private final class CommandButton: DeskButton, SettingsSurface {
         let hint = command.hint ?? ""
         setAccessibilityLabel(command.label)
         if !hint.isEmpty { setAccessibilityHelp(hint) }
-        if !command.confirm.isEmpty { toolTip = command.confirm }
-        else if !hint.isEmpty { toolTip = hint }
+        else if !command.confirm.isEmpty { setAccessibilityHelp(command.confirm) }
     }
     required init?(coder: NSCoder) { return nil }
     override func draw(_ dirtyRect: NSRect) {
@@ -1397,7 +1396,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         tab.selectionBehind = true
         tab.setAccessibilityRole(.radioButton)
         tab.navigate = { [weak self] key, code in self?.moveCategory(key, key: code) ?? false }
-        tab.toolTip = item.title
         tab.inset = 12
         tab.gap = 10
         tab.widthAnchor.constraint(equalToConstant: 146).isActive = true
@@ -1492,7 +1490,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         back.toolTip = "返回" + parent + "  (⌘[)"
         back.setAccessibilityLabel("返回" + parent)
         header.stringValue = data.title
-        header.toolTip = data.title
         note.stringValue = data.note
         note.toolTip = data.note
         note.textColor = Palette.secondary

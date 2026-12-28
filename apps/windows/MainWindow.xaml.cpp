@@ -49,6 +49,8 @@ MainWindow::MainWindow() {
         winrt::init_apartment();
         std::unique_ptr<AudShelf, decltype(&aud_shelf_free)> shelf{nullptr, aud_shelf_free};
         std::unique_ptr<AudReader, decltype(&aud_reader_free)> reader{nullptr, aud_reader_free};
+        constexpr size_t maxCovers = 4;
+        size_t polls = 0;
         while (!stop.stop_requested()) {
             std::unique_lock lock{mutex_};
             if (!changed_.wait(lock, stop, [this] {
@@ -63,14 +65,13 @@ MainWindow::MainWindow() {
                 })) continue;
             }
             bool transport = !transportPending_.empty();
-            if (!transport && !pending_ && coversPending_.front().section==AUD_CATALOG) {
-                // Keep at most three requests in the reader. It still performs
-                // only one authenticated GET at a time. Polling a finished
-                // cover no longer delays the next GET by a full timer period.
+            if (!transport && !pending_) {
+                // Fill the four image slots for every view, prioritizing
+                // visible rows. Poll them in turn, yielding to player input.
                 auto& queue=coversPending_;
                 auto active=std::count_if(queue.begin(),queue.end(),[](auto const& r){ return r.proof!=0; });
                 auto next=queue.end();
-                if (active<3) {
+                if (static_cast<size_t>(active)<maxCovers) {
                     for (auto it=queue.begin();it!=queue.end();++it)
                         if (!it->proof && (next==queue.end() || it->coverRank<next->coverRank)) next=it;
                 }
@@ -118,14 +119,13 @@ MainWindow::MainWindow() {
                 // is in flight. A newer page supersedes all its thumbnails.
                 lock.lock();
                 if (pending_) continue;
-                const bool catalog=job.section==AUD_CATALOG;
-                if (catalog) {
-                    coversPending_.push_back(std::move(job));
-                    const auto active=std::count_if(coversPending_.begin(),coversPending_.end(),
-                        [](auto const& r){ return r.proof!=0; });
-                    if (active<3 && static_cast<size_t>(active)<coversPending_.size()) continue;
-                } else coversPending_.push_front(std::move(job));
-                changed_.wait_for(lock, stop, std::chrono::milliseconds(catalog ? 12:32), [this] {
+                coversPending_.push_back(std::move(job));
+                const auto active=static_cast<size_t>(std::count_if(coversPending_.begin(),coversPending_.end(),
+                    [](auto const& r){ return r.proof!=0; }));
+                if (active<maxCovers && active<coversPending_.size()) continue;
+                if (++polls<active) continue;
+                polls=0;
+                changed_.wait_for(lock, stop, std::chrono::milliseconds(16), [this] {
                     return !transportPending_.empty() || pending_.has_value();
                 });
                 continue;
@@ -254,7 +254,6 @@ MainWindow::MainWindow() {
         }
     });
     StartHelp().Click([this](auto&&, auto&&) { requestPanel("about.start"); });
-    DemoButton().Click([this](auto&&, auto&&) { openBrowser(true); });
     SignOut().Click([this](auto&&, auto&&) { logout(); });
     auto destination = [this](auto const& button, int section) {
         button.Click([this,section](auto&&,auto&&) {
@@ -374,7 +373,6 @@ void MainWindow::connect(uint64_t grant) {
     RememberLogin().IsEnabled(false);
     ForgetLogin().IsEnabled(false);
     OfflineButton().IsEnabled(false);
-    DemoButton().IsEnabled(false);
     StartHelp().IsEnabled(false);
     AccountAccess().IsEnabled(false);
     LoginStatus().Text(L"正在连接站点…");
@@ -429,7 +427,7 @@ void MainWindow::showLogin(hstring const& message) {
     clearPage();
     AccountLabel().Text(L"");
     ScopeLabel().Text(L"全部书库");
-    desk::tip(ScopeButton(),L"选择书库范围");
+    desk::label(ScopeButton(),L"选择书库范围");
     DownloadTab().Text(L"本机下载");
     InboxBadge().Text(L"消息");
     NoticeDot().Visibility(Visibility::Collapsed);
@@ -446,7 +444,6 @@ void MainWindow::showLogin(hstring const& message) {
     PasswordInput().IsEnabled(!busy_);
     SignIn().IsEnabled(!busy_);
     OfflineButton().IsEnabled(!busy_);
-    DemoButton().IsEnabled(!busy_);
     StartHelp().IsEnabled(!busy_);
     AccountAccess().IsEnabled(!busy_);
     switching_ = false;
@@ -496,7 +493,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     PasswordInput().Password(L"");
     AccountBox().Text(L"");
     ExitLabel().Text(demo || offline ? L"返回登录" : L"退出登录");
-    desk::tip(SignOut(),ExitLabel().Text());
+    desk::label(SignOut(),ExitLabel().Text());
     layoutRail(true);
     Sections().Visibility(demo || offline ? Visibility::Collapsed : Visibility::Visible);
     filters_ = 0;
@@ -541,9 +538,8 @@ void MainWindow::clearPage() {
     ContinueCover().Source(nullptr);
     ContinueTitle().Text(L"");
     ContinueSubtitle().Text(L"");
-    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ContinueTitle(),nullptr);
-    desk::tip(ContinuePlay(),L"继续收听");
-    desk::tip(PlaySelected(),L"播放或续听选中的专辑 (Ctrl+Enter)");
+    desk::label(ContinuePlay(),L"继续收听");
+    desk::label(PlaySelected(),L"播放或续听选中的专辑 (Ctrl+Enter)");
     localRows_.clear();
     localRefreshIn_ = 0;
     EmptyPanel().Visibility(Visibility::Collapsed);
@@ -657,7 +653,7 @@ void MainWindow::selectionChanged() {
         const bool pause = current && audio_.state != 3;
         SelectedLabel().Text(pause ? L"暂停" : current || rows_[i].progress > 0 ? L"继续听" : L"播放");
         SelectedGlyph().UriSource(desk::symbol(pause ? L"pause-fill" : L"play-fill"));
-        desk::tip(PlaySelected(),SelectedLabel().Text()+L" · "+winrt::to_hstring(rows_[i].title)+L" (Ctrl+Enter)");
+        desk::label(PlaySelected(),SelectedLabel().Text()+L" · "+winrt::to_hstring(rows_[i].title)+L" (Ctrl+Enter)");
     }
     for (size_t row = 0; row < actions_.size(); ++row) revealPlay(row);
     PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
@@ -671,7 +667,7 @@ void MainWindow::selectionChanged() {
     }
     FavoriteGlyph().UriSource(desk::symbol(rows_[i].favorite ? L"heart-fill" : L"heart"));
     FavoriteLabel().Text(rows_[i].favorite ? L"取消收藏" : L"加入收藏");
-    desk::tip(FavoriteButton(),FavoriteLabel().Text());
+    desk::label(FavoriteButton(),FavoriteLabel().Text());
     FavoriteButton().Visibility(Visibility::Visible);
 }
 
@@ -1003,8 +999,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                     view.subtitle.TextHighlighters().Clear();
                     view.subtitle.Text(winrt::to_hstring(compact ? row.byline:row.subtitle));
                     markMatch(view.subtitle,compact ? row.bylineMatches:row.creditMatches);
-                    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(view.line,
-                        winrt::box_value(winrt::to_hstring(row.title + "\n" + row.subtitle)));
+                    desk::label(view.line,winrt::to_hstring(row.title + "\n" + row.subtitle));
                 }
                 if (row.progress != fresh.progress || row.quickPlay != fresh.quickPlay || row.duration != fresh.duration) {
                     refreshButtons = refreshButtons || row.quickPlay != fresh.quickPlay || row.duration != fresh.duration ||
@@ -1227,7 +1222,6 @@ void MainWindow::display(Request const& job, Result const& result) {
         displayDownload(result);
         if (!result.error.empty()) {
             DownloadInfo().Text(winrt::to_hstring(result.error));
-            Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(DownloadInfo(),box_value(DownloadInfo().Text()));
         }
         else if (job.command == 4 || job.command == 5) audio(Action::Play, 0, -1);
         return;
@@ -1332,7 +1326,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     else OrderBar().Visibility(Visibility::Collapsed);
     if (!demo_ && !offline_) {
         ScopeLabel().Text(winrt::to_hstring(result.library));
-        desk::tip(ScopeButton(),L"选择书库范围 · "+ScopeLabel().Text());
+        desk::label(ScopeButton(),L"选择书库范围 · "+ScopeLabel().Text());
         AudioFavorites().Visibility(result.tracks ? Visibility::Visible : Visibility::Collapsed);
     }
     if (job.section == AUD_HOME && !retained) presentHome(result,job.returning);

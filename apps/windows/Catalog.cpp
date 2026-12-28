@@ -439,7 +439,7 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
         content.Children().Append(term);
         content.Children().Append(scope);
         option.Content(content);
-        desk::tip(option,term.Text()+L" · "+scope.Text());
+        desk::label(option,term.Text()+L" · "+scope.Text());
         option.Click([weak,command=row.actions.front()](auto&&,auto&&) {
             if (auto self=weak.get();self && !self->finder_->changing)
                 self->requestPanel(command.action,command.key,{},command.arg);
@@ -460,7 +460,7 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
             cross.Padding(Thickness{});
             cross.VerticalAlignment(VerticalAlignment::Center);
             Grid::SetColumn(cross,1);
-            desk::tip(cross,L"移除搜索记录 · "+term.Text()+L" (Delete)");
+            desk::label(cross,L"移除搜索记录 · "+term.Text()+L" (Delete)");
             auto erase=[weak,command=row.actions[1],index=choices.size(),proof=job.proof] {
                 auto self=weak.get();
                 if (!self || self->busy_ || self->composing_ || self->finder_->changing ||
@@ -503,7 +503,7 @@ void MainWindow::fillHistory(Request const& job,Result const& result) {
             route.HorizontalAlignment(HorizontalAlignment::Stretch);
             Grid::SetColumn(route,static_cast<int>(FindRoutes().ColumnDefinitions().Size()));
             FindRoutes().ColumnDefinitions().Append(ColumnDefinition{});
-            desk::tip(route,hstring(L"搜索 · ")+label+L" (Ctrl+"+
+            desk::label(route,hstring(L"搜索 · ")+label+L" (Ctrl+"+
                       winrt::to_hstring(FindRoutes().ColumnDefinitions().Size())+L")");
             route.Click([weak,mode](auto&&,auto&&) {
                 if (auto self=weak.get()) {

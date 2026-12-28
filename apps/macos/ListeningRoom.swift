@@ -64,17 +64,15 @@ final class ListeningRoom: NSView {
         source.radius = 14
         source.opticalRole = .inverse
         title.stringValue = album.title
-        title.toolTip = album.title
         title.textColor = .white
         credits.stringValue = album.credits.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "  ·  ")
-        credits.toolTip = album.credits
         credits.textColor = .white.withAlphaComponent(0.74)
         credits.font = .systemFont(ofSize: 14, weight: .medium)
         for label in [title, credits] { label.lineBreakMode = .byTruncatingTail }
         heading.iconInk = Palette.mint
         heading.iconSize = 17
         heading.leading = true
-        heading.toolTip = "返回当前播放位置"
+        heading.setAccessibilityHelp("返回当前播放位置")
         heading.target = self
         heading.action = #selector(follow)
         change.target = self
@@ -97,7 +95,7 @@ final class ListeningRoom: NSView {
         locate.target = self
         locate.action = #selector(follow)
         for item in [edit,locate] { item.inset = 12; item.radius = 17 }
-        locate.toolTip = "回到当前播放位置 (⌘L)"
+        locate.setAccessibilityHelp("回到当前播放位置 (⌘L)")
         byline.addSubview(title)
         byline.addSubview(credits)
         art.byline = byline
@@ -248,7 +246,7 @@ final class ListeningRoom: NSView {
         heading.title = count == 0 ? "专注收听" : "\(source)\(focus+1) / \(count)"
         heading.glyph = browsing == nil ? "audio-lines":"clock"
         heading.setAccessibilityLabel(heading.title + "，回到当前播放位置")
-        heading.toolTip = "回到当前播放位置 (⌘L)"
+        heading.setAccessibilityHelp("回到当前播放位置 (⌘L)")
         locate.isHidden = browsing == nil
         previous.isHidden = count < 2
         next.isHidden = count < 2

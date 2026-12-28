@@ -396,7 +396,7 @@ extension Shelf {
             }
             if pending == 0 { break }
             // The reader actor remains available to pause, seek, or change the page.
-            try await Task.sleep(nanoseconds: 42_000_000)
+            try await Task.sleep(nanoseconds: 20_000_000)
         }
         if aud_reader_active(reader) == 0 { throw failure() }
         return nil

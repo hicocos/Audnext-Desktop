@@ -27,8 +27,13 @@ inline BitmapIcon icon(std::wstring_view key, double side = 18) {
     return result;
 }
 
-inline void tip(xaml::FrameworkElement const& control, hstring const& label) {
-    xaml::Controls::ToolTipService::SetToolTip(control, box_value(label));
-    xaml::Automation::AutomationProperties::SetName(control, label);
+// Keep full, contextual names for assistive technology. Only icon-only
+// controls that need a visual hint should also opt into a short tooltip.
+inline void label(xaml::FrameworkElement const& control, hstring const& name) {
+    xaml::Automation::AutomationProperties::SetName(control, name);
+}
+inline void tip(xaml::FrameworkElement const& control, hstring const& name) {
+    label(control, name);
+    xaml::Controls::ToolTipService::SetToolTip(control, box_value(name));
 }
 }

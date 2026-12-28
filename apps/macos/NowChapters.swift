@@ -55,7 +55,6 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
         guard player.active, let album = player.album, !album.chapters.isEmpty, player.queue.total == 0 else { return }
         token = album.token
         title.stringValue = album.title
-        title.toolTip = album.title
         cover.image = player.artwork
         let count = min(rows.count,album.chapters.count)
         let height = CGFloat(175 + 43*count)
@@ -64,7 +63,7 @@ final class NowChapters: NSObject, NSSearchFieldDelegate, NSPopoverDelegate {
         let locate = DeskButton(title: "定位",target: self,action: #selector(reset),
                                 kind: .soft,glyph: "audio-lines",height: 34)
         locate.inset = 10
-        locate.toolTip = "清除搜索，回到正在收听的章节"
+        locate.setAccessibilityHelp("清除搜索，回到正在收听的章节")
         func place(_ view: NSView, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ h: CGFloat) {
             canvas.addSubview(view)
             view.frame = NSRect(x: x,y: height-y-h,width: width,height: h)
@@ -220,8 +219,7 @@ private final class ChapterChoice: DeskButton {
         title = chapter.name
         selected = active
         time = timestamp(chapter.end - chapter.offset)
-        toolTip = "第 \(number+1) 章  \(title)  ·  时长 \(time)"
-        setAccessibilityLabel(toolTip)
+        setAccessibilityLabel("第 \(number+1) 章  \(title)  ·  时长 \(time)")
         needsDisplay = true
     }
     override func draw(_ dirtyRect: NSRect) {

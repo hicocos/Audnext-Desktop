@@ -84,7 +84,6 @@ final class PlayingSettings: NSView, SettingsSurface {
         if !play.isEnabled { play.isEnabled = true }
         if title.stringValue != album.title {
             title.stringValue = album.title
-            title.toolTip = album.title
         }
         if player.artwork !== cover.image { cover.image = player.artwork }
         let position = player.transportPosition
@@ -92,7 +91,7 @@ final class PlayingSettings: NSView, SettingsSurface {
         let label = state == 3 ? "已暂停":state == 1 ? "缓冲中":"正在播放"
         let part = album.chapterIndex(at:position).map { album.chapters[$0].name } ?? ""
         let caption = part.isEmpty ? label : label + " · " + part
-        if caption != chapter.stringValue { chapter.stringValue = caption; chapter.toolTip = caption }
+        if caption != chapter.stringValue { chapter.stringValue = caption }
         let elapsed = position - player.transportStart
         let duration = max(1,player.transportEnd-player.transportStart)
         let times = timestamp(elapsed) + " / " + timestamp(duration)

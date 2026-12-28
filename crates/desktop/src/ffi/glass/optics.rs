@@ -355,7 +355,7 @@ pub(super) fn render(scene: &Scene, lens: Lens) -> Option<Image> {
         return super::mount::render(scene, lens);
     }
     if lens.role == 23 {
-        return highlight(&scene.base, lens);
+        return highlight(lens);
     }
     if lens.role == 19 {
         return sleeve(scene, lens);
@@ -422,10 +422,10 @@ fn crossing(cover: &Level, lens: Lens) -> Option<Image> {
     Some(Image(pixels))
 }
 
-/// A local convex surface follows the pointer on the printed art. Both
-/// normal and coverage go to zero at the outer edge so there is no visible
-/// circle or seam. The native frame still owns clipping and the bezel.
-fn highlight(cover: &Level, lens: Lens) -> Option<Image> {
+/// A clear film can reflect light without moving the print underneath it.
+/// Do not redraw the artwork here. The native image is the only source of
+/// text and detail, including during a DPI change or a thumbnail upgrade.
+fn highlight(lens: Lens) -> Option<Image> {
     if lens.width != lens.height
         || !(8..=384).contains(&lens.width)
         || !(0.0..=384.).contains(&lens.radius)
@@ -444,8 +444,6 @@ fn highlight(cover: &Level, lens: Lens) -> Option<Image> {
         half
     };
     let mut pixels = vec![0; length(lens.width, lens.height)?];
-    let u = 1. / lens.scene_width;
-    let v = 1. / lens.scene_height;
     for (j, line) in pixels.chunks_exact_mut(lens.width as usize * 4).enumerate() {
         let y = (j as f32 + 0.5) / lens.scale;
         let b = (y - half) / radius;
@@ -456,17 +454,9 @@ fn highlight(cover: &Level, lens: Lens) -> Option<Image> {
             if r2 >= 1. {
                 continue;
             }
-            // Return to the original ray before fading out. An ordinary
-            // translucent magnifier would double the edges of printed type.
-            let inner = (1. - r2 / 0.64).max(0.);
-            let r = r2.sqrt().max(0.00001);
-            let bend = offset(0.69 * r * inner * inner, radius * 0.48) / r;
-            let sx = (lens.left + x - a * bend) * u;
-            let sy = (lens.top + y - b * bend) * v;
-            let base = cover.sample(sx, sy);
             let band = (1. - (a * 0.78 + b * 0.63 + 0.27).abs() * 3.2).max(0.);
-            let ink = mix(base, [255., 252., 239.], band * band * 0.105);
-            pack(pixel, ink, smooth((1. - r2) / 0.36));
+            let glint = band * band * 0.072 + (1. - r2) * 0.018;
+            pack(pixel, [255., 252., 239.], glint * smooth((1. - r2) / 0.36));
         }
     }
     Some(Image(pixels))
