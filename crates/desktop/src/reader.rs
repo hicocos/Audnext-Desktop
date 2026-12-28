@@ -375,23 +375,23 @@ impl Reader {
             self.session = None;
         }
         self.browse.recent = recent;
-        if result
-            .as_ref()
-            .is_err_and(|e| audnext_site::download::denied(e))
-        {
-            self.browse.clear_pages();
-            self.browse.forget_paths();
-            if result
-                .as_ref()
-                .is_err_and(|e| *e != audnext_site::sync::MISSING)
-            {
-                self.thumbnails.reset();
-            }
+        if let Err(error) = &result {
+            self.invalidate_denied(error);
         }
         self.supports_tracks = tracks;
         self.web_playback = playback;
         self.discard_expired();
         result
+    }
+
+    fn invalidate_denied(&mut self, error: &str) {
+        if audnext_site::download::denied(error) {
+            self.browse.clear_pages();
+            self.browse.forget_paths();
+            if error != audnext_site::sync::MISSING {
+                self.thumbnails.reset();
+            }
+        }
     }
 
     fn preference(&self, name: &str) -> Result<String> {
@@ -963,27 +963,51 @@ impl Reader {
             let _ = self.stop();
         }
         self.discard_expired();
-        if result
-            .as_ref()
-            .is_err_and(|e| audnext_site::download::denied(e))
+        if let Err(error) = &result
+            && audnext_site::download::denied(error)
         {
             self.remove_artwork(id);
-            self.browse.clear_pages();
+            self.invalidate_denied(error);
         }
         let (album, allowed, download) = result?;
-        let cover = match album.cover.as_ref() {
-            Some(c) if Some(c.media_version_id) == album.media_version_id => {
-                self.online_cover(id, c, 480).ok()
-            }
-            _ => {
-                self.remove_artwork(id);
-                None
-            }
-        };
+        let (detail, edition) = album::detail(album.clone(), allowed);
+        let request = album
+            .cover
+            .as_ref()
+            .filter(|c| Some(c.media_version_id) == album.media_version_id)
+            .map(|cover| self.cover_request(id, cover, 480));
+        let rules = edition.as_ref().map(|_| self.skip_store()).transpose()?;
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        let (artwork, ()) = self.rt.block_on(async {
+            // The artwork GET releases its session lock before waiting for
+            // headers. Hide one round-trip without racing a pending rule edit.
+            tokio::join!(biased;
+                async {
+                    let request = request?;
+                    let result = request.fetch(session).await;
+                    Some((request, result))
+                },
+                async {
+                    if let Some(store) = &rules {
+                        let mut s = session.lock().await;
+                        let _ = store.reconcile(&mut s, id, true).await;
+                    }
+                }
+            )
+        });
+        self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);
         }
-        let (detail, edition) = album::detail(album.clone(), allowed);
+        let cover = if let Some((request, response)) = artwork {
+            self.finish_cover(request, response).ok()
+        } else {
+            self.remove_artwork(id);
+            None
+        };
+        if let Some(store) = rules {
+            self.apply_playing_rule(id, &store)?;
+        }
         let mut selected = Selected {
             album,
             cover: cover.clone(),
@@ -1011,9 +1035,6 @@ impl Reader {
             });
         self.selected = Some(selected);
         self.edition = edition;
-        if self.edition.is_some() {
-            self.refresh_skip(id)?;
-        }
         self.label_bookmarks();
         Ok((detail, cover))
     }
@@ -1073,6 +1094,13 @@ impl Reader {
                 let session = self.session.as_ref().ok_or(SIGN_IN)?;
                 let data = self.rt.block_on(MediaReader::new(session).portrait(person));
                 self.discard_expired();
+                if let Err(error) = data {
+                    self.invalidate_denied(error);
+                    return Err(error);
+                }
+                if !self.active() {
+                    return Err(SIGN_IN);
+                }
                 album::png(data?, side)
             }
         }
@@ -1181,6 +1209,9 @@ impl Reader {
                 return Err(SIGN_IN);
             }
         }
+        self.apply_playing_rule(id, &store)
+    }
+    fn apply_playing_rule(&self, id: Uuid, store: &skip::Store) -> Result<()> {
         if self.playing.as_ref().is_some_and(|p| p.album.item_id == id)
             && let Some(player) = &self.player
         {

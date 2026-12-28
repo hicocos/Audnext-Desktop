@@ -371,11 +371,7 @@ impl Reader {
                 Ok(None)
             }
             Err(error) => {
-                if audnext_site::download::denied(error) && error != audnext_site::sync::MISSING {
-                    self.browse.clear_pages();
-                    self.browse.forget_paths();
-                    self.thumbnails.reset();
-                }
+                self.invalidate_denied(error);
                 if !resource.is_empty() && !audnext_site::media::retryable(error) {
                     self.remove_artwork(item);
                 }

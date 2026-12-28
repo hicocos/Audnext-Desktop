@@ -279,6 +279,9 @@ class Fixture(BaseHTTPRequestHandler):
                  "created_at": "2026-12-25T10:20:00Z", "read_at": "2026-12-25T11:15:00Z"}]
             return self.reply(200, {"items": entries, "unread": 1} if path.endswith("summary") else entries)
         if path == "items/" + ITEM + "/skip-settings":
+            if state.exercise_conflict and state.details == 1 and "skip" not in state.album_requests:
+                state.album_requests.add("skip")
+                state.album_gate.wait()
             from assist_fixture import settings
             return settings(self, body, ITEM)
         if path == "items/" + OTHER:
@@ -511,12 +514,57 @@ def smoke_library(library, origin):
             image = poll(reader,start(reader,book),c.byref(pending))
             assert image and not pending.value
             free_image(image)
-        old = start(reader,tickets[0][0])
+        # Simulate a rapid change of page with all four network slots
+        # waiting for response headers. Do not release them until the new
+        # page has made its own request.
+        root = Path(os.environ["XDG_DATA_HOME"])
+        held = root / "hold-covers"
+        held.touch()
+        old = []
+        for book in ids:
+            if book not in {b for b,_ in tickets} and (ticket := start(reader,book)):
+                old.append(ticket)
+            if len(old) == 4:
+                break
+        assert len(old) == 4
+        for _ in range(300):
+            if (root / "held-covers").exists():
+                break
+            time.sleep(.01)
+        assert (root / "held-covers").exists()
+        held.unlink()
         new = browse(reader,2,b"",0,8192)
         assert new and grid(new) and count(new) == len(ids)
         assert set(ids) == {item(new,i) for i in range(count(new))}
+        token = method("page_token",c.c_uint64,ptr)
+        before = token(new)
         free_page(new)
-        assert not poll(reader,old,c.byref(pending)) and not pending.value
+        for stale in old:
+            assert not poll(reader,stale,c.byref(pending)) and not pending.value
+        book = tickets[0][0]
+        current = start(reader,book)
+        for _ in range(250):
+            image = poll(reader,current,c.byref(pending))
+            if not pending.value:
+                break
+            time.sleep(.01)
+        assert image, "new cover waited for stale downloads"
+        free_image(image)
+        # A refusal must remove the cached image and invalidate the
+        # navigation cache. No subsequent no-store image may be persisted.
+        mode = root / "cover-mode"
+        mode.write_text("denied")
+        thumbnail = method("reader_thumbnail", ptr, ptr, text)
+        assert not thumbnail(reader,book) and "拒绝访问" in error(reader).decode()
+        reloaded = browse(reader,2,b"",0,8192)
+        assert before and token(reloaded) and before != token(reloaded)
+        free_page(reloaded)
+        mode.write_text("no-store")
+        for _ in range(2):
+            image = thumbnail(reader,book)
+            assert image
+            free_image(image)
+        mode.unlink()
         assert not browse(reader,2,b"invalid",0,4096)
         assert not browse(reader,2,b"",0,4096|8192)
         print("Parallel cover loading, immediate same-page reuse, discovery isolation and stale-ticket rejection passed")
@@ -792,6 +840,11 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     reading.setup(server, ITEM, media)
     server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
+    server.test_root = folder
+    server.held_covers = 0
+    server.cover_release = threading.Event()
+    server.album_gate = threading.Barrier(2,timeout=4)
+    server.album_requests = set()
     server.cover_gate = None
     server.parallel_covers = server.cover_refreshes = 0
     server.stall_next = False
@@ -829,6 +882,9 @@ def main(folder, program, codec=None, downloads=False, assist=False):
             assert server.conditional and 240 in server.images and 240 in server.revalidated
             if server.exercise_conflict:
                 assert server.parallel_covers == 4 and server.cover_refreshes == 1
+                assert server.held_covers == 4 and server.cover_release.is_set()
+                assert server.album_requests == {"skip", "cover"}
+                print("Old page downloads released all slots, forbidden art was evicted, and album artwork overlapped skip settings")
                 print("Four concurrent 401 responses rotated the single-use credential exactly once")
                 assert server.media_stall.exists() and server.resume_seek.is_set()
                 assert len(server.retried) == 4 and not server.retry

@@ -205,6 +205,25 @@ def respond(h, path, query, body, item, device):
         size = int(path.split("/")[-1])
         assert size in (120, 240, 480)
         state.images.add(size)
+        if state.exercise_conflict and size == 480 and state.details == 1 and "cover" not in state.album_requests:
+            state.album_requests.add("cover")
+            state.album_gate.wait()
+        if state.exercise_conflict and (state.test_root / "hold-covers").exists():
+            state.held_covers += 1
+            if state.held_covers == 4:
+                (state.test_root / "held-covers").touch()
+            assert state.cover_release.wait(4), "four old images blocked the next page"
+            h.close_connection = True
+            return
+        if state.exercise_conflict and state.held_covers == 4:
+            state.cover_release.set()
+            mode = state.test_root / "cover-mode"
+            if mode.exists():
+                if mode.read_text() == "denied":
+                    assert h.headers.get("If-None-Match")
+                    return h.reply(403, {"code":"FORBIDDEN"})
+                assert not h.headers.get("If-None-Match")
+                return binary(png(variant), "image/png", headers={"ETag":'"private"', "Cache-Control":"private, no-store"})
         if state.cover_gate is not None and state.parallel_covers < 4:
             state.parallel_covers += 1
             order = state.cover_gate.wait()

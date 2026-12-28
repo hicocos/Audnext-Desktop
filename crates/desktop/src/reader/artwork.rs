@@ -21,6 +21,25 @@ struct Hit {
     tag: String,
     png: Vec<u8>,
 }
+
+// The cache read and commit stay on the reader queue. Only the network
+// operation runs alongside the album's optional skip-settings request.
+pub(super) struct CoverRequest<'a> {
+    id: Uuid,
+    cover: &'a Cover,
+    side: u32,
+    resource: String,
+    cached: Option<Hit>,
+}
+
+impl CoverRequest<'_> {
+    pub(super) async fn fetch(&self, session: &Mutex<Session>) -> Result<Artwork> {
+        let tag = self.cached.as_ref().map(|hit| hit.tag.as_str());
+        MediaReader::new(session)
+            .artwork(self.cover, self.side, tag)
+            .await
+    }
+}
 impl Cache {
     fn open(root: &std::path::Path, owner: &str, enabled: bool) -> Result<Self> {
         if owner.len() != 64 || !owner.bytes().all(|v| v.is_ascii_hexdigit()) {
@@ -216,18 +235,44 @@ impl Reader {
             c.remove(&id.to_string());
         }
     }
-    pub(super) fn online_cover(&mut self, id: Uuid, c: &Cover, side: u32) -> Result<Vec<u8>> {
-        let item = id.to_string();
-        let resource = format!("{}/{}", c.media_version_id, c.resource_id);
+    pub(super) fn cover_request<'a>(
+        &self,
+        id: Uuid,
+        cover: &'a Cover,
+        side: u32,
+    ) -> CoverRequest<'a> {
+        let resource = format!("{}/{}", cover.media_version_id, cover.resource_id);
         let cached = self
             .artwork
             .as_ref()
-            .and_then(|v| v.lookup(&item, side, &resource));
-        let tag = cached.as_ref().map(|v| v.tag.as_str());
+            .and_then(|v| v.lookup(&id.to_string(), side, &resource));
+        CoverRequest {
+            id,
+            cover,
+            side,
+            resource,
+            cached,
+        }
+    }
+    pub(super) fn online_cover(&mut self, id: Uuid, cover: &Cover, side: u32) -> Result<Vec<u8>> {
+        let request = self.cover_request(id, cover, side);
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
-        let response = self
-            .rt
-            .block_on(MediaReader::new(session).artwork(c, side, tag));
+        let response = self.rt.block_on(request.fetch(session));
+        self.finish_cover(request, response)
+    }
+    pub(super) fn finish_cover(
+        &mut self,
+        request: CoverRequest<'_>,
+        response: Result<Artwork>,
+    ) -> Result<Vec<u8>> {
+        let CoverRequest {
+            id,
+            side,
+            resource,
+            cached,
+            ..
+        } = request;
+        let item = id.to_string();
         self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);
@@ -251,6 +296,7 @@ impl Reader {
                 Ok(png)
             }
             Err(e) => {
+                self.invalidate_denied(e);
                 if !audnext_site::media::retryable(e) {
                     self.remove_artwork(id);
                 }
