@@ -4,6 +4,7 @@ import media_fixture as media
 import catalog_fixture as catalog
 import progress_fixture as sync
 import offline_fixture as offline
+import reading_fixture as reading
 import json
 import os
 from pathlib import Path
@@ -93,8 +94,9 @@ class Fixture(BaseHTTPRequestHandler):
                                                   for s in ("login", "recover", "registration_code", "join")}}}
                                        if getattr(state,"mode","") == "challenge" else {}),
                                     **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
-                                        "site_messages": True, "track_favorites": True, "collection_tracks": True}
+                                        "site_messages": True, "track_favorites": True}
                                        if state.native_download else {}),
+                                    "collection_tracks": state.downloads,
                                     "web_download": state.downloads and state.fault != "disabled"})
         if path == "geetest/challenge":
             assert not cookies and self.command == "POST"
@@ -170,7 +172,7 @@ class Fixture(BaseHTTPRequestHandler):
                 return self.reply(409, {"code": "STATE_CONFLICT"})
             assert data == {"shelf": "in_progress"}
             return self.reply(200, {"count": 2, "more": False, "snapshot": "a" * 64})
-        if not path.startswith(("playback/", "sync/")) and not path.endswith(("/skip-settings", "/completion")):
+        if not path.startswith(("playback/", "sync/", "me/collections/")) and not path.endswith(("/skip-settings", "/completion")):
             assert not body
         if path == "auth/refresh":
             assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
@@ -182,6 +184,8 @@ class Fixture(BaseHTTPRequestHandler):
             state.expired = True
             return self.reply(401, {"code": "UNAUTHORIZED"})
         assert cookies == [ACCESS + "c" * 43]
+        if path == "me/collections" or path.startswith("me/collections/"):
+            return reading.respond(self, path, query, body)
         if path == "auth/logout":
             assert self.command == "POST"
             state.logouts += 1
@@ -290,7 +294,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if state.native_download and path in ("items","discovery/entities"):
+        if (state.native_download or state.library_picker) and path in ("items","discovery/entities"):
             return catalog.respond(self,path,query,ITEM,OTHER,media,CURSOR)
         if path == "discovery/entities":
             assert query["kind"] in (["authors"], ["narrators"])
@@ -666,6 +670,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.assist = assist
     server.fault = None
     sync.setup(server)
+    reading.setup(server, ITEM, media)
     server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0

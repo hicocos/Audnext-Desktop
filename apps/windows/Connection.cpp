@@ -322,6 +322,40 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         snapshot(L"saved");
         return;
     }
+    if (offlineSmoke_ && job.operation=="notebook.search") {
+        if (!p.reading || p.reading->query!=job.query || p.rows.size()!=(job.query.empty()?2u:1u)) ExitProcess(221);
+        renderLibrary(p);
+        if (job.query.empty()) {
+            if (!transferSearch_) ExitProcess(223);
+            requestPanel("notebook.select",transferSearch_->key);
+        } else snapshot(L"notequery");
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="notebook.select") {
+        auto all=std::find_if(p.actions.begin(),p.actions.end(),[](auto const& c){return c.action=="notebook.pick";});
+        if (all==p.actions.end()) ExitProcess(224);
+        requestPanel(all->action,all->key);
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="notebook.pick") {
+        if (p.rows.size()!=2 || p.rows[0].flags!=1 || p.rows[1].flags!=1) ExitProcess(225);
+        renderLibrary(p);
+        snapshot(L"notepick");
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="marks") {
+        if (p.rows.size()!=2 || p.rows[1].fraction!=6000) ExitProcess(226);
+        renderLibrary(p);
+        snapshot(L"albumbookmarks");
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="lists") {
+        if (p.rows.size()!=5 || std::any_of(p.actions.begin(),p.actions.end(),
+            [](auto const& c){return c.action=="list.create";})) ExitProcess(227);
+        renderLibrary(p);
+        snapshot(L"listoffline");
+        return;
+    }
     if (offlineSmoke_ && job.operation=="notebook") {
         if (!result.error.empty() || p.rows.size()!=2) ExitProcess(98);
         renderLibrary(p);
@@ -628,6 +662,28 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             if (job.operation == "appearance.reset") {
                 closeLibrary();
                 selectSection(AUD_CATALOG);
+                return;
+            }
+            if (job.operation=="lists") {
+                if (p.rows.size()!=5 || !transferSearch_) ExitProcess(228);
+                snapshot(L"lists");
+                return;
+            }
+            if (job.operation=="list.view") {
+                if (p.rows.size()!=6 || !p.reading || p.reading->kind!="list") ExitProcess(229);
+                snapshot(L"listdetail");
+                return;
+            }
+            if (job.operation=="list.catalog") {
+                auto const& items=p.rows.front().actions;
+                auto select=std::find_if(items.begin(),items.end(),[](auto const& c){return c.action=="list.catalog.toggle";});
+                if (select==items.end()) ExitProcess(230);
+                requestPanel(select->action,select->key,{},select->arg);
+                return;
+            }
+            if (job.operation=="list.catalog.toggle") {
+                if (p.rows.front().flags!=1) ExitProcess(231);
+                snapshot(L"listadd");
                 return;
             }
             if (job.operation == "sync.center") snapshot(L"sync");

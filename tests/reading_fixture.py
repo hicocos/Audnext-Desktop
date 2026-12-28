@@ -1,0 +1,149 @@
+"""Named reading lists and mixed editions for the isolated HTTPS window tour."""
+import json
+from uuid import UUID
+import catalog_fixture as catalog
+
+MIX = catalog.identity(701)
+NIGHT = catalog.identity(702)
+LATER = catalog.identity(703)
+EMPTY = catalog.identity(704)
+SERIES = catalog.identity(705)
+ORIGINAL = catalog.identity(720)
+MISSING = catalog.identity(721)
+
+
+def setup(server, first, media):
+    def book(index):
+        title, _, _, image, _ = catalog.BOOKS[index]
+        preview = dict(playable=True, duration_ms=(6245+index*1477)*1000 if index else 16000)
+        if image is not None:
+            preview["cover_url"] = (media.artwork(image) if image else media.COVER_INFO)["url"]
+        return dict(item_id=catalog.identity(index) if index else first, title=title, preview=preview)
+
+    def track(index, valid=True):
+        original = ORIGINAL if index == 0 else media.TRACK2
+        resolved = dict(media.LAYOUT["tracks"][index], ordinal=index+1, label=["初遇", "归来"][index])
+        if not valid:
+            resolved.update(track_id=MISSING, label="旧版番外")
+        entry = book(0)
+        entry["preview"].update(duration_ms=8000, playable=valid)
+        entry.update(track=resolved, source_track_id=original if valid else MISSING,
+                     track_current=valid, media_version_id=media.V)
+        return entry
+
+    server.list_entries = {b["item_id"]: b for b in map(book, range(len(catalog.BOOKS)))}
+    server.list_entries.update({media.TRACK: track(0), ORIGINAL: track(0), media.TRACK2: track(1), MISSING: track(0, False)})
+    server.list_calls = []
+    server.library_picker = False
+    server.reading_lists = {
+        MIX: ("周末去海边", [book(5), track(0), track(1), book(1), book(14), book(9)]),
+        NIGHT: ("夜读 · 写给星空", [book(4), book(17), book(2)]),
+        LATER: ("清晨的通勤路", [book(0), book(6), book(11), book(7)]),
+        EMPTY: ("稍后再听", []),
+        SERIES: ("重听的片段", [track(0), track(0, False)]),
+    }
+    server.reading_lists = {i: dict(collection_id=i, name=name, revision=3, items=items)
+                            for i, (name, items) in server.reading_lists.items()}
+
+
+def respond(h, path, query, raw):
+    state = h.server
+    data = state.reading_lists
+    op = h.command
+    state.list_calls.append(op)
+    if op == "GET":
+        assert query["named_only"] == query["preview"] == ["true"]
+        assert query["include_tracks"] == ["true"]
+        single = query.get("collection_id")
+        rows = [row for i, row in data.items() if not single or i == single[0]]
+        if not single:
+            rows.append(dict(collection_id=str(UUID(int=0)), revision=0, name=None, items=[]))
+        return h.reply(200, {"items": rows})
+
+    key = path.split("/")[-1]
+    assert UUID(key).int
+    existing = data.get(key)
+    if op == "DELETE":
+        assert existing and query == {"expected_revision": [str(existing["revision"])], "include_tracks": ["true"]}
+        del data[key]
+        return h.reply(204)
+    assert op == "PUT" and UUID(h.headers["Idempotency-Key"]).int
+    body = json.loads(raw)
+    assert set(body) == {"name", "base_entries", "entries", "expected_revision"}
+    assert body["expected_revision"] == (existing["revision"] if existing else 0)
+    old = [] if existing is None else existing["items"]
+
+    def original(e):
+        return e.get("source_track_id", e["item_id"])
+
+    def ref(e):
+        return e.get("track_id", e["item_id"])
+
+    base = [ref(e) for e in body["base_entries"]]
+    assert [original(e) for e in old if original(e) in base] == base
+    items = [state.list_entries[ref(e)] for e in body["entries"]]
+    if base:
+        lo = next(i for i, e in enumerate(old) if original(e) == base[0])
+        items = old[:lo] + items + old[lo+len(base):]
+    else:
+        items = old + items
+    data[key] = dict(collection_id=key, revision=body["expected_revision"]+1, name=body["name"], items=items)
+    return h.reply(200, data[key])
+
+
+def check(panel, send, reader, state, album):
+    def act(view, op, row=None, value=None, arg=None):
+        scope = view["rows"][row] if row is not None else view
+        cmd = next(c for c in scope["actions"] if c["action"] == op and (arg is None or c["arg"] == arg))
+        return panel(op, cmd["key"], cmd["arg"], value if value is not None else cmd["value"])
+
+    root = panel("lists")
+    assert root["reading"]["kind"] == "lists" and len(root["rows"]) == 5
+    calls = len(state.list_calls)
+    stale_filter = next(c for c in root["actions"] if c["action"] == "list.filter")
+    match = act(root, "list.search", value="初遇")
+    assert len(match["rows"]) == 2
+    assert not send(reader, b"list.filter", stale_filter["key"].encode(), b"", 1)
+    pinned = act(match, "list.pin", 0)
+    one = act(pinned, "list.filter", arg=1)
+    assert len(one["rows"]) == 1 and one["rows"][0]["paper"]["badge"] == "置顶"
+    assert len(state.list_calls) == calls
+    bad = panel("list.view", SERIES)
+    assert bad["rows"][1]["paper"]["warning"] and not any(c["action"] == "order.start" for c in bad["rows"][1]["actions"])
+    detail = panel("list.view", MIX)
+    old = next(c for c in detail["rows"][1]["actions"] if c["action"] == "list.remove")
+    end = act(detail, "list.last", 2)
+    assert [r["info"].split()[0] for r in end["rows"][-2:]] == ["初遇", "归来"]
+    assert not send(reader, b"list.remove", old["key"].encode(), b"", old["arg"])
+    first = act(end, "list.first", 4)
+    assert first["rows"][0]["title"] == "森林来信"
+    moved = act(first, "list.down", 0)
+    assert moved["rows"][0]["title"] == "北岸灯塔"
+    pick = panel("list.pick", album)
+    found = act(pick, "list.find", value="1-2")
+    selected = act(found, "list.match")
+    assert [r["flags"] for r in selected["rows"]] == [1, 1]
+    review = act(selected, "list.selected", arg=1)
+    index = act(review, "list.choose")
+    assert next(r for r in index["rows"] if r["key"] == MIX)["paper"]["badge"] == "已加入"
+    created = act(index, "list.create", value="选择的两集")
+    renamed = act(created, "list.rename", value="两集短篇")
+    assert renamed["title"] == "两集短篇" and len(renamed["rows"]) == 2
+    fewer = act(renamed, "list.remove", 0)
+    assert len(fewer["rows"]) == 1
+    assert len(act(fewer, "list.delete")["rows"]) == 5
+    state.library_picker = True
+    try:
+        empty = panel("list.view", EMPTY)
+        add = act(empty, "list.catalog")
+        chosen = act(add, "list.catalog.toggle", 0)
+        second = act(chosen, "list.catalog.next")
+        chosen = act(second, "list.catalog.toggle", 0)
+        found = act(chosen, "list.catalog.search", value="林舟")
+        review = act(found, "list.catalog.review")
+        assert [r["title"] for r in review["rows"]] == ["森林来信", "雪夜旅人"]
+        result = act(review, "list.catalog.save")
+        assert [r["title"] for r in result["rows"]] == ["森林来信", "雪夜旅人"]
+    finally:
+        state.library_picker = False
+    print("Verified list index, mixed editions, stale edits, grouped moves, episode selection and cross-page additions")

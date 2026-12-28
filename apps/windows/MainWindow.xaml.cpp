@@ -1441,6 +1441,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if ((offlineSmoke_ || downloadSmoke_) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
+            if (name==L"lists" || name==L"listdetail" || name==L"listadd") {
+                for (int tick=0;tick<55;++tick) {
+                    const auto ready=std::count_if(boardImages_.begin(),boardImages_.end(),
+                        [](auto const& item){return item.second.Source()!=nullptr;});
+                    if (ready>=3) break;
+                    co_await winrt::resume_after(std::chrono::milliseconds(40));
+                    co_await ui;
+                }
+            }
             if (name==L"chapterlocator") {
                 co_await winrt::resume_after(std::chrono::milliseconds(160));
                 co_await ui;
@@ -1641,7 +1650,10 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"transfers") requestPanel("recent");
     else if (name == L"recent") requestPanel("home.edit");
     else if (name == L"shortcuts") requestPanel("sync.center");
-    else if (name == L"sync") requestPanel("mini");
+    else if (name == L"sync") requestPanel("lists");
+    else if (name == L"lists") requestPanel("list.view","20000000-0000-4000-8000-000000000701");
+    else if (name == L"listdetail") requestPanel("list.catalog","20000000-0000-4000-8000-000000000701/3");
+    else if (name == L"listadd") requestPanel("mini");
     else if (name == L"miniprefs") requestPanel("mini.line",{},{},0);
     else if (name == L"appearance") {
         auto preview=materialSample_.get();
@@ -1803,7 +1815,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
     }
-    else if (name == L"notebook") requestPanel("transfers.sort","1");
+    else if (name == L"notebook") {
+        if (!transferSearch_ || transferSearch_->action!="notebook.search" || !shortcut(Windows::System::VirtualKey::F)) ExitProcess(220);
+        TransferQuery().Text(L"海边");
+        findTransfers();
+    }
+    else if (name == L"notequery") {
+        TransferQuery().Text(L"");
+        findTransfers();
+    }
+    else if (name == L"notepick") requestPanel("marks");
+    else if (name == L"albumbookmarks") requestPanel("lists");
+    else if (name == L"listoffline") requestPanel("transfers.sort","1");
     else if (name == L"saved") {
         if (!transferSearch_ || !shortcut(Windows::System::VirtualKey::F)) ExitProcess(211);
         TransferQuery().Text(L"山海");

@@ -344,6 +344,32 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         parent.beginSheet(sheet, completionHandler: nil)
         render(data)
         await withCheckedContinuation { done in snapshot(sheet, "notebook") { done.resume() } }
+        guard transferSearch?.action == "notebook.search", downloads != nil else { exit(220) }
+        sheet.makeFirstResponder(transferField)
+        transferField.stringValue = "海边"
+        findDownloads(immediate:true)
+        await searchDelay?.value
+        await task?.value
+        guard transferSearch?.value == "海边", rowCount == 1 else { exit(221) }
+        await withCheckedContinuation { done in snapshot(sheet, "notequery") { done.resume() } }
+        guard resetDownloadFilter() else { exit(222) }
+        await searchDelay?.value
+        await task?.value
+        guard let token = transferSearch?.key, rowCount == 2 else { exit(223) }
+        let selection = try await shelf.panel("notebook.select",key:token,scroll:0)
+        guard let all = selection.actions.first(where: { $0.action == "notebook.pick" }) else { exit(224) }
+        let picked = try await shelf.panel(all.action,key:all.key,scroll:0)
+        guard picked.rows.allSatisfy({ $0.flags == 1 }) else { exit(225) }
+        render(picked)
+        await withCheckedContinuation { done in snapshot(sheet, "notepick") { done.resume() } }
+        let marks = try await shelf.panel("marks",scroll:-1)
+        guard marks.rows.count == 2, marks.rows[1].paper?.progress == 6000 else { exit(226) }
+        render(marks)
+        await withCheckedContinuation { done in snapshot(sheet, "albumbookmarks") { done.resume() } }
+        let lists = try await shelf.panel("lists",scroll:-1)
+        guard lists.rows.count == 5, !lists.actions.contains(where: { $0.action == "list.create" }) else { exit(227) }
+        render(lists)
+        await withCheckedContinuation { done in snapshot(sheet, "listoffline") { done.resume() } }
         let saved = try await shelf.panel("transfers.sort",key:"1",scroll: -1)
         guard saved.transfers?.ready == 1, saved.rows.count == 4, saved.rows[0].meter?.fraction == 10000,
               saved.rows[1].meter?.state == 3, saved.rows[2].meter?.state == 5, saved.rows[3].transfer?.warning == true else { exit(119) }
@@ -404,6 +430,24 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         sheet.setContentSize(NSSize(width: 672, height: 530))
         backdrop.open(over: parent)
         parent.beginSheet(sheet, completionHandler: nil)
+        let lists = try await shelf.panel("lists",scroll:-1)
+        guard lists.rows.count == 5, let mix = lists.rows.first(where:{ $0.title == "周末去海边" }) else { exit(228) }
+        render(lists)
+        await illustrated?.value
+        await withCheckedContinuation { done in snapshot(sheet, "lists") { done.resume() } }
+        let mixed = try await shelf.panel("list.view",key:mix.key,scroll:0)
+        guard mixed.rows.count == 6, mixed.reading?.kind == "list",
+              let add = mixed.actions.first(where:{ $0.action == "list.catalog" }) else { exit(229) }
+        render(mixed)
+        await illustrated?.value
+        await withCheckedContinuation { done in snapshot(sheet, "listdetail") { done.resume() } }
+        let catalog = try await shelf.panel(add.action,key:add.key,scroll:0)
+        guard let select = catalog.rows.first?.actions.first(where:{ $0.action == "list.catalog.toggle" }) else { exit(230) }
+        let chosen = try await shelf.panel(select.action,key:select.key,arg:select.arg,scroll:0)
+        guard chosen.rows.first?.flags == 1 else { exit(231) }
+        render(chosen)
+        await illustrated?.value
+        await withCheckedContinuation { done in snapshot(sheet, "listadd") { done.resume() } }
         for op in ["inbox", "tools", "account", "points", "storage", "listen", "playback", "sound", "transfers", "recent", "home.edit", "sync.center", "appearance"] {
             let nested = ["account", "points", "sound"].contains(op)
             let value = try await shelf.panel(op, arg: op == "listen" ? 30 : 0, scroll: nested ? 0 : -1)

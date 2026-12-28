@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
+import reading_fixture as reading
 import os
 import re
 import sqlite3
@@ -23,6 +24,7 @@ def save_previews(folder, output):
         "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches",
         "turn", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound", "sounddetail",
         "playback", "playbackchoices", "transfers", "access", "appearance", "materialsample", "readingscale", "miniprefs", "mininight", "night", "compact", "recent", "shortcuts",
+        "lists", "listdetail", "listadd", "listoffline", "notequery", "notepick", "albumbookmarks",
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "nowtools", "focus",
         "focusenter", "focusreturn", "focusroll", "focuspull", "focusscrub", "focusbrowse", "focuslocator",
@@ -300,6 +302,7 @@ def check_api(lib, folder, server, item, media):
             data = send_panel(client, op.encode(), key.encode(), value.encode(), arg)
             assert data, (op, error(client))
             return json.loads(data)
+        reading.check(panel, send_panel, client, server, item.decode() + "/" + media.V)
         cost = method("network_cost", None, num)
         cost(2)
         assert panel("transfers.network", "unmetered")
@@ -481,7 +484,22 @@ def check_api(lib, folder, server, item, media):
         token = item.decode() + "/" + media.V
         for i in range(25):
             panel("marks.add", token, i * 500, "片段 " + str(i))
+        marks = panel("marks")
+        assert [r["at"] for r in marks["rows"]] == [n*500 for n in range(25)]
+        assert marks["rows"][4]["paper"]["progress"] == 1250
+        pending = next(c for c in marks["actions"] if c["action"] == "marks.filter" and c["arg"] == 1)
+        matches = panel("marks.filter", pending["key"], pending["arg"], "片段 12")
+        assert len(matches["rows"]) == 1 and matches["rows"][0]["at"] == 6000
+        copy = next(c for c in matches["rows"][0]["actions"] if c["action"] == "marks.copy")
+        assert panel("marks.copy", copy["key"])["note"] == "片段 12"
         view = panel("notebook")
+        by_book = notebook_action(view, "books")
+        assert len(by_book["rows"]) == 1 and "25 条书签" in by_book["rows"][0]["info"]
+        by_book = notebook_action(by_book, "books.search", "森林")
+        scoped = notebook_action(by_book, "books.pick", row=0)
+        assert scoped["reading"]["caption"] == "森林来信"
+        assert notebook_action(scoped, "copy", row=0)["navigate"] == "copy"
+        view = notebook_action(scoped, "all")
         assert len(view["rows"]) == 24
         old = view["actions"][0]["key"].encode()
         view = notebook_action(view, "group")
