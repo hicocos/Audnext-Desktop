@@ -13,6 +13,10 @@ namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
+namespace {
+bool matchesInstaller(std::filesystem::path const& path, hstring const& expected);
+}
+
 void MainWindow::setupUpdates() {
     LoginUpdate().Click([this](auto&&,auto&&){ showUpdates(true); });
     UpdateView().Click([this](auto&&,auto&&){ showUpdates(false); });
@@ -95,9 +99,14 @@ void MainWindow::pollUpdates() {
         auto file=json.GetNamedString(L"file");
         drawUpdates();
         if (updateSmoke_) {
-            if (u.revision==1 && u.prompt && UpdateBanner().Visibility()==Visibility::Visible) snapshot(L"update-notice");
+            if (u.revision==1 && u.prompt && UpdateBanner().Visibility()==Visibility::Visible) {
+                wchar_t setup[32768]{};
+                auto size=GetEnvironmentVariableW(L"AUDNEXT_TEST_SETUP",setup,static_cast<DWORD>(std::size(setup)));
+                if (!size || size>=std::size(setup) || !matchesInstaller(setup,u.current) || matchesInstaller(setup,u.latest)) ExitProcess(236);
+                snapshot(L"update-notice");
+            }
             else if (u.revision==2 && u.kind==L"setup" && !u.installed) hideUpdates(true);
-            else if (u.revision==3 && !u.prompt) Close();
+            else if (u.revision==(u.installed ? 2u:3u) && !u.prompt) Close();
             else ExitProcess(234);
             return;
         }
@@ -134,7 +143,8 @@ void MainWindow::drawUpdates() {
         !u.error.empty() ? hstring(L"暂时无法检查更新") :
         u.checked ? hstring(L"已是最新版本") : hstring(L"Audnext Desktop"));
     std::wstring version=std::format(L"当前版本 {}  ·  {}",u.current.c_str(),u.installed ? L"安装版" : L"便携版");
-    if (u.size) version+=std::format(L"  →  {}  ·  {:.1f} MB",setup ? L"安装版" : L"便携版",u.size/1048576.0);
+    if (setup && !u.installed) version+=L"  →  安装版";
+    if (u.size) version+=std::format(L"  ·  {:.1f} MB",u.size/1048576.0);
     UpdateVersion().Text(version);
     UpdateChangeCard().Visibility(visible(!checking && !u.notes.empty()));
     UpdateChanges().Text(u.notes);

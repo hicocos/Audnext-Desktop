@@ -1545,10 +1545,13 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     if (name == L"update-notice" && updateSmoke_) {
         showUpdates(false);
         if (!UpdateMain().IsEnabled() || UpdateChangeCard().Visibility()!=Visibility::Visible ||
-            !update_.alternate || update_.kind!=L"portable") ExitProcess(235);
-        snapshot(L"update");
+            (update_.installed ? (update_.alternate || update_.kind!=L"setup")
+                               : (!update_.alternate || update_.kind!=L"portable"))) ExitProcess(235);
+        snapshot(update_.installed ? L"update-installed" : L"update");
     } else if (name == L"update" && updateSmoke_) {
         updateCommand(AUD_UPDATE_SWITCH);
+    } else if (name == L"update-installed" && updateSmoke_) {
+        hideUpdates(true);
     } else if (name == L"login") openOffline();
     else if (name == L"access") {
         closeLibrary();

@@ -25,7 +25,7 @@ function Invoke-AudnextFixture([string]$File, [string]$Arguments) {
 }
 
 function Assert-AudnextInstallation {
-    foreach ($path in $key, $menu, $desktop, $sentinel, "$bin\unins000.exe") {
+    foreach ($path in $key, $menu, $desktop, $sentinel, "$bin\unins000.exe", "$bin\Audnext.install") {
         if (!(Test-Path -LiteralPath $path)) { throw "Missing $path" }
     }
     $entry = Get-ItemProperty -LiteralPath $key
@@ -43,10 +43,43 @@ Set-Content -LiteralPath $sentinel -Value 'preserve'
 try {
     Invoke-AudnextFixture $setup "$quiet /TASKS=desktopicon"
     Assert-AudnextInstallation
+    python tests/update_smoke.py "$bin\Audnext.exe"
+    if ($LASTEXITCODE) { throw 'Installed update preview failed' }
+
+    # 0.6 was the last portable-only version. Reuse its DPAPI record in the
+    # installed app, against the isolated loopback fixture, never a real login.
+    $oldArchive = Join-Path $folder 'v0.6.zip'
+    $old = Join-Path $folder 'v0.6'
+    Invoke-WebRequest 'https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-Windows-x64.zip' -OutFile $oldArchive
+    if ((Get-FileHash $oldArchive).Hash -ne 'f6bada60bf0fa0a0b60e196d5deb0c1b6c6a3945d27e16e5f40200b76547fee5') {
+        throw 'Unexpected 0.6 archive'
+    }
+    [IO.Compression.ZipFile]::ExtractToDirectory($oldArchive, $old)
+    python tests/session_smoke.py "$bin\Audnext.exe" --upgrade-from "$old\Audnext.exe"
+    if ($LASTEXITCODE) { throw 'Portable-to-installed session migration failed' }
+
     # Check real in-place replacement with a missing runtime and a stale asset.
     Remove-Item -LiteralPath "$bin\audnext_desktop.dll"
     Set-Content -LiteralPath "$bin\Controls\download.png" -Value 'outdated'
-    Invoke-AudnextFixture $setup $quiet
+    $pref = Join-Path $dataFolder 'updates\state.json'
+    if (Test-Path -LiteralPath $pref) { throw 'Expected a clean update profile' }
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($pref)) | Out-Null
+    Set-Content -LiteralPath $pref -Value '{"disabled":true}'
+    Invoke-AudnextFixture $setup '/SP- /SILENT /NORESTART /AUDNEXTUPDATE=1'
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 250
+        $running = Get-Process -Name Audnext -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq "$bin\Audnext.exe" -and $_.MainWindowHandle -ne 0 } |
+            Select-Object -First 1
+    } until ($running -or (Get-Date) -ge $deadline)
+    if (!$running) { throw 'Installer did not restart the installed app' }
+    if (!$running.CloseMainWindow() -or !$running.WaitForExit(30000) -or $running.ExitCode) {
+        throw 'Updated app did not close cleanly'
+    }
+    if (!(Get-Content $pref -Raw | ConvertFrom-Json).disabled) { throw 'Automatic update preference lost' }
+    Remove-Item -LiteralPath $pref
+    Write-Host 'The updated app relaunched, retained its preferences and closed cleanly.'
     Assert-AudnextInstallation
     $files = Get-ChildItem -LiteralPath $portable -File -Recurse
     foreach ($file in $files) {
@@ -62,7 +95,7 @@ try {
         Invoke-AudnextFixture "$bin\unins000.exe" $quiet
     }
 }
-foreach ($path in $menu, $desktop, $key, "$bin\Audnext.exe", "$bin\audnext_desktop.dll") {
+foreach ($path in $menu, $desktop, $key, "$bin\Audnext.exe", "$bin\audnext_desktop.dll", "$bin\Audnext.install") {
     if (Test-Path -LiteralPath $path) { throw "Uninstall left $path" }
 }
 if ((Get-Content -LiteralPath $sentinel) -ne 'preserve') { throw 'Uninstall changed user data' }

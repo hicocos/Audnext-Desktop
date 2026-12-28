@@ -1,19 +1,19 @@
 """Use a synthetic fresh cache to exercise the native update UI without a network request."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 
 from offline_fixture import save_previews
 
 
 def run(app):
-    package = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf8"))["workspace"]["package"]
-    major, minor, patch = map(int, package["version"].split("."))
+    manifest = Path("Cargo.toml").read_text(encoding="utf8")
+    major, minor, patch = map(int, re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"', manifest, re.M).groups())
     tag = f"v{major}.{minor}.{patch + 1}"
     now = int(time.time())
     with tempfile.TemporaryDirectory() as temp:
@@ -34,12 +34,18 @@ def run(app):
         state.write_text(json.dumps(fixture), encoding="utf8")
         env = dict(os.environ, AUDNEXT_TEST_RENDER=str(root), AUDNEXT_SMOKE_PORT="0")
         env["AUDNEXT_FIXTURE_HOME" if mac else "LOCALAPPDATA"] = str(root)
+        if not mac:
+            setup = Path("build/packages") / f"Audnext-Desktop-{major}.{minor}{'.'+str(patch) if patch else ''}-Windows-x64-Setup.exe"
+            assert setup.exists()
+            env["AUDNEXT_TEST_SETUP"] = str(setup.resolve())
         subprocess.run([app, "--update-smoke"], env=env, timeout=40, check=True)
         saved = json.loads(state.read_text(encoding="utf8"))
         assert saved["later_tag"] == tag and saved["later_at"] >= now
         assert saved["checked"] == now and saved["attempted"] == now
         assert not saved["disabled"]
-        save_previews(root, Path("build/previews"), ("update",) if mac else ("update-notice", "update"))
+        installed = Path(app).with_name("Audnext.install").exists()
+        names = ("update-installed",) if installed else ("update-notice", "update")
+        save_previews(root, Path("build/previews"), ("update",) if mac else names)
         print("Fresh cached update displayed and snoozed without login or download")
 
 

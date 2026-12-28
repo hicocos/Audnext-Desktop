@@ -2,11 +2,11 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.6](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.6)**　·　[Windows x64](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/SHA256SUMS.txt)
+**[下载 0.7](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.7)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/SHA256SUMS.txt)
 
-Windows 便携包未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
+Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.6 新功能**　在[书单和书签](#书单和书签)里跨页选书、拖动排序、查找备注、回听标记片段或核对同步冲突。
+**0.7 新功能**　Windows 新增中文安装向导。两端均可在应用内查看新版本、下载并校验更新。Windows 安装版支持确认后退出升级，完成后自动重新打开。
 
 [液态玻璃](#液态玻璃) · [使用自己的站点](#登录自己的站点) · [播放设置](#播放设置与复听) · [键盘快捷键](#键盘快捷键) · [更新日志](CHANGELOG.md) · [架构和进度](docs/phase-one.md) · [本地开发](#本地开发)
 
@@ -34,22 +34,36 @@ Windows 便携包未签名。Mac 版使用临时签名，未经 Apple 公证。�
 
 ## 安装与更新
 
-| 平台 | 安装方法 |
-| --- | --- |
-| Windows 10 版本 2004 及以上，x64 | 下载 Windows ZIP，完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。使用极验的站点还需要 Microsoft Edge WebView2 运行时。 |
-| macOS 13 及以上，Apple Silicon | 下载 macOS ZIP，解压后将 `Audnext.app` 移入「应用程序」。当前不提供 Intel Mac 构建。 |
+**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.7 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
 
-系统可能提示无法验证开发者。请核对下载来源和校验值，按照系统提示决定是否打开。请勿关闭系统安全功能。验证 ZIP 时，在下载目录运行以下命令。
+| 下载 | 安装方法 |
+| --- | --- |
+| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
+| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
+| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
+
+Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
+
+### 以后如何更新
+
+- 登录页点「检查更新」，或在「我的收听 → 帮助与版本」里点「检查更新」。Mac 还可以从菜单栏选择「Audnext → 检查更新」。无需登录即可检查。
+- 有新版时点「查看更新」或 Mac 标题栏的版本提示。先看更新摘要和大小，再决定是否下载。可随时取消下载。校验失败时请重试或打开 GitHub 发布页。
+- **Windows 安装版**　点「下载安装包」，校验后点「退出并安装」。此操作会停止播放。升级完成后，Audnext 会自动重新打开。
+- **Windows 便携版**　点「下载便携包 → 在文件夹中显示」，完整解压到新文件夹，退出旧版后运行新版。想改用安装版，点「改用安装版 → 下载安装包 → 退出并安装」。
+- **Mac**　点「下载更新 → 在 Finder 中显示」，解压后退出旧版，再替换「应用程序」中的 Audnext。
+
+从 0.7 开始，默认在启动时检查 GitHub 上的桌面正式版，此后每 6 小时最多自动检查一次。在更新窗口取消勾选「自动检查新版本」即可关闭，手动检查始终可用。选择「24 小时后提醒」只影响这个版本。程序不会自动下载或安装更新。更新请求独立于站点，不携带登录凭据、设备号或书库信息。
+
+应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.6-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.7-Windows-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.7-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.6-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 ```
-
-从 0.1 至 0.5 升级时，可以在「我的收听 → 关于与更新」中点「检查更新」，或直接下载上方的 0.6 程序包。完全退出应用后再替换程序，保留系统用户目录中的设备记录、书签和下载。
 
 没有站点账号也可在登录页打开「浏览示例书架」，输入「森林」「林舟」或「099987」体验书名、作者和编号检索。示例不会连接站点，也不含音频。
 
@@ -214,7 +228,7 @@ shasum -a 256 Audnext-Desktop-0.6-macOS-arm64.zip
 - 从「更多」将整本、当前音频或自选单集加入书单。选集可输入标题、集数或范围，例如 `1,5-12`。在「我的收听」管理书单、调整分组顺序和连播。离线时可打开已缓存的书单，收听具备有效许可的下载。
 - 「更多」可以查看收听明细、标记已听完、复制书籍链接或附带进度的链接。把本站分享链接粘贴到书架搜索框后可打开专辑，核对版本后自行选择是否跳转。
 - 「我的收听」可切换站点和本机收听统计。本机按北京时间累计实际播放，保留最近 30 天。可设置每日目标，点击日历查看详情。站点数据支持按小时、同期对比及常听前五名，展示内容取决于站点返回。可选择原声或 13 种音效，快节奏模式会缩短较长的静音间隔。
-- 「关于与更新」可离线查看桌面更新日志。联网后可检查 GitHub 上的桌面正式版。自动检查默认关闭，启用后每 6 小时最多检查一次。同一版本可延后 24 小时提醒。安装包由用户从正式发布页获取。
+- 「关于与更新」可离线查看桌面更新日志。联网后可[检查并下载新版](#以后如何更新)，也可设置自动检查和提醒。
 
 ## 书单和书签
 
@@ -425,6 +439,8 @@ python tests/session_smoke.py build/windows/Audnext.exe
 
 `-Smoke` 启动 WinUI 窗口，用「森林」查询书架，检查列表有结果后自动退出。应用目录需同时保留 Rust DLL 和 Windows App SDK 运行文件。
 
+在 PowerShell 7 中运行 `./apps/windows/package.ps1`，使用 Inno Setup 6.7 生成 `build/packages/` 下的 EXE 和 ZIP。脚本从同一批发布文件创建两种包，排除调试符号和链接文件。首次打包会下载并校验固定版本的简体中文语言文件。随后可用 `python tests/update_smoke.py build/windows/Audnext.exe` 离线验证新版提醒。
+
 ### macOS
 
 使用包含 macOS SDK 的 Xcode 工具链。构建脚本调用 Swift 编译器、链接本机架构的 Rust 静态库并临时签名。
@@ -433,6 +449,7 @@ python tests/session_smoke.py build/windows/Audnext.exe
 apps/macos/build.sh
 build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
 build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
+python3 tests/update_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
 python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
 python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
 python3 tests/session_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext

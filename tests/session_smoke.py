@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from uuid import UUID
 from http.server import ThreadingHTTPServer
 from site_smoke import Fixture, certificate, USER, DEVICE, ITEM, OTHER, ACCESS, REFRESH
 
@@ -69,7 +70,7 @@ class SessionServer(Fixture):
         return self.reply(204)
 
 
-def run(folder, app, case=None):
+def run(folder, app, case=None, previous=None):
     tls = certificate(folder)
     server = ThreadingHTTPServer(("127.0.0.1", 0), SessionServer)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -97,7 +98,8 @@ def run(folder, app, case=None):
         def launch(mode):
             print("Checking", mode, flush=True)
             try:
-                subprocess.run([app, "--" + mode + "-smoke"], env=env, check=True, timeout=55)
+                binary = previous if previous and mode == "remember" else app
+                subprocess.run([binary, "--" + mode + "-smoke"], env=env, check=True, timeout=55)
             finally:
                 print("Login / rotation / page / sign-out counts", server.logins, server.rotations, server.pages, server.logouts, flush=True)
             assert not server.failed
@@ -105,6 +107,8 @@ def run(folder, app, case=None):
         launch("remember")
         assert (server.logins, server.rotations, server.logouts, server.pages) == (1, 1, 0, 1)
         assert (desktop / "login/active").is_file()
+        devices = {p.name: p.read_bytes() for p in (desktop / "devices").glob("*") if p.is_file()}
+        assert list(devices.values()) == [UUID(DEVICE).bytes]
         for path in desktop.rglob("*"):
             if path.is_file():
                 content = path.read_bytes()
@@ -113,6 +117,7 @@ def run(folder, app, case=None):
         launch("restore")
         assert (server.logins, server.rotations, server.logouts, server.pages) == (1, 2, 1, 2)
         assert not (desktop / "login/active").exists()
+        assert devices == {p.name: p.read_bytes() for p in (desktop / "devices").glob("*") if p.is_file()}
         calls = server.calls
         launch("cleared")
         assert server.calls == calls
@@ -127,4 +132,5 @@ if __name__ == "__main__":
     cases = ("normal", "expired", "corrupt", "preflight", "user", "device", "deadline", "revoked", "interrupted")
     for case in cases if sys.argv[1] == "--protocol" else [None]:
         with tempfile.TemporaryDirectory() as temp:
-            run(Path(temp), str(Path(sys.argv[1]).resolve()), case)
+            previous = str(Path(sys.argv[3]).resolve()) if sys.argv[2:3] == ["--upgrade-from"] else None
+            run(Path(temp), str(Path(sys.argv[1]).resolve()), case, previous)
