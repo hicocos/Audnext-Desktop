@@ -72,8 +72,8 @@ begin
   Result := not (HasWebView(HKLM32) or HasWebView(HKCU));
 end;
 
-; Only wait for the process that initiated this upgrade. Never force it to
-; terminate while it is saving playback state or closing the site session.
+// Only wait for the process that initiated this upgrade. Never force it to
+// terminate while it is saving playback state or closing the site session.
 function OpenProcess(Access, Inherit, ProcessId: Cardinal): THandle;
   external 'OpenProcess@kernel32.dll stdcall';
 function WaitForSingleObject(Handle: THandle; Time: Cardinal): Cardinal;

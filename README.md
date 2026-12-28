@@ -54,6 +54,12 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 
 从 0.7 开始，默认在启动时检查 GitHub 上的桌面正式版，此后每 6 小时最多自动检查一次。在更新窗口取消勾选「自动检查新版本」即可关闭，手动检查始终可用。选择「24 小时后提醒」只影响这个版本。程序不会自动下载或安装更新。更新请求独立于站点，不携带登录凭据、设备号或书库信息。
 
+| Windows · 新版提醒 | Windows · 安装版升级 |
+| --- | --- |
+| [![登录前查看新版提醒](docs/preview/windows-update-notice.png)](docs/preview/windows-update-notice.png) | [![查看更新内容和下载大小](docs/preview/windows-update-installed.png)](docs/preview/windows-update-installed.png) |
+
+截图使用模拟版本和更新内容，实际版本以正式发布页为准。
+
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell

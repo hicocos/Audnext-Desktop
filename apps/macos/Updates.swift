@@ -1,6 +1,14 @@
 import AppKit
 import CoreServices
 
+private final class UpdateSurface: NSStackView {
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.paper.setFill()
+        NSBezierPath(rect: dirtyRect).fill()
+        super.draw(dirtyRect)
+    }
+}
+
 /// A process-wide release panel, independent of the shelf actor and site login.
 @MainActor
 final class DesktopUpdates: NSObject {
@@ -25,7 +33,7 @@ final class DesktopUpdates: NSObject {
                                         kind: .soft, glyph: "download", height: 25, size: 12)
     private lazy var panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 452, height: 395),
                                      styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    private let layout = NSStackView()
+    private let layout = UpdateSurface()
     private let heading = NSTextField(labelWithString: "Audnext Desktop")
     private let version = NSTextField(labelWithString: "")
     private let summary = NSTextField(wrappingLabelWithString: "")
