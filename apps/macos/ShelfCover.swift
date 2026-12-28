@@ -42,19 +42,10 @@ final class ShelfCover: NSView {
 
     deinit { pending?.cancel() }
 
-    func display(_ item: ShelfThumbnail?, symbol: NSImage? = nil, fallback: String = "", animate: Bool = false) {
+    func display(_ item: ShelfThumbnail?, symbol: NSImage? = nil, fallback: String = "") {
         if image !== item?.image {
             clear()
             light.stop()
-            layer?.removeAnimation(forKey:"audnext.cover.arrival")
-            if animate, Glass.moves, item != nil {
-                let fade = CABasicAnimation(keyPath:"opacity")
-                fade.fromValue = 0.52
-                fade.toValue = 1
-                fade.duration = 0.19
-                fade.timingFunction = CAMediaTimingFunction(name:.easeOut)
-                layer?.add(fade,forKey:"audnext.cover.arrival")
-            }
         }
         self.fallback = fallback
         thumbnail = item

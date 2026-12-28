@@ -2980,11 +2980,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     featuredCard.setCover(cover,bytes:data,animate:true)
                 }
                 for row in rows {
-                    if grid { wall.tile(row)?.show(item,animate:previous == nil) }
+                    if grid { wall.tile(row)?.show(item) }
                     else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ContributorCell {
                         v.show(cover)
                     } else if let v = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? BookCell {
-                        v.art.display(item,animate:previous == nil)
+                        v.art.display(item)
                     }
                 }
             } catch {

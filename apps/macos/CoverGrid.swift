@@ -188,8 +188,8 @@ final class CoverTile: NSCollectionViewItem {
     }
     var coverView: ShelfCover { picture }
     func hasCover(_ cover: NSImage) -> Bool { !picture.isHidden && picture.image === cover }
-    func show(_ cover: ShelfThumbnail?, animate: Bool = false) {
-        picture.display(cover,animate:animate)
+    func show(_ cover: ShelfThumbnail?) {
+        picture.display(cover)
         picture.isHidden = cover == nil
         plate.isHidden = cover != nil
     }

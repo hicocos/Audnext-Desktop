@@ -691,26 +691,10 @@ void MainWindow::addRows(int selection) {
             // Retain the bookplate until WinUI can actually paint the cover.
             cover.ImageOpened([weak=get_weak(),i,placeholder=winrt::make_weak(blank)](auto&& sender,auto&&) {
                 auto view=placeholder.get();
-                const bool newImage=view && view.Visibility()==Visibility::Visible;
                 if (view) view.Visibility(Visibility::Collapsed);
                 if (auto self=weak.get(); self && i<self->covers_.size() && self->covers_[i]==sender) {
-                    auto picture=self->covers_[i];
-                    if (newImage && self->glassMoves() && picture.IsLoaded() && picture.Opacity()==1) {
-                        using namespace Microsoft::UI::Xaml::Media::Animation;
-                        Storyboard arrival;
-                        DoubleAnimation fade;
-                        fade.From(0.52);
-                        fade.To(1.);
-                        fade.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(190)));
-                        fade.FillBehavior(FillBehavior::Stop);
-                        CubicEase ease;
-                        ease.EasingMode(EasingMode::EaseOut);
-                        fade.EasingFunction(ease);
-                        Storyboard::SetTarget(fade,picture);
-                        Storyboard::SetTargetProperty(fade,L"Opacity");
-                        arrival.Children().Append(fade);
-                        arrival.Begin();
-                    }
+                    // Show the decoded image at full opacity on its first frame.
+                    // No individual storyboard is needed for every tile.
                     self->paintSleeve(i);
                     self->revealPlay(i);
                     if (self->selectedBook()==static_cast<int>(i)) self->reflectSelection();
