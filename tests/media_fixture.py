@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import ssl
 import struct
 import time
 import uuid
@@ -123,17 +124,23 @@ def respond(h, path, query, body, item, device):
     mime = state.codec["mime"] if state.codec else "audio/wav"
 
     def binary(content, mime, status=200, headers=None):
-        h.send_response(status)
-        h.send_header("Content-Type", mime)
-        h.send_header("Content-Length", str(len(content)))
-        for k, v in (headers or {}).items():
-            h.send_header(k, v)
-        h.end_headers()
         try:
+            h.send_response(status)
+            h.send_header("Content-Type", mime)
+            h.send_header("Content-Length", str(len(content)))
+            for k, v in (headers or {}).items():
+                h.send_header(k, v)
+            h.end_headers()
             h.wfile.write(content)
-        except (BrokenPipeError, ConnectionResetError):
-            # This negative case must reject the changed validator as soon as
-            # headers arrive. TLS may still be sending the intentionally bad body.
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
+            # The native fixture navigates before all off-screen covers
+            # arrive. Abandoning those GETs is intentional. Album artwork,
+            # normal media and every other endpoint still have to finish.
+            if (state.native_download and path.startswith("media/" + V + "/covers/")
+                    and path.endswith(("/120", "/240"))):
+                h.close_connection = True
+                return
+            # The negative media test rejects a changed ETag at the headers.
             if not headers or headers.get("ETag") != '"changed"':
                 raise
 

@@ -180,7 +180,7 @@ final class PanelBoard: NSObject {
         key.iconSize = 15
         key.inset = title.isEmpty ? 0:10
         key.gap = 5
-        key.toolTip = help ?? title
+        if title.isEmpty { key.toolTip = commands.count == 1 ? commands[0].label : help }
         key.setAccessibilityLabel(help ?? title)
         if title.isEmpty { key.widthAnchor.constraint(equalToConstant:32).isActive = true }
         return key

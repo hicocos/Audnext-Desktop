@@ -158,7 +158,6 @@ void MainWindow::openRates(bool transport) {
     const auto context=different ? hstring(transport ? L"正在播放 · ":L"当前专辑 · ")+
         winrt::to_hstring(transport ? playing_.title:album_.title):hstring{};
     RateContext().Text(context);
-    ToolTipService::SetToolTip(RateContext(),different ? box_value(context):nullptr);
     const bool playing=activePlayer() && (transport || rate.token==transportRate_.token);
     const auto at=std::clamp(audio_.position,transportStart(),std::max(transportStart(),transportEnd()-1));
     rateBasis_=playing ? transportEnd()-at:album_.duration;
@@ -230,7 +229,6 @@ void MainWindow::setupRates() {
         rateBasis_=0;
         RateEstimate().Text(L"");
         RateContext().Text(L"");
-        ToolTipService::SetToolTip(RateContext(),nullptr);
     });
     RateSeparate().Toggled([this](auto&&,auto&&) {
         if (settingRate_) return;

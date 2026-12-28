@@ -28,7 +28,6 @@ final class SkipChoices: NSObject {
             key.setAccessibilityRole(.radioButton)
             let tip = seconds == 0 ? "关闭" + side + "跳过" : side + "跳过 " + label
             key.setAccessibilityLabel(tip)
-            key.toolTip = tip
             line.addArrangedSubview(key)
             keys.append(key)
         }

@@ -133,7 +133,10 @@ void MainWindow::renderSkipLabel() {
     else SkipButton().ClearValue(Microsoft::UI::Xaml::Controls::Control::BackgroundProperty());
     if (rule.state==1) title+=L" · 待同步";
     if (rule.state==3) title+=L" · 本机";
-    desk::tip(SkipButton(),hstring(title));
+    auto value=hstring(title);
+    desk::label(SkipButton(),value);
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(SkipButton(),SkipLabel().Text()==value &&
+        SkipLabel().Visibility()==Visibility::Visible ? nullptr:box_value(value));
 }
 
 void MainWindow::readPlayingSkip() {
@@ -204,7 +207,7 @@ void MainWindow::sampleSkip() {
         if (!show) return;
         const auto time=winrt::to_hstring(value)+L" 秒";
         button.Content(box_value((intro ? L"取进度 ":L"取剩余 ")+time));
-        desk::tip(button,(intro ? L"用当前进度设片头 · ":L"用剩余时间设片尾 · ")+time);
+        desk::label(button,(intro ? L"用当前进度设片头 · ":L"用剩余时间设片尾 · ")+time);
     };
     fill(UseIntro(),sampleIntro_,true);
     fill(UseOutro(),sampleOutro_,false);

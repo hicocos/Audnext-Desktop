@@ -302,7 +302,7 @@ final class BookmarkButton: DeskButton {
                                    action:#selector(replay(_:)), keyEquivalent:"")
             row.target = self
             row.representedObject = Choice(token:book.token,start:start,end:end,at:at)
-            row.toolTip = name
+            row.toolTip = short == name ? nil : name
             if abs(current-at) < 650 { row.state = .on }
         }
         return menu

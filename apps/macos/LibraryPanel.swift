@@ -1387,7 +1387,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                         return
                     }
                     note.stringValue = next.note
-                    note.toolTip = next.note
                     if summary.refresh == 0 { return }
                     delay = summary.refresh
                 } catch {
@@ -1689,7 +1688,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 scale.previewing = { [weak self, saved = data.note] preview in
                     let label = preview ? "正在预览阅读字号，松开滑杆后应用到本机" : saved
                     self?.note.stringValue = label
-                    self?.note.toolTip = label
                 }
                 scale.apply = { [weak self, weak scale] value in
                     guard let self, let scale, !running, readingScale === scale, sheet.sheetParent != nil else { return false }

@@ -502,7 +502,10 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         title = compactLabel ? "片头片尾" : fullLabel
         selected = compactLabel && (active || rule.state == 2)
         setAccessibilityLabel("跳过片头片尾")
-        setAccessibilityValue(toolTip ?? fullLabel)
+        let state = rule.state == 1 ? " · 待同步" : rule.state == 3 ? " · 本机" : ""
+        let label = fullLabel + state
+        toolTip = title == label ? nil : label
+        setAccessibilityValue(label + "  ·  " + note.stringValue)
     }
 
     private func update() {
@@ -510,17 +513,15 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
         outro.stringValue = String(rule.outro)
         fullLabel = rule.intro + rule.outro == 0 ? "片头片尾" : "片头 \(rule.intro)s · 片尾 \(rule.outro)s"
         note.textColor = Palette.secondary
-        var state = ""
         switch rule.state {
-        case 1: note.stringValue = "已保存到本机，联网后自动同步。"; state = " · 待同步"
+        case 1: note.stringValue = "已保存到本机，联网后自动同步。"
         case 2:
             note.stringValue = "其他设备已修改，已载入站点设置。请核对后重新保存。"
             note.textColor = .systemOrange
             fullLabel = "片头片尾 · 待确认"
-        case 3: note.stringValue = "站点暂不支持同步，此设置仅在本机生效。"; state = " · 本机"
+        case 3: note.stringValue = "站点暂不支持同步，此设置仅在本机生效。"
         default: note.stringValue = offline ? "离线修改会在登录原账号后同步。" : "仅作用于此专辑，随账号同步。"
         }
-        toolTip = fullLabel + state + "  ·  " + note.stringValue
         updateTitle()
         superview?.needsLayout = true
     }
@@ -541,7 +542,6 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             button.tag = Int(value)
             let tip = "\(format) \(value) 秒"
             button.title = (button === setIntro ? "取进度 " : "取剩余 ") + String(value) + " 秒"
-            button.toolTip = tip
             button.setAccessibilityLabel(tip)
             button.isHidden = !(1...180).contains(value)
             button.font = .systemFont(ofSize:12,weight:.medium)
@@ -555,7 +555,7 @@ final class SkipButton: DeskButton, NSTextFieldDelegate {
             let context = NSTextField(labelWithString: "正在播放 · " + albumTitle)
             context.lineBreakMode = .byTruncatingTail
             context.widthAnchor.constraint(equalToConstant: 290).isActive = true
-            context.toolTip = albumTitle
+            context.toolTip = context.intrinsicContentSize.width > 290 ? albumTitle : nil
             context.textColor = Palette.accent
             views.append(context)
         }
@@ -1096,7 +1096,7 @@ final class RateButton: DeskButton {
             let context = NSTextField(labelWithString: title)
             context.lineBreakMode = .byTruncatingTail
             context.textColor = Palette.accent
-            context.toolTip = title
+            context.toolTip = context.intrinsicContentSize.width > 290 ? title : nil
             context.widthAnchor.constraint(equalToConstant: 290).isActive = true
             views.append(context)
         }

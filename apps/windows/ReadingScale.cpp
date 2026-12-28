@@ -121,7 +121,7 @@ void MainWindow::setupReadingScale() {
         key.HorizontalAlignment(HorizontalAlignment::Stretch);
         auto label=winrt::to_hstring(sizes[i])+L"%";
         key.Content(box_value(label));
-        desk::tip(key,L"阅读字号，"+label);
+        desk::label(key,L"阅读字号，"+label);
         Grid::SetColumn(key,i);
         picks.Children().Append(key);
         s.keys.push_back(key);

@@ -937,7 +937,7 @@
                                                         Height="30" FontSize="13" Padding="12,2" CornerRadius="15"/>
                                             </Grid>
                                             <TextBlock x:Name="SoundHint" Foreground="{ThemeResource DeskMuted}" FontSize="13"
-                                                       TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                                         </StackPanel>
                                         <Grid x:Name="SoundChoices" ColumnSpacing="8" RowSpacing="8">
                                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -1528,7 +1528,7 @@
                                                    FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DeskAccent}"
                                                    ToolTipService.ToolTip="按打开时的位置和所选倍速估算，未扣除片头片尾和静音。"/>
                                     </Grid>
-                                    <TextBlock x:Name="RateContext" Foreground="{ThemeResource DeskAccent}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="RateContext" Foreground="{ThemeResource DeskAccent}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                                     <Grid>
                                         <Button x:Name="RateDown" Style="{StaticResource SoftAction}" Content="−" FontSize="20" HorizontalAlignment="Left"
                                                 AutomationProperties.Name="减速 0.05 倍"/>

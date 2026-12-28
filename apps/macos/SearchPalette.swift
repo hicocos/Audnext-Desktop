@@ -113,8 +113,7 @@ final class SearchPalette: NSView, GlassSource {
             item.iconSize = 15
             item.gap = 11
             item.tag = choices.count
-            item.toolTip = row.title + " · " + row.info
-            item.setAccessibilityLabel(item.toolTip)
+            item.setAccessibilityLabel(row.title + " · " + row.info)
             let suffix = HistorySuffix(labelWithString:row.info)
             suffix.alignment = .right
             suffix.font = .systemFont(ofSize:12)
@@ -129,7 +128,7 @@ final class SearchPalette: NSView, GlassSource {
             button.tag = item.tag
             button.inset = 0
             button.isHidden = remove == nil
-            button.toolTip = "移除这条搜索记录 · " + row.title + " (⌦)"
+            button.toolTip = "移除搜索记录 (⌦)"
             button.setAccessibilityLabel("移除搜索记录 · " + row.title)
             removeButtons.append(button)
             addSubview(button)

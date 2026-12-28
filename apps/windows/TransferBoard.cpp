@@ -182,7 +182,8 @@ Button MainWindow::transferAction(PanelCommand const& cmd) {
         label=label+L"，"+winrt::to_hstring(cmd.badge)+(boardScope_=="transfers" ? L" 本":L" 项");
         if (cmd.tone=="activeTab") Automation::AutomationProperties::SetItemStatus(key,L"已选中");
     }
-    desk::tip(key,label);
+    if (cmd.tone=="quick") desk::tip(key,label);
+    else desk::label(key,label);
     key.Click([weak=get_weak(),cmd,token=transferGeneration_](auto&&,auto&&) {
         if (auto self=weak.get(); self && token==self->transferGeneration_ && !self->busy_) self->performPanel(cmd);
     });

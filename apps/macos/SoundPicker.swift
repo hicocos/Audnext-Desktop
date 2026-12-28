@@ -96,6 +96,7 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
                 reflect(confirmed.0, fast: confirmed.1)
                 descriptionLine.stringValue = (error as? ShelfError)?.message ?? "音效未保存，请重试"
                 descriptionLine.textColor = Palette.danger
+                descriptionLine.toolTip = nil
             }
         }
     }
@@ -165,7 +166,8 @@ final class SoundPicker: NSObject, NSPopoverDelegate {
         heading.stringValue = "音效 · " + picked.label
         descriptionLine.stringValue = picked.hint ?? ""
         descriptionLine.textColor = Palette.secondary
-        descriptionLine.toolTip = picked.hint
+        descriptionLine.toolTip = descriptionLine.intrinsicContentSize.width > descriptionLine.bounds.width &&
+            descriptionLine.bounds.width > 0 ? picked.hint : nil
         if confirmed?.0 == index { comparison.reflect(index,in:choices,original:restore) }
         comparison.configure(original,index,in:choices,original:restore)
         fast.state = enabled ? .on : .off

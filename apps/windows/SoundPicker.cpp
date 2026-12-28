@@ -72,7 +72,6 @@ void MainWindow::showSoundChoice(int index,bool fast,bool animate) {
     const auto& choice=state.commands[index];
     SoundTitle().Text(L"音效 · "+winrt::to_hstring(choice.label));
     SoundHint().Text(winrt::to_hstring(choice.hint));
-    ToolTipService::SetToolTip(SoundHint(),box_value(SoundHint().Text()));
     state.comparison.present(SoundOriginal(),state.commands,state.original,index,index==state.confirmed);
     SoundFast().IsOn(fast);
     for (size_t i=0;i<state.buttons.size();++i) state.buttons[i].IsChecked(static_cast<int>(i)==index);
@@ -119,7 +118,6 @@ void MainWindow::displaySound(Request const& job, Result const& result) {
         if (SoundOptions().IsOpen()) {
             showSoundChoice(state.confirmed,state.confirmedFast);
             SoundHint().Text(error);
-            ToolTipService::SetToolTip(SoundHint(),box_value(error));
         } else if (state.dock) {
             markUntil_=GetTickCount64()+3500;
             markResult_=error;

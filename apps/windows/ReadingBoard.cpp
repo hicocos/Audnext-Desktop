@@ -250,7 +250,7 @@ void MainWindow::addReadingCard(PanelEntry const& row,ReadingSummary const& s) {
                 timed=true;
             }
             auto button=transferAction(c);
-            desk::tip(button,winrt::to_hstring(name));
+            desk::label(button,winrt::to_hstring(name));
             if (!firstBoardAction_) firstBoardAction_=button;
             actions.Children().Append(button);
         }

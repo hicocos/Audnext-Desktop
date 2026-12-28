@@ -2414,7 +2414,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             sizeCatalog()
             retry.isEnabled = true
             status.stringValue = message
-            status.toolTip = message
             empty.show("书架暂时无法读取",message,.refresh,icon:"rotate-cw")
         }
     }

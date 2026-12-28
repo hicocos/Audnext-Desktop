@@ -30,7 +30,7 @@ void MainWindow::setupSkipChoices() {
             key.FontSize(12);
             const auto label=seconds[i] ? winrt::to_hstring(seconds[i])+L" 秒":hstring(L"关");
             key.Content(box_value(label));
-            desk::tip(key,seconds[i] ? side+L"跳过 "+label:L"关闭"+side+L"跳过");
+            desk::label(key,seconds[i] ? side+L"跳过 "+label:L"关闭"+side+L"跳过");
             Grid::SetColumn(key,i);
             grid.Children().Append(key);
             skipChoices_[outro].keys.push_back(key);

@@ -1078,7 +1078,6 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             elapsed.title = (span.label.isEmpty ? "" : span.label + "  ") + "\(timestamp(at)) / \(timestamp(length))  ·  \(percent)"
         }
         elapsed.setAccessibilityValue(elapsed.title)
-        elapsed.toolTip = elapsed.title + "\n点按切换时间显示。本章模式只在章内拖动，条纹表示自动跳过的部分。"
     }
 
     func reflectSkip(_ rule: AudSkip) { skip.reflect(rule) }
