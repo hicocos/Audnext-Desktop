@@ -281,6 +281,19 @@ private:
     void boardSearch(PanelCommand const& cmd,std::string const& placeholder);
     void buildReading(PanelData const& data);
     void addReadingCard(PanelEntry const& row,ReadingSummary const& reading);
+    struct ListHandle {
+        Microsoft::UI::Xaml::Controls::Border card{nullptr}, grip{nullptr};
+        PanelCommand command;
+        std::string number;
+    };
+    std::vector<ListHandle> listHandles_;
+    std::optional<size_t> movingBook_, targetBook_;
+    uint32_t listPointer_{};
+    void setupListHandle(PanelEntry const& row,PanelCommand const& move,
+                         Microsoft::UI::Xaml::Controls::Border const& card,
+                         Microsoft::UI::Xaml::Controls::Border const& grip);
+    void previewListMove(Windows::Foundation::Point point,bool scroll);
+    void cancelListMove();
     std::string boardScope_;
     std::vector<std::pair<std::string,Microsoft::UI::Xaml::Controls::Image>> boardImages_;
     Microsoft::UI::Xaml::Controls::Button firstBoardAction_{nullptr};

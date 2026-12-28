@@ -3,6 +3,7 @@
 #include "Interface.h"
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Text.h>
+#include <winrt/Microsoft.UI.Input.h>
 
 namespace winrt::Audnext::implementation {
 using namespace Microsoft::UI::Xaml;
@@ -56,7 +57,7 @@ std::vector<AudTextMatch> hits(hstring const& value,hstring const& query) {
 
 void MainWindow::buildReading(PanelData const& data) {
     auto const& s=*data.reading;
-    const bool notes=s.kind=="notebook" || s.kind=="marks" || s.kind=="select" || s.kind=="books";
+    const bool notes=s.kind=="notebook" || s.kind=="compare" || s.kind=="marks" || s.kind=="select" || s.kind=="books";
     auto picks=bar(),tools=bar();
     std::vector<PanelCommand> tabs,more,pages;
     for (auto const& c:data.actions) {
@@ -153,7 +154,7 @@ void MainWindow::buildReading(PanelData const& data) {
 }
 
 void MainWindow::addReadingCard(PanelEntry const& row,ReadingSummary const& s) {
-    bool fragment=s.kind=="notebook" || s.kind=="marks" || s.kind=="select";
+    bool fragment=s.kind=="notebook" || s.kind=="compare" || s.kind=="marks" || s.kind=="select";
     auto query=winrt::to_hstring(s.query);
     auto label=[&](std::string const& text,double size,bool heading=false) {
         auto result=field(text,size,heading);
@@ -173,7 +174,37 @@ void MainWindow::addReadingCard(PanelEntry const& row,ReadingSummary const& s) {
         auto number=field(row.number,13,true);
         number.FontFamily(NowTime().FontFamily());
         number.Style(desk::style(L"TransferAccent"));
-        put(content,number,column++);
+        auto move=std::find_if(row.actions.begin(),row.actions.end(),[](auto const& c){
+            return c.tone=="move" && c.action=="list.move";
+        });
+        if (move==row.actions.end()) put(content,number,column++);
+        else {
+            Border grip;
+            grip.MinWidth(30);
+            grip.Height(51);
+            grip.VerticalAlignment(VerticalAlignment::Center);
+            grip.Background(desk::color(0,0));
+            StackPanel labelStack;
+            labelStack.VerticalAlignment(VerticalAlignment::Center);
+            labelStack.Spacing(4);
+            number.HorizontalAlignment(HorizontalAlignment::Center);
+            labelStack.Children().Append(number);
+            for (int y=0;y<2;++y) {
+                auto dots=bar(3);
+                dots.HorizontalAlignment(HorizontalAlignment::Center);
+                for (int x=0;x<3;++x) {
+                    Border dot;
+                    dot.Width(3); dot.Height(3);
+                    dot.Background(number.Foreground());
+                    dot.CornerRadius({1.5,1.5,1.5,1.5});
+                    dots.Children().Append(dot);
+                }
+                labelStack.Children().Append(dots);
+            }
+            grip.Child(labelStack);
+            put(content,grip,column++);
+            setupListHandle(row,*move,card,grip);
+        }
     }
     if (s.kind!="pick") {
         col(content,48);
@@ -280,5 +311,92 @@ void MainWindow::addReadingCard(PanelEntry const& row,ReadingSummary const& s) {
     }
     card.Child(content);
     LibraryRows().Children().Append(card);
+}
+
+// Reorder inside this window only. No data package or OS drag session is
+// created. The sequence number is meaningful only with this list revision.
+void MainWindow::setupListHandle(PanelEntry const& row,PanelCommand const& move,Border const& card,Border const& grip) {
+    auto index=listHandles_.size();
+    listHandles_.push_back({card,grip,move,row.number});
+    grip.CornerRadius({10,10,10,10});
+    desk::tip(grip,L"拖动调整顺序，或点击指定目标位置");
+    auto weak=get_weak();
+    auto token=transferGeneration_;
+    grip.PointerPressed([weak,token,index](auto const& sender,auto const& args) {
+        auto self=weak.get();
+        if (!self || self->busy_ || token!=self->transferGeneration_ || self->movingBook_) return;
+        auto host=sender.template as<Border>();
+        auto point=args.GetCurrentPoint(host);
+        if (!point.Properties().IsLeftButtonPressed() || !host.CapturePointer(args.Pointer())) return;
+        self->movingBook_=index;
+        self->listPointer_=point.PointerId();
+        self->previewListMove(args.GetCurrentPoint(self->LibraryScroll()).Position(),false);
+        args.Handled(true);
+    });
+    grip.PointerMoved([weak,token,index](auto&&,auto const& args) {
+        if (auto self=weak.get(); self && token==self->transferGeneration_ && self->movingBook_==index &&
+            args.Pointer().PointerId()==self->listPointer_) {
+            self->previewListMove(args.GetCurrentPoint(self->LibraryScroll()).Position(),true);
+            args.Handled(true);
+        }
+    });
+    grip.PointerReleased([weak,token,index](auto const& sender,auto const& args) {
+        auto self=weak.get();
+        if (!self || token!=self->transferGeneration_ || self->movingBook_!=index ||
+            args.Pointer().PointerId()!=self->listPointer_) return;
+        auto host=sender.template as<Border>();
+        auto point=args.GetCurrentPoint(host).Position();
+        self->previewListMove(args.GetCurrentPoint(self->LibraryScroll()).Position(),false);
+        auto target=self->targetBook_;
+        auto command=self->listHandles_[index].command;
+        self->cancelListMove();
+        host.ReleasePointerCapture(args.Pointer());
+        args.Handled(true);
+        if (!target || self->busy_ || token!=self->transferGeneration_) return;
+        if (*target==index) {
+            if (point.X>=0 && point.X<host.ActualWidth() && point.Y>=0 && point.Y<host.ActualHeight())
+                self->performPanel(command);
+            return;
+        }
+        auto const& to=self->listHandles_[*target];
+        if (to.command.arg!=command.arg) self->requestPanel(command.action,command.key,to.number,command.arg);
+    });
+    auto cancel=[weak,token,index](auto&&,auto&&) {
+        if (auto self=weak.get(); self && token==self->transferGeneration_ && self->movingBook_==index)
+            self->cancelListMove();
+    };
+    grip.PointerCanceled(cancel);
+    grip.PointerCaptureLost(cancel);
+}
+
+void MainWindow::previewListMove(Windows::Foundation::Point point,bool scroll) {
+    auto host=LibraryScroll();
+    targetBook_.reset();
+    if (point.X>=0 && point.X<host.ActualWidth() && point.Y>=0 && point.Y<host.ActualHeight()) {
+        if (scroll && (point.Y<23 || point.Y>host.ActualHeight()-23))
+            host.ScrollToVerticalOffset(std::clamp(host.VerticalOffset()+(point.Y<23 ? -14.:14.),0.,host.ScrollableHeight()));
+        for (size_t i=0;i<listHandles_.size();++i) {
+            auto card=listHandles_[i].card;
+            if (!card.IsLoaded()) continue;
+            auto p=host.TransformToVisual(card).TransformPoint(point);
+            if (p.Y>=0 && p.Y<card.ActualHeight() && p.X>=0 && p.X<card.ActualWidth()) {
+                targetBook_=i;
+                break;
+            }
+        }
+    }
+    for (auto const& handle:listHandles_) {
+        auto group=handle.command.arg;
+        bool source=movingBook_ && listHandles_[*movingBook_].command.arg==group;
+        bool target=!source && targetBook_ && listHandles_[*targetBook_].command.arg==group;
+        handle.card.Opacity(source ? 0.64:1.);
+        handle.grip.Background(target ? desk::color(0x20BE9D,88):desk::color(0,0));
+        handle.card.Style(desk::style(target ? L"PanelHighlight":usesGlass() ? L"GlassCard":L"PanelCard"));
+    }
+}
+void MainWindow::cancelListMove() {
+    if (!movingBook_) return;
+    movingBook_.reset();
+    previewListMove({-1.f,-1.f},false);
 }
 }

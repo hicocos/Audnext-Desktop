@@ -65,6 +65,9 @@ void aud_reader_cancel_login(AudReader *reader);
 // Background badge and preview reads should still use aud_reader_panel.
 const char *aud_reader_visit_panel(AudReader *reader, const char *action, const char *key,
                                    const char *value, int64_t arg, int64_t offset);
+// Count trimmed UTF-8 scalars for the editor. name=1 rejects control
+// characters in a list name. Returns -1 on invalid input. No reader required.
+int32_t aud_reading_length(const char *value, uint32_t name);
 const char *aud_reader_panel(AudReader *reader, const char *action, const char *key, const char *value, int64_t arg);
 
 int32_t aud_reader_login(AudReader *reader, const char *site, const char *user, const char *password);

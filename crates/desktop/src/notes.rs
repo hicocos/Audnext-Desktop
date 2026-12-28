@@ -376,12 +376,28 @@ impl Store {
         if note.error.is_none() {
             return Err(CHANGED);
         }
+        // A comparison can start in the cross-book notebook without an
+        // open detail. Revalidate the original position against this album.
+        let album = s.album(item).await?;
+        let current = album.media_version_id == Some(note.point.media_version_id)
+            && album.timeline.as_ref().is_some_and(|layout| {
+                let point = note.point;
+                if !(0..layout.duration_ms).contains(&point.book_ms) {
+                    return false;
+                }
+                crate::album::timeline(layout).is_ok_and(|timeline| {
+                    let at = timeline.position(point.book_ms);
+                    at.track_id == point.track_id.as_u128() && at.track_ms == point.track_ms
+                })
+            });
         let mut snapshot = self.snapshot(s, item).await?;
         let remote = note
             .remote
             .as_ref()
             .and_then(|v| snapshot.remove(&v.bookmark_id));
         Ok(Comparison {
+            title: album.title,
+            current,
             note,
             remote,
             key: Uuid::new_v4(),
@@ -390,7 +406,7 @@ impl Store {
     pub async fn resolve(&self, s: &mut Session, shown: &Comparison, choice: &str) -> Result<()> {
         let n = &shown.note;
         let fresh = self.compare(s, n.item, n.id, n.token).await?;
-        if fresh.remote != shown.remote {
+        if fresh.remote != shown.remote || !shown.allows(choice) || !fresh.allows(choice) {
             return Err(CHANGED);
         }
         let mut db = self.0.lock().unwrap();
@@ -430,9 +446,27 @@ impl Store {
     }
 }
 pub struct Comparison {
+    pub title: String,
+    current: bool,
     pub note: Note,
     pub remote: Option<Mark>,
     pub key: Uuid,
+}
+
+impl Comparison {
+    pub fn allows(&self, choice: &str) -> bool {
+        match choice {
+            "marks.server" => true,
+            "marks.local" => {
+                self.remote
+                    .as_ref()
+                    .is_none_or(|r| r.position == self.note.point)
+                    && (self.note.text.is_none() || self.current)
+            }
+            "marks.both" => self.remote.is_some() && self.note.text.is_some() && self.current,
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]

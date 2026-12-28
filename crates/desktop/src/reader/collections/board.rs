@@ -4,7 +4,7 @@ use super::*;
 use audnext_site::collections::Entry as Item;
 use std::collections::{HashMap, HashSet};
 
-const PINS: &str = "collections.pinned";
+pub(super) const PINS: &str = "collections.pinned";
 const INDEX: [&str; 4] = ["全部", "置顶", "含选集", "空书单"];
 const DETAIL: [&str; 4] = ["全部", "整本", "单集", "不可播"];
 
@@ -92,7 +92,7 @@ impl Filter {
 #[derive(Default)]
 pub(in crate::reader) struct ListView {
     ticket: Uuid,
-    index: Option<(Arc<Vec<Collection>>, bool)>,
+    pub(super) index: Option<(Arc<Vec<Collection>>, bool)>,
     pub(super) current: Option<Arc<Collection>>,
     pub(super) filter: Filter,
     pub(super) catalog: Option<catalog::Catalog>,
@@ -216,7 +216,7 @@ fn edit_actions(c: &Collection) -> [Cmd; 2] {
     ]
 }
 impl Reader {
-    fn pinned_lists(&self) -> Result<BTreeSet<Uuid>> {
+    pub(super) fn pinned_lists(&self) -> Result<BTreeSet<Uuid>> {
         Ok(serde_json::from_str(&self.preference(PINS)?).unwrap_or_default())
     }
     pub(super) fn list_browse(
@@ -489,7 +489,12 @@ impl Reader {
                 title: title(c).into(),
                 info,
                 detail: if c.items.is_empty() {
-                    "打开书单即可添加专辑".into()
+                    if self.offline {
+                        "登录原账号后可以添加专辑"
+                    } else {
+                        "打开书单即可添加专辑"
+                    }
+                    .into()
                 } else {
                     summary(c)
                 },
@@ -619,6 +624,11 @@ impl Reader {
         }
         let members: Vec<_> = c.items.iter().map(Item::member).collect();
         let ranges = groups(&members);
+        let reorder =
+            !self.offline && filter.tab == 0 && filter.query.is_empty() && ranges.len() > 1;
+        if reorder {
+            p.note = "拖动左侧序号调整顺序，选集会整组移动。在「…」里可跨页指定位置。".into();
+        }
         let current = self.playing.as_ref().map(|s| s.album.item_id);
         for &index in visible.iter().skip(filter.page * PAGE).take(PAGE) {
             let e = &c.items[index];
@@ -647,6 +657,19 @@ impl Reader {
                         .key(&key)
                         .arg(range.start as i64)
                 };
+                if reorder {
+                    actions.push(
+                        command("移到指定位置", "list.move")
+                            .prompt(
+                                &format!(
+                                    "输入目标序号 1–{}。向前移到目标组前，向后移到目标组后。",
+                                    members.len()
+                                ),
+                                "",
+                            )
+                            .style("move", "arrow-up-down"),
+                    );
+                }
                 if group > 0 {
                     actions.push(command("上移", "list.up"));
                 }

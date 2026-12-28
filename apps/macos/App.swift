@@ -3262,7 +3262,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 @MainActor
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard CommandLine.arguments.contains("--offline-smoke") ||
-          (["home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["lists", "listdetail", "listmove", "listadd", "home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()

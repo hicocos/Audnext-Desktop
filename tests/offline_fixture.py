@@ -24,7 +24,7 @@ def save_previews(folder, output):
         "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches",
         "turn", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound", "sounddetail",
         "playback", "playbackchoices", "transfers", "access", "appearance", "materialsample", "readingscale", "miniprefs", "mininight", "night", "compact", "recent", "shortcuts",
-        "lists", "listdetail", "listadd", "listoffline", "notequery", "notepick", "albumbookmarks",
+        "lists", "listdetail", "listmove", "listadd", "listoffline", "notequery", "notepick", "albumbookmarks",
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "nowtools", "focus",
         "focusenter", "focusreturn", "focusroll", "focuspull", "focusscrub", "focusbrowse", "focuslocator",
@@ -54,7 +54,7 @@ def save_previews(folder, output):
             data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 6, 0, 0, 0))
                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
         else:
-            continue
+            raise AssertionError(f"Missing native window preview: {name}")
         (output / (name + ".png")).write_bytes(data)
 
 

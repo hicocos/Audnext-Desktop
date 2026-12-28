@@ -316,6 +316,12 @@ void MainWindow::setupLibrary() {
         if (composing_) return;
         if (args.Key() == Windows::System::VirtualKey::Escape && (!busy_ || batchActive_)) {
             args.Handled(true);
+            if (movingBook_) {
+                auto grip=listHandles_[*movingBook_].grip;
+                cancelListMove();
+                grip.ReleasePointerCaptures();
+                return;
+            }
             if (transferSearch_ && !TransferQuery().Text().empty()) {
                 TransferQuery().Text(L"");
                 TransferQuery().Focus(FocusState::Keyboard);
@@ -429,6 +435,8 @@ void MainWindow::updateBadge(PanelData const& data) {
 void MainWindow::clearTransferView() {
     ++transferGeneration_;
     boardImages_.clear();
+    cancelListMove();
+    listHandles_.clear();
     firstBoardAction_=nullptr;
     {
         std::lock_guard lock{mutex_};
@@ -975,6 +983,34 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                     }
                     input.Text(winrt::to_hstring(command.value));
                     form.Children().Append(input);
+                    const bool name=command.action=="list.create" || command.action=="list.rename";
+                    const bool automatic=command.action=="marks.add" || command.action=="marks.edit";
+                    if (name || automatic || command.action=="notebook.edit") {
+                        dialog.PrimaryButtonText(command.action=="list.create" ? winrt::to_hstring(command.label) : hstring(L"保存"));
+                        input.PlaceholderText(name ? L"书单名称":L"书签备注");
+                        Automation::AutomationProperties::SetName(input,input.PlaceholderText());
+                        TextBlock count;
+                        count.HorizontalAlignment(HorizontalAlignment::Right);
+                        count.FontSize(12);
+                        auto validate=[count,name,automatic,host=winrt::make_weak(dialog)](TextBox const& field) {
+                            auto view=host.get();
+                            if (!view) return;
+                            auto raw=winrt::to_string(field.Text());
+                            int n=raw.find('\0')==std::string::npos ? aud_reading_length(raw.c_str(),name ? 1u:0u):-1;
+                            const int limit=name ? 100:2048;
+                            view.IsPrimaryButtonEnabled(n>=0 && n<=limit && (n>0 || automatic));
+                            std::wstring info;
+                            if (n<0) info=L"请移除无效字符";
+                            else if (n>limit) info=L"超出 "+std::to_wstring(n-limit)+L" 个字符";
+                            else if (!n) info=automatic ? L"留空使用章节名和时间":name ? L"请输入书单名称":L"请输入备注";
+                            if (n>=0) info+=L"    "+std::to_wstring(n)+L" / "+std::to_wstring(limit);
+                            count.Style(desk::style(n<0 || n>limit ? L"TransferWarning":L"Note"));
+                            count.Text(info);
+                        };
+                        validate(input);
+                        input.TextChanged([validate](TextBox const& sender,auto&&) {validate(sender);});
+                        form.Children().Append(count);
+                    }
                 }
                 dialog.Content(form);
             } else {

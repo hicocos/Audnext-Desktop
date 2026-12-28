@@ -172,7 +172,7 @@ class Fixture(BaseHTTPRequestHandler):
                 return self.reply(409, {"code": "STATE_CONFLICT"})
             assert data == {"shelf": "in_progress"}
             return self.reply(200, {"count": 2, "more": False, "snapshot": "a" * 64})
-        if not path.startswith(("playback/", "sync/", "me/collections/")) and not path.endswith(("/skip-settings", "/completion")):
+        if not path.startswith(("playback/", "sync/", "me/collections/")) and "/bookmarks/" not in path and not path.endswith(("/skip-settings", "/completion")):
             assert not body
         if path == "auth/refresh":
             assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
@@ -186,6 +186,8 @@ class Fixture(BaseHTTPRequestHandler):
         assert cookies == [ACCESS + "c" * 43]
         if path == "me/collections" or path.startswith("me/collections/"):
             return reading.respond(self, path, query, body)
+        if path == f"items/{ITEM}/bookmarks" or path.startswith(f"items/{ITEM}/bookmarks/"):
+            return reading.notes(self, path, query, body, ITEM)
         if path == "auth/logout":
             assert self.command == "POST"
             state.logouts += 1
@@ -383,7 +385,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.server.failed = True
             raise
 
-    do_POST = do_GET = do_PUT = do_DELETE = handle_api
+    do_POST = do_GET = do_PUT = do_PATCH = do_DELETE = handle_api
 
 
 def smoke_library(library, origin):

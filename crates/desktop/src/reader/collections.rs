@@ -91,11 +91,13 @@ impl Reader {
             .unwrap_or_default()
     }
     fn cache_lists(&self, lists: &[Collection]) {
-        if let Ok(json) = serde_json::to_string(lists)
-            && json.len() <= 8 * 1024 * 1024
-        {
-            let _ = self.prefer(LISTS, &json);
-        }
+        // Do not leave a stale copy (including newly hidden books) behind
+        // when a refreshed snapshot exceeds the local cache budget.
+        let json = serde_json::to_string(lists)
+            .ok()
+            .filter(|v| v.len() <= 8 * 1024 * 1024)
+            .unwrap_or_default();
+        let _ = self.prefer(LISTS, &json);
     }
     fn lists(&mut self) -> Result<Vec<Collection>> {
         if self.offline {
@@ -431,7 +433,21 @@ impl Reader {
                 let (i, rev) = list_key(key)?;
                 self.online(async |s| s.delete_collection(i, rev).await)
                     .map_err(revision)?;
-                return self.list_index(false, Filter::default());
+                if let Ok(mut pins) = self.pinned_lists()
+                    && pins.remove(&i)
+                    && let Ok(data) = serde_json::to_string(&pins)
+                {
+                    let _ = self.prefer(board::PINS, &data);
+                }
+                let mut cache = self.list_cache();
+                cache.retain(|c| c.collection_id != i);
+                self.cache_lists(&cache);
+                let filter = if self.list_view.index.is_some() {
+                    self.list_view.filter.clone()
+                } else {
+                    Filter::default()
+                };
+                return self.list_index(false, filter);
             }
             _ => {}
         }
@@ -441,7 +457,38 @@ impl Reader {
         if c.revision != rev {
             return Err(EDIT);
         }
+        // A grant or visibility change can remove members without changing
+        // the list revision. Never apply a displayed ordinal to a different
+        // sequence. Use source IDs here even after a compatible track remap.
+        if matches!(
+            op,
+            "list.remove" | "list.up" | "list.down" | "list.first" | "list.last" | "list.move"
+        ) {
+            let shown = self.list_view.current.as_ref().ok_or(EDIT)?;
+            if shown.collection_id != i
+                || shown.revision != rev
+                || !shown
+                    .items
+                    .iter()
+                    .map(|e| e.member())
+                    .eq(c.items.iter().map(|e| e.member()))
+            {
+                return Err(EDIT);
+            }
+        }
         let members: Vec<_> = c.items.iter().map(|entry| entry.member()).collect();
+        let target = if op == "list.move" {
+            let target = value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .filter(|n| *n < members.len())
+                .ok_or("请填写书单内的有效序号")?;
+            Some(target)
+        } else {
+            None
+        };
         let (before, after) = match op {
             "list.append" => {
                 let mut add = self.add_members(ticket)?;
@@ -454,9 +501,12 @@ impl Reader {
             }
             "list.rename" => (vec![], vec![]),
             "list.remove" => (vec![*members.get(arg as usize).ok_or(EDIT)?], vec![]),
-            "list.up" | "list.down" | "list.first" | "list.last" => {
-                move_group(&members, op, usize::try_from(arg).map_err(|_| EDIT)?)?
-            }
+            "list.up" | "list.down" | "list.first" | "list.last" | "list.move" => move_group(
+                &members,
+                op,
+                usize::try_from(arg).map_err(|_| EDIT)?,
+                target,
+            )?,
             _ => return Err(INVALID_PAGE),
         };
         let name = if op == "list.rename" {
@@ -467,6 +517,11 @@ impl Reader {
         self.online(async |s| s.edit_collection(i, rev, name, &before, &after).await)
             .map_err(revision)?;
         self.picker = None;
+        if op == "list.rename" && self.list_view.index.is_some() {
+            let mut p = self.list_index(false, self.list_view.filter.clone())?;
+            p.note = format!("已重命名为「{}」", value.trim());
+            return Ok(p);
+        }
         let mut filter = if op == "list.append" {
             Filter::default()
         } else {
@@ -478,14 +533,37 @@ impl Reader {
         if op == "list.last" {
             filter.page = usize::MAX;
         }
-        self.collection_view(i, filter)
+        if let Some(n) = target {
+            filter.page = n / PAGE;
+        }
+        let mut panel = self.collection_view(i, filter)?;
+        if op == "list.move" {
+            panel.note = "书单顺序已更新，同一专辑的选集仍按集序排列。".into();
+        }
+        Ok(panel)
     }
 }
 
-fn move_group(members: &[Member], op: &str, index: usize) -> Result<(Vec<Member>, Vec<Member>)> {
+fn move_group(
+    members: &[Member],
+    op: &str,
+    index: usize,
+    destination: Option<usize>,
+) -> Result<(Vec<Member>, Vec<Member>)> {
     let groups = groups(members);
     let position = groups.iter().position(|r| r.start == index).ok_or(EDIT)?;
     let target = match op {
+        "list.move" => {
+            let destination = destination.ok_or(EDIT)?;
+            let target = groups
+                .iter()
+                .position(|r| r.contains(&destination))
+                .ok_or(EDIT)?;
+            if position == target {
+                return Err("目标已在同一组，无需移动");
+            }
+            target
+        }
         "list.first" => 0,
         "list.last" => groups.len() - 1,
         "list.up" => position.checked_sub(1).ok_or(EDIT)?,

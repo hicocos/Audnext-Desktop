@@ -337,8 +337,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         let marked = try await shelf.panel("instant.add", key: key, arg: position)
         guard marked.navigate == "marked" else { exit(98) }
         _ = try await shelf.panel("marks.add", key: key, value: "记下海边的这段对话，明天再听一遍。", arg: 9600)
+        _ = try await shelf.panel("marks.add", key: key, value: "回家时再听这段雨声。\n第一遍听见屋檐滴水，第二遍才听清脚步。\n再往后，远处有人轻轻关上了窗。\n下次从这里开始。", arg: 13600)
         let data = try await shelf.panel("notebook", scroll: -1)
-        guard data.rows.count == 2 else { exit(98) }
+        guard data.rows.count == 3 else { exit(98) }
         sheet.setContentSize(NSSize(width: 672, height: 530))
         backdrop.open(over: parent)
         parent.beginSheet(sheet, completionHandler: nil)
@@ -355,7 +356,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         guard resetDownloadFilter() else { exit(222) }
         await searchDelay?.value
         await task?.value
-        guard let token = transferSearch?.key, rowCount == 2 else { exit(223) }
+        guard let token = transferSearch?.key, rowCount == 3 else { exit(223) }
         let selection = try await shelf.panel("notebook.select",key:token,scroll:0)
         guard let all = selection.actions.first(where: { $0.action == "notebook.pick" }) else { exit(224) }
         let picked = try await shelf.panel(all.action,key:all.key,scroll:0)
@@ -363,7 +364,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         render(picked)
         await withCheckedContinuation { done in snapshot(sheet, "notepick") { done.resume() } }
         let marks = try await shelf.panel("marks",scroll:-1)
-        guard marks.rows.count == 2, marks.rows[1].paper?.progress == 6000 else { exit(226) }
+        guard marks.rows.count == 3, marks.rows[1].paper?.progress == 6000 else { exit(226) }
         render(marks)
         await withCheckedContinuation { done in snapshot(sheet, "albumbookmarks") { done.resume() } }
         let lists = try await shelf.panel("lists",scroll:-1)
@@ -441,6 +442,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         render(mixed)
         await illustrated?.value
         await withCheckedContinuation { done in snapshot(sheet, "listdetail") { done.resume() } }
+        guard let board = downloads, board.handles.count == 6 else { exit(232) }
+        let origin = board.handles[0]
+        let destination = board.handles[1]
+        board.dragging = origin
+        board.paintMove(origin,destination)
+        guard board.handles[2].card?.highlighted == true, board.handles[3].card?.highlighted == false else { exit(233) }
+        await withCheckedContinuation { done in snapshot(sheet, "listmove") { done.resume() } }
+        guard board.cancelMove(), board.handles[1].card?.highlighted == false else { exit(234) }
         let catalog = try await shelf.panel(add.action,key:add.key,scroll:0)
         guard let select = catalog.rows.first?.actions.first(where:{ $0.action == "list.catalog.toggle" }) else { exit(230) }
         let chosen = try await shelf.panel(select.action,key:select.key,arg:select.arg,scroll:0)
@@ -875,6 +884,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     @objc private func closeRequested() {
+        if downloads?.cancelMove() == true { return }
         if NSApp.currentEvent?.type == .keyDown, NSApp.currentEvent?.keyCode == 53,
            transferField.isComposing || resetDownloadFilter() || filter.isComposing || clearFilter() { return }
         if batchActive {
@@ -1048,7 +1058,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         if !c.confirm.isEmpty && !confirmChoice(c.label, c.confirm, c.label, destructive: c.tone == "remove") { return }
         var input = c.value
         var key = c.key
-        if !c.prompt.isEmpty {
+        if !c.prompt.isEmpty && ["list.create","list.rename","marks.add","marks.edit","notebook.edit"].contains(c.action) {
+            guard let text = ReadingEditor().run(c) else { return }
+            input = text
+        } else if !c.prompt.isEmpty {
             let dialog = NSAlert()
             dialog.messageText = c.label
             dialog.informativeText = c.prompt
@@ -1138,7 +1151,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 guard dialog.runModal() == .alertFirstButtonReturn else { return }
                 if binding { key = code.stringValue }
                 input = binding ? secret.stringValue : code.stringValue
-            } else if feedback || c.action.hasPrefix("marks.") || c.action == "notebook.edit" {
+            } else if feedback {
                 let scroll = NSTextView.scrollableTextView()
                 scroll.frame = NSRect(x:0,y:0,width:388,height:136)
                 guard let field = scroll.documentView as? NSTextView else { return }

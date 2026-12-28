@@ -38,7 +38,8 @@ final class LANMonitor {
 }
 
 struct PanelCommand: Decodable, Sendable {
-    let label, action, key, confirm, prompt, value: String
+    let label, action, key, confirm: String
+    var prompt, value: String
     let icon, tone, hint, keywords: String?
     let enter: Bool?
     let badge: UInt32?
@@ -64,7 +65,7 @@ struct RowMeter: Decodable, Sendable {
 
 struct ReadingSummary: Decodable, Sendable {
     let kind, headline, caption, query, placeholder, location, empty, guidance: String
-    var notes: Bool { ["notebook", "marks", "select", "books"].contains(kind) }
+    var notes: Bool { ["notebook", "marks", "select", "books", "compare"].contains(kind) }
 }
 
 struct ReadingPaper: Decodable, Sendable {

@@ -35,6 +35,9 @@ def setup(server, first, media):
     server.list_entries.update({media.TRACK: track(0), ORIGINAL: track(0), media.TRACK2: track(1), MISSING: track(0, False)})
     server.list_calls = []
     server.library_picker = False
+    server.bookmark = dict(item_id=first, bookmark_id=catalog.identity(781), revision=1,
+                           position=dict(media_version_id=media.V, track_id=media.TRACK, book_ms=6000, track_ms=6000),
+                           note="同步前的笔记", updated_at="2026-12-21T04:21:00Z")
     server.reading_lists = {
         MIX: ("周末去海边", [book(5), track(0), track(1), book(1), book(14), book(9)]),
         NIGHT: ("夜读 · 写给星空", [book(4), book(17), book(2)]),
@@ -44,6 +47,17 @@ def setup(server, first, media):
     }
     server.reading_lists = {i: dict(collection_id=i, name=name, revision=3, items=items)
                             for i, (name, items) in server.reading_lists.items()}
+
+
+def notes(h, path, query, raw, item):
+    mark = h.server.bookmark
+    if h.command == "GET":
+        assert path == f"items/{item}/bookmarks" and query == {"limit": ["50"]}
+        return h.reply(200, {"items": [mark] if mark else [], "next_cursor": None})
+    assert h.command == "PATCH" and path.endswith("/" + mark["bookmark_id"])
+    assert json.loads(raw) == {"expected_revision": 1, "note": "我的本机备注"}
+    mark.update(note="来自另一台设备", revision=2)
+    return h.reply(409, {"code": "REVISION_MISMATCH"})
 
 
 def respond(h, path, query, raw):
@@ -112,12 +126,21 @@ def check(panel, send, reader, state, album):
     assert bad["rows"][1]["paper"]["warning"] and not any(c["action"] == "order.start" for c in bad["rows"][1]["actions"])
     detail = panel("list.view", MIX)
     old = next(c for c in detail["rows"][1]["actions"] if c["action"] == "list.remove")
+    hidden = state.reading_lists[MIX]["items"].pop(0)
+    before = state.list_calls.count("PUT")
+    assert not send(reader, b"list.remove", old["key"].encode(), b"", old["arg"])
+    assert state.list_calls.count("PUT") == before
+    state.reading_lists[MIX]["items"].insert(0, hidden)
     end = act(detail, "list.last", 2)
     assert [r["info"].split()[0] for r in end["rows"][-2:]] == ["初遇", "归来"]
     assert not send(reader, b"list.remove", old["key"].encode(), b"", old["arg"])
     first = act(end, "list.first", 4)
     assert first["rows"][0]["title"] == "森林来信"
     moved = act(first, "list.down", 0)
+    assert moved["rows"][0]["title"] == "北岸灯塔"
+    moved = act(moved, "list.move", 0, "3")
+    assert moved["rows"][2]["title"] == "北岸灯塔"
+    moved = act(moved, "list.move", 2, "2")
     assert moved["rows"][0]["title"] == "北岸灯塔"
     pick = panel("list.pick", album)
     found = act(pick, "list.find", value="1-2")
@@ -146,4 +169,24 @@ def check(panel, send, reader, state, album):
         assert [r["title"] for r in result["rows"]] == ["森林来信", "雪夜旅人"]
     finally:
         state.library_picker = False
+    details = state.details
+    marks = panel("marks")
+    changed = act(marks, "marks.edit", 0, value="我的本机备注")
+    assert changed["rows"][0]["paper"]["badge"] == "需核对"
+    pending = act(panel("notebook"), "notebook.status", arg=2)
+    comparison = act(pending, "notebook.review", 0)
+    assert [r["detail"] for r in comparison["rows"]] == ["我的本机备注", "来自另一台设备"]
+    both = next(c for c in comparison["actions"] if c["action"] == "notebook.marks.both")
+    assert both["confirm"]
+    state.bookmark.update(note="刚刚又有改动", revision=3)
+    assert not send(reader, both["action"].encode(), both["key"].encode(), both["value"].encode(), 0)
+    again = act(pending, "notebook.review", 0)
+    assert again["rows"][1]["detail"] == "刚刚又有改动"
+    resolved = act(again, "notebook.marks.server", 1)
+    assert not resolved["rows"]
+    assert act(resolved, "notebook.status", arg=0)["rows"][0]["detail"] == "刚刚又有改动"
+    state.bookmark = None
+    assert not panel("marks")["rows"]
+    state.details = details
+    print("Verified bookmark comparison and rejection of a conflicting second remote edit")
     print("Verified list index, mixed editions, stale edits, grouped moves, episode selection and cross-page additions")

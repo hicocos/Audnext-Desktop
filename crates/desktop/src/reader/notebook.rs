@@ -90,7 +90,29 @@ impl Reader {
             let page = f.page;
             f.page = 0;
             match op {
-                "notebook.refresh" => f.page = page,
+                "notebook.refresh" => {
+                    self.review = None;
+                    f.page = page;
+                }
+                "notebook.marks.local" | "notebook.marks.server" | "notebook.marks.both"
+                    if f.picked.is_none() && !self.offline =>
+                {
+                    let shown = self
+                        .review
+                        .take()
+                        .filter(|s| {
+                            s.key.to_string() == value
+                                && view
+                                    .visible
+                                    .contains(&(s.note.item, s.note.id, s.note.token))
+                        })
+                        .ok_or(CHANGED)?;
+                    let choice = op.strip_prefix("notebook.").ok_or(CHANGED)?;
+                    self.online(async |s| store.resolve(s, &shown, choice).await)?;
+                    let _ = self.sync.as_ref().ok_or(SIGN_IN)?.action(0, 0);
+                    notice = "已按选择处理书签".into();
+                    f.page = page;
+                }
                 "notebook.books.pick" if f.picked.is_none() => {
                     f.book = Some(
                         *view
@@ -159,13 +181,16 @@ impl Reader {
                     return self.export_notebook(store.index(&f, true)?, signature);
                 }
                 "notebook.edit" | "notebook.delete" | "notebook.book" | "notebook.open"
-                | "notebook.play" | "notebook.copy" => {
+                | "notebook.play" | "notebook.copy" | "notebook.review" => {
                     let row = usize::try_from(arg).map_err(|_| CHANGED)?;
                     let &(item, id, token) = view.visible.get(row).ok_or(CHANGED)?;
                     let n = store.get(item, id)?;
                     n.verify(token)?;
                     match op {
                         "notebook.book" => f.book = Some(item),
+                        "notebook.review" if !self.offline => {
+                            return self.compare_note(&store, item, id, token, Some(view.ticket));
+                        }
                         "notebook.copy" => {
                             return Ok(Panel {
                                 navigate: "copy".into(),
@@ -394,6 +419,8 @@ impl Reader {
             let action = |label: &str, op: &str| cmd(label, op).arg(index as i64);
             let mut actions = vec![];
             let time = clock(n.point.book_ms);
+            let automatic = !row.chapter.is_empty()
+                && n.text.as_deref() == Some(&format!("{} · {time}", row.chapter));
             let mut info = vec![time.clone()];
             if !row.chapter.is_empty() {
                 info.push(row.chapter);
@@ -420,14 +447,22 @@ impl Reader {
             };
             if n.error.is_some() {
                 badge = "需核对";
-                info.push("请到专辑书签页核对".into());
+                if self.offline {
+                    info.push("登录原账号后核对".into());
+                } else {
+                    actions.push(action("核对两边", "notebook.review").style("side", ""));
+                }
             } else if let Some(text) = n.text.as_deref() {
                 if n.dirty() {
-                    badge = "待同步";
+                    if available {
+                        badge = "待同步";
+                    } else {
+                        info.push("待同步".into());
+                    }
                 }
                 actions.push(
                     action("编辑备注", "notebook.edit")
-                        .prompt("输入 1 至 2048 个字符", text)
+                        .prompt(&format!("《{}》  ·  {time}", row.title), text)
                         .style("quick", "square-pen"),
                 );
                 actions.push(action("复制备注", "notebook.copy"));
@@ -466,7 +501,11 @@ impl Reader {
                 }),
                 emblem: if checked { "bookmark-fill" } else { "bookmark" },
                 info: info.join("  ·  "),
-                detail: n.text.unwrap_or_else(|| "本机已删除".into()),
+                detail: if automatic {
+                    String::new()
+                } else {
+                    n.text.unwrap_or_else(|| "本机已删除".into())
+                },
                 actions,
                 ..Default::default()
             });

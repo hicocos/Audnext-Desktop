@@ -1652,7 +1652,20 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     else if (name == L"shortcuts") requestPanel("sync.center");
     else if (name == L"sync") requestPanel("lists");
     else if (name == L"lists") requestPanel("list.view","20000000-0000-4000-8000-000000000701");
-    else if (name == L"listdetail") requestPanel("list.catalog","20000000-0000-4000-8000-000000000701/3");
+    else if (name == L"listdetail") {
+        if (listHandles_.size()!=6 || listHandles_[1].command.arg!=listHandles_[2].command.arg ||
+            listHandles_[0].command.arg==listHandles_[1].command.arg) ExitProcess(232);
+        movingBook_=0;
+        auto point=listHandles_[1].card.TransformToVisual(LibraryScroll()).TransformPoint({30.f,24.f});
+        previewListMove(point,false);
+        if (!targetBook_ || *targetBook_!=1) ExitProcess(233);
+        snapshot(L"listmove");
+    }
+    else if (name == L"listmove") {
+        cancelListMove();
+        if (movingBook_ || targetBook_ || listHandles_[0].card.Opacity()!=1.) ExitProcess(234);
+        requestPanel("list.catalog","20000000-0000-4000-8000-000000000701/3");
+    }
     else if (name == L"listadd") requestPanel("mini");
     else if (name == L"miniprefs") requestPanel("mini.line",{},{},0);
     else if (name == L"appearance") {

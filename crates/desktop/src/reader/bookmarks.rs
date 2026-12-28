@@ -128,23 +128,52 @@ impl Reader {
             ..Default::default()
         })
     }
-    fn compare_note(
+    pub(super) fn compare_note(
         &mut self,
         store: &Store,
         item: Uuid,
         mark: Uuid,
         token: Uuid,
+        notebook: Option<Uuid>,
     ) -> Result<Panel> {
         let review = self.online(async |s| store.compare(s, item, mark, token).await)?;
         let local = &review.note;
         let remote = review.remote.as_ref();
+        let action = |name: &str, choice: &str, confirmation: &str| {
+            let mut cmd = if let Some(ticket) = notebook {
+                let mut c = Cmd::new(name, &format!("notebook.{choice}")).key(ticket);
+                c.value = review.key.to_string();
+                c
+            } else {
+                Cmd::new(name, choice).key(review.key)
+            };
+            cmd.confirm = confirmation.into();
+            cmd.style("side", "")
+        };
         let mut p = Panel {
             title: "核对书签".into(),
-            note: "请核对两份内容。确认前会再次检查站点版本。".into(),
+            note: "先对照时间与备注。确认时会再次检查站点上的内容和音频版本。".into(),
+            reading: Some(Reading {
+                kind: "compare",
+                headline: "这条书签有改动".into(),
+                caption: review.title.clone(),
+                ..Default::default()
+            }),
+            actions: vec![
+                if let Some(ticket) = notebook {
+                    Cmd::new("返回", "notebook.refresh").key(ticket)
+                } else {
+                    Cmd::new("返回", "marks.refresh")
+                }
+                .style("side", "arrow-left"),
+            ],
             rows: vec![
                 Entry {
                     title: format!("本机  ·  {}", clock(local.point.book_ms)),
+                    key: item.to_string(),
+                    info: stamp(local),
                     detail: local.text.clone().unwrap_or_else(|| "已在本机删除".into()),
+                    paper: Some(Paper::default()),
                     ..Default::default()
                 },
                 Entry {
@@ -152,40 +181,40 @@ impl Reader {
                         || "站点".into(),
                         |v| format!("站点  ·  {}", clock(v.position.book_ms)),
                     ),
+                    key: item.to_string(),
+                    info: remote
+                        .map_or_else(|| "未找到原记录".into(), |v| inbox::when(&v.updated_at)),
                     detail: remote.map_or_else(|| "站点暂无这条书签".into(), |v| v.note.clone()),
+                    actions: vec![action(
+                        "保留站点",
+                        "marks.server",
+                        "放弃这条书签的本机改动，使用站点上的内容？",
+                    )],
+                    paper: Some(Paper::default()),
                     ..Default::default()
                 },
             ],
-            actions: vec![
-                Cmd::new("返回", "marks"),
-                Cmd::new("保留站点", "marks.server")
-                    .key(review.key)
-                    .confirm("放弃这条书签的本机改动，使用站点上的内容？"),
-            ],
             ..Default::default()
         };
-        if remote.is_none_or(|r| r.position == local.point)
-            && (local.text.is_none() || self.album_context()?.1 == local.point.media_version_id)
-        {
-            let warning = if local.text.is_none() {
-                "确认从站点删除这条书签？"
-            } else {
-                "用本机内容更新站点书签？"
-            };
-            p.actions.push(
-                Cmd::new("保留本机", "marks.local")
-                    .key(review.key)
-                    .confirm(warning),
-            );
+        if review.allows("marks.local") {
+            p.rows[0].actions.push(action(
+                "保留本机",
+                "marks.local",
+                if local.text.is_none() {
+                    "确认从站点删除这条书签？"
+                } else {
+                    "用本机内容更新站点书签？"
+                },
+            ));
         }
-        if remote.is_some()
-            && local.text.is_some()
-            && self.album_context()?.1 == local.point.media_version_id
-        {
+        if review.allows("marks.both") {
             p.actions.push(
-                Cmd::new("两份都保留", "marks.both")
-                    .key(review.key)
-                    .confirm("保留站点上的书签，并将本机笔记另存为一条新书签？"),
+                action(
+                    "两份都保留",
+                    "marks.both",
+                    "保留站点上的书签，并将本机笔记另存为一条新书签？",
+                )
+                .style("main", "bookmark"),
             );
         }
         self.review = Some(review);
@@ -236,7 +265,7 @@ impl Reader {
                 self.verify_album(album)?;
                 let (mark, tag) = keys(target)?;
                 if op == "marks.review" {
-                    return self.compare_note(&store, item, mark, tag);
+                    return self.compare_note(&store, item, mark, tag, None);
                 }
                 let current = store.get(item, mark)?;
                 if op == "marks.copy" {
@@ -548,13 +577,17 @@ impl Reader {
                     );
                 }
             } else if let Some(text) = m.text.as_deref() {
-                if m.dirty() {
-                    info.push_str("  ·  待同步");
-                }
                 actions.push(
                     Cmd::new("编辑备注", "marks.edit")
                         .key(&target)
-                        .prompt("最多 2048 个字符", text)
+                        .prompt(
+                            &format!(
+                                "{}  ·  {}，留空会自动填写书签",
+                                chapter.map_or("本书", |i| chapters[i].0.as_str()),
+                                clock(at)
+                            ),
+                            text,
+                        )
                         .style("quick", "square-pen"),
                 );
                 actions.push(Cmd::new("复制备注", "marks.copy").key(&target));
@@ -603,7 +636,13 @@ impl Reader {
                         .map(|image| (item, image)),
                 }),
                 info,
-                detail: m.text.clone().unwrap_or_else(|| "本机已删除".into()),
+                detail: if chapter.is_some_and(|i| {
+                    m.text.as_deref() == Some(&format!("{} · {}", chapters[i].0, clock(at)))
+                }) {
+                    String::new()
+                } else {
+                    m.text.clone().unwrap_or_else(|| "本机已删除".into())
+                },
                 actions,
                 ..Default::default()
             });

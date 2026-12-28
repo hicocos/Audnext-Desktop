@@ -108,17 +108,26 @@ extension PanelBoard {
         guard let paper = item.paper else { return }
         let row = card(reading.kind == "pick" ? 8 : 11)
         row.highlighted = item.flags == 1
-        let fragment = ["notebook","select","marks"].contains(reading.kind)
+        let fragment = ["notebook","select","marks","compare"].contains(reading.kind)
         let index = !fragment && !paper.number.isEmpty
         var width: CGFloat = 582
         if index {
             let digits = CGFloat(max(2,paper.number.count)) * 9 + 4
-            let number = label(paper.number,digits,13,bold:true)
-            number.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold)
-            number.alignment = .center
-            number.textColor = item.flags == 1 ? Palette.accent : Palette.hint
-            row.addArrangedSubview(number)
-            width -= digits + row.spacing
+            if let move = item.actions.first(where:{ $0.tone == "move" && $0.action == "list.move" }) {
+                let handle = ListHandle(self, row:row, command:move, number:paper.number)
+                handle.widthAnchor.constraint(equalToConstant:digits+8).isActive = true
+                handle.heightAnchor.constraint(equalToConstant:51).isActive = true
+                handles.append(handle)
+                row.addArrangedSubview(handle)
+                width -= digits + 8 + row.spacing
+            } else {
+                let number = label(paper.number,digits,13,bold:true)
+                number.font = .monospacedDigitSystemFont(ofSize:13,weight:.semibold)
+                number.alignment = .center
+                number.textColor = item.flags == 1 ? Palette.accent : Palette.hint
+                row.addArrangedSubview(number)
+                width -= digits + row.spacing
+            }
         }
         if reading.kind != "pick" {
             let image = NSImageView()
@@ -223,5 +232,172 @@ extension PanelBoard {
         row.addArrangedSubview(body)
         if !actions.arrangedSubviews.isEmpty { row.addArrangedSubview(actions) }
         list.addArrangedSubview(row)
+    }
+}
+
+@MainActor
+final class ReadingEditor: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
+    private let single = NSTextField()
+    private var multi: NSTextView?
+    private let count = NSTextField(labelWithString:"")
+    private let dialog = NSAlert()
+    private var name = false
+    private var automatic = false
+
+    private func update() {
+        let value = multi?.string ?? single.stringValue
+        let size: Int32 = value.utf8.contains(0) ? -1 : aud_reading_length(value,name ? 1 : 0)
+        let limit: Int32 = name ? 100 : 2048
+        let valid = size >= 0 && (size > 0 || automatic) && size <= limit
+        dialog.buttons.first?.isEnabled = valid
+        let message = size < 0 ? "请移除无效字符" : size > limit ? "超出 \(size-limit) 个字符" :
+                      size == 0 && automatic ? "留空使用章节名和时间" :
+                      size == 0 ? (name ? "请输入书单名称" : "请输入备注") : ""
+        count.stringValue = message + (size >= 0 ? "    \(size) / \(limit)" : "")
+        count.textColor = size < 0 || size > limit ? Palette.danger : Palette.secondary
+    }
+
+    func textDidChange(_ notification:Notification) { update() }
+    func controlTextDidChange(_ notification:Notification) { update() }
+
+    func run(_ c: PanelCommand) -> String? {
+        name = c.action == "list.create" || c.action == "list.rename"
+        automatic = c.action == "marks.add" || c.action == "marks.edit"
+        dialog.messageText = c.label
+        dialog.informativeText = c.prompt
+        dialog.addButton(withTitle: c.action == "list.create" ? c.label : "保存")
+        dialog.addButton(withTitle: "取消")
+        let width: CGFloat = name ? 352 : 400
+        let height: CGFloat = name ? 30 : 152
+        let frame = NSRect(x:0,y:26,width:width,height:height)
+        let view = NSView(frame:NSRect(x:0,y:0,width:width,height:height+26))
+        if name {
+            single.frame = frame
+            single.delegate = self
+            single.stringValue = c.value
+            single.placeholderString = "书单名称"
+            single.setAccessibilityLabel("书单名称")
+            view.addSubview(single)
+            dialog.window.initialFirstResponder = single
+        } else {
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = frame
+            guard let field = scroll.documentView as? NSTextView else { return nil }
+            field.isRichText = false
+            field.isAutomaticLinkDetectionEnabled = false
+            field.isAutomaticQuoteSubstitutionEnabled = false
+            field.font = .systemFont(ofSize:15)
+            field.textContainerInset = NSSize(width:6,height:8)
+            field.string = c.value
+            field.delegate = self
+            field.setAccessibilityLabel("书签备注")
+            multi = field
+            view.addSubview(scroll)
+            dialog.window.initialFirstResponder = field
+        }
+        count.alignment = .right
+        count.font = .monospacedDigitSystemFont(ofSize:12,weight:.regular)
+        count.frame = NSRect(x:0,y:0,width:width,height:20)
+        view.addSubview(count)
+        dialog.accessoryView = view
+        update()
+        guard dialog.runModal() == .alertFirstButtonReturn else { return nil }
+        return multi?.string ?? single.stringValue
+    }
+}
+
+/// Local drags never put a book title, identifier or operation on the pasteboard.
+@MainActor
+final class ListHandle: NSView {
+    private weak var owner: PanelBoard?
+    weak var card: PanelCard?
+    let command: PanelCommand
+    let number: String
+
+    init(_ board: PanelBoard, row: PanelCard, command: PanelCommand, number: String) {
+        owner = board
+        card = row
+        self.command = command
+        self.number = number
+        super.init(frame:.zero)
+        toolTip = "拖动调整顺序，或点击指定目标位置"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("第 \(number) 项，调整顺序")
+    }
+    required init?(coder: NSCoder) { return nil }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds,cursor:.openHand)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let title = NSAttributedString(string:number,attributes:[
+            .font:NSFont.monospacedDigitSystemFont(ofSize:13,weight:.semibold),.foregroundColor:Palette.accent])
+        title.draw(at:NSPoint(x:bounds.midX-title.size().width/2,y:bounds.midY))
+        Palette.hint.setFill()
+        for row in 0...1 {
+            for col in -1...1 {
+                let dot = NSRect(x:bounds.midX+CGFloat(col*5)-1.3,y:bounds.midY-8-CGFloat(row*5),width:2.6,height:2.6)
+                NSBezierPath(ovalIn:dot).fill()
+            }
+        }
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard let owner, window != nil else { return false }
+        owner.run(command)
+        return true
+    }
+    override func mouseDown(with event:NSEvent) {
+        guard let owner, window != nil else { return }
+        _ = owner.cancelMove()
+        owner.dragging = self
+        owner.paintMove(self,nil)
+    }
+    override func mouseDragged(with event:NSEvent) {
+        guard let owner, owner.dragging === self else { return }
+        _ = autoscroll(with:event)
+        owner.paintMove(self,owner.destination(event.locationInWindow))
+    }
+    override func mouseUp(with event:NSEvent) {
+        guard let owner, owner.dragging === self else { return }
+        let to = owner.destination(event.locationInWindow)
+        _ = owner.cancelMove()
+        guard window != nil, let to else { return }
+        if to === self {
+            if bounds.contains(convert(event.locationInWindow,from:nil)) { owner.run(command) }
+            return
+        }
+        guard to.command.arg != command.arg else { return }
+        var move = command
+        move.prompt = ""
+        move.value = to.number
+        owner.run(move)
+    }
+}
+
+extension PanelBoard {
+    func destination(_ point:NSPoint) -> ListHandle? {
+        handles.first { handle in
+            guard let card = handle.card else { return false }
+            return card.visibleRect.contains(card.convert(point,from:nil))
+        }
+    }
+    func paintMove(_ source:ListHandle?, _ target:ListHandle?) {
+        for grip in handles {
+            let lifted = source?.command.arg == grip.command.arg
+            let selected = !lifted && target?.command.arg == grip.command.arg
+            guard let card = grip.card else { continue }
+            card.alphaValue = lifted ? 0.65 : 1
+            if card.highlighted != selected {
+                card.highlighted = selected
+                card.needsDisplay = true
+            }
+        }
+    }
+    func cancelMove() -> Bool {
+        guard dragging != nil else { return false }
+        dragging = nil
+        paintMove(nil,nil)
+        return true
     }
 }

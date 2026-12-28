@@ -66,7 +66,9 @@ final class PanelBoard: NSObject {
     weak var firstResult: BoardButton?
     var artwork: [(String, NSImageView)] = []
     private let initial: PanelData
-    private let run: (PanelCommand) -> Void
+    let run: (PanelCommand) -> Void
+    var handles = [ListHandle]()
+    weak var dragging: ListHandle?
     let seal = TransferSeal()
     private let header = NSTextField(labelWithString: "")
     private let space = NSTextField(labelWithString: "")

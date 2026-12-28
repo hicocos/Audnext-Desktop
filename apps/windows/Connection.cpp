@@ -292,7 +292,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     LibraryRows().IsHitTestVisible(true);
     if (offlineSmoke_ && job.operation=="marks.add") {
         if (!result.error.empty()) ExitProcess(98);
-        requestPanel("notebook");
+        if (job.at==9600) requestPanel("marks.add",playing_.key,"回家时再听这段雨声。\n第一遍听见屋檐滴水，第二遍才听清脚步。\n再往后，远处有人轻轻关上了窗。\n下次从这里开始。",13600);
+        else requestPanel("notebook");
         return;
     }
     if (offlineSmoke_ && job.operation=="transfers" && job.item=="live") {
@@ -323,7 +324,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         return;
     }
     if (offlineSmoke_ && job.operation=="notebook.search") {
-        if (!p.reading || p.reading->query!=job.query || p.rows.size()!=(job.query.empty()?2u:1u)) ExitProcess(221);
+        if (!p.reading || p.reading->query!=job.query || p.rows.size()!=(job.query.empty()?3u:1u)) ExitProcess(221);
         renderLibrary(p);
         if (job.query.empty()) {
             if (!transferSearch_) ExitProcess(223);
@@ -338,13 +339,13 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         return;
     }
     if (offlineSmoke_ && job.operation=="notebook.pick") {
-        if (p.rows.size()!=2 || p.rows[0].flags!=1 || p.rows[1].flags!=1) ExitProcess(225);
+        if (p.rows.size()!=3 || p.rows[0].flags!=1 || p.rows[1].flags!=1 || p.rows[2].flags!=1) ExitProcess(225);
         renderLibrary(p);
         snapshot(L"notepick");
         return;
     }
     if (offlineSmoke_ && job.operation=="marks") {
-        if (p.rows.size()!=2 || p.rows[1].fraction!=6000) ExitProcess(226);
+        if (p.rows.size()!=3 || p.rows[1].fraction!=6000) ExitProcess(226);
         renderLibrary(p);
         snapshot(L"albumbookmarks");
         return;
@@ -357,7 +358,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         return;
     }
     if (offlineSmoke_ && job.operation=="notebook") {
-        if (!result.error.empty() || p.rows.size()!=2) ExitProcess(98);
+        if (!result.error.empty() || p.rows.size()!=3) ExitProcess(98);
         renderLibrary(p);
         snapshot(L"notebook");
         return;

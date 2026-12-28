@@ -1078,6 +1078,20 @@ unsafe extern "C" fn aud_reader_visit_panel(
     c.panel = text(&data);
     c.panel.as_ptr()
 }
+/// Editors count the same trimmed Unicode scalars that the service validates.
+/// This has no account handle or state, so the UI may call it while typing.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reading_length(value: *const c_char, name: u32) -> i32 {
+    let Ok(value) = (unsafe { input(value) }) else {
+        return -1;
+    };
+    let text = value.trim();
+    if name != 0 && text.chars().any(char::is_control) {
+        return -1;
+    }
+    i32::try_from(text.chars().count()).unwrap_or(-1)
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_panel(
     client: Option<&mut Client>,
