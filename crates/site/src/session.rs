@@ -470,7 +470,7 @@ impl Session {
         })
         .await
         .map_err(|e| match e {
-            NETWORK | TRANSPORT | TEMPORARY => {
+            NETWORK | TRANSPORT | INCOMPLETE_RESPONSE | TEMPORARY => {
                 "无法确认密码是否已修改，请先检查网络并尝试用新密码登录"
             }
             _ => e,

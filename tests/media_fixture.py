@@ -164,6 +164,15 @@ def respond(h, path, query, body, item, device):
                 h.end_headers()
                 h.wfile.write(b'{"state":"active"')
                 h.close_connection = True
+            elif path.endswith("/playback"):
+                # A clean TLS shutdown can still truncate the HTTP response.
+                # The exact target selection and idempotency key must survive.
+                h.close_connection = True
+                h.connection.settimeout(2)
+                try:
+                    h.connection.unwrap()
+                except OSError:
+                    pass  # A peer can close without acknowledging close_notify.
             else:
                 h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
             return True
@@ -260,7 +269,11 @@ def respond(h, path, query, body, item, device):
         state.ranges += 1
         if state.exercise_conflict and state.ranges == 1:
             state.fault_range = (path, a, b)
-            return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
+            # Drop TLS midway through the headers, before reqwest can supply
+            # a response body. Do not send a TLS close_notify on this path.
+            h.wfile.write(b"HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\n")
+            h.close_connection = True
+            return
         if state.exercise_conflict and state.ranges in (2, 3):
             assert state.fault_range == (path, a, b)
             if state.ranges == 2:

@@ -318,7 +318,10 @@ impl MediaReader<'_> {
 // append its partial data, relax an ETag check, or infer an offline license.
 const SHORT_RANGE: &str = "音频数据不完整";
 pub fn retryable(error: &str) -> bool {
-    matches!(error, TRANSPORT | TEMPORARY | INCOMPLETE_BODY | SHORT_RANGE)
+    matches!(
+        error,
+        TRANSPORT | TEMPORARY | INCOMPLETE_RESPONSE | SHORT_RANGE
+    )
 }
 
 impl Session {
@@ -423,7 +426,10 @@ impl Session {
         // A definitive refusal never allocated anything. Only an ambiguous
         // transport failure or unusable receipt requires cancel-creation.
         if let Err(e) = result
-            && !matches!(e, NETWORK | TRANSPORT | INCOMPLETE_BODY | INVALID_RESPONSE)
+            && !matches!(
+                e,
+                NETWORK | TRANSPORT | INCOMPLETE_RESPONSE | INVALID_RESPONSE
+            )
         {
             return Err(e);
         }
@@ -572,6 +578,46 @@ impl MediaReader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_responses_only_retry_replayable_operations() {
+        for error in [INCOMPLETE_RESPONSE, SHORT_RANGE] {
+            assert!(retryable(error));
+            assert!(!download::unavailable(error));
+        }
+        for error in [
+            NETWORK,
+            NEED_LOGIN,
+            INVALID_RESPONSE,
+            TARGET_CHANGED,
+            download::DENIED,
+        ] {
+            assert!(!retryable(error));
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn playback_honors_backoff_and_definitive_refusals() {
+        for (status, code, backoff, retry) in [
+            (408, "TIMEOUT", false, true),
+            (502, "TEMPORARY_UNAVAILABLE", false, true),
+            (503, "TEMPORARY_UNAVAILABLE", true, false),
+            (503, "SITE_MAINTENANCE", false, false),
+            (504, "TEMPORARY_UNAVAILABLE", false, true),
+            (429, "QUOTA_EXCEEDED", false, false),
+            (403, "FORBIDDEN", false, false),
+            (409, "MEDIA_VERSION_CHANGED", false, false),
+        ] {
+            let mut builder = hyper::Response::builder().status(status);
+            if backoff {
+                builder = builder.header("Retry-After", "60");
+            }
+            let response = builder.body(json!({"code": code}).to_string()).unwrap();
+            let error = checked(response.into(), StatusCode::OK).await.unwrap_err();
+            assert_eq!(retryable(error), retry, "{status} {code}");
+        }
+    }
+
     #[test]
     fn only_exact_same_origin_cover_paths_are_accepted() {
         let version = Uuid::from_u128(1);

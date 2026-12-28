@@ -71,6 +71,7 @@ name = "audnext-site"
 version = "0.8.0"
 dependencies = [
  "cookie",
+ "hyper",
  "icu_properties",
  "reqwest",
  "rpassword",

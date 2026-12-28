@@ -34,7 +34,7 @@ const REFRESH: &str = "__Secure-audiobook-refresh";
 const BAD_SESSION: &str = "站点返回的会话不匹配";
 const NETWORK: &str = "HTTPS 请求失败，请检查站点地址、证书和网络";
 const TRANSPORT: &str = "站点连接中断，请检查网络";
-const INCOMPLETE_BODY: &str = "站点响应在传输中中断，请稍后重试";
+const INCOMPLETE_RESPONSE: &str = "站点响应不完整，请稍后重试";
 const TEMPORARY: &str = "站点暂时不可用，请稍后重试";
 fn transport_error(error: reqwest::Error) -> &'static str {
     use std::{error::Error, io::ErrorKind as Kind};
@@ -44,9 +44,21 @@ fn transport_error(error: reqwest::Error) -> &'static str {
     let mut unavailable = error.is_timeout();
     let mut src = error.source();
     while let Some(cause) = src {
+        // The peer may disappear after accepting the request but before
+        // finishing its headers. A TLS close_notify yields IncompleteMessage,
+        // an abrupt socket close yields UnexpectedEof. Neither is evidence
+        // for offline access, or a reason to retry a failed TLS handshake.
+        if !error.is_connect()
+            && cause
+                .downcast_ref::<hyper::Error>()
+                .is_some_and(hyper::Error::is_incomplete_message)
+        {
+            return INCOMPLETE_RESPONSE;
+        }
         if let Some(io) = cause.downcast_ref::<std::io::Error>() {
             match io.kind() {
                 Kind::InvalidData | Kind::PermissionDenied | Kind::InvalidInput => return NETWORK,
+                Kind::UnexpectedEof if !error.is_connect() => return INCOMPLETE_RESPONSE,
                 Kind::ConnectionRefused
                 | Kind::NetworkUnreachable
                 | Kind::NotConnected
@@ -205,7 +217,7 @@ async fn bytes(mut response: Response, limit: usize) -> Result<Vec<u8>> {
     // Keep this distinct from offline eligibility and TLS/connect failures.
     while let Some(chunk) = response.chunk().await.map_err(|e| {
         if e.is_body() || e.is_decode() {
-            INCOMPLETE_BODY
+            INCOMPLETE_RESPONSE
         } else {
             transport_error(e)
         }
