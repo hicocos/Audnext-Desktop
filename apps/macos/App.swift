@@ -1618,6 +1618,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func find() {
+        if libraryTools.focusDownloads() { return }
         guard window.isKeyWindow, window.attachedSheet == nil, !transitioning || panel != nil else { return }
         if let panel { panel.shortcut("find") }
         else if !browser.isHidden {

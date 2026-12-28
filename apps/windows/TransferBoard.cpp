@@ -211,6 +211,15 @@ Button MainWindow::transferMenu(std::vector<PanelCommand> const& commands,bool s
         if (checked) {
             item.IsEnabled(false);
             desk::tip(key,hstring(L"排序 · ")+winrt::to_hstring(cmd.label));
+            if (LibraryPlate().ActualWidth()>=650 || (LibraryPlate().ActualWidth()<1 && Root().ActualWidth()>720)) {
+                StackPanel picker;
+                picker.Orientation(Orientation::Horizontal);
+                picker.Spacing(6);
+                picker.Children().Append(desk::icon(L"arrow-up-down",15));
+                picker.Children().Append(caption(cmd.label,13,true));
+                key.Width(104);
+                key.Content(picker);
+            }
         }
         item.Click([weak=get_weak(),cmd,token=transferGeneration_](auto&&,auto&&) {
             if (auto self=weak.get(); self && self->transferGeneration_==token && !self->busy_)
@@ -222,6 +231,42 @@ Button MainWindow::transferMenu(std::vector<PanelCommand> const& commands,bool s
     menu.Closed([weak=get_weak()](auto&&,auto&&) {if (auto self=weak.get()) self->transferMenuOpen_=false;});
     key.Flyout(menu);
     return key;
+}
+
+void MainWindow::setupTransferSearch() {
+    transferDelay_=Root().DispatcherQueue().CreateTimer();
+    transferDelay_.Interval(180ms);
+    transferDelay_.Tick([weak=get_weak()](auto&&,auto&&) {
+        if (auto self=weak.get()) self->findTransfers();
+    });
+    watchSearch(TransferQuery(),[this] {
+        if (loadingQuery_ || !transferSearch_) return;
+        transferDelay_.Stop();
+        if (winrt::to_string(TransferQuery().Text())!=transferSearch_->value || busy_)
+            transferDelay_.Start();
+    });
+    TransferQuery().KeyDown([this](auto&&,auto&& args) {
+        using K=Windows::System::VirtualKey;
+        if (composing_ || !transferSearch_) return;
+        if (args.Key()==K::Enter) { args.Handled(true); findTransfers(); }
+        else if (args.Key()==K::Down && !busy_ && currentTransferTab_) {
+            args.Handled(true);
+            currentTransferTab_.Focus(FocusState::Keyboard);
+        }
+    });
+}
+void MainWindow::finishTransferSearch() {
+    transferSearch_.reset();
+    if (transferDelay_) transferDelay_.Stop();
+    TransferSearchWell().Visibility(Visibility::Collapsed);
+    if (!TransferQuery().Text().empty()) TransferQuery().Text(L"");
+}
+void MainWindow::findTransfers() {
+    if (busy_ || composing_ || prompting_ || transferMenuOpen_) return;
+    transferDelay_.Stop();
+    if (!transferSearch_ || LibraryOverlay().Visibility()!=Visibility::Visible) return;
+    auto query=winrt::to_string(TransferQuery().Text());
+    if (query!=transferSearch_->value) requestPanel("transfers","live",query,transferSearch_->arg);
 }
 
 void MainWindow::buildTransfers(PanelData const& data) {
@@ -253,7 +298,15 @@ void MainWindow::buildTransfers(PanelData const& data) {
         if (cmd.tone=="tab" || cmd.tone=="activeTab") choices.push_back(cmd);
         else if (cmd.tone=="sort" || cmd.tone=="activeSort") sort.push_back(cmd);
         else if (cmd.tone=="clear") clear=cmd;
-        else if (!cmd.prompt.empty()) tools.Children().Append(transferAction(cmd,true));
+        else if (!cmd.prompt.empty()) {
+            transferSearch_=cmd;
+            TransferSearchWell().Visibility(Visibility::Visible);
+            if (!transferDelay_.IsRunning() && !composing_ && winrt::to_string(TransferQuery().Text())!=cmd.value) {
+                loadingQuery_=true;
+                TransferQuery().Text(winrt::to_hstring(cmd.value));
+                loadingQuery_=false;
+            }
+        }
         else if (cmd.icon.starts_with("chevron-")) pages.push_back(cmd);
         else more.push_back(cmd);
     }
@@ -411,7 +464,7 @@ void MainWindow::addTransferRow(PanelEntry const& row) {
 }
 
 void MainWindow::refreshTransfers(PanelData const& data) {
-    if (!transferView_ || !data.transfers) return;
+    if (!transferView_ || !data.transfers || composing_ || transferDelay_.IsRunning()) return;
     auto const& previous=*transferView_;
     auto same=[](auto const& left,auto const& right) {
         return std::equal(left.begin(),left.end(),right.begin(),right.end(),[](auto const& a,auto const& b) {

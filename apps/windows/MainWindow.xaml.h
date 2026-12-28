@@ -270,6 +270,12 @@ private:
     void showTransferTotals(TransferSummary const& totals);
     void addTransferRow(PanelEntry const& row);
     void buildTransfers(PanelData const& data);
+    void setupTransferSearch();
+    void finishTransferSearch();
+    void findTransfers();
+    std::optional<PanelCommand> transferSearch_;
+    Microsoft::UI::Dispatching::DispatcherQueueTimer transferDelay_{nullptr};
+    bool loadingQuery_{};
     void drawTransferSummary(PanelData const& data);
     Microsoft::UI::Xaml::Controls::Button transferAction(PanelCommand const& command, bool iconOnly=false);
     Microsoft::UI::Xaml::Controls::Button transferMenu(std::vector<PanelCommand> const& commands, bool sort, hstring const& label);

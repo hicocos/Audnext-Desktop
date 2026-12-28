@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <filesystem>
 #include <fstream>
 #include "MainWindow.xaml.h"
@@ -227,7 +228,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
                 static_cast<int>(r.GetNamedNumber(L"flags")), buttons(r)});
             if (r.HasKey(L"emblem")) p.rows.back().emblem=winrt::to_string(r.GetNamedString(L"emblem"));
-            if (p.transfers && r.HasKey(L"transfer")) {
+            if (r.HasKey(L"transfer")) {
                 auto transfer=r.GetNamedObject(L"transfer");
                 auto& row=p.rows.back();
                 row.statusLabel=winrt::to_string(transfer.GetNamedString(L"label"));
@@ -264,6 +265,27 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         requestPanel("notebook");
         return;
     }
+    if (offlineSmoke_ && job.operation=="transfers" && job.item=="live") {
+        if (!p.transfers || p.transfers->query!=job.query || p.rows.size()!=(job.query.empty()?4u:1u) ||
+            (!job.query.empty() && p.rows[0].state!=5)) ExitProcess(212);
+        renderLibrary(p);
+        if (TransferQuery().Text()!=winrt::to_hstring(job.query)) ExitProcess(213);
+        snapshot(job.query.empty() ? L"queueclear":L"queuefind");
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="batch.remove") {
+        auto pick=std::find_if(p.actions.begin(),p.actions.end(),[](auto const& c){return c.action=="batch.failed";});
+        if (pick==p.actions.end()) ExitProcess(215);
+        requestPanel(pick->action,pick->key);
+        return;
+    }
+    if (offlineSmoke_ && job.operation=="batch.failed") {
+        if (p.rows.size()!=3 || p.rows[1].flags!=1 || p.rows[1].state!=5 || p.rows[0].flags || p.rows[2].flags)
+            ExitProcess(216);
+        renderLibrary(p);
+        snapshot(L"cleanup");
+        return;
+    }
     if (offlineSmoke_ && job.operation=="transfers.sort") {
         if (!p.transfers || p.transfers->ready!=1 || p.rows.size()!=4 || p.rows.front().fraction!=10000 || p.rows[1].state!=3 || p.rows[2].state!=5 || !p.rows[3].warning) ExitProcess(119);
         renderLibrary(p);
@@ -297,6 +319,13 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         LibraryTitle().Text(winrt::to_hstring(p.title));
         LibraryNote().Text(winrt::to_hstring(p.note));
         LibraryRows().Children().Clear();
+        ProgressBar progress;
+        progress.Maximum(10000);
+        progress.Value(static_cast<double>(p.value));
+        progress.Height(6);
+        Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(progress,LibraryTitle().Text());
+        LibraryRows().Children().Append(progress);
+        LibraryScroll().ScrollToVerticalOffset(0);
         requestPanel(stopBatch_ ? "batch.stop" : "batch.next",p.next);
         return;
     }

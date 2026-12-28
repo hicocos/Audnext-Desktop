@@ -48,13 +48,18 @@ fn identity(key: &str) -> Result<(Uuid, Uuid)> {
     Ok((id(item)?, version.parse().map_err(|_| STALE)?))
 }
 
-fn fraction(part: i64, total: i64) -> i32 {
+pub(super) fn fraction(part: i64, total: i64) -> i32 {
     if total <= 0 || part < 0 {
         return -1;
     }
     (i128::from(part) * 10_000 / i128::from(total)).clamp(0, 10_000) as i32
 }
-fn line(task: &Task, active: bool, waiting: Option<&str>, offline: bool) -> TransferLine {
+pub(super) fn line(
+    task: &Task,
+    active: bool,
+    waiting: Option<&str>,
+    offline: bool,
+) -> TransferLine {
     let s = task.status;
     let remaining = s.until.saturating_sub(downloads::now());
     let due = s.state == READY && remaining <= 3 * 86400;

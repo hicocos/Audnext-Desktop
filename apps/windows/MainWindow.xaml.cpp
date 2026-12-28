@@ -1217,7 +1217,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         displayDownload(result);
         if (!result.error.empty()) {
             DownloadInfo().Text(winrt::to_hstring(result.error));
-            ToolTipService::SetToolTip(DownloadInfo(),box_value(DownloadInfo().Text()));
+            Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(DownloadInfo(),box_value(DownloadInfo().Text()));
         }
         else if (job.command == 4 || job.command == 5) audio(Action::Play, 0, -1);
         return;
@@ -1802,6 +1802,17 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     }
     else if (name == L"notebook") requestPanel("transfers.sort","1");
     else if (name == L"saved") {
+        if (!transferSearch_ || !shortcut(Windows::System::VirtualKey::F)) ExitProcess(211);
+        TransferQuery().Text(L"山海");
+        TransferQuery().Text(L"暮色");
+        findTransfers();
+    }
+    else if (name == L"queuefind") {
+        TransferQuery().Text(L"");
+        findTransfers();
+    }
+    else if (name == L"queueclear") requestPanel("batch.remove");
+    else if (name == L"cleanup") {
         closeLibrary();
         openRates(false);
         snapshot(L"rate");

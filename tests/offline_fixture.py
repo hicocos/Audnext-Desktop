@@ -26,7 +26,7 @@ def save_previews(folder, output):
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
         "fine", "drag", "chapter", "rewind", "speedstep", "arrival", "directory", "nowtools", "focus",
         "focusenter", "focusreturn", "focusroll", "focuspull", "focusscrub", "focusbrowse", "focuslocator",
-        "focuscompact", "focuscalm", "focuschapters", "toolsearch", "toolempty", "empty", "quick", "saved", "classic", "opaque",
+        "focuscompact", "focuscalm", "focuschapters", "toolsearch", "toolempty", "empty", "quick", "saved", "queuefind", "cleanup", "classic", "opaque",
     ):
         png = folder / (name + ".png")
         raw = folder / (name + ".bgra")
@@ -418,7 +418,7 @@ def check_api(lib, folder, server, item, media):
         view = batch_step(batch_step(panel("batch.remove"), "page"), "pick")
         started = batch_step(batch_step(view, "review"), "start")
         progress_view = panel("batch.next", started["next"])
-        assert progress_view["navigate"] == "batch"
+        assert progress_view["navigate"] == "batch" and progress_view["value"] == 5000
         summary = panel("batch.next", progress_view["next"])
         assert "已移除 2 本" in summary["note"]
         chosen = batch_step(panel("batch.remove"), "pick")
@@ -660,16 +660,22 @@ def check_api(lib, folder, server, item, media):
         with sqlite3.connect(next(folder.glob("Audnext/Desktop/progress/*.sqlite3"))) as db:
             db.execute("UPDATE downloads SET lease=json_set(lease,'$.sync_deadline_at','2000-01-01T00:00:00Z')")
             previous = db.execute("SELECT count(*) FROM events").fetchone()
+        # This process loads both Python SQLite and the Rust library's
+        # bundled SQLite. Close the fixture writer before restarting the app.
+        db.close()
         assert offline(client)
         select()
         assert info(client).state == 4
         assert "进度仅保存在本机" in method("reader_download_text", text, ptr)(client).decode()
         assert play(client, 4000, 1)
         wait(lambda: audio(client).audible > 0)
+        last_output = audio(client)
         assert control(client, 0, 0)
         restart()
-        assert previous == db.execute("SELECT count(*) FROM events").fetchone()
-        assert 4000 <= db.execute("SELECT position FROM downloads").fetchone()[0] < 5000
+        with sqlite3.connect(database) as db:
+            assert previous == db.execute("SELECT count(*) FROM events").fetchone()
+            saved, = db.execute("SELECT position FROM downloads").fetchone()
+        assert 4000 <= saved < 5000, (saved, last_output.position, last_output.audible)
         db.close()
         login()
         select()
@@ -681,6 +687,7 @@ def check_api(lib, folder, server, item, media):
         restart()
         with sqlite3.connect(next(folder.glob("Audnext/Desktop/progress/*.sqlite3"))) as db:
             db.execute("UPDATE downloads SET until=1")
+        db.close()
         assert offline(client)
         select()
         assert info(client).state == 7 and not play(client, 0, 1)

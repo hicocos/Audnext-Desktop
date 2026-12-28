@@ -1,7 +1,7 @@
 //! Multi-select and review precede all removals. Native clients request just
 //! one row per step, allowing cancellation and media commands between items.
 use super::{
-    panels::{Command as Cmd, Entry, Panel},
+    panels::{Command as Cmd, Entry, Panel, RowMeter},
     *,
 };
 use downloads::{
@@ -87,6 +87,18 @@ impl Batch {
         let start = self.page * PAGE;
         start..(start + PAGE).min(self.rows.len())
     }
+    fn cleanup_group(task: &downloads::tasks::Task, op: &str) -> bool {
+        match op {
+            "batch.finished" => {
+                matches!(task.status.state, downloads::READY | downloads::EXPIRED)
+                    && task.duration > 0
+                    && task.position == task.duration
+            }
+            "batch.invalid" => matches!(task.status.state, downloads::DENIED | downloads::EXPIRED),
+            "batch.failed" => task.status.state == downloads::FAILED,
+            _ => false,
+        }
+    }
     fn change(&mut self, op: &str, arg: i64) -> Result<()> {
         let i = usize::try_from(arg).map_err(|_| STALE)?;
         match (&self.stage, op) {
@@ -97,6 +109,15 @@ impl Batch {
             }
             (Stage::Select, "batch.pick") => self.selected.extend(self.page_range()),
             (Stage::Select, "batch.clear") => self.selected.clear(),
+            (Stage::Select, "batch.finished" | "batch.invalid" | "batch.failed") if !self.renew => {
+                self.selected = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, c)| Self::cleanup_group(&c.task, op).then_some(n))
+                    .collect();
+                self.page = self.selected.first().copied().unwrap_or(0) / PAGE;
+            }
             (Stage::Select, "batch.due") if self.renew => {
                 self.selected = self
                     .rows
@@ -127,10 +148,11 @@ impl Batch {
         }
         Ok(())
     }
-    fn panel(&self) -> Panel {
+    fn panel(&self, offline: bool) -> Panel {
         let review = self.stage == Stage::Review;
         let pages = self.page_count();
         let mut p = Panel {
+            flags: 75,
             title: if review {
                 format!("确认{}", self.title())
             } else {
@@ -152,7 +174,15 @@ impl Batch {
             ),
             ..Default::default()
         };
-        let cmd = |label: &str, op: &str| Cmd::new(label, op).key(self.token);
+        let cmd = |label: &str, op: &str| {
+            let mut c = Cmd::new(label, op).key(self.token);
+            c.tone = match op {
+                "batch.start" if !self.renew => "remove",
+                "batch.start" | "batch.review" => "primary",
+                _ => c.tone,
+            };
+            c
+        };
         let visible: Vec<_> = if review {
             p.actions.push(cmd("修改选择", "batch.back"));
             let warning = if self.renew {
@@ -189,6 +219,16 @@ impl Batch {
                 p.actions.push(cmd("选中本页", "batch.pick"));
                 if self.renew {
                     p.actions.push(cmd("仅选即将到期", "batch.due"))
+                } else {
+                    for (op, label) in [
+                        ("batch.finished", "仅选已播完"),
+                        ("batch.invalid", "仅选许可失效"),
+                        ("batch.failed", "仅选失败"),
+                    ] {
+                        if self.rows.iter().any(|c| Self::cleanup_group(&c.task, op)) {
+                            p.actions.push(cmd(label, op));
+                        }
+                    }
                 }
             }
             self.page_range().collect()
@@ -210,6 +250,13 @@ impl Batch {
                 } else {
                     task.title.clone()
                 },
+                key: format!("{}/{}", task.id, task.version),
+                flags: i32::from(selected && !review),
+                meter: Some(RowMeter {
+                    state: task.status.state,
+                    fraction: transfers::fraction(task.status.bytes, task.status.total),
+                }),
+                transfer: Some(transfers::line(task, false, None, offline)),
                 info: task.info.clone(),
                 ..Default::default()
             };
@@ -238,6 +285,7 @@ impl Batch {
         Panel {
             title: self.title().into(),
             navigate: "batch".into(),
+            value: transfers::fraction(self.done as i64, self.total as i64).into(),
             next: self.token.to_string(),
             note: format!(
                 "已处理 {} / {} 本  ·  正在处理《{}》\n可随时停止后续操作，当前这本会处理完毕。",
@@ -354,9 +402,75 @@ impl Reader {
         let panel = if batch.stage == Stage::Running {
             batch.progress()
         } else {
-            batch.panel()
+            batch.panel(self.offline)
         };
         self.batch = Some(batch);
         Ok(panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_matches_only_requested_states_and_skips_changed_positions() {
+        let root = std::env::temp_dir().join(format!("audnext-batch-{}", Uuid::new_v4()));
+        let conn = Arc::new(std::sync::Mutex::new(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        let catalog =
+            downloads::Catalog::open(conn.clone(), &root, "synthetic".into(), Uuid::new_v4())
+                .unwrap();
+        let manager = Manager::new(catalog, None).unwrap();
+        for (state, position) in [(4, 5000), (4, 4500), (5, 0), (6, 0), (3, 0), (1, 0)] {
+            conn.lock().unwrap().execute(
+                "INSERT INTO downloads(item,version,title,credits,detail,state,queued,position,duration,until)
+                 VALUES(?,?,'合成书目','','',?,1,?,5000,unixepoch()+3600)",
+                rusqlite::params![Uuid::new_v4().to_string(),Uuid::new_v4().to_string(),state,position],
+            ).unwrap();
+        }
+        let mut batch = Batch::new(false, manager.candidates(false, None).unwrap());
+        assert_eq!(batch.rows.len(), 5);
+        for (op, state) in [
+            ("batch.invalid", 6),
+            ("batch.failed", 5),
+            ("batch.finished", 4),
+        ] {
+            batch.change(op, 0).unwrap();
+            assert_eq!(batch.selected.len(), 1);
+            assert_eq!(
+                batch.rows[*batch.selected.first().unwrap()]
+                    .task
+                    .status
+                    .state,
+                state
+            );
+        }
+        batch.change("batch.review", 0).unwrap();
+        let review = batch.panel(true);
+        assert_eq!(review.rows.len(), 1);
+        assert_eq!(review.rows[0].transfer.as_ref().unwrap().listened, 10000);
+        assert!(
+            !review
+                .actions
+                .iter()
+                .find(|a| a.action == "batch.start")
+                .unwrap()
+                .confirm
+                .is_empty()
+        );
+        conn.lock()
+            .unwrap()
+            .execute(
+                "UPDATE downloads SET position=3000 WHERE position=duration",
+                [],
+            )
+            .unwrap();
+        let item = &batch.rows[*batch.selected.first().unwrap()];
+        assert!(manager.apply_candidate(item, false).is_err());
+        assert_eq!(manager.catalog.count().unwrap(), 6);
+        drop(manager);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -193,8 +193,8 @@ impl Manager {
         };
         let same:bool=db(self.catalog.database.lock().unwrap().query_row(
             "SELECT EXISTS(SELECT 1 FROM downloads WHERE item=? AND version=? AND rowid=? AND queued=?
-             AND state=? AND bytes=? AND until=? AND state IN(3,4,5,6))",
-            params![t.id.to_string(),t.version.to_string(),c.identity.0,c.identity.1,stored,t.status.bytes,t.status.until],|r|r.get(0)))?;
+             AND state=? AND bytes=? AND until=? AND position=? AND state IN(3,4,5,6))",
+            params![t.id.to_string(),t.version.to_string(),c.identity.0,c.identity.1,stored,t.status.bytes,t.status.until,t.position],|r|r.get(0)))?;
         if !same {
             return Err(CHANGED);
         }

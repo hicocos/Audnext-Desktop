@@ -69,11 +69,15 @@ final class TransferBoard: NSObject {
     private var filters = [TransferButton]()
     private var showingMenu = false
 
-    init(_ data: PanelData, _ totals: TransferSummary, in list: NSStackView, previous: Int64?,
+    init(_ data: PanelData, _ totals: TransferSummary?, in list: NSStackView, previous: Int64?,
          perform: @escaping (PanelCommand) -> Void) {
         initial = data
         run = perform
         super.init()
+        guard let totals else {
+            for item in data.rows { add(item,to:list) }
+            return
+        }
         addSummary(totals, to: list)
         addToolbar(data.actions, previous: previous, to: list)
         if !totals.query.isEmpty, let clear = data.actions.first(where: { $0.tone == "clear" }) {
@@ -194,6 +198,10 @@ final class TransferBoard: NSObject {
         run(c)
     }
 
+    func focusSelection() {
+        if let key = filters.first(where: { $0.selected }) { key.window?.makeFirstResponder(key) }
+    }
+
     private func addToolbar(_ commands:[PanelCommand], previous:Int64?, to list:NSStackView) {
         let tabs = GlassChoiceGrid()
         tabs.well = true
@@ -201,15 +209,14 @@ final class TransferBoard: NSObject {
         tabs.spacing = 1
         tabs.edgeInsets = NSEdgeInsets(top:3,left:3,bottom:3,right:3)
         var selections = [PanelCommand](), sort = [PanelCommand](), tools = [PanelCommand]()
-        var search: PanelCommand?
+
         for c in commands {
             switch c.tone {
             case "tab", "activeTab": selections.append(c)
             case "sort", "activeSort": sort.append(c)
             case "clear": break
             default:
-                if !c.prompt.isEmpty { search = c }
-                else if c.icon?.hasPrefix("chevron-") != true { tools.append(c) }
+                if c.prompt.isEmpty, c.icon?.hasPrefix("chevron-") != true { tools.append(c) }
             }
         }
         var old: TransferButton?
@@ -232,7 +239,6 @@ final class TransferBoard: NSObject {
         let line = NSStackView(views:[tabs])
         line.spacing = 6
         line.alignment = .centerY
-        if let search { line.addArrangedSubview(key([search],"","search",.soft,help:search.label)) }
         if let current = sort.first(where: { $0.tone == "activeSort" }) {
             let room = tabs.fittingSize.width < 424
             line.addArrangedSubview(key(sort,room ? current.label : "","arrow-up-down",.soft,help:"排序 · \(current.label)"))

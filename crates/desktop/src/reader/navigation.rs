@@ -209,6 +209,11 @@ impl Reader {
                             | "list.download"
                     );
                 restore = self.navigation.show(route, &panel.title, offset, update);
+                // The batch token changes with each edit and must not be
+                // replayed. Keep only the current selection sheet's offset.
+                if matches!(op, "batch.toggle" | "batch.clear" | "batch.pick") {
+                    restore = offset;
+                }
             }
             (panel, restore)
         };

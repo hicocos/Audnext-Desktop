@@ -1992,6 +1992,13 @@
                                 <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
                                             HorizontalAlignment="Left" IsHitTestVisible="False" Margin="12,0,0,0" AutomationProperties.AccessibilityView="Raw"/>
                             </Grid>
+                            <Grid x:Name="TransferSearchWell" Visibility="Collapsed">
+                                <TextBox x:Name="TransferQuery" Width="248" CornerRadius="19" Padding="35,7,10,7" MaxLength="120"
+                                         Background="{ThemeResource DeskRail}" PlaceholderForeground="{ThemeResource DeskHint}"
+                                         PlaceholderText="搜索本机下载  Ctrl+F" AutomationProperties.Name="搜索本机下载"/>
+                                <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="16" Height="16" Foreground="{ThemeResource DeskMuted}"
+                                            HorizontalAlignment="Left" IsHitTestVisible="False" Margin="12,0,0,0" AutomationProperties.AccessibilityView="Raw"/>
+                            </Grid>
                             <ProgressRing x:Name="LibraryWait" Width="22" Height="22" IsActive="False"/>
                         </StackPanel>
                         <Button Grid.Column="2" x:Name="LibraryClose" Style="{StaticResource CallToAction}" CornerRadius="18" Content="完成"/>

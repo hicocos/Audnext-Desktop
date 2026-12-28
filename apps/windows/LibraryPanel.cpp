@@ -244,6 +244,8 @@ void MainWindow::pickTool(PanelCommand const& command) {
 void MainWindow::sizeSettingsSearch() {
     const bool narrow=LibraryPlate().ActualWidth()>0 && LibraryPlate().ActualWidth()<610;
     ToolFilter().Width(narrow ? 165:248);
+    TransferQuery().Width(narrow ? 165:248);
+    TransferQuery().PlaceholderText(narrow ? L"搜索本机下载":L"搜索本机下载  Ctrl+F");
     ToolFilter().PlaceholderText(narrow ? L"查找设置":L"查找设置和功能  Ctrl+K");
 }
 
@@ -251,6 +253,7 @@ void MainWindow::setupLibrary() {
     LibraryPlate().SizeChanged([weak=get_weak()](auto&&,auto&&) {
         if (auto self=weak.get()) self->sizeSettingsSearch();
     });
+    setupTransferSearch();
     watchSearch(ToolFilter(),[this]{ filterTools(true); });
     for (auto const& key:{SuggestPlayback(),SuggestSound(),SuggestStyle(),SuggestStorage(),ClearTools()})
         key.Click([weak=get_weak()](auto&& sender,auto&&) {
@@ -313,6 +316,12 @@ void MainWindow::setupLibrary() {
         if (composing_) return;
         if (args.Key() == Windows::System::VirtualKey::Escape && (!busy_ || batchActive_)) {
             args.Handled(true);
+            if (transferSearch_ && !TransferQuery().Text().empty()) {
+                TransferQuery().Text(L"");
+                TransferQuery().Focus(FocusState::Keyboard);
+                findTransfers();
+                return;
+            }
             if (ToolFilter().Visibility()==Visibility::Visible && !ToolFilter().Text().empty()) {
                 ToolFilter().Text(L"");
                 ToolFilter().Focus(FocusState::Keyboard);
@@ -367,6 +376,7 @@ void MainWindow::closeLibrary(bool restoreMini) {
     nowSettings_={};
     detachReadingScale();
     clearTransferView();
+    finishTransferSearch();
     batchActive_=stopBatch_=false;
     LibraryClose().Content(box_value(hstring(L"完成")));
     if (accessTicket_) {
@@ -594,7 +604,9 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     const bool opening=LibraryOverlay().Visibility()!=Visibility::Visible;
     const bool change=!opening && LibraryTitle().Text()!=winrt::to_hstring(data.title) &&
         (returning || data.flags==61 || !data.previous.empty());
+    const bool editingQuery=data.transfers && transferSearch_ && TransferQuery().FocusState()!=FocusState::Unfocused;
     clearTransferView();
+    if (!data.transfers) finishTransferSearch();
     Workspace().IsHitTestVisible(false);
     TransportBar().IsHitTestVisible(false);
     LibraryOverlay().Visibility(Visibility::Visible);
@@ -705,6 +717,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     bool plotted = false;
     for (auto const& row : data.rows) {
         if (data.flags==69 || data.transfers) break;
+        if (data.flags==75) { addTransferRow(row); continue; }
         if ((data.flags==31 || data.flags==32) && row.flags==data.flags) {
             if (plotted) continue;
             plotted = true;
@@ -845,6 +858,8 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
             }
         }
         ToolFilter().Focus(FocusState::Programmatic);
+    } else if (editingQuery) {
+        // Keep the live editor and its marked text, selection and caret.
     } else if (data.transfers && currentTransferTab_ && !data.offset) {
         currentTransferTab_.Focus(FocusState::Programmatic);
     } else LibraryClose().Focus(FocusState::Programmatic);

@@ -121,6 +121,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private let header = NSTextField(labelWithString: "")
     private let back = DeskButton(title: "", target: nil, action: nil, kind: .round, glyph: "arrow-left")
     private let filter = NSSearchField()
+    private let transferField = NSSearchField()
+    private lazy var transferBox = EntryField(transferField,name:"搜索下载",hint:"搜索本机下载  ⌘F")
+    private var transferSearch: PanelCommand?
+    private var searchDelay: Task<Void,Never>?
+    private var pendingSearch = false
     private lazy var filterBox = EntryField(filter, name: "查找设置和功能", hint: "查找设置和功能  ⌘K")
     private struct Group {
         let words: String
@@ -214,7 +219,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         filter.controlSize = .large
         filterBox.isHidden = true
         filterBox.widthAnchor.constraint(equalToConstant: 245).isActive = true
-        let heading = NSStackView(views: [back,header,NSView(),spinner,filterBox])
+        transferField.delegate = self
+        transferField.controlSize = .large
+        transferBox.isHidden = true
+        transferBox.widthAnchor.constraint(equalToConstant:245).isActive = true
+        let heading = NSStackView(views: [back,header,NSView(),spinner,filterBox,transferBox])
         heading.distribution = .fill
         header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.alignment = .centerY
@@ -338,6 +347,29 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
               saved.rows[1].meter?.state == 3, saved.rows[2].meter?.state == 5, saved.rows[3].transfer?.warning == true else { exit(119) }
         render(saved)
         await withCheckedContinuation { done in snapshot(sheet, "saved") { done.resume() } }
+        guard !transferBox.isHidden, transferSearch != nil else { exit(211) }
+        // Supersede the first query before its debounce can fire. Neither
+        // request may close the panel or switch the source under the player.
+        sheet.makeFirstResponder(transferField)
+        transferField.stringValue = "山海"
+        findDownloads()
+        transferField.stringValue = "暮色"
+        findDownloads(immediate:true)
+        await searchDelay?.value
+        await task?.value
+        guard rowCount == 1, transferSearch?.value == "暮色", transferField.stringValue == "暮色" else { exit(212) }
+        await withCheckedContinuation { done in snapshot(sheet,"queuefind") { done.resume() } }
+        guard resetDownloadFilter() else { exit(213) }
+        await searchDelay?.value
+        await task?.value
+        guard rowCount == 4, transferSearch?.value == "" else { exit(214) }
+        let cleanup = try await shelf.panel("batch.remove",scroll:0)
+        guard let failed = cleanup.actions.first(where:{ $0.action == "batch.failed" }) else { exit(215) }
+        let selected = try await shelf.panel(failed.action,key:failed.key,scroll:0)
+        guard selected.rows.count == 3, selected.rows.filter({$0.flags==1}).count == 1,
+              selected.rows[1].flags == 1, selected.rows[1].meter?.state == 5 else { exit(216) }
+        render(selected)
+        await withCheckedContinuation { done in snapshot(sheet,"cleanup") { done.resume() } }
         dismiss()
     }
 
@@ -659,11 +691,57 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         return true
     }
 
+    func focusDownloads() -> Bool {
+        guard sheet.isKeyWindow, transferSearch != nil, !transferField.isComposing else { return false }
+        sheet.makeFirstResponder(transferField)
+        transferField.selectText(nil)
+        return true
+    }
+
+    private func findDownloads(immediate:Bool = false) {
+        searchDelay?.cancel()
+        guard transferSearch != nil, !transferField.isComposing else { return }
+        pendingSearch = true
+        searchDelay = Task { [weak self] in
+            if !immediate { try? await Task.sleep(nanoseconds:180_000_000) }
+            while !Task.isCancelled, let self, transferSearch != nil {
+                if !running && !transferField.isComposing && sheet.attachedSheet == nil {
+                    guard let command = transferSearch else { return }
+                    pendingSearch = false
+                    let text = transferField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if text == command.value { return }
+                    guard text.unicodeScalars.count <= 120 else { note.stringValue = "请输入 120 字以内的关键词"; return }
+                    request("transfers",key:"live",value:text,arg:command.arg)
+                    return
+                }
+                try? await Task.sleep(nanoseconds:60_000_000)
+            }
+        }
+    }
+
+    private func resetDownloadFilter() -> Bool {
+        guard transferSearch != nil, !transferField.isComposing, !transferField.stringValue.isEmpty else { return false }
+        sheet.makeFirstResponder(transferField)
+        transferField.stringValue = ""
+        transferField.currentEditor()?.string = ""
+        findDownloads(immediate:true)
+        return true
+    }
+
     func controlTextDidChange(_ notification: Notification) {
+        if let field = notification.object as? NSSearchField, field === transferField {
+            findDownloads()
+            return
+        }
         if !filter.isComposing { filterTools(top: true) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        if control === transferField && !textView.hasMarkedText() {
+            if command == #selector(NSResponder.cancelOperation(_:)) { return resetDownloadFilter() }
+            if command == #selector(NSResponder.insertNewline(_:)) { findDownloads(immediate:true); return true }
+            if command == #selector(NSResponder.moveDown(_:)) { downloads?.focusSelection(); return true }
+        }
         guard !running, control === filter, !textView.hasMarkedText() else { return false }
         if command == #selector(NSResponder.cancelOperation(_:)) { return clearFilter() }
         let enter = command == #selector(NSResponder.insertNewline(_:))
@@ -678,7 +756,15 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         return true
     }
 
-    private func clear() {
+    private func clear(keepingDownloads:Bool = false) {
+        if !keepingDownloads {
+            searchDelay?.cancel()
+            pendingSearch = false
+            transferSearch = nil
+            previousFilter = nil
+            transferBox.isHidden = true
+            transferField.stringValue = ""
+        }
         transferMonitor?.cancel()
         transferMonitor = nil
         downloads = nil
@@ -738,7 +824,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
 
     @objc private func closeRequested() {
         if NSApp.currentEvent?.type == .keyDown, NSApp.currentEvent?.keyCode == 53,
-           filter.isComposing || clearFilter() { return }
+           transferField.isComposing || resetDownloadFilter() || filter.isComposing || clearFilter() { return }
         if batchActive {
             stopBatch = true
             close.title = "正在停止…"
@@ -757,7 +843,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
-        if !editingPreference {
+        if !editingPreference && !(action == "transfers" && key == "live") {
             note.textColor = .secondaryLabelColor
             note.stringValue = changingPassword ? "正在提交，请稍候…" : "正在读取…"
         }
@@ -777,7 +863,15 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     downloadsEdited = true
                     close.title = "停止后续"
                     clear()
+                    let bar = DownloadMeter()
+                    bar.widthAnchor.constraint(equalToConstant:606).isActive = true
+                    bar.heightAnchor.constraint(equalToConstant:7).isActive = true
+                    bar.setAccessibilityElement(true)
+                    bar.setAccessibilityRole(.progressIndicator)
+                    bar.setAccessibilityLabel(data.title)
+                    list.addArrangedSubview(bar)
                     while data.navigate == "batch" {
+                        bar.fraction = CGFloat(data.value)/10000
                         header.stringValue = data.title
                         note.stringValue = data.note
                         data = try await shelf.panel(stopBatch ? "batch.stop" : "batch.next",
@@ -1197,10 +1291,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 do {
                     try await Task.sleep(nanoseconds: 1_000_000_000)
                     guard let self, self.sheet.sheetParent != nil else { return }
-                    guard !running, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
+                    guard !running, !pendingSearch, !transferField.isComposing, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
                     var next = try await shelf.panel("transfers.monitor",value: initial.transfers?.query ?? "", arg: initial.value)
                     try Task.checkCancellation()
-                    guard !running, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
+                    guard !running, !pendingSearch, !transferField.isComposing, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
                     guard let summary = next.transfers else { return }
                     let stable = downloads?.update(next) == true
                     if !stable {
@@ -1330,7 +1424,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         note.stringValue = data.note
         note.toolTip = data.note
         note.textColor = Palette.secondary
-        clear()
+        clear(keepingDownloads:data.transfers != nil)
         rowCount = data.rows.count
         let tools = data.flags == 61
         let isSettings = data.rows.contains { (70...74).contains($0.flags) }
@@ -1344,11 +1438,23 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             bodyWidth.constant = 434
         }
         if let summary = data.transfers {
+            transferBox.isHidden = false
+            transferSearch = data.actions.first { !$0.prompt.isEmpty }
+            if !pendingSearch && !transferField.isComposing &&
+               transferField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines) != summary.query {
+                transferField.stringValue = summary.query
+                transferField.currentEditor()?.string = summary.query
+            }
             let board = TransferBoard(data, summary, in: list, previous: previousFilter) { [weak self] command in
                 self?.runCommand(command)
             }
             previousFilter = data.actions.first(where: { $0.tone == "activeTab" })?.arg
             downloads = board
+        } else if data.flags == 75 {
+            actions(data.actions,in:list,width:604)
+            downloads = TransferBoard(data,nil,in:list,previous:nil) { [weak self] command in
+                self?.runCommand(command)
+            }
         } else if let bytes = data.picture, let image = NSImage(data: bytes) {
             let photo = NSImageView(image:image)
             let side: CGFloat = data.flags == 22 ? 202 : 78
@@ -1378,7 +1484,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             actions(data.actions, in: list, width: 604)
         }
         var plotted = false
-        for item in data.rows where data.flags != 69 && data.transfers == nil {
+        for item in data.rows where data.flags != 69 && data.flags != 75 && data.transfers == nil {
             if (data.flags == 31 || data.flags == 32) && item.flags == data.flags {
                 if !plotted { addJournal(data); plotted = true }
                 continue
