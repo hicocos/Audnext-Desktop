@@ -333,8 +333,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         parent.beginSheet(sheet, completionHandler: nil)
         render(data)
         await withCheckedContinuation { done in snapshot(sheet, "notebook") { done.resume() } }
-        let saved = try await shelf.panel("transfers",scroll: -1)
-        guard saved.transfers?.ready == 1, saved.rows.first?.meter?.fraction == 10000 else { exit(119) }
+        let saved = try await shelf.panel("transfers.sort",key:"1",scroll: -1)
+        guard saved.transfers?.ready == 1, saved.rows.count == 4, saved.rows[0].meter?.fraction == 10000,
+              saved.rows[1].meter?.state == 3, saved.rows[2].meter?.state == 5, saved.rows[3].transfer?.warning == true else { exit(119) }
         render(saved)
         await withCheckedContinuation { done in snapshot(sheet, "saved") { done.resume() } }
         dismiss()

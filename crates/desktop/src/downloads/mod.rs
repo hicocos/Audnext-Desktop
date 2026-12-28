@@ -23,7 +23,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub(crate) use store::{Catalog, Status, active, file, owner, private_dir, size};
+pub(crate) use store::{Catalog, LocalCard, Status, active, file, owner, private_dir, size};
 use store::{db, decode};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Handle;
@@ -451,9 +451,15 @@ impl Manager {
         }
         info
     }
-    pub fn books(&self, query: &str, index: usize, limit: usize, options: u32) -> Result<Books> {
+    pub fn books(
+        &self,
+        query: &str,
+        index: usize,
+        limit: usize,
+        options: u32,
+    ) -> Result<(Books, Vec<LocalCard>)> {
         let waiting = self.network.reason();
-        let mut books = self.catalog.list(query, index, limit, options, waiting)?;
+        let (mut books, cards) = self.catalog.list(query, index, limit, options, waiting)?;
         if waiting.is_none()
             && let Some((id, rate)) = self.meter.description()
             && let Some(book) = books.items.iter_mut().find(|b| b.id == id)
@@ -461,7 +467,7 @@ impl Manager {
         {
             book.subtitle = format!("{rate} · {}", book.subtitle);
         }
-        Ok(books)
+        Ok((books, cards))
     }
     pub fn action(&self, selection: &Selected, command: i32) -> Result<()> {
         let id = selection.album.item_id;

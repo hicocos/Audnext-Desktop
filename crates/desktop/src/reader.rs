@@ -153,6 +153,7 @@ enum Thumbnail {
 
 #[derive(Default)]
 struct Pages {
+    local: Vec<downloads::LocalCard>,
     index: usize,
     scope: Option<(Section, String)>,
     cursors: Vec<String>,
@@ -588,6 +589,10 @@ impl Reader {
         Ok(())
     }
 
+    pub fn local_card(&self, index: usize) -> downloads::LocalCard {
+        self.pages.local.get(index).copied().unwrap_or_default()
+    }
+
     pub fn page(
         &mut self,
         section: Section,
@@ -612,6 +617,7 @@ impl Reader {
         self.thumbnails.reset();
         self.pages.items.clear();
         self.pages.playable.clear();
+        self.pages.local.clear();
         self.browse.token = 0;
         self.captions = None;
         let query = query.trim();
@@ -639,7 +645,8 @@ impl Reader {
             };
             let view = filter | (order << 4);
             let manager = self.downloads.as_ref().ok_or(SIGN_IN)?;
-            let books = manager.books(query, index, PAGE_SIZE, view)?;
+            let (books, cards) = manager.books(query, index, PAGE_SIZE, view)?;
+            self.pages.local = cards;
             self.browse.options = view;
             self.pages.loaded(section, query, index, &books)?;
             if options & search::SUBMIT != 0 {

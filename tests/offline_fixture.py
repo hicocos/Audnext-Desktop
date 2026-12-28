@@ -18,7 +18,7 @@ import zlib
 def save_previews(folder, output):
     output.mkdir(parents=True, exist_ok=True)
     for name in (
-        "login", "download", "shelf", "player", "background", "mini", "miniline", "minitools", "minidirectory", "miniskip", "minisound",
+        "login", "download", "offline", "shelf", "player", "background", "mini", "miniline", "minitools", "minidirectory", "miniskip", "minisound",
         "minitimer", "minicount", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches",
         "turn", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound", "sounddetail",
@@ -134,6 +134,22 @@ def run(program, folder, server, env, item, media):
                   server.logins, len(server.parts), server.starts, server.closes, server.logouts, flush=True)
         assert server.logins == server.logouts == server.starts == server.closes == 1
         assert len(list(folder.rglob("*.audio"))) == 2
+        # Populate only the isolated smoke profile. The completed book above
+        # is the sole playable edition. These unfinished jobs deliberately
+        # have no details, audio, manifests or permissions.
+        database, = folder.glob("**/Audnext/Desktop/progress/*.sqlite3")
+        with sqlite3.connect(database) as db:
+            assert db.execute("SELECT count(*) FROM downloads WHERE state=4").fetchone() == (1,)
+            for i, (title, state, received, problem) in enumerate([
+                ("山海之间", 3, 183, ""),
+                ("暮色电台 · 在海边遇见的陌生人", 5, 77, "网络连接中断"),
+                ("长街旧事", 6, 0, "请联网重新验证"),
+            ], start=1):
+                db.execute("""INSERT INTO downloads(rowid,item,version,title,credits,detail,cover,state,queued,bytes,total,done,count,message)
+                    VALUES(?,?,?,?,'','',?,?,1,?,?,?,24,?)""",
+                    (-i, f"bbbbbbbb-bbbb-4bbb-bbbb-{i:012d}", media.V, title, media.png(i+1), state,
+                     received*1024*1024, 268*1024*1024, received//12, problem))
+        db.close()
         before = server.requests
         try:
             subprocess.run([program, "--offline-smoke"], env=env, check=True, timeout=60)

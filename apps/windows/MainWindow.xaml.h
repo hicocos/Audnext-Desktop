@@ -76,6 +76,8 @@ private:
         std::vector<AudTextMatch> titleMatches, creditMatches, bylineMatches;
         std::string byline;
         bool completed{};
+        AudLocalCard local{};
+        int32_t shelfFraction() const {return local.state>=1 && local.state<=3 ? local.bytes_fraction : progress;}
     };
     struct Chapter { std::string name; int64_t offset, end; };
     struct Album {
@@ -387,6 +389,8 @@ private:
     size_t featureIndex_{};
     bool seriesPage_{};
     void changeFeature(int step);
+    void populateDownloads(std::string const& preferred={});
+    hstring localSummary(Row const& row) const;
     void switchFeed(bool series, bool refresh);
     void sizeHome();
     double coverCellWidth();

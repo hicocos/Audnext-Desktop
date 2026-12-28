@@ -223,6 +223,7 @@ void MainWindow::layoutCatalog() {
     ProgressModes().HorizontalAlignment(two || !modes || (!local && OrderBar().Visibility()!=Visibility::Visible) ?
         HorizontalAlignment::Left : HorizontalAlignment::Center);
     CatalogBar().RowSpacing(two && filters ? 7:0);
+    HomeStack().Margin({0,local && featured_ ? (two && filters ? 85.:44.) : 0.,0,0});
     if (finder_->requested && FindWell().IsLoaded() && FindWell().ActualWidth()>0) {
         auto source=FindWell().TransformToVisual(Root()).TransformPoint({});
         auto start=BrowseHeader().TransformToVisual(Root()).TransformPoint({});

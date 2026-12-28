@@ -822,6 +822,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
         auto& row=result.rows.back();
         if (const auto byline=aud_page_byline(page.get(),i)) row.byline=byline;
         row.completed=aud_page_completed(page.get(),i)!=0;
+        row.local=aud_page_local(page.get(),i);
         for (uint32_t field=0;field<3;++field) {
             auto& target=field==0 ? row.titleMatches:field==1 ? row.creditMatches:row.bylineMatches;
             for (uint32_t ordinal=0;ordinal<16;++ordinal) {
@@ -975,9 +976,18 @@ void MainWindow::display(Request const& job, Result const& result) {
                 auto& row = rows_[i];
                 auto const& fresh = result.rows[i];
                 auto const& view = localRows_[i];
-                if (row.subtitle != fresh.subtitle) {
+                if (row.local.state!=fresh.local.state || row.local.due!=fresh.local.due ||
+                    row.local.bytes_fraction!=fresh.local.bytes_fraction) refreshButtons=true;
+                row.local=fresh.local;
+                if (row.subtitle != fresh.subtitle || row.byline!=fresh.byline) {
                     row.subtitle = fresh.subtitle;
-                    view.subtitle.Text(winrt::to_hstring(row.subtitle));
+                    row.byline=fresh.byline;
+                    row.creditMatches=fresh.creditMatches;
+                    row.bylineMatches=fresh.bylineMatches;
+                    const bool compact=grid_ && !row.byline.empty();
+                    view.subtitle.TextHighlighters().Clear();
+                    view.subtitle.Text(winrt::to_hstring(compact ? row.byline:row.subtitle));
+                    markMatch(view.subtitle,compact ? row.bylineMatches:row.creditMatches);
                     Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(view.line,
                         winrt::box_value(winrt::to_hstring(row.title + "\n" + row.subtitle)));
                 }
@@ -987,11 +997,12 @@ void MainWindow::display(Request const& job, Result const& result) {
                     row.duration = fresh.duration;
                     row.progress = fresh.progress;
                     row.quickPlay = fresh.quickPlay;
-                    const bool show = row.progress > 0 && row.progress < 10000;
-                    view.meter.Value(show ? row.progress : 0);
+                    const bool show = row.shelfFraction() > 0 && row.shelfFraction() < 10000;
+                    view.meter.Value(show ? row.shelfFraction() : 0);
                     view.meter.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
                 }
             }
+            populateDownloads();
             if (refreshButtons) updateBookActions(true);
             else if (activePlayer()) updateShelfPositions(false);
         }
@@ -1309,6 +1320,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.section == AUD_HOME && !retained) presentHome(result,job.returning);
     const auto previousIndex=index_;
     index_ = job.demo ? job.index:result.pageIndex;
+    if (job.section==AUD_DOWNLOADS && !retained) populateDownloads(job.returning ? job.returning->feature:std::string{});
     if (job.section == AUD_DOWNLOADS && rows_.empty() && index_ > 0) { request(index_ - 1); return; }
     if (retained) {
         selectionChanged();
@@ -1392,15 +1404,16 @@ void MainWindow::display(Request const& job, Result const& result) {
             snapshot(L"home");
         }
         else {
-            if (rows_.size() != 1 || rows_[0].id != "10000000-0000-4000-8000-000000000043" ||
+            if (rows_.size() != (offlineSmoke_ && job.query.empty() ? 4u:1u) || rows_[0].id != "10000000-0000-4000-8000-000000000043" ||
                 (offlineSmoke_ && (job.section != AUD_DOWNLOADS || rows_[0].subtitle.find("已下载") == std::string::npos)))
                 ExitProcess(60);
             if (offlineSmoke_ && inlineProbe_ == InlineProbe::Returned && job.query.empty() &&
                 (searchOrigin_ || selectedBook()!=0)) ExitProcess(115);
             if (grid_) BookGrid().SelectedIndex(0); else BookList().SelectedIndex(0);
             if (offlineSmoke_ && inlineProbe_ == InlineProbe::Initial) {
-                inlineProbe_=InlineProbe::Empty;
-                SearchBox().Text(L"未收录的示例");
+                if (!featured_ || featured_->id!=rows_.front().id || !featured_->quickPlay ||
+                    ContinuePanel().Visibility()!=Visibility::Visible || rows_[1].local.state!=3) ExitProcess(210);
+                snapshot(L"offline");
             }
             else if (offlineSmoke_ && job.query.empty()) SearchBox().Text(L"森林");
             else if (offlineSmoke_) snapshot(L"shelf");
@@ -1646,6 +1659,10 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         requestPanel("appearance.theme",{},{},2);
     }
     else if (name == L"night") requestPanel("appearance.reset");
+    else if (name == L"offline") {
+        inlineProbe_=InlineProbe::Empty;
+        SearchBox().Text(L"未收录的示例");
+    }
     else if (name == L"empty") {
         inlineProbe_=InlineProbe::Returned;
         endSearch();
@@ -1775,7 +1792,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         playerStep_ = 2;
         audio(Action::Chapter, 0, album_.chapters[1].offset);
     }
-    else if (name == L"notebook") requestPanel("transfers");
+    else if (name == L"notebook") requestPanel("transfers.sort","1");
     else if (name == L"saved") {
         closeLibrary();
         openRates(false);

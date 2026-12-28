@@ -12,6 +12,33 @@ struct Book: Sendable {
     let portrait, completed: Bool
     let titleMatches, creditMatches, bylineMatches: [NSRange]
     let byline: String?
+    var local = AudLocalCard()
+
+    var localHeading: String {
+        if local.due != 0 { return "离线收听  ·  许可即将到期" }
+        return progress > 0 ? "本机接着听" : "离线随身听"
+    }
+    var localDetail: String {
+        let at = max(0,Double(progress)/10000)
+        let left = Int64(Double(max(0,duration))*(1-at))
+        let time = progress > 0 ? "已听 \(progress/100)%  ·  还剩 \(timestamp(left))" : "全长 \(timestamp(duration))"
+        return time + (local.local_only != 0 ? "  ·  进度仅存本机" : "  ·  已下载")
+    }
+    var localBadge: String? {
+        switch local.state {
+        case 0: return nil
+        case 1: return "排队中"
+        case 2: return local.bytes_fraction < 0 ? "下载中" : "下载 \(local.bytes_fraction/100)%"
+        case 3: return "已暂停"
+        case 4: return local.due != 0 ? "即将到期" : progress == 10000 ? "已播完" : "可离线"
+        case 5: return "下载失败"
+        case 6: return "授权失效"
+        default: return "许可过期"
+        }
+    }
+    var shelfFraction: Int32 {
+        (1...3).contains(local.state) ? local.bytes_fraction : progress
+    }
 }
 
 struct SearchOrigin: Sendable {
@@ -233,7 +260,7 @@ actor Shelf {
                         duration: aud_page_duration(page, row), portrait: aud_page_portrait(page,row) != 0,
                         completed: aud_page_completed(page,row) == 1,
                         titleMatches: matches(0), creditMatches: matches(1), bylineMatches: matches(2),
-                        byline: aud_page_byline(page,row).map { String(cString:$0) })
+                        byline: aud_page_byline(page,row).map { String(cString:$0) }, local:aud_page_local(page,row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
         return BookPage(style: aud_reader_display(reader), miniOptions: aud_reader_mini_options(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),

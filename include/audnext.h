@@ -133,6 +133,15 @@ uint64_t aud_page_token(const AudPage *page); // Same nonzero value = identical 
 uint32_t aud_page_people(const AudPage *page); // 0 books, 256 authors, 512 narrators
 uint32_t aud_page_order(const AudPage *page); // 0 relevance, 4 title, 16 recent
 int32_t aud_page_grid(const AudPage *page); // Current profile and section, 0 list / 1 covers
+// Value snapshot for local rows only. Zero state for any other page.
+// Separate transfer bytes (0..10000, -1 unknown) from aud_page_progress.
+// played is the last local activity in ms, until is the grant end in seconds.
+typedef struct AudLocalCard {
+    int32_t state, bytes_fraction;
+    int64_t played, until;
+    int32_t due, local_only;
+} AudLocalCard;
+AudLocalCard aud_page_local(const AudPage *page, uint32_t index);
 int64_t aud_page_duration(const AudPage *page, uint32_t index); // whole book ms, 0 if unknown
 // Group in the homepage response. 0 ordinary page or legacy fallback,
 // 1 listening, 2 recently added, 3 continue a series.

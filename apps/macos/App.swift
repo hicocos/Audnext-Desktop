@@ -164,6 +164,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var featureLoad: Task<Void,Never>?
     private var featureImages: [(id: String, png: Data)] = []
     private var featuredHeight: NSLayoutConstraint!
+    private var featuredTop: NSLayoutConstraint!
     private var featured: Book?
     private let homeButtons = NSStackView()
     private var homeHeight: NSLayoutConstraint!
@@ -913,7 +914,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         feedHeading.isHidden = true
         feedHeight = feedHeading.heightAnchor.constraint(equalToConstant: 0)
         featuredCard.neighbor = { [weak self] step in
-            guard let self, !transitioning, retry.isEnabled, currentSection == 4, listening.count > 1 else { return nil }
+            guard let self, !transitioning, retry.isEnabled, [3,4].contains(currentSection), listening.count > 1 else { return nil }
             return listening[(featureIndex + step + listening.count) % listening.count].title
         }
         featuredCard.next.target = self
@@ -969,6 +970,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         heading.lineBreakMode = .byTruncatingTail
         featuredCard.isHidden = true
+        featuredTop = featuredCard.topAnchor.constraint(equalTo:finder.bottomAnchor,constant:13)
         featuredHeight = featuredCard.heightAnchor.constraint(equalToConstant: 0)
         homeButtons.isHidden = true
         homeButtons.orientation = .horizontal
@@ -1022,7 +1024,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.identity.isHidden = compact || (!self.demo && !self.offline)
         }
         progressLeft = progressModes.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor)
-        progressTop = progressModes.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18)
+        progressTop = progressModes.centerYAnchor.constraint(equalTo:finder.bottomAnchor,constant:31)
         let searchWidth = finder.widthAnchor.constraint(equalToConstant: 492)
         searchWidth.priority = .init(246)
         NSLayoutConstraint.activate([
@@ -1059,12 +1061,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             finder.trailingAnchor.constraint(equalTo: controls.leadingAnchor, constant: -10),
             finder.topAnchor.constraint(equalTo: browser.topAnchor, constant: 16),
             searchWidth, finder.widthAnchor.constraint(greaterThanOrEqualToConstant: 134),
-            featuredCard.topAnchor.constraint(equalTo: finder.bottomAnchor, constant: 13),
+            featuredTop,
             featuredCard.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
             featuredCard.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             featuredHeight,
             searchModes.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
-            searchModes.centerYAnchor.constraint(equalTo: featuredCard.topAnchor,constant:18),
+            searchModes.centerYAnchor.constraint(equalTo: finder.bottomAnchor,constant:31),
             personBack.leadingAnchor.constraint(equalTo:pageTitle.leadingAnchor),
             personBack.centerYAnchor.constraint(equalTo:searchModes.centerYAnchor),
             personBack.widthAnchor.constraint(lessThanOrEqualToConstant:220),
@@ -1072,7 +1074,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             sortControl.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             sortControl.centerYAnchor.constraint(equalTo: searchModes.centerYAnchor),
             localOptions.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            localOptions.centerYAnchor.constraint(equalTo:featuredCard.topAnchor,constant:18),
+            localOptions.centerYAnchor.constraint(equalTo:finder.bottomAnchor,constant:31),
             scroll.leadingAnchor.constraint(equalTo: pageTitle.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             homeButtons.topAnchor.constraint(equalTo: featuredCard.bottomAnchor),
@@ -1123,6 +1125,37 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         changeSection()
     }
 
+    // Keep the user's place in the carousel while downloads, permissions
+    // and listening positions change. No item outside this page is playable.
+    private func populateDownloads(preferred: String? = nil) {
+        guard currentSection == 3, pageIndex == 0, search.stringValue.isEmpty,
+              localFilter == 0 else { return }
+        let eligible = books.enumerated().filter { $0.element.quickPlay && $0.element.local.state == 4 }
+        let ordered = eligible.sorted { lhs, rhs in
+            let a = lhs.element, b = rhs.element
+            if (a.progress > 0) != (b.progress > 0) { return a.progress > 0 }
+            if a.local.played != b.local.played { return a.local.played > b.local.played }
+            return lhs.offset < rhs.offset
+        }
+        let keep = preferred ?? featured?.id
+        let next = ordered.map { $0.element }
+        guard !next.isEmpty else {
+            if featured != nil { hideFeatured(); sizeCatalog() }
+            return
+        }
+        let same = listening.map { $0.id } == next.map { $0.id }
+        listening = next
+        featureIndex = next.firstIndex { $0.id == keep } ?? 0
+        let target = next[featureIndex]
+        if same, featured?.id == target.id {
+            featured = target
+            updateFeatureAction()
+        } else {
+            showFeatured(target)
+            sizeCatalog()
+        }
+    }
+
     private func populateHome(returning origin: SearchOrigin?) {
         listening = books.filter { $0.group == 1 }
         seriesBooks = books.filter { $0.group == 3 }
@@ -1164,7 +1197,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         displayBooks(asGrid: grid, selected: -1)
     }
     @objc private func rotateFeature(_ sender: NSButton) {
-        guard !transitioning, retry.isEnabled, currentSection == 4, listening.count > 1 else { return }
+        guard !transitioning, retry.isEnabled, [3,4].contains(currentSection), listening.count > 1 else { return }
         let step = sender === featuredCard.previous ? -1 : 1
         featureIndex = (featureIndex + step + listening.count) % listening.count
         showFeatured(listening[featureIndex], step:step)
@@ -1173,9 +1206,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func sizeHome() {
         guard let featuredHeight, featured != nil else { return }
         let height = window.contentLayoutRect.height - (dock.isHidden ? 0 : TransportView.height)
-        let room = height - max(0, ReadingStyle.tile.height - 222)
+        let room = height - max(0, ReadingStyle.tile.height - 222) - (currentSection == 3 ? 35:0)
         let small = room < 567 || window.contentLayoutRect.width < 800
-        featuredHeight.constant = small ? 126 : room < 625 ? 154 : 192
+        featuredHeight.constant = small ? 126 : room < 625 || currentSection == 3 ? 154 : 192
         if !feedHeading.isHidden { feedHeight.constant = small ? 33 : 36 }
         if !homeButtons.isHidden {
             let short = small || room < 625
@@ -1251,6 +1284,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         feedHeading.isHidden = true
         feedHeight?.constant = 0
         featuredHeight?.constant = 0
+        featuredTop?.constant = 13
         featuredCard.isHidden = true
         featuredCard.name.stringValue = ""
         featuredCard.detail.stringValue = ""
@@ -1974,9 +2008,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let wrap = !progressModes.isHidden && width < first + barWidth + orderWidth + 34
         let offset = floor((width - barWidth + first - orderWidth) * 0.5)
         progressLeft.constant = wrap || noScope ? 0:max(first+9,offset)
-        progressTop.constant = wrap ? 59:18
+        progressTop.constant = wrap ? 72:31
         let visible = !searchModes.isHidden || !personBack.isHidden || !localOptions.isHidden
-        featuredHeight.constant = visible ? (wrap ? 82:41):0
+        featuredTop.constant = 13 + (visible ? (wrap ? 82:41):0)
+        if featured == nil { featuredHeight.constant = 0 }
+        else { sizeHome() }
     }
 
     @objc private func filterCatalog() {
@@ -2407,6 +2443,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     updateSelection()
                 } else {
                     if section == 4 { populateHome(returning: homeOrigin) }
+                    if section == 3 { populateDownloads(preferred:origin?.feature) }
                     let restore = id.flatMap { chosen in books.firstIndex(where: { $0.id == chosen }) }
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
                     if let origin, origin.page == pageIndex, let spot = origin.viewport {
@@ -2552,7 +2589,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         currentSection = 2
                         changeSection()
                     } else {
-                        guard books.count == 1, books[0].id == "10000000-0000-4000-8000-000000000043",
+                        guard books.count == (verifyOffline && query.isEmpty ? 4 : 1), books[0].id == "10000000-0000-4000-8000-000000000043",
                               !verifyOffline || (section == 3 && books[0].subtitle.contains("已下载"))
                         else { exit(EXIT_FAILURE) }
                         if verifyOffline && checkedEmptySearch && query.isEmpty {
@@ -2560,6 +2597,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         }
                         selectFirstSearchResult()
                         if verifyOffline && search.stringValue.isEmpty {
+                            if !checkedEmptySearch {
+                                guard featured?.id == books[0].id, !featuredCard.isHidden,
+                                      books[1].local.state == 3, books[0].quickPlay else { exit(210) }
+                                await withCheckedContinuation { done in snapshot(window,"offline") { done.resume() } }
+                            }
                             search.stringValue = checkedEmptySearch ? "森林" : "未收录的示例"
                             controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
                         } else if verifyOffline {
@@ -2612,7 +2654,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         forward.isEnabled = page.hasNext
                         for row in books.indices {
                             let book = page.books[row]
-                            guard book.subtitle != books[row].subtitle || book.progress != books[row].progress ||
+                            guard book.local.played != books[row].local.played || book.local.due != books[row].local.due ||
+                                  book.local.state != books[row].local.state || book.local.bytes_fraction != books[row].local.bytes_fraction ||
+                                  book.subtitle != books[row].subtitle || book.progress != books[row].progress ||
                                   book.quickPlay != books[row].quickPlay || book.duration != books[row].duration else { continue }
                             books[row] = book
                             if grid {
@@ -2624,6 +2668,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                             if let actions = visibleActions(row) { bind(actions, to: row) }
                             if row == selectedBook { updateSelection() }
                         }
+                        populateDownloads()
                     }
                     if !local && count == 0 { return }
                     let delay: UInt64 = count > 0 ? 800_000_000 : (player.active ? 10_000_000_000 : 60_000_000_000)

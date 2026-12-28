@@ -260,8 +260,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
         requestPanel("notebook");
         return;
     }
-    if (offlineSmoke_ && job.operation=="transfers") {
-        if (!p.transfers || p.transfers->ready!=1 || p.rows.empty() || p.rows.front().fraction!=10000) ExitProcess(119);
+    if (offlineSmoke_ && job.operation=="transfers.sort") {
+        if (!p.transfers || p.transfers->ready!=1 || p.rows.size()!=4 || p.rows.front().fraction!=10000 || p.rows[1].state!=3 || p.rows[2].state!=5 || !p.rows[3].warning) ExitProcess(119);
         renderLibrary(p);
         snapshot(L"saved");
         return;

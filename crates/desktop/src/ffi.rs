@@ -9,6 +9,7 @@ use std::ffi::{CStr, CString, c_char};
 use std::ptr::{null, null_mut};
 
 struct Row {
+    local: crate::downloads::LocalCard,
     matches: [Vec<matches::TextMatch>; 3],
     byline: Option<CString>,
     portrait: bool,
@@ -68,6 +69,7 @@ unsafe extern "C" fn aud_search(
         .into_iter()
         .map(|book| {
             Some(Row {
+                local: Default::default(),
                 matches: [terms.find(&book.title), terms.find(&book.author), vec![]],
                 byline: None,
                 portrait: false,
@@ -396,6 +398,12 @@ extern "C" fn aud_page_byline(p: Option<&Page>, index: u32) -> *const c_char {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_page_local(page: Option<&Page>, index: u32) -> crate::downloads::LocalCard {
+    page.and_then(|p| p.0.get(index as usize))
+        .map(|r| r.local)
+        .unwrap_or_default()
+}
+#[unsafe(no_mangle)]
 extern "C" fn aud_page_portrait(p: Option<&Page>, index: u32) -> i32 {
     i32::from(
         p.and_then(|p| p.0.get(index as usize))
@@ -413,16 +421,25 @@ fn book_page(
     let rows = books
         .items
         .into_iter()
-        .map(|b| {
+        .enumerate()
+        .map(|(index, b)| {
             // If only the full credits explain a hit, keep them. A compact
             // caption must never hide a match on e.g. a narrator.
             let credits = terms.find(&b.subtitle);
-            let compact = b.byline.as_deref().filter(|_| section == Section::Catalog);
+            let compact = b
+                .byline
+                .as_deref()
+                .filter(|_| matches!(section, Section::Catalog | Section::Downloads));
             let short_marks = compact.map_or_else(Vec::new, |caption| terms.find(caption));
             let byline = compact
                 .filter(|_| short_marks.len() == credits.len())
                 .and_then(|s| CString::new(s).ok());
             Ok(Row {
+                local: if section == Section::Downloads {
+                    r.local_card(index)
+                } else {
+                    Default::default()
+                },
                 matches: [terms.find(&b.title), credits, short_marks],
                 byline,
                 portrait: b.portrait.is_some(),

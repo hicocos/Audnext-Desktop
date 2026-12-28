@@ -50,7 +50,7 @@ void MainWindow::setupFeature() {
     featureDelay_.IsRepeating(false);
     featureDelay_.Interval(65ms);
     featureDelay_.Tick([weak=get_weak()](auto&&,auto&&) {
-        if (auto self=weak.get();self && self->currentSection()==AUD_HOME && self->featured_)
+        if (auto self=weak.get();self && (self->currentSection()==AUD_HOME || self->currentSection()==AUD_DOWNLOADS) && self->featured_)
             self->loadFeatured();
     });
     ContinueCover().ImageOpened([weak=get_weak()](auto&&,auto&&) {
@@ -68,7 +68,7 @@ void MainWindow::setupFeature() {
     panel.PointerPressed([weak](auto const& sender,auto const& args) {
         auto self=weak.get();
         if (!self || self->busy_ || !self->ReloadButton().IsEnabled() || self->listening_.size()<2 ||
-            self->currentSection()!=AUD_HOME || self->turn_.held) return;
+            (self->currentSection()!=AUD_HOME && self->currentSection()!=AUD_DOWNLOADS) || self->turn_.held) return;
         auto host=sender.template as<Border>();
         auto node=args.OriginalSource().template try_as<DependencyObject>();
         while (node && node!=host) {
@@ -135,7 +135,7 @@ void MainWindow::setupFeature() {
 
 void MainWindow::moveTurn(Windows::Foundation::Point point) {
     if (!turn_.held) return;
-    if (busy_ || !ReloadButton().IsEnabled() || currentSection()!=AUD_HOME || listening_.size()<2 ||
+    if (busy_ || !ReloadButton().IsEnabled() || (currentSection()!=AUD_HOME && currentSection()!=AUD_DOWNLOADS) || listening_.size()<2 ||
         featureIndex_!=turn_.index) { finishTurn(); return; }
     const auto dx=point.X-turn_.start.X;
     const auto dy=std::abs(point.Y-turn_.start.Y);
@@ -199,7 +199,7 @@ void MainWindow::finishTurn(bool commit,bool animate) {
     const auto turn=turn_;
     turn_={};
     const int step=commit && turn.held && turn.index==featureIndex_ && !busy_ &&
-        ReloadButton().IsEnabled() && currentSection()==AUD_HOME && listening_.size()>1 ? turn.step:0;
+        ReloadButton().IsEnabled() && (currentSection()==AUD_HOME || currentSection()==AUD_DOWNLOADS) && listening_.size()>1 ? turn.step:0;
     auto card=FeaturePeek();
     if (!animate || !glassMoves()) {
         card.OpacityTransition(nullptr);

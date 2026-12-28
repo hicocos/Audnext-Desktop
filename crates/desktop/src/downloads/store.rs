@@ -88,6 +88,19 @@ pub struct Catalog {
     _guard: Arc<File>,
 }
 
+/// A display-only snapshot paired with a book from the same SQLite row.
+/// It cannot be passed back to the reader as an authority to play a file.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct LocalCard {
+    pub state: i32,
+    pub bytes_fraction: i32,
+    pub played: i64,
+    pub until: i64,
+    pub due: i32,
+    pub local_only: i32,
+}
+
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub struct Status {
@@ -591,7 +604,7 @@ impl Catalog {
         limit: usize,
         options: u32,
         waiting: Option<&str>,
-    ) -> Result<Books> {
+    ) -> Result<(Books, Vec<LocalCard>)> {
         let condition = match options & 7 {
             0 => "1",
             1 => "state=4 AND until>?2 AND checked<=?2+300",
@@ -616,14 +629,15 @@ impl Catalog {
             .ok_or(DISK)?;
         let c = self.database.lock().unwrap();
         let mut stmt = db(c.prepare(&format!(
-            "SELECT {FIELDS},item,title,credits,position,duration FROM downloads WHERE
+            "SELECT {FIELDS},item,title,credits,position,duration,played FROM downloads WHERE
             ({condition}) AND ?2 IS NOT NULL AND instr(lower(title || ' ' || credits),lower(?1))>0
             ORDER BY {order} LIMIT ?3 OFFSET ?4"
         )))?;
+        let clock = now();
         let rows = db(stmt.query_map(
-            params![query, now(), limit as i64 + 1, offset as i64],
+            params![query, clock, limit as i64 + 1, offset as i64],
             |row| {
-                let (s, msg) = status(row)?;
+                let (s, msg) = status_at(row, clock)?;
                 let id: String = row.get("item")?;
                 let credits: String = row.get("credits")?;
                 let mut subtitle = display_wait(s, &msg, waiting);
@@ -640,8 +654,42 @@ impl Catalog {
                 if !credits.is_empty() {
                     subtitle.push_str(&format!(" · {credits}"));
                 }
+                let local = LocalCard {
+                    state: s.state,
+                    bytes_fraction: if s.total > 0 {
+                        (i128::from(s.bytes) * 10_000 / i128::from(s.total)).clamp(0, 10_000) as i32
+                    } else {
+                        -1
+                    },
+                    played: row.get("played")?,
+                    until: s.until,
+                    due: i32::from(s.state == READY && s.until <= clock + 3 * 86400),
+                    local_only: i32::from(s.state == READY && !msg.is_empty()),
+                };
+                let short = match s.state {
+                    READY if local.due != 0 => "许可将到期".into(),
+                    READY if position == duration && duration > 0 => "已播至结尾".into(),
+                    READY if position > 0 && duration > 0 => format!(
+                        "已听 {}% · {} 集",
+                        i128::from(position) * 100 / i128::from(duration),
+                        s.count
+                    ),
+                    READY => format!("可离线 · {} 集", s.count),
+                    QUEUED | RUNNING if waiting.is_some() => "等待网络".into(),
+                    PAUSED => "已暂停".into(),
+                    RUNNING if local.bytes_fraction >= 0 => {
+                        format!("下载中 {}%", local.bytes_fraction / 100)
+                    }
+                    RUNNING => "下载中".into(),
+                    QUEUED => "排队中".into(),
+                    FAILED => "下载失败".into(),
+                    DENIED => "授权失效".into(),
+                    _ => "许可已过期".into(),
+                };
                 Ok((
                     id,
+                    local,
+                    short,
                     row.get::<_, String>("title")?,
                     subtitle,
                     resume,
@@ -651,12 +699,14 @@ impl Catalog {
             },
         ))?;
         let mut items = Vec::new();
+        let mut cards = Vec::new();
         for r in rows {
-            let (key, title, subtitle, resume, quick_play, duration) = db(r)?;
+            let (key, local, short, title, subtitle, resume, quick_play, duration) = db(r)?;
+            cards.push(local);
             items.push(Book {
                 home_group: Default::default(),
                 portrait: None,
-                byline: None,
+                byline: Some(short),
                 completed: false,
                 duration_ms: duration.try_into().ok(),
                 id: key.parse().map_err(|_| DISK)?,
@@ -671,11 +721,15 @@ impl Catalog {
         }
         let next = (items.len() > limit).then(|| (index + 1).to_string());
         items.truncate(limit);
-        Ok(Books {
-            items,
-            next,
-            numbers: None,
-        })
+        cards.truncate(limit);
+        Ok((
+            Books {
+                items,
+                next,
+                numbers: None,
+            },
+            cards,
+        ))
     }
 }
 
@@ -775,7 +829,7 @@ mod tests {
         book.duration_ms = Some(20_000);
         catalog.request(&book, None).unwrap();
         let position = || {
-            let row = catalog.list("", 0, 5, 0, None).unwrap().items.remove(0);
+            let row = catalog.list("", 0, 5, 0, None).unwrap().0.items.remove(0);
             (row.quick_play, row.resume)
         };
         assert_eq!(position(), (false, None));
@@ -857,12 +911,13 @@ mod tests {
         catalog.request(&a, None).unwrap();
         catalog.request(&b, None).unwrap();
         assert_eq!(catalog.next(), Ok(Some(a.item_id)));
-        let tasks = catalog
+        let (tasks, cards) = catalog
             .list("广播剧", 0, 2, 2 | (3 << 4), Some("等待网络"))
             .unwrap();
+        assert_eq!(cards[0].state, QUEUED);
         assert_eq!(tasks.items[0].id, a.item_id);
         assert!(tasks.items[1].subtitle.contains("等待网络"));
-        assert!(catalog.list("", 0, 10, 1, None).unwrap().items.is_empty());
+        assert!(catalog.list("", 0, 10, 1, None).unwrap().0.items.is_empty());
         catalog.step(a.item_id, QUEUED, RUNNING, "").unwrap();
         catalog.progress(a.item_id, 1024, 0).unwrap();
         assert_eq!(catalog.next(), Ok(Some(b.item_id)));
@@ -880,6 +935,7 @@ mod tests {
             reopened
                 .list("未知书名", 0, 10, 0, None)
                 .unwrap()
+                .0
                 .items
                 .is_empty()
         );

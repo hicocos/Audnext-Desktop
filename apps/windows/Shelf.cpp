@@ -562,8 +562,9 @@ void MainWindow::sizeHome() {
     const auto width = BrowserView().ActualWidth() -
         (Sidebar().Visibility() == Visibility::Visible ? Sidebar().Width() : 0);
     const auto extra=(std::max)(0.0,(static_cast<double>(style_.cover)-124)*1.23+readingSize(40)-40);
-    const bool compact=height>0 && height<615+extra;
-    const bool tight=(height>0 && height<566+extra) || (width>0 && width<575);
+    const bool local=currentSection()==AUD_DOWNLOADS;
+    const bool compact=local || (height>0 && height<615+extra);
+    const bool tight=(height>0 && height<566+extra+(local?35:0)) || (width>0 && width<575);
     const auto hero = tight ? 126.0 : compact ? 154.0 : 192.0;
     ContinuePanel().Height(hero);
     BayScene().Width((std::min)(hero * 2.69565, (std::max)(width * 0.63, 230.0)));
@@ -607,13 +608,54 @@ void MainWindow::presentHome(Result const& data, std::optional<SearchOrigin> con
     sizeHome();
 }
 
+void MainWindow::populateDownloads(std::string const& preferred) {
+    if (currentSection()!=AUD_DOWNLOADS || index_ || localFilter_ || !SearchBox().Text().empty()) return;
+    std::vector<Row> next;
+    for (auto const& row:rows_) if (row.local.state==4 && row.quickPlay) next.push_back(row);
+    std::stable_sort(next.begin(),next.end(),[](auto const& a,auto const& b) {
+        if ((a.progress>0)!=(b.progress>0)) return a.progress>0;
+        return a.local.played>b.local.played;
+    });
+    if (next.empty()) {
+        if (featured_) {
+            discardFeature();
+            featured_.reset();
+            listening_.clear();
+            ContinuePanel().Visibility(Visibility::Collapsed);
+            layoutCatalog();
+        }
+        return;
+    }
+    auto const keep=!preferred.empty() ? preferred : featured_ ? featured_->id:std::string{};
+    auto same=std::equal(next.begin(),next.end(),listening_.begin(),listening_.end(),
+        [](auto const& a,auto const& b) {return a.id==b.id;});
+    listening_=std::move(next);
+    const auto pos=std::find_if(listening_.begin(),listening_.end(),[&](auto const& row){return row.id==keep;});
+    featureIndex_=pos==listening_.end()?0:static_cast<size_t>(pos-listening_.begin());
+    auto const& target=listening_[featureIndex_];
+    if (same && featured_ && featured_->id==target.id) {
+        const bool changed=featured_->progress!=target.progress || featured_->subtitle!=target.subtitle ||
+            featured_->local.due!=target.local.due;
+        featured_=target;
+        if (changed) {
+            FeatureTag().Text(target.local.due ? L"离线收听  ·  许可即将到期":target.progress>0 ? L"本机接着听":L"离线随身听");
+            updateBookActions(true);
+        }
+    } else {
+        sizeHome();
+        changeFeature(0);
+        layoutCatalog();
+    }
+}
+
 void MainWindow::changeFeature(int step) {
-    if (listening_.empty() || currentSection() != AUD_HOME) return;
+    if (listening_.empty() || (currentSection() != AUD_HOME && currentSection()!=AUD_DOWNLOADS)) return;
     const auto count = listening_.size();
     featureIndex_ = (featureIndex_ + (step < 0 ? count - 1 : step > 0 ? 1 : 0)) % count;
     featured_ = listening_[featureIndex_];
     const auto& book = *featured_;
-    FeatureTag().Text(book.group == 3 ? L"系列续听" : book.group == 2 ? L"最近上架" : L"接着听");
+    FeatureTag().Text(book.local.state==4 ? (book.local.due ? L"离线收听  ·  许可即将到期":book.progress>0 ? L"本机接着听":L"离线随身听") :
+        book.group == 3 ? L"系列续听" : book.group == 2 ? L"最近上架" : L"接着听");
     FeatureCounter().Text(hstring(std::to_wstring(featureIndex_ + 1) + L" / " + std::to_wstring(count)));
     FeatureSwitch().Visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed);
     ContinuePlay().Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);

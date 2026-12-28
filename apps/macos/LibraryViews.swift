@@ -263,8 +263,8 @@ final class BookActions: NSObject {
             let short = badge != nil ? book.byline:nil
             detail?.displayMatches(short ?? book.subtitle,ranges:short == nil ? book.creditMatches:book.bylineMatches)
             detail?.toolTip = book.subtitle
-            meter?.isHidden = book.completed || book.progress <= 0 || book.progress >= 10000
-            meter?.fraction = CGFloat(max(0, book.progress)) / 10000
+            meter?.isHidden = book.completed || book.shelfFraction <= 0 || book.shelfFraction >= 10000
+            meter?.fraction = CGFloat(max(0, book.shelfFraction)) / 10000
             host?.needsLayout = true
         }
         playable = enabled && book.quickPlay
@@ -426,10 +426,13 @@ final class BookCell: NSTableCellView {
     }
 
     func updateProgress(_ book: Book) {
-        completion.isHidden = book.completed || book.progress <= 0 || book.progress >= 10000
-        completion.fraction = CGFloat(max(0, book.progress)) / 10000
-        time.isHidden = book.duration <= 0
-        time.stringValue = book.duration > 0 ? timestamp(book.duration) : ""
+        completion.isHidden = book.completed || book.shelfFraction <= 0 || book.shelfFraction >= 10000
+        completion.fraction = CGFloat(max(0, book.shelfFraction)) / 10000
+        time.isHidden = book.duration <= 0 && book.localBadge == nil
+        time.textColor = book.local.state >= 5 || book.local.due != 0 ? Palette.danger : book.local.state > 0 ? Palette.accent : Palette.secondary
+        time.stringValue = book.localBadge ?? (book.duration > 0 ? timestamp(book.duration) : "")
+        time.toolTip = book.localBadge == nil ? nil : book.subtitle
+        completion.setAccessibilityLabel((book.local.state > 0 && book.local.state <= 3 ? "下载进度 · " : "收听进度 · ") + book.title)
         detail.displayMatches(book.subtitle,ranges:book.creditMatches)
         detail.toolTip = book.subtitle
         needsLayout = true

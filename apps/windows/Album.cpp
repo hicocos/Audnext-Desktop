@@ -303,6 +303,15 @@ void MainWindow::refreshShelfDisc() {
     }
 }
 
+hstring MainWindow::localSummary(Row const& row) const {
+    const auto fraction=std::clamp(row.progress,0,10000);
+    const auto remaining=row.duration-(row.duration/10000)*fraction-(row.duration%10000)*fraction/10000;
+    std::wstring value=fraction>0 ? L"已听 "+std::to_wstring(fraction/100)+L"%  ·  还剩 "+timestamp(remaining) :
+        L"全长 "+timestamp(row.duration);
+    value+=row.local.local_only ? L"  ·  进度仅存本机":L"  ·  已下载";
+    return hstring(value);
+}
+
 void MainWindow::updateBookActions(bool force) {
     const bool pause = activePlayer() && audio_.state != 3;
     const bool changed=force || indicated_!=(activePlayer() ? playing_.key : "") || indicatedState_!=audio_.state;
@@ -329,7 +338,23 @@ void MainWindow::updateBookActions(bool force) {
         view.command.Visibility(book.quickPlay ? Visibility::Visible : Visibility::Collapsed);
         const bool finished=book.completed && currentSection()==AUD_CATALOG && !current;
         if (view.badge) view.badge.Width(finished ? 52:76);
-        if (view.badge && finished) {
+        if (!view.badge && book.local.state) {
+            auto const& local=book.local;
+            std::wstring label;
+            switch (local.state) {
+                case 1: label=L"排队中"; break;
+                case 2: label=local.bytes_fraction<0 ? L"下载中":L"下载 "+std::to_wstring(local.bytes_fraction/100)+L"%"; break;
+                case 3: label=L"已暂停"; break;
+                case 4: label=local.due ? L"即将到期":book.progress==10000 ? L"已播完":L"可离线"; break;
+                case 5: label=L"下载失败"; break;
+                case 6: label=L"授权失效"; break;
+                default: label=L"许可过期"; break;
+            }
+            const bool dark=Root().ActualTheme()==ElementTheme::Dark;
+            view.time.Foreground(desk::color(local.state>=5 || local.due ? (dark ? 0xFFA1A6:0xAD3C45):(dark ? 0x69E1C7:0x065B53)));
+            view.time.Text(label);
+            ToolTipService::SetToolTip(view.time,box_value(winrt::to_hstring(book.subtitle)));
+        } else if (view.badge && finished) {
             view.time.Text(L"已听完");
         } else if (view.badge && current) {
             view.time.Text(audio_.state==3 ? L"已暂停":audio_.state==1 ? L"缓冲中":L"正在听");
@@ -365,10 +390,10 @@ void MainWindow::updateShelfPositions(bool restore) {
     if (featured_) {
         const bool active=isCurrent(featured_->id);
         if (active || restore) {
-            const auto text=active ? summary:winrt::to_hstring(featured_->subtitle);
+            const auto text=active ? summary:featured_->local.state==4 ? localSummary(*featured_):winrt::to_hstring(featured_->subtitle);
             if (ContinueSubtitle().Text()!=text) {
                 ContinueSubtitle().Text(text);
-                ToolTipService::SetToolTip(ContinueSubtitle(),box_value(text));
+                ToolTipService::SetToolTip(ContinueSubtitle(),box_value(featured_->local.state==4 ? winrt::to_hstring(featured_->subtitle):text));
             }
             const double position=active && ratio>=0 ? 10000.*ratio:featured_->progress;
             ContinueProgress().Visibility(position>=0 ? Visibility::Visible:Visibility::Collapsed);
@@ -393,7 +418,7 @@ void MainWindow::updateShelfPositions(bool restore) {
         const auto hint=active ? (meta.empty() ? summary:meta+L"\n"+summary):meta;
         if (unbox_value_or<hstring>(ToolTipService::GetToolTip(view.detail),hstring{})!=hint)
             ToolTipService::SetToolTip(view.detail,box_value(hint));
-        const double position=active && ratio>=0 ? 10000.*ratio:book.progress;
+        const double position=active && ratio>=0 ? 10000.*ratio:book.shelfFraction();
         const bool show=active ? position>=0:!book.completed && position>0 && position<10000;
         view.meter.Visibility(show ? Visibility::Visible:Visibility::Collapsed);
         if (show && view.meter.Value()!=position) view.meter.Value(position);
@@ -795,12 +820,14 @@ void MainWindow::addRows(int selection) {
         if (!people_) markMatch(subtitle,compactCredit ? row.bylineMatches:row.creditMatches);
         text.Children().Append(title);
         text.Children().Append(subtitle);
-        const bool showMeter = !row.completed && row.progress>0 && row.progress<10000;
+        const bool showMeter = !row.completed && row.shelfFraction()>0 && row.shelfFraction()<10000;
         if (local || showMeter || i<actions_.size()) {
             ProgressBar progress;
             progress.Visibility(showMeter ? Visibility::Visible : Visibility::Collapsed);
             progress.Maximum(10000);
-            progress.Value(showMeter ? row.progress : 0);
+            progress.Value(showMeter ? row.shelfFraction() : 0);
+            if (local) Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(progress,
+                hstring(row.local.state<=3 ? L"下载进度 · ":L"收听进度 · ")+name);
             progress.Width(grid_ ? coverWidth-4 : 164);
             progress.HorizontalAlignment(Microsoft::UI::Xaml::HorizontalAlignment::Left);
             progress.Margin({0,3,0,0});
