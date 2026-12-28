@@ -34,6 +34,7 @@ def setup(server, first, media):
     server.list_entries = {b["item_id"]: b for b in map(book, range(len(catalog.BOOKS)))}
     server.list_entries.update({media.TRACK: track(0), ORIGINAL: track(0), media.TRACK2: track(1), MISSING: track(0, False)})
     server.list_calls = []
+    server.legacy_list = dict(collection_id=catalog.identity(747), name="旧站书单",revision=1,items=[])
     server.library_picker = False
     server.bookmark = dict(item_id=first, bookmark_id=catalog.identity(781), revision=1,
                            position=dict(media_version_id=media.V, track_id=media.TRACK, book_ms=6000, track_ms=6000),
@@ -65,6 +66,18 @@ def respond(h, path, query, raw):
     data = state.reading_lists
     op = h.command
     state.list_calls.append(op)
+    if state.fault == "disabled":
+        row = state.legacy_list
+        if op == "GET":
+            assert "include_tracks" not in query
+            return h.reply(200, {"items": [row, dict(collection_id=str(UUID(int=0)), revision=0, name=None, items=[])]})
+        assert op == "PUT" and path.endswith(row["collection_id"]) and UUID(h.headers["Idempotency-Key"]).int
+        body = json.loads(raw)
+        assert set(body) == {"name","expected_revision","item_ids","base_item_ids"}
+        assert body["expected_revision"] == row["revision"] and body["base_item_ids"] == []
+        row["items"] = [state.list_entries[i] for i in body["item_ids"]]
+        row["revision"] += 1
+        return h.reply(200, row)
     if op == "GET":
         assert query["named_only"] == query["preview"] == ["true"]
         assert query["include_tracks"] == ["true"]

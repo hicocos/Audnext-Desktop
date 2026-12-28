@@ -22,6 +22,18 @@ pub(super) struct Notebook {
 }
 
 impl Reader {
+    // Reopen only the read filter, never a note payload, pending export or a
+    // revision-bound selection. The page is clamped after each fresh read.
+    pub(super) fn notebook_location(&self) -> Option<(String, i64)> {
+        let f = &self.notebook.as_ref()?.filter;
+        Some((
+            f.book.map(|id| id.to_string()).unwrap_or_default(),
+            f.page as i64 * 8
+                + i64::from(f.grouped) * 4
+                + if f.conflicts { 2 } else { i64::from(f.pending) },
+        ))
+    }
+
     // Missing labels never prevent the album from opening or the note syncing.
     pub(super) fn label_bookmarks(&self) {
         if let (Some(s), Some(selected), Some(edition)) =
@@ -78,7 +90,23 @@ impl Reader {
         ) {
             return self.book_filter(op, key, value, arg);
         }
-        if op == "notebook.problems" {
+        if op == "notebook.restore" {
+            let state = usize::try_from(arg).map_err(|_| INVALID_PAGE)?;
+            if state % 4 == 3 || value.chars().count() > 120 || value.chars().any(char::is_control)
+            {
+                return Err(INVALID_PAGE);
+            }
+            f.book = if key.is_empty() {
+                None
+            } else {
+                Some(library::id(key)?)
+            };
+            f.query = value.trim().to_string();
+            f.pending = state % 4 == 1;
+            f.conflicts = state % 4 == 2;
+            f.grouped = state & 4 != 0;
+            f.page = state / 8;
+        } else if op == "notebook.problems" {
             f.pending = true;
         } else if op != "notebook" {
             let view = self

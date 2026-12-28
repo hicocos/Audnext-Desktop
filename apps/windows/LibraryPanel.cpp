@@ -1008,7 +1008,7 @@ winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {
                             count.Text(info);
                         };
                         validate(input);
-                        input.TextChanged([validate](TextBox const& sender,auto&&) {validate(sender);});
+                        input.TextChanged([validate](auto const& sender,auto&&) {validate(sender.template as<TextBox>());});
                         form.Children().Append(count);
                     }
                 }

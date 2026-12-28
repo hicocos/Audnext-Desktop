@@ -282,10 +282,24 @@ def check_api(lib, folder, server, item, media):
             assert before == server.requests and server.ranges == 0
             print("Verified local playback, variable speed, track transition and seek", server.codec["mime"])
             return
+        send_panel = method("reader_panel", text, ptr, text, text, text, ms)
+        def panel(op, key="", arg=0, value=""):
+            data = send_panel(client, op.encode(), key.encode(), value.encode(), arg)
+            assert data, (op, error(client))
+            return json.loads(data)
+        length = method("reading_length", num, text, c.c_uint32)
+        assert length("  书单🎧  ".encode(), 1) == 3
+        assert length("一\n二".encode(), 1) == -1 and length("一\n二".encode(), 0) == 3
         server.fault = "disabled"
         login()
         select(False)
         assert not info(client).allowed and not download(client, 1)
+        legacy = panel("list.prepare", item.decode() + "/" + media.V)
+        assert len(legacy["rows"]) == 1
+        append = legacy["rows"][0]["actions"][0]
+        assert append["action"] == "list.append"
+        assert len(panel("list.append", append["key"])["rows"]) == 1
+        print("Verified adding a whole book to an older site without track support")
         assert logout(client)
         server.fault = None
         login()
@@ -297,11 +311,6 @@ def check_api(lib, folder, server, item, media):
             finish(5)
             assert not list(folder.rglob("*.audio"))
         server.fault = None
-        send_panel = method("reader_panel", text, ptr, text, text, text, ms)
-        def panel(op, key="", arg=0, value=""):
-            data = send_panel(client, op.encode(), key.encode(), value.encode(), arg)
-            assert data, (op, error(client))
-            return json.loads(data)
         reading.check(panel, send_panel, client, server, item.decode() + "/" + media.V)
         cost = method("network_cost", None, num)
         cost(2)
@@ -472,7 +481,15 @@ def check_api(lib, folder, server, item, media):
         assert replay
         method("album_free", None, ptr)(replay)
         wait(lambda: 4500 < audio(client).position < 6000)
+        grouped = panel("lists")
+        valid = next(r for r in grouped["rows"] if r["key"] == reading.SERIES)
+        start = next(c for c in valid["actions"] if c["action"] == "list.play")
+        assert panel(start["action"], start["key"])["navigate"] == "playing"
+        wait(lambda: audio(client).audible > 0)
+        assert len(panel("order.current")["rows"]) == 1
+        assert audio(client).position < 8000
         assert control(client, 0, 0) and server.requests == before
+        print("Verified local queue playback of a remapped track and exclusion of the expired episode")
         print("Offline one-click play and resume stayed on the shelf and rejected stale rows")
         select()
         # A stale row must never be applied to a new sort order or a changed note.
@@ -492,6 +509,25 @@ def check_api(lib, folder, server, item, media):
         assert len(matches["rows"]) == 1 and matches["rows"][0]["at"] == 6000
         copy = next(c for c in matches["rows"][0]["actions"] if c["action"] == "marks.copy")
         assert panel("marks.copy", copy["key"])["note"] == "片段 12"
+        visit = method("reader_visit_panel", text, ptr, text, text, text, ms, ms)
+        def show(op, view=None, arg=0, query="", offset=0):
+            ticket = b"" if view is None else view["actions"][0]["key"].encode()
+            raw = visit(client, op.encode(), ticket, query.encode(), arg, offset)
+            assert raw, (op, error(client))
+            return json.loads(raw)
+        root = show("notebook", offset=-1)
+        recent = show("notebook.search", root, query="片段")
+        filtered = show("notebook.status", recent, arg=1)
+        grouped = show("notebook.group", filtered)
+        scoped = show("notebook.book", grouped)
+        last = show("notebook.page", scoped, arg=1)
+        assert len(last["rows"]) == 1 and last["rows"][0]["detail"] == "片段 24"
+        books = show("notebook.books", last, offset=83)
+        assert books["reading"]["kind"] == "books"
+        returned = show("panel.back")
+        assert returned["reading"] == last["reading"] and returned["offset"] == 83
+        assert returned["rows"][0]["detail"] == "片段 24"
+        assert not send_panel(client, b"notebook.delete", last["actions"][0]["key"].encode(), b"", 0)
         view = panel("notebook")
         by_book = notebook_action(view, "books")
         assert len(by_book["rows"]) == 1 and "25 条书签" in by_book["rows"][0]["info"]
@@ -765,6 +801,14 @@ def check_api(lib, folder, server, item, media):
         assert not method("reader_album", ptr, ptr, text)(client, item)
         restart()
         assert not offline(client)
+        send_panel = method("reader_panel", text, ptr, text, text, text, ms)
+        def panel(op, key="", arg=0, value=""):
+            data = send_panel(client, op.encode(), key.encode(), value.encode(), arg)
+            assert data, (op, error(client))
+            return json.loads(data)
+        length = method("reading_length", num, text, c.c_uint32)
+        assert length("  书单🎧  ".encode(), 1) == 3
+        assert length("一\n二".encode(), 1) == -1 and length("一\n二".encode(), 0) == 3
         server.fault = "disabled"
         login()
         select()

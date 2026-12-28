@@ -96,7 +96,7 @@ class Fixture(BaseHTTPRequestHandler):
                                     **({"name": "演示书房", "announcement": "本周上架森林与海岸系列。",
                                         "site_messages": True, "track_favorites": True}
                                        if state.native_download else {}),
-                                    "collection_tracks": state.downloads,
+                                    **({"collection_tracks": True} if state.downloads and state.fault != "disabled" else {}),
                                     "web_download": state.downloads and state.fault != "disabled"})
         if path == "geetest/challenge":
             assert not cookies and self.command == "POST"

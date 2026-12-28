@@ -41,7 +41,9 @@ impl Route {
             | "about.help" | "account" | "account.devices" | "account.revoked"
             | "account.email" | "account.telegram" | "points" | "discover" | "library"
             | "album.tools" | "album.description" | "marks" | "order.current" => (op, "", "", 0),
-            "lists" | "list.restore" | "marks.filter" => (op, key, value.trim(), arg),
+            "lists" | "list.restore" | "marks.filter" | "notebook.restore" => {
+                (op, key, value.trim(), arg)
+            }
             "transfers" | "transfers.sort" => ("transfers", "", value.trim(), arg),
             "sync.center" | "search.history" | "listen" | "local.days" | "account.security" => {
                 (op, "", "", arg)
@@ -88,6 +90,7 @@ impl Route {
             "discover.people" | "discover.search" | "discover.page" => "people",
             "marks.search" | "marks.page" | "marks.filter" => "marks",
             "list.restore" => "list.view",
+            "notebook.restore" | "notebook.problems" => "notebook",
             "listen" | "local.days" => "days",
             "order.page" => "order.current",
             op => op,
@@ -195,6 +198,11 @@ impl Reader {
                 // renaming, annotation text and selection commands are never
                 // replayable, even when a write changed the panel title.
                 let route = match panel.reading.as_ref() {
+                    Some(v) if v.kind == "notebook" => {
+                        self.notebook_location().and_then(|(book, state)| {
+                            Route::read("notebook.restore", &book, &v.query, state)
+                        })
+                    }
                     Some(v) if v.kind == "lists" => Route::read("lists", "", &v.query, panel.value),
                     Some(v) if v.kind == "list" => panel
                         .actions
@@ -308,6 +316,11 @@ mod tests {
             "about.open",
             "playback.jump",
             "list.append",
+            "list.move",
+            "list.catalog.save",
+            "notebook.delete",
+            "notebook.edit",
+            "notebook.marks.local",
         ] {
             assert!(Route::read(op, "key", "hidden", 1).is_none());
         }
