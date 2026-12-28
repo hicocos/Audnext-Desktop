@@ -160,7 +160,6 @@ final class BookActions: NSObject {
     private var directDetail = false
     private var enabled = false
     private var inside = false
-    var onHover: ((Bool) -> Void)?
     var selected = false { didSet { reveal() } }
     var performAction: (Command) -> Void = { _ in }
 
@@ -247,7 +246,6 @@ final class BookActions: NSObject {
             play.reveal(false)
             play.showPlayback(-1)
             badge?.update("",active:false,animated:false)
-            onHover?(inside)
         }
         current = active
         completed = catalog && book.completed && !active
@@ -332,8 +330,8 @@ final class BookActions: NSObject {
             }
         }
     }
-    @objc func mouseEntered(with event: NSEvent) { inside = true; reveal(); onHover?(true) }
-    @objc func mouseExited(with event: NSEvent) { inside = false; reveal(); onHover?(false) }
+    @objc func mouseEntered(with event: NSEvent) { inside = true; reveal() }
+    @objc func mouseExited(with event: NSEvent) { inside = false; reveal() }
     @objc private func start() { if playable { performAction(.play) } }
     @objc private func saveBook() {
         if saved != nil && enabled { performAction(.favorite) }

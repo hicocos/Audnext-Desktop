@@ -2660,6 +2660,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         wall.selectItems(at:[path],scrollPosition:.nearestVerticalEdge)
                         updateSelection()
                         if let tile = wall.tile(2) {
+                            tile.view.layoutSubtreeIfNeeded()
+                            let original = tile.coverView.frame
                             let at = tile.coverView.convert(NSPoint(x:31,y:55),to:nil)
                             if let event = NSEvent.mouseEvent(with:.mouseMoved,location:at,modifierFlags:[],
                                 timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
@@ -2668,6 +2670,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                                 coverScroll.mouseMoved(with:event)
                                 tile.coverView.mouseMoved(with:event)
                                 await withCheckedContinuation { done in snapshot(window,"browse") { done.resume() } }
+                                guard !original.isEmpty, tile.coverView.frame == original else { exit(246) }
                                 tile.actions.mouseExited(with:event)
                                 tile.coverView.mouseExited(with:event)
                                 coverScroll.mouseExited(with:event)

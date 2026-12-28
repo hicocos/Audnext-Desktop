@@ -1625,6 +1625,10 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         snapshot(L"browse");
     }
     else if (name==L"browse") {
+        if (actions_.size()<3 || !actions_[2].mount) ExitProcess(250);
+        const auto art=actions_[2].mount;
+        if (art.Translation().x!=0 || art.Translation().y!=0 ||
+            art.Scale().x!=1 || art.Scale().y!=1) ExitProcess(250);
         previewCoverHover(false);
         BookGrid().SelectedIndex(-1);
         turn_={true,0,0,{425,64},featureIndex_};
