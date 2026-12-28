@@ -1542,19 +1542,31 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             downloads = board
             if !board.artwork.isEmpty {
                 illustrated = Task { [weak self, weak board, shelf] in
-                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    try? await Task.sleep(nanoseconds: 60_000_000)
                     guard !Task.isCancelled, let board, self?.downloads === board else { return }
-                    var pending = Set<String>()
-                    for (key,_) in board.artwork where pending.insert(key).inserted {
-                        guard !Task.isCancelled, self?.downloads === board else { return }
-                        do {
-                            guard let bytes = try await shelf.thumbnail(key), !Task.isCancelled,
-                                  self?.downloads === board, let cover = NSImage(data:bytes) else { continue }
+                    // Fill the same four slots as the main shelf, in visual
+                    // order. One authorized result can supply several rows.
+                    var seen = Set<String>()
+                    var keys = board.artwork.map { $0.0 }.filter { seen.insert($0).inserted }.makeIterator()
+                    await withTaskGroup(of: (String,Data?).self) { group in
+                        for _ in 0..<4 {
+                            guard let key = keys.next() else { break }
+                            group.addTask { (key, try? await shelf.thumbnail(key)) }
+                        }
+                        while let (key,bytes) = await group.next() {
+                            guard !Task.isCancelled, self?.downloads === board else {
+                                group.cancelAll()
+                                return
+                            }
+                            if let next = keys.next() {
+                                group.addTask { (next, try? await shelf.thumbnail(next)) }
+                            }
+                            guard let bytes, let cover = NSImage(data:bytes) else { continue }
                             for (other,picture) in board.artwork where other == key {
                                 picture.image = cover
                                 picture.contentTintColor = nil
                             }
-                        } catch { return }
+                        }
                     }
                 }
             }
@@ -1582,8 +1594,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             card.orientation = .horizontal
             card.alignment = .centerY
             card.spacing = 14
-            card.edgeInsets = NSEdgeInsets(top:13,left:17,bottom:13,right:17)
+            card.edgeInsets = NSEdgeInsets(top:12,left:17,bottom:12,right:17)
             card.widthAnchor.constraint(equalToConstant:614).isActive = true
+            card.heightAnchor.constraint(greaterThanOrEqualToConstant:88).isActive = true
             let photo = NSImageView()
             photo.widthAnchor.constraint(equalToConstant:64).isActive = true
             photo.heightAnchor.constraint(equalToConstant:64).isActive = true
