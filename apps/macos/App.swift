@@ -46,6 +46,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var bell = DeskButton(title: "消息", target: self, action: #selector(openInbox), kind: .plain, glyph: "bell", height: 34, size: 13)
     private var announcementFirst = false
     private var notifications: Task<Void, Never>?
+    private var accountRead: Task<Void, Never>?
+    private var identityLoaded = false
     private lazy var player = PlaybackController(shelf)
     private lazy var dock = TransportView(player, compact: false)
     private lazy var small = TransportView(player, compact: true)
@@ -785,6 +787,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 panel.shortcut(action)
             } else { dock.shortcut(action) }
         }
+        libraryTools.profileChanged = { [weak self] name, picture in
+            guard let self else { return }
+            accountRead?.cancel()
+            accountRead = nil
+            showIdentity(name,picture)
+        }
         libraryTools.navigate = { [weak self] data in
             guard let self else { return }
             if data.navigate == "reauth" {
@@ -875,7 +883,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         scopes.toolTip = "选择书库范围"
         lists.title = "我的书单"
         profileButton.toolTip = "账号中心"
-        profileButton.iconSize = 21
+        profileButton.iconSize = 25
         profileButton.setAccessibilityLabel("账号中心")
         readingTools.setAccessibilityHelp("偏好、账号与收听工具 (⌘K)")
         let nav = NSStackView(views: [scopes, sections, lists, favoriteTracks, allNotes, listeningLog])
@@ -1397,8 +1405,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         password.stringValue = ""
         identity.stringValue = ""
         identity.toolTip = nil
+        accountRead?.cancel()
+        accountRead = nil
+        identityLoaded = false
+        profileButton.portrait = nil
         profileButton.title = "账号中心"
-        profileButton.toolTip = "账号中心"
+        profileButton.setAccessibilityLabel("账号中心")
+        profileButton.toolTip = nil
         scopes.title = "全部书库"
         scopes.toolTip = nil
         scopes.setAccessibilityLabel("选择书库范围")
@@ -1428,7 +1441,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if clearedTest || (restoreTest && origin != "https://127.0.0.1:" + (ProcessInfo.processInfo.environment["AUDNEXT_SMOKE_PORT"] ?? "")) { exit(EXIT_FAILURE) }
                 site.stringValue = origin
                 remember.state = .on
-                openBrowser(demo: false, label: "自动登录  ·  \(origin)")
+                openBrowser(demo: false, label: "账号中心  ·  \(origin)")
             } catch {
                 guard !Task.isCancelled else { return }
                 if restoreTest || clearedTest { exit(EXIT_FAILURE) }
@@ -1578,7 +1591,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         identity.toolTip = label
         identity.isHidden = !demo && !offline
         profileButton.title = label.components(separatedBy: "  ·  ").first ?? "账号中心"
-        profileButton.toolTip = "账号中心 · " + label
+        profileButton.setAccessibilityLabel("账号中心 · " + profileButton.title)
+        profileButton.toolTip = profileButton.iconOnly ? "账号中心":nil
         allNotes.isHidden = demo
         listeningLog.isHidden = demo
         exitButton.title = demo || offline ? "返回登录" : "退出登录"
@@ -2516,11 +2530,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     mark("main_to_first_page")
                     launchTime = nil
                 }
+                readIdentity()
                 if verifyUI { checkDemo(query) }
                 if backgroundTest { checkBackground(); return }
                 if rememberTest || restoreTest {
                     guard books.count == 1 && books[0].favorite == true && password.stringValue.isEmpty else { exit(EXIT_FAILURE) }
-                    if rememberTest { NSApp.terminate(nil) } else { logout() }
+                    // Wait for the real rail to receive the authenticated name and picture.
                     return
                 }
                 if verifySite { checkOnline() }
@@ -3134,7 +3149,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             search.stringValue = "海"
             chooseScope(0,submit:true)
         case 2:
-            guard searchOrigin != nil, !grid, books.count == 2 else { exit(189) }
+            guard searchOrigin != nil, grid, books.count == 2 else { exit(189) }
+            // A new search starts on the cover wall. Explicitly choose a
+            // list, then exercise the saved search preference and Back.
+            chooseLayout("0")
+            await layoutTask?.value
+            guard !grid else { exit(215) }
             search.stringValue = "林"
             chooseScope(0,submit:true)
         case 3:
@@ -3385,6 +3405,35 @@ extension ShelfWindow {
     @objc private func openInbox() {
         libraryTools.show(window, action: announcementFirst ? "inbox.announcement" : "inbox")
     }
+    private func showIdentity(_ name: String, _ picture: Data?) {
+        guard !demo, !offline, loginView.isHidden else { return }
+        identityLoaded = true
+        if !name.isEmpty { profileButton.title = name }
+        profileButton.setAccessibilityLabel("账号中心 · " + profileButton.title)
+        profileButton.toolTip = profileButton.iconOnly ? "账号中心":nil
+        profileButton.portrait = picture.flatMap { NSImage(data:$0) }
+    }
+
+    private func readIdentity() {
+        guard !identityLoaded, accountRead == nil, !demo, !offline, loginView.isHidden else { return }
+        accountRead = Task { [weak self, shelf] in
+            do {
+                let badge = try await shelf.accountIdentity()
+                guard let self, !Task.isCancelled else { return }
+                accountRead = nil
+                if let (name,picture) = badge { showIdentity(name,picture) }
+                if rememberTest || restoreTest {
+                    guard profileButton.title == "示例读者", profileButton.portrait != nil else { exit(69) }
+                    if rememberTest { NSApp.terminate(nil) } else { logout() }
+                }
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                accountRead = nil
+                if (error as? ShelfError)?.signedOut == true { handleError(error) }
+            }
+        }
+    }
+
     private func monitorBadge() {
         notifications?.cancel()
         guard !demo, !offline, loginView.isHidden else { return }

@@ -164,7 +164,7 @@ private:
         AudProgress progress{};
         AudDownload download{};
         std::string downloadText,downloadTitle,downloadCaption;
-        std::string progressText;
+        std::string progressText, accountName;
         std::vector<Row> rows;
         std::string error;
         std::string origin;
@@ -339,6 +339,7 @@ private:
     void openPlayerTool(PanelData const& data);
     void closeLibrary(bool restoreMini=false);
     void updateBadge(PanelData const& data);
+    bool identityLoaded_{};
     int badgeDelay_{};
     bool announcementFirst_{};
     void requestPanel(std::string operation, std::string key={}, std::string value={}, int64_t arg=0);
@@ -428,6 +429,8 @@ private:
     void sizeHome();
     double coverCellWidth();
     void sizeCovers();
+    void requestIdentity();
+    void showIdentity(std::string const& name, std::vector<uint8_t> const& picture);
     void layoutRail(bool force = false);
     std::optional<bool> railNarrow_, railDense_;
     bool railCompact_{};

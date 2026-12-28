@@ -19,9 +19,6 @@ def setup(server):
 
 def respond(h, path, body, device, item, media):
     state = h.server
-    if path == "me":
-        assert h.command == "GET"
-        return h.reply(200, {"limits": {"sync_batch": 2}})
     if path.startswith("sync/batches/"):
         assert h.command == "GET"
         state.lookups += 1

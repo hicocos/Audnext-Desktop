@@ -599,8 +599,9 @@ void MainWindow::previewCatalog() {
         changeSearch(0,L"海",true);
         break;
     case 2:
-        if (!searchOrigin_ || grid_ || rows_.size()!=2) ExitProcess(189);
-        changeSearch(0,L"林",true);
+        if (!searchOrigin_ || !grid_ || rows_.size()!=2) ExitProcess(189);
+        // Verify a new search uses the grid, then persist an explicit list.
+        requestPanel("layout","0",{},AUD_CATALOG);
         break;
     case 3:
         if (grid_ || rows_.size()!=8 || rows_[0].titleMatches.empty() || rows_[0].creditMatches.empty()) ExitProcess(190);

@@ -190,6 +190,11 @@ int32_t aud_reader_favorite(AudReader *reader, const char *item_id, int32_t valu
 // Copy before freeing. Only a separately requested thumbnail needs aud_image_free.
 typedef struct AudAlbum AudAlbum;
 typedef struct AudImage AudImage;
+// Starts or polls a background /me read. Copy the borrowed name before any
+// other call. NULL with pending=1 means poll again, otherwise use a fallback.
+const char *aud_reader_poll_identity(AudReader *reader, int32_t *pending);
+// Owned, confirmed account photo only (never a draft). Release with aud_image_free.
+AudImage *aud_reader_account_picture(const AudReader *reader);
 // User-selected image, at most 16 MiB. Returns a borrowed local preview panel.
 // A separate explicit save operation is required to transmit the cropped pixels.
 const char *aud_reader_avatar_preview(AudReader *reader, const char *key, const uint8_t *bytes, uint32_t length);

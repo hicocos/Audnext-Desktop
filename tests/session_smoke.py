@@ -56,6 +56,11 @@ class SessionServer(Fixture):
                     return
             return self.issue()
         assert cookies == [server.access]
+        if self.path == "/api/v1/me":
+            assert self.command == "GET"
+            return self.reply(200, {"username": "示例读者", "avatar_id": OTHER})
+        if self.path == "/api/v1/me/avatar/" + OTHER:
+            return self.avatar()
         if self.path.startswith("/api/v1/me/shelf?"):
             assert self.command == "GET"
             if not server.rotations:

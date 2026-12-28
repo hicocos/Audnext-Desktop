@@ -295,7 +295,12 @@
                         <Border Height="1" Margin="10,6,10,4" Background="{ThemeResource DeskRule}"/>
                         <Button x:Name="ProfileButton" Style="{StaticResource NavAction}" AutomationProperties.Name="账号中心" AutomationProperties.HelpText="账号中心">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <BitmapIcon UriSource="ms-appx:///Controls/user-round.png" Width="22" Height="22"/>
+                                <Grid Width="26" Height="26" CornerRadius="13" Background="{ThemeResource DeskSoft}"
+                                      AutomationProperties.AccessibilityView="Raw">
+                                    <BitmapIcon x:Name="AccountFallback" UriSource="ms-appx:///Controls/user-round.png"
+                                                Width="19" Height="19" Foreground="{ThemeResource DeskAccent}"/>
+                                    <Image x:Name="AccountPortrait" Stretch="UniformToFill" IsHitTestVisible="False"/>
+                                </Grid>
                                 <TextBlock x:Name="AccountLabel" FontWeight="SemiBold" FontSize="14" MaxWidth="106" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>

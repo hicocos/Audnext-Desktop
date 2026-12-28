@@ -9,10 +9,89 @@ use image::{
     DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder,
     imageops::FilterType,
 };
-use std::io::Cursor;
+use std::{
+    ffi::{CStr, CString},
+    io::Cursor,
+};
 const INVALID: &str = "请选用可读取的 JPEG、PNG 或 WebP 图片，最大 16 MB";
 const STALE: &str = "头像状态已变化，请重新打开账号中心";
 pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+// A late startup read must never overwrite an account refresh or draft.
+struct Badge {
+    name: String,
+    id: Option<Uuid>,
+    image: Option<Vec<u8>>,
+}
+#[derive(Default)]
+pub(super) struct Identity {
+    task: Option<tokio::task::JoinHandle<Result<Badge>>>,
+    name: Option<CString>,
+}
+
+impl Identity {
+    pub(super) fn set_name(&mut self, name: &str) -> Result<()> {
+        self.name = Some(CString::new(name).map_err(|_| INVALID_PAGE)?);
+        Ok(())
+    }
+
+    pub(super) fn close(&mut self, rt: &Runtime) {
+        self.name = None;
+        if let Some(task) = self.task.take() {
+            // Drain the worker before the account is unwrapped for logout.
+            // A single-use cookie exchange must not be cancelled halfway.
+            let _ = rt.block_on(task);
+        }
+    }
+}
+
+impl Reader {
+    pub fn poll_identity(&mut self) -> Result<Option<&CStr>> {
+        self.discard_expired();
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        if self.identity.name.is_none() {
+            if let Some(task) = self.identity.task.as_ref() {
+                if !task.is_finished() {
+                    return Ok(None);
+                }
+                let task = self.identity.task.take().ok_or(SIGN_IN)?;
+                let badge = self.rt.block_on(task).map_err(|_| INVALID_PAGE)??;
+                self.identity.set_name(&badge.name)?;
+                self.avatar.id = badge.id;
+                self.avatar.current = badge.image;
+            } else {
+                let account = session.clone();
+                self.identity.task = Some(self.rt.spawn(async move {
+                    let media = MediaReader(&account);
+                    let info = media.identity().await?;
+                    let image = if let Some(id) = info.avatar_id
+                        && let Ok(data) = media.avatar(id).await
+                    {
+                        tokio::task::spawn_blocking(move || album::png(data, 256))
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                    } else {
+                        None
+                    };
+                    Ok(Badge {
+                        name: info.username,
+                        id: info.avatar_id,
+                        image,
+                    })
+                }));
+                return Ok(None);
+            }
+        }
+        Ok(self.identity.name.as_deref())
+    }
+    pub fn account_picture(&self) -> Option<Vec<u8>> {
+        if !self.active() || self.offline {
+            return None;
+        }
+        self.avatar.current.clone()
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Avatar {
@@ -280,6 +359,7 @@ impl Reader {
         }
         let mut p = refreshed.unwrap_or_else(|_| Panel {
             title: "账号中心".into(),
+            flags: 21,
             actions: vec![Cmd::new("刷新", "account")],
             ..Default::default()
         });

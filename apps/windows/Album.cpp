@@ -893,6 +893,16 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
     };
     if (job.action == Action::Thumbnail) {
         int32_t pending{};
+        if (job.operation=="identity") {
+            if (auto name=aud_reader_poll_identity(reader,&pending)) {
+                result.accountName=name;
+                std::unique_ptr<AudImage, decltype(&aud_image_free)> photo{
+                    aud_reader_account_picture(reader), aud_image_free};
+                if (photo) result.png=copyImage(photo.get());
+            } else if (pending) result.imagePending=true;
+            else if (!aud_reader_active(reader)) result.signedOut=true;
+            return result;
+        }
         std::unique_ptr<AudImage, decltype(&aud_image_free)> image{
             job.proof ? aud_reader_poll_thumbnail(reader, job.proof, &pending) : nullptr, aud_image_free};
         if (image) result.png = copyImage(image.get());

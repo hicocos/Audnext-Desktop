@@ -464,6 +464,9 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
                 if (job.item=="cover.100") snapshot(L"compactcovers");
                 else if (job.item=="cover.124") request(1);
                 else snapshot(grid_ ? L"togrid":L"tolist");
+            } else if (downloadSmoke_ && catalogStep_==3 && currentSection()==AUD_CATALOG) {
+                if (grid_) ExitProcess(216);
+                changeSearch(0,L"林",true);
             }
         }
     } else if (p.navigate == "verify" && !p.actions.empty()) {

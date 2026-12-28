@@ -614,6 +614,7 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
 }
 
 void MainWindow::renderLibrary(PanelData const& data,bool returning) {
+    if (data.flags==21) showIdentity(data.rows.empty() ? std::string{}:data.rows.front().title,data.picture);
     const bool opening=LibraryOverlay().Visibility()!=Visibility::Visible;
     const bool change=!opening && LibraryTitle().Text()!=winrt::to_hstring(data.title) &&
         (returning || data.flags==61 || !data.previous.empty());
@@ -653,7 +654,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     LibraryNote().Visibility(Visibility::Visible);
     ToolSearchWell().Visibility(tools ? Visibility::Visible : Visibility::Collapsed);
     ToolFilter().Visibility(ToolSearchWell().Visibility());
-    const bool appearance=std::any_of(data.rows.begin(),data.rows.end(),[](auto const& row) {
+    const bool appearance=data.flags==21 || data.flags==22 || std::any_of(data.rows.begin(),data.rows.end(),[](auto const& row) {
         return row.flags>=70 && row.flags<=74;
     });
     sizeSettingsSearch();

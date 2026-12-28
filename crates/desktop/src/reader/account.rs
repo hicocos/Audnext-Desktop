@@ -98,6 +98,7 @@ impl Reader {
             ],
             ..Default::default()
         };
+        self.identity.set_name(&a.username)?;
         p.actions.extend(self.avatar_commands(a.avatar_id)?);
         let role = if a.administrator {
             "站点管理员"

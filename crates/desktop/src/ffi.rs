@@ -754,6 +754,34 @@ unsafe extern "C" fn aud_reader_avatar_preview(
     c.panel.as_ptr()
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_poll_identity(
+    client: Option<&mut Client>,
+    pending: Option<&mut i32>,
+) -> *const c_char {
+    let Some(pending) = pending else {
+        return null();
+    };
+    *pending = 0;
+    let Some(c) = client else { return null() };
+    // This passive read must not clear another command's error string.
+    match c.reader.poll_identity() {
+        Ok(Some(name)) => name.as_ptr(),
+        Ok(None) => {
+            *pending = 1;
+            null()
+        }
+        Err(_) => null(),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_account_picture(client: Option<&Client>) -> *mut Image {
+    client
+        .and_then(|c| c.reader.account_picture())
+        .map_or(null_mut(), |b| Box::into_raw(Box::new(Image(b))))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_avatar(client: Option<&Client>) -> *mut Image {
     client
         .and_then(|c| c.reader.avatar_image())

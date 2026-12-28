@@ -77,7 +77,7 @@ void MainWindow::layoutRail(bool force) {
         item.Height(dense ? 33 : 39);
         item.HorizontalContentAlignment(folded ? HorizontalAlignment::Center : HorizontalAlignment::Left);
         item.Padding(folded ? Thickness{} : Thickness{14,0,14,0});
-        ToolTipService::SetToolTip(item,folded ? box_value(Automation::AutomationProperties::GetName(item)):nullptr);
+        ToolTipService::SetToolTip(item,folded ? box_value(item==ProfileButton() ? hstring(L"账号中心"):Automation::AutomationProperties::GetName(item)):nullptr);
     }
     RailSession().Orientation(folded ? Orientation::Vertical : Orientation::Horizontal);
     RailSession().Spacing(folded ? 0 : 6);
@@ -89,7 +89,37 @@ void MainWindow::layoutRail(bool force) {
     desk::label(AccountButton(),L"最近账号");
 }
 
+void MainWindow::requestIdentity() {
+    if (demo_ || offline_ || identityLoaded_ || LoginView().Visibility()==Visibility::Visible) return;
+    Request job;
+    job.action=Action::Thumbnail;
+    job.operation="identity";
+    job.serial=serial_;
+    job.coverRank=0;
+    job.index=UINT32_MAX;
+    {
+        std::lock_guard lock{mutex_};
+        if (std::any_of(coversPending_.begin(),coversPending_.end(),[](auto const& r){return r.operation=="identity";})) return;
+        coversPending_.push_front(std::move(job));
+    }
+    changed_.notify_one();
+}
+
+void MainWindow::showIdentity(std::string const& name,std::vector<uint8_t> const& picture) {
+    if (demo_ || offline_ || LoginView().Visibility()==Visibility::Visible) return;
+    identityLoaded_=true;
+    if (!name.empty()) AccountLabel().Text(winrt::to_hstring(name));
+    desk::label(ProfileButton(),hstring(L"账号中心 · ")+AccountLabel().Text());
+    AccountPortrait().Source(nullptr);
+    AccountFallback().Visibility(Visibility::Visible);
+    if (!picture.empty()) showImage(AccountPortrait(),picture);
+}
+
 void MainWindow::setupShelf() {
+    AccountPortrait().ImageOpened([this](auto&&,auto&&){
+        if (AccountPortrait().Source()) AccountFallback().Visibility(Visibility::Collapsed);
+    });
+    AccountPortrait().ImageFailed([this](auto&&,auto&&){ AccountFallback().Visibility(Visibility::Visible); });
     readingShelf_=Root().DispatcherQueue().CreateTimer();
     readingShelf_.IsRepeating(false);
     readingShelf_.Tick([weak=get_weak()](auto&&,auto&&){

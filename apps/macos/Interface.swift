@@ -86,6 +86,7 @@ class DeskButton: NSButton {
     var kind: Kind = .plain { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     var glyph: String? { didSet { if glyph != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } } }
+    var portrait: NSImage? { didSet { needsDisplay = true } }
     var iconInk: NSColor? { didSet { if oldValue != iconInk { needsDisplay = true } } }
     var iconSize: CGFloat = 17 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var controlHeight: CGFloat = 34 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
@@ -310,8 +311,13 @@ class DeskButton: NSButton {
         let left = leading ? padding : max(padding, floor((bounds.width - occupied - ceil(size.width)) / 2))
         let baseline = bounds.midY + (pressed ? 1 : 0)
         if let symbol {
-            Artwork.draw(symbol, rect: NSRect(x: left, y: floor(baseline - iconSize / 2),
-                         width: iconSize, height: iconSize), color: iconInk ?? ink, opacity: alpha)
+            let rect = NSRect(x: left, y: floor(baseline - iconSize / 2), width: iconSize, height: iconSize)
+            if let portrait {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(ovalIn:rect).addClip()
+                portrait.draw(in:rect,from:.zero,operation:.sourceOver,fraction:alpha,respectFlipped:true,hints:nil)
+                NSGraphicsContext.restoreGraphicsState()
+            } else { Artwork.draw(symbol,rect:rect,color:iconInk ?? ink,opacity:alpha) }
         }
         let start = left + occupied
         if !label.isEmpty {

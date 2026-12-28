@@ -128,7 +128,7 @@ impl Session {
 
     pub async fn account(&mut self) -> Result<Account> {
         let value: Account = self.get("me", &[]).await?;
-        if value.username.trim().is_empty() || value.avatar_id.is_some_and(|v| v.is_nil()) {
+        if !valid_name(&value.username) || value.avatar_id.is_some_and(|v| v.is_nil()) {
             return Err(INVALID_RESPONSE);
         }
         Ok(value)
@@ -298,14 +298,7 @@ impl Session {
         let r = self
             .change(Method::GET, &format!("me/avatar/{id}"), StatusCode::OK)
             .await?;
-        if r.headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            != Some("image/jpeg")
-        {
-            return Err(INVALID_RESPONSE);
-        }
-        bytes(r, 128 * 1024).await
+        avatar_bytes(r).await
     }
     pub async fn remove_avatar(&mut self) -> Result<()> {
         self.change(Method::DELETE, "me/avatar", StatusCode::NO_CONTENT)
@@ -364,4 +357,56 @@ impl Session {
         }
         Ok(result.avatar_id)
     }
+}
+
+/// A small read for the navigation rail. Older sites need not expose the
+/// account-management limits for the signed-in name to be usable.
+#[derive(Deserialize)]
+pub struct Identity {
+    pub username: String,
+    pub avatar_id: Option<Uuid>,
+}
+
+impl media::MediaReader<'_> {
+    pub async fn identity(&self) -> Result<Identity> {
+        let response = Session::media_get(self.0, "me", StatusCode::OK, false, |r| {
+            r.timeout(Duration::from_secs(4))
+        })
+        .await?;
+        let identity: Identity = read(response).await?;
+        if !valid_name(&identity.username) || identity.avatar_id.is_some_and(|id| id.is_nil()) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(identity)
+    }
+    pub async fn avatar(&self, id: Uuid) -> Result<Vec<u8>> {
+        if id.is_nil() {
+            return Err(INVALID_RESPONSE);
+        }
+        let response = Session::media_get(
+            self.0,
+            &format!("me/avatar/{id}"),
+            StatusCode::OK,
+            false,
+            |r| r.timeout(Duration::from_secs(4)),
+        )
+        .await?;
+        avatar_bytes(response).await
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= 128 && !name.chars().any(char::is_control)
+}
+async fn avatar_bytes(response: Response) -> Result<Vec<u8>> {
+    if !response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("image/jpeg"))
+    {
+        return Err(INVALID_RESPONSE);
+    }
+    bytes(response, 128 * 1024).await
 }

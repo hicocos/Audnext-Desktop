@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
@@ -61,6 +62,17 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", value + "; Max-Age=900; Secure; HttpOnly; SameSite=Strict")
         self.end_headers()
         self.wfile.write(body)
+
+    def avatar(self):
+        # A synthetic illustration shared by the two native login fixtures.
+        assert self.command == "GET"
+        photo = Path(__file__).with_name("reader.jpg").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("Content-Length", str(len(photo)))
+        self.end_headers()
+        self.wfile.write(photo)
 
     def auth(self, rotated):
         self.reply(200, {
@@ -202,9 +214,15 @@ class Fixture(BaseHTTPRequestHandler):
             assert query == {"limit": ["100"]}
             return self.reply(200, {"items": [{"library_id": OTHER, "name": "声音书房", "availability": "online"}],
                                     "next_cursor": None})
-        if state.native_download and path == "me":
-            return self.reply(200, {"username": "示例读者", "administrator": False, "avatar_id": None,
-                                    "limits": {"device_limit": 4, "playback_limit": 2, "download_limit": 2,
+        if path == "me/avatar" and self.command == "DELETE":
+            state.avatar_removed = True
+            return self.reply(204)
+        if path == "me/avatar/" + OTHER:
+            return self.avatar()
+        if path == "me":
+            assert self.command == "GET"
+            return self.reply(200, {"username": "示例读者", "administrator": False, "avatar_id": None if state.avatar_removed else OTHER,
+                                    "limits": {"sync_batch": 2, "device_limit": 4, "playback_limit": 2, "download_limit": 2,
                                                "download_seconds": 300}})
         if state.native_download and path == "me/listening":
             assert query == {"days": ["30"], "time_zone": ["Asia/Shanghai"]}
@@ -275,7 +293,7 @@ class Fixture(BaseHTTPRequestHandler):
             if state.fault == "moved":
                 position = {"book_ms": 2600, "track_ms": 2600, "track_id": media.TRACK, "media_version_id": media.V}
             return self.reply(200, {"item_id": ITEM, "revision": state.base, "position": position})
-        if path.startswith("sync/") or path == "me":
+        if path.startswith("sync/"):
             return sync.respond(self, path, body, DEVICE, ITEM, media)
         if path.startswith(("playback/", "media/")) or path == "items/" + ITEM:
             return media.respond(self, path, query, body, ITEM, DEVICE)
@@ -416,6 +434,42 @@ def smoke_library(library, origin):
     mini = method("reader_mini_options", c.c_uint32, ptr)
     remember = method("reader_remember_display", num, ptr, num, c.c_uint32)
 
+    poll_identity = method("reader_poll_identity", text, ptr, c.POINTER(num))
+    portrait = method("reader_account_picture", ptr, ptr)
+    free_image = method("image_free", None, ptr)
+    def check_identity(reader, attempt):
+        wait = num()
+        for _ in range(200):
+            name = poll_identity(reader, c.byref(wait))
+            if not wait.value:
+                break
+            time.sleep(.01)
+        assert not wait.value and name.decode() == "示例读者"
+        photo = portrait(reader)
+        if attempt == 1:
+            assert not photo
+            return
+        assert photo
+        free_image(photo)
+        panel = method("reader_panel", text, ptr, text, text, text, c.c_int64)
+        data = json.loads(panel(reader,b"account",b"",b"",0))
+        assert data["flags"] == 21 and data["rows"][0]["title"] == name.decode()
+        upload = next(a for a in data["actions"] if a["action"] == "avatar.choose")
+        preview = method("reader_avatar_preview", text, ptr, text, text, c.c_uint32)
+        draft = media.png(1)
+        assert json.loads(preview(reader,upload["key"].encode(),draft,len(draft)))["flags"] == 22
+        current = portrait(reader)
+        edited = method("reader_avatar",ptr,ptr)(reader)
+        size = method("image_size",num,ptr)
+        assert current and edited and size(current) != size(edited)
+        free_image(current)
+        free_image(edited)
+        data = json.loads(panel(reader,b"account",b"",b"",0))
+        remove = next(a for a in data["actions"] if a["action"] == "avatar.remove")
+        assert panel(reader,b"avatar.remove",remove["key"].encode(),b"",0)
+        assert not portrait(reader)
+        print("The account rail used the confirmed avatar, ignored a crop draft and cleared on removal")
+
     # Two separate client lifetimes verify persistent device reuse without a password store.
     for attempt in range(2):
         reader = new()
@@ -434,6 +488,7 @@ def smoke_library(library, origin):
         try:
             assert login(reader, origin.encode(), b"fixture-reader", b"fixture-password"), error(reader).decode()
             assert active(reader) and load(0)[2] == 1
+            check_identity(reader,attempt)
             assert mini(reader) == (6 if attempt == 0 else 1)
             if attempt == 0:
                 assert remember(reader, 3, 1) and remember(reader, 4, 0) and remember(reader, 5, 0)
@@ -487,7 +542,7 @@ def smoke_library(library, origin):
                 assert json.loads(visit(reader, b"panel.back", b"", b"", 0, 0))["offset"] == 80
                 token = method("page_token", c.c_uint64, ptr)
                 grid = method("page_grid", num, ptr)
-                portrait = method("page_portrait", num, ptr, num)
+                person_photo = method("page_portrait", num, ptr, num)
                 works_page = method("reader_works", ptr, ptr, num, text, text, num, num)
                 for index in (0,1):
                     p = browse(reader, 2, b"", index, 32)
@@ -498,7 +553,7 @@ def smoke_library(library, origin):
                 assert panel(reader, b"layout", b"cover.124", b"", 2)
                 first = browse(reader, 2, "林".encode(), 0, 256)
                 assert not panel(reader, b"layout", b"cover.100", b"", 2)
-                assert not shortcut(first, 0) and not grid(first) and portrait(first,0)
+                assert not shortcut(first, 0) and not grid(first) and person_photo(first,0)
                 image = method("reader_thumbnail", ptr, ptr, text)(reader, ITEM.encode())
                 assert image
                 method("image_free", None, ptr)(image)
@@ -526,7 +581,7 @@ def smoke_library(library, origin):
                 free_page(second)
                 assert not works_page(reader,256,OTHER.encode(),b"",0,5)
                 changed = browse(reader, 2, "林".encode(), 0, 512)
-                assert changed and token(first) != token(changed) and not portrait(changed,0)
+                assert changed and token(first) != token(changed) and not person_photo(changed,0)
                 free_page(changed)
                 restored = browse(reader, 2, b"", 1, 2048 | 32)
                 assert restored and title(restored,0).decode() == "书库第二页"
@@ -570,6 +625,7 @@ def smoke_library(library, origin):
             if attempt == 0:
                 media.check(method, reader, ITEM.encode(), os.environ.get("AUDNEXT_FORMAT_TEST") != "1")
             assert logout(reader) and not active(reader)
+            assert not poll_identity(reader,c.byref(num())) and not portrait(reader)
             assert mini(reader) == 6 and not remember(reader, 4, 1)
             assert not page(reader, 2, b"", 0)
         finally:
@@ -661,6 +717,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.logins = server.rotations = server.logouts = 0
     server.shelves = server.listening = server.deep = server.added = 0
     server.completed = False
+    server.avatar_removed = False
     server.saved = server.failed = False
     server.codec = codec
     server.exercise_conflict = program.endswith(".so") and not codec and not downloads

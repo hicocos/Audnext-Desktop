@@ -277,6 +277,7 @@ pub(crate) struct Reader {
     mini: u32,
     rates: rates::Rates,
     avatar: avatar::Avatar,
+    identity: avatar::Identity,
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
     records: Option<records::Records>,
@@ -330,6 +331,7 @@ impl Reader {
             mini: mini::DEFAULT,
             rates: Default::default(),
             avatar: Default::default(),
+            identity: Default::default(),
             offers: Default::default(),
             review: None,
             records: None,
@@ -1471,6 +1473,7 @@ impl Reader {
             self.display = Default::default();
             self.mini = mini::DEFAULT;
             self.rates = Default::default();
+            self.identity.close(&self.rt);
             self.avatar = Default::default();
             self.offers = Default::default();
             self.review = None;
@@ -1491,6 +1494,7 @@ impl Reader {
     }
 
     pub fn logout(&mut self) -> Result<()> {
+        self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
         let stopped = self.stop();
         let mut cleared = Ok(());
@@ -1541,6 +1545,7 @@ impl Drop for Reader {
     fn drop(&mut self) {
         self.thumbnails.reset();
         let _ = self.stop();
+        self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
         self.discard_expired();
         self.downloads.take();

@@ -189,6 +189,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     var listeningChanged: (Shelf.ToolState) -> Void = { _ in }
     var styleChanged: (AudDisplay, AudTimerOptions) -> Void = { _,_ in }
     var miniChanged: (UInt32,AudTimerOptions) -> Void = { _,_ in }
+    var profileChanged: (String,Data?) -> Void = { _,_ in }
     var navigate: (PanelData) -> Void = { _ in }
     var playerTool: (PanelData?,Bool) -> Void = { _,_ in }
     private var pendingTool: PanelData?
@@ -1480,6 +1481,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private func render(_ data: PanelData, returning: Bool = false) {
+        if data.flags == 21 { profileChanged(data.rows.first?.title ?? "", data.picture) }
         let change = !rootRequest && header.stringValue != data.title &&
             (returning || data.flags == 61 || data.previous?.isEmpty == false)
         rootRequest = false
@@ -1500,7 +1502,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         boardScope = scope
         rowCount = data.rows.count
         let tools = data.flags == 61
-        let isSettings = data.rows.contains { (70...74).contains($0.flags) }
+        let isSettings = data.flags == 21 || data.flags == 22 || data.rows.contains { (70...74).contains($0.flags) }
         let miniPage = data.rows.first?.flags == 74
         list.spacing = miniPage ? 8 : 11
         list.edgeInsets = NSEdgeInsets(top: miniPage ? 4 : 8, left: 0, bottom: miniPage ? 7 : 12, right: 0)

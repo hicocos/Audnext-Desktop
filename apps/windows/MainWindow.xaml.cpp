@@ -104,7 +104,7 @@ MainWindow::MainWindow() {
                 }
             }
             if (reader && job.action == Action::Thumbnail && !job.proof)
-                job.proof = aud_reader_request_thumbnail(reader.get(),job.item.c_str());
+                job.proof = job.operation=="identity" ? 1 : aud_reader_request_thumbnail(reader.get(),job.item.c_str());
             auto result = execute(reader.get(), shelf.get(), job);
             if (job.action == Action::Panel && job.operation == "access.cancel") continue;
             if (job.action==Action::Panel && result.panel.navigate=="layout") {
@@ -425,7 +425,12 @@ void MainWindow::showLogin(hstring const& message) {
     BrowserView().Visibility(Visibility::Collapsed);
     LoginView().Visibility(Visibility::Visible);
     clearPage();
+    identityLoaded_=false;
+    AccountPortrait().Source(nullptr);
+    AccountFallback().Visibility(Visibility::Visible);
     AccountLabel().Text(L"");
+    desk::label(ProfileButton(),L"账号中心");
+    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(ProfileButton(),nullptr);
     ScopeLabel().Text(L"全部书库");
     desk::label(ScopeButton(),L"选择书库范围");
     DownloadTab().Text(L"本机下载");
@@ -487,7 +492,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     BrowserView().Visibility(Visibility::Visible);
     LayoutButton().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     Heading().Text(demo ? L"示例书架" : offline ? L"离线书架" : L"我的书架");
-    AccountLabel().Text(demo || offline ? hstring{} : AccountBox().Text());
+    AccountLabel().Text(demo || offline ? hstring{} : AccountBox().Text().empty() ? hstring(L"账号中心") : AccountBox().Text());
     AllNotes().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     ListeningLog().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     PasswordInput().Password(L"");
@@ -889,7 +894,15 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Thumbnail) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
-        else if (job.operation=="paper") {
+        else if (job.operation=="identity") {
+            if (!identityLoaded_ && !result.accountName.empty())
+                showIdentity(result.accountName,result.png);
+            if (rememberTest_ || restoreTest_) {
+                if (AccountLabel().Text()!=L"示例读者" || !AccountPortrait().Source()) ExitProcess(69);
+                if (rememberTest_) Close();
+                else logout();
+            }
+        } else if (job.operation=="paper") {
             if (!result.png.empty() && LibraryOverlay().Visibility()==Visibility::Visible)
                 for (auto const& [id,image]:boardImages_) if (job.item==id) showImage(image,result.png);
         } else if (!result.png.empty()) {
@@ -1062,7 +1075,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         } else {
             if (clearedTest_ || (restoreTest_ && !result.origin.starts_with("https://127.0.0.1:"))) ExitProcess(67);
             SiteBox().Text(winrt::to_hstring(result.origin));
-            AccountBox().Text(L"自动登录");
+            AccountBox().Text(L"");
             RememberLogin().IsChecked(true);
             openBrowser(false);
         }
@@ -1386,6 +1399,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         backgroundQuery_ = true;
         return;
     }
+    requestIdentity();
     if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 4) {
         if (!activePlayer() || TransportBar().Visibility() != Visibility::Visible || rows_.empty()) ExitProcess(71);
         ++playerStep_;
@@ -1393,8 +1407,8 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (rememberTest_ || restoreTest_) {
         if (rows_.size() != 1 || rows_.front().favorite != 1 || !PasswordInput().Password().empty()) ExitProcess(68);
-        if (rememberTest_) Close();
-        else logout();
+        // The identity read must update the actual rail before sign-out.
+        return;
     } else if (smoke_) {
         if (BookList().Items().Size() != pageSize || job.query != "森林" ||
             rows_.front().title.find("森林") == std::string::npos) ExitProcess(2);

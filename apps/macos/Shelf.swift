@@ -186,6 +186,24 @@ actor Shelf {
         return String(cString: origin)
     }
 
+    func accountIdentity() async throws -> (String,Data?)? {
+        while !Task.isCancelled {
+            var pending: Int32 = 0
+            if let raw = aud_reader_poll_identity(reader, &pending) {
+                let name = String(cString:raw)
+                guard let image = aud_reader_account_picture(reader) else { return (name,nil) }
+                defer { aud_image_free(image) }
+                return (name,copyImage(image))
+            }
+            if pending == 0 {
+                if aud_reader_active(reader) == 0 { throw failure() }
+                return nil
+            }
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        throw CancellationError()
+    }
+
     func forget() throws {
         if reader == nil { reader = aud_reader_new() }
         guard aud_reader_forget(reader) == 1 else { throw failure() }
