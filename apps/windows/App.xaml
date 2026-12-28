@@ -118,7 +118,8 @@
             <Style x:Key="DeskPicker" TargetType="ComboBox">
                 <Setter Property="CornerRadius" Value="17"/>
                 <Setter Property="MinHeight" Value="34"/>
-                <Setter Property="Padding" Value="13,5,28,5"/>
+                <!-- WinUI already reserves the drop-down glyph column. -->
+                <Setter Property="Padding" Value="12,5,4,5"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Foreground" Value="{ThemeResource DeskInk}"/>
                 <Setter Property="Background" Value="{ThemeResource GlassTint}"/>

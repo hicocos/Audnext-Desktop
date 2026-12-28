@@ -1038,10 +1038,7 @@ void MainWindow::displayDownload(Result const& result) {
             if (!SearchBox().Text().empty() || localFilter_)
                 prefix+=std::wstring(pages?L"本页匹配 ":L"匹配 ")+std::to_wstring(rows_.size())+L" 本  ·  本机";
             auto text=hstring(prefix)+winrt::to_hstring(result.downloadText);
-            if (Status().Text()!=text) {
-                Status().Text(text);
-                ToolTipService::SetToolTip(Status(),box_value(text));
-            }
+            if (Status().Text()!=text) Status().Text(text);
         }
         return;
     }
@@ -1418,6 +1415,7 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
         findChapters(true);
         if (ChapterGroup().Items().Size()!=14 || Chapters().Items().Size()!=100) ExitProcess(244);
         ChapterGroup().SelectedIndex(12);
+        renderStatus({});
         snapshot(L"chaptergroups");
     } else if (siteSmoke_ || offlineSmoke_) {
         if (chapterMatches_.size() != 2 || album_.artwork.empty() || !album_.summary.starts_with("森林 & 海岸\n") ||

@@ -565,7 +565,6 @@ void MainWindow::clearPage() {
     FavoriteButton().Visibility(Visibility::Collapsed);
     ReloadButton().IsEnabled(false);
     Status().Text(L"");
-    Microsoft::UI::Xaml::Controls::ToolTipService::SetToolTip(Status(),nullptr);
 }
 
 void MainWindow::selectSection(int section) {
@@ -1572,11 +1571,25 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         if (ChapterGroup().SelectedIndex()!=12 || chapterPage_!=12 || chapterLabels_.size()!=100 ||
             ChapterGroup().CornerRadius().TopLeft<16 || !ChapterGroup().IsLoaded() ||
             Controls::ToolTipService::GetToolTip(Chapters().Items().GetAt(0).as<DependencyObject>())) ExitProcess(245);
+        Controls::TextBlock sample;
+        sample.Text(unbox_value<hstring>(ChapterGroup().SelectedItem()));
+        sample.FontSize(ChapterGroup().FontSize());
+        sample.Measure({500,100});
+        const auto inset=ChapterGroup().Padding();
+        if (sample.Text()!=L"1201 – 1300" ||
+            sample.DesiredSize().Width+inset.Left+inset.Right+34>ChapterGroup().ActualWidth()) ExitProcess(248);
+        Root().RequestedTheme(ElementTheme::Dark);
+        snapshot(L"chaptergroupsnight");
+    } else if (name==L"chaptergroupsnight" && downloadSmoke_) {
+        using namespace Microsoft::UI::Xaml;
+        if (ChapterGroup().ActualTheme()!=ElementTheme::Dark) ExitProcess(249);
+        Root().RequestedTheme(ElementTheme::Default);
         ChapterGroup().SelectedIndex(13);
         if (chapterLabels_.size()!=16) ExitProcess(246);
         album_.chapters=std::move(fixtureChapters_);
         album_.duration=fixtureDuration_;
         findChapters(true);
+        renderStatus({});
         if (chapterLabels_.size()!=2 || ChapterGroup().Visibility()!=Visibility::Collapsed) ExitProcess(247);
         download(1);
     } else if (name == L"login") openOffline();

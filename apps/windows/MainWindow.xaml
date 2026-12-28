@@ -1108,7 +1108,7 @@
                                      AutomationProperties.HelpText="输入标题、序号或范围，如 1,5-12"/>
                             <BitmapIcon UriSource="ms-appx:///Controls/search.png" Width="15" Height="15" HorizontalAlignment="Left"
                                         IsHitTestVisible="False" Margin="13,0,0,0" Foreground="{ThemeResource DeskMuted}"/>
-                            <ComboBox Style="{StaticResource DeskPicker}" Grid.Column="1" x:Name="ChapterGroup" MinWidth="100" MaxWidth="132" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
+                            <ComboBox Style="{StaticResource DeskPicker}" Grid.Column="1" x:Name="ChapterGroup" MinWidth="138" MaxWidth="196" Visibility="Collapsed" AutomationProperties.Name="选择目录分组"/>
                             <ToggleButton Grid.Column="2" x:Name="ChapterReverse" AutomationProperties.HelpText="切换目录顺序" AutomationProperties.Name="倒序"
                                           Padding="9,6" CornerRadius="10" BorderThickness="0" Background="Transparent">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -1285,7 +1285,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock x:Name="CaptionNote" Opacity="0.8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                     <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="8">
-                        <ComboBox Style="{StaticResource DeskPicker}" x:Name="CaptionPage" MinWidth="108" Visibility="Collapsed" AutomationProperties.Name="字幕分组"/>
+                        <ComboBox Style="{StaticResource DeskPicker}" x:Name="CaptionPage" MinWidth="138" Visibility="Collapsed" AutomationProperties.Name="字幕分组"/>
                         <Button x:Name="UseCaptions" Content="使用这份字幕" Style="{StaticResource CallToAction}" Visibility="Collapsed"/>
                         <Button x:Name="DiscardCaptions" Style="{StaticResource Quiet}" Content="取消预览" Visibility="Collapsed"/>
                     </StackPanel>

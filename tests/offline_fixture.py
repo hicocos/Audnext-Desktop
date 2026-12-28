@@ -165,7 +165,7 @@ def run(program, folder, server, env, item, media):
         assert not server.ranges and not server.seeks
         save_previews(folder, Path("build/previews"))
         if os.name == "nt":
-            save_previews(folder, Path("build/previews"), ["chaptergroups"])
+            save_previews(folder, Path("build/previews"), ["chaptergroups", "chaptergroupsnight"])
         print("Window download, offline search return, inline playback, skip, sleep timer, focus and mini playback passed")
     assert not server.failed and (server.parts or server.assist) and 480 in server.images
 
