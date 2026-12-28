@@ -1408,7 +1408,17 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     }
     if (downloadSmoke_) {
         if (!download_.allowed || download_.state != 0 || DownloadButton().Visibility() != Visibility::Visible) ExitProcess(62);
-        download(1);
+        // The loopback album has only two tracks. Exercise a long native
+        // directory without changing the reader's edition or playing it.
+        fixtureChapters_=std::move(album_.chapters);
+        fixtureDuration_=album_.duration;
+        for (int64_t i=0;i<1316;++i)
+            album_.chapters.push_back({"森林来信 · 第 "+std::to_string(i+1)+" 集",i*240000,(i+1)*240000});
+        album_.duration=album_.chapters.back().end;
+        findChapters(true);
+        if (ChapterGroup().Items().Size()!=14 || Chapters().Items().Size()!=100) ExitProcess(244);
+        ChapterGroup().SelectedIndex(12);
+        snapshot(L"chaptergroups");
     } else if (siteSmoke_ || offlineSmoke_) {
         if (chapterMatches_.size() != 2 || album_.artwork.empty() || !album_.summary.starts_with("森林 & 海岸\n") ||
             !album_.summary.ends_with("朝灯塔走去。") || !ToggleAudio().IsEnabled()) ExitProcess(51);

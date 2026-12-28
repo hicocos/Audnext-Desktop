@@ -251,7 +251,11 @@ void MainWindow::sizeSettingsSearch() {
 
 void MainWindow::setupLibrary() {
     LibraryPlate().SizeChanged([weak=get_weak()](auto&&,auto&&) {
-        if (auto self=weak.get()) self->sizeSettingsSearch();
+        if (auto self=weak.get()) {
+            self->sizeSettingsSearch();
+            if (self->usesGlass() && self->LibraryOverlay().Visibility()==Visibility::Visible)
+                self->glassPopup(self->LibraryPlate(),true);
+        }
     });
     setupTransferSearch();
     watchSearch(ToolFilter(),[this]{ filterTools(true); });
@@ -414,6 +418,7 @@ void MainWindow::closeLibrary(bool restoreMini) {
     ToolFilter().Text(L"");
     lastTransferTab_=-1;
     LibraryOverlay().Visibility(Visibility::Collapsed);
+    LibraryPlate().MaxHeight(740);
     LibraryBack().Visibility(Visibility::Collapsed);
     LibraryRows().Children().Clear();
     LibraryTitle().Text(L"");
@@ -620,7 +625,9 @@ void MainWindow::materialChoices(StackPanel const& body, PanelEntry const& row) 
 }
 
 void MainWindow::renderLibrary(PanelData const& data,bool returning) {
-    if (data.flags==21) showIdentity(data.rows.empty() ? std::string{}:data.rows.front().title,data.picture);
+    const bool account=data.flags==21 && !data.rows.empty() && data.rows.front().flags==21;
+    if (data.flags==21) showIdentity(account ? data.rows.front().title:std::string{},data.picture);
+    LibraryPlate().MaxHeight(account ? 604:740);
     const bool opening=LibraryOverlay().Visibility()!=Visibility::Visible;
     const bool change=!opening && LibraryTitle().Text()!=winrt::to_hstring(data.title) &&
         (returning || data.flags==61 || !data.previous.empty());
@@ -720,6 +727,57 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
         buildReading(data);
     } else if (data.transfers) {
         buildTransfers(data);
+    } else if (account) {
+        auto const& user=data.rows.front();
+        Border card;
+        card.Style(desk::style(usesGlass() ? L"GlassCard":L"PanelCard"));
+        settingCards_.push_back(card);
+        Grid profile;
+        profile.ColumnSpacing(14);
+        ColumnDefinition photoColumn, nameColumn, controlsColumn;
+        photoColumn.Width({64,GridUnitType::Pixel});
+        controlsColumn.Width({1,GridUnitType::Auto});
+        profile.ColumnDefinitions().Append(photoColumn);
+        profile.ColumnDefinitions().Append(nameColumn);
+        profile.ColumnDefinitions().Append(controlsColumn);
+        Border frame;
+        frame.Style(desk::style(L"PanelHighlight"));
+        frame.Padding({});
+        frame.Height(64);
+        frame.CornerRadius({32,32,32,32});
+        if (data.picture.empty()) {
+            auto icon=desk::icon(L"user-round",32);
+            icon.Style(desk::style(L"ProfileGlyph"));
+            frame.Child(icon);
+        } else {
+            Image photo;
+            photo.Stretch(Media::Stretch::UniformToFill);
+            frame.Child(photo);
+            showImage(photo,data.picture);
+        }
+        profile.Children().Append(frame);
+        StackPanel labels,commands;
+        labels.VerticalAlignment(VerticalAlignment::Center);
+        labels.Spacing(4);
+        TextBlock name,role;
+        name.Style(desk::style(L"ProfileName"));
+        name.FontSize(readingSize(19));
+        name.Text(winrt::to_hstring(user.title));
+        name.IsTextSelectionEnabled(true);
+        role.Style(desk::style(L"TransferAccent"));
+        role.Text(winrt::to_hstring(user.info));
+        labels.Children().Append(name);
+        labels.Children().Append(role);
+        Grid::SetColumn(labels,1);
+        profile.Children().Append(labels);
+        commands.VerticalAlignment(VerticalAlignment::Center);
+        commands.Spacing(6);
+        const bool narrow=Root().ActualWidth()<694;
+        appendActions(commands,data.actions,narrow ? 140:258,true);
+        Grid::SetColumn(commands,2);
+        profile.Children().Append(commands);
+        card.Child(profile);
+        LibraryRows().Children().Append(card);
     } else if (!data.picture.empty()) {
         const auto side=data.flags==22 ? 186.0 : 78.0;
         StackPanel profile,commands;
@@ -743,6 +801,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     else appendActions(LibraryRows(), data.actions);
     bool plotted = false;
     for (auto const& row : data.rows) {
+        if (account && row.flags==21) continue;
         if (data.flags==69 || data.transfers || data.reading) break;
         if (data.flags==75) { addTransferRow(row); continue; }
         if ((data.flags==31 || data.flags==32) && row.flags==data.flags) {
@@ -808,12 +867,13 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
         auto text = [&](std::string const& value, double size, double opacity) {
             if (value.empty()) return;
             TextBlock field;
+            if (account && size<16) field.Style(desk::style(L"Note"));
             field.Text(winrt::to_hstring(value));
             field.TextWrapping(TextWrapping::Wrap);
             field.IsTextSelectionEnabled(true);
             field.FontSize(readingSize(size));
             if (size>=16) field.FontWeight({600});
-            field.Opacity(opacity);
+            field.Opacity(account ? 1.:opacity);
             content.Children().Append(field);
         };
         if (appendPreference(content,row) || appendReadingScale(content,row)) {
@@ -831,9 +891,10 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
             header.ColumnDefinitions().Append(details);
             header.ColumnDefinitions().Append(tail);
             auto glyph=desk::icon(winrt::to_hstring(row.emblem));
-            glyph.Foreground(desk::color(0x159982));
+            glyph.Style(desk::style(L"ProfileGlyph"));
             header.Children().Append(glyph);
             TextBlock title;
+            title.Style(desk::style(L"ProfileName"));
             title.Text(winrt::to_hstring(row.title));
             title.FontSize(readingSize(16));
             title.FontWeight({600});

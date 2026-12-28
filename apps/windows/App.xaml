@@ -240,6 +240,14 @@
                 <Setter Property="Padding" Value="17,15"/>
                 <Setter Property="Background" Value="{ThemeResource DeskRail}"/>
             </Style>
+            <Style x:Key="ProfileName" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource DeskInk}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+            <Style x:Key="ProfileGlyph" TargetType="BitmapIcon">
+                <Setter Property="Foreground" Value="{ThemeResource DeskAccent}"/>
+            </Style>
             <Style x:Key="PanelHighlight" TargetType="Border" BasedOn="{StaticResource PanelCard}">
                 <Setter Property="Background" Value="{ThemeResource DeskSoft}"/>
             </Style>

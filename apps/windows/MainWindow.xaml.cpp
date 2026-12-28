@@ -1567,6 +1567,18 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         updateCommand(AUD_UPDATE_SWITCH);
     } else if (name == L"update-installed" && updateSmoke_) {
         hideUpdates(true);
+    } else if (name==L"chaptergroups" && downloadSmoke_) {
+        using namespace Microsoft::UI::Xaml;
+        if (ChapterGroup().SelectedIndex()!=12 || chapterPage_!=12 || chapterLabels_.size()!=100 ||
+            ChapterGroup().CornerRadius().TopLeft<16 || !ChapterGroup().IsLoaded() ||
+            Controls::ToolTipService::GetToolTip(Chapters().Items().GetAt(0).as<DependencyObject>())) ExitProcess(245);
+        ChapterGroup().SelectedIndex(13);
+        if (chapterLabels_.size()!=16) ExitProcess(246);
+        album_.chapters=std::move(fixtureChapters_);
+        album_.duration=fixtureDuration_;
+        findChapters(true);
+        if (chapterLabels_.size()!=2 || ChapterGroup().Visibility()!=Visibility::Collapsed) ExitProcess(247);
+        download(1);
     } else if (name == L"login") openOffline();
     else if (name == L"access") {
         closeLibrary();
@@ -1663,7 +1675,15 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         filterTools(true);
         requestPanel("account");
     }
-    else if (name == L"account") requestPanel("points");
+    else if (name == L"account") {
+        if (!AccountPortrait().Source() || AccountLabel().Text()!=L"示例读者") ExitProcess(241);
+        Root().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Dark);
+        snapshot(L"accountnight");
+    }
+    else if (name == L"accountnight") {
+        Root().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Default);
+        requestPanel("points");
+    }
     else if (name == L"points") requestPanel("storage");
     else if (name == L"storage") requestPanel("listen",{},{},30);
     else if (name == L"listen") requestPanel("playback");

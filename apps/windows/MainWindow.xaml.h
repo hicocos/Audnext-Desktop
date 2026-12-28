@@ -544,6 +544,8 @@ private:
     void checkOnline();
     void previewCatalog();
     unsigned catalogStep_{}, discoveryStep_{};
+    std::vector<Chapter> fixtureChapters_;
+    int64_t fixtureDuration_{};
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
     void toggleAlbumAudio();

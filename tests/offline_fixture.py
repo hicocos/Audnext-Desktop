@@ -22,7 +22,7 @@ def save_previews(folder, output, names=None):
         "login", "download", "offline", "shelf", "player", "background", "mini", "miniline", "minitools", "minidirectory", "miniskip", "minisound",
         "minitimer", "minicount", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches",
-        "turn", "discover", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "inbox", "tools", "toolslide", "toolstyle", "account", "points", "storage", "listen", "sound", "sounddetail",
+        "turn", "discover", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "inbox", "tools", "toolslide", "toolstyle", "account", "accountnight", "points", "storage", "listen", "sound", "sounddetail",
         "playback", "playbackchoices", "transfers", "access", "appearance", "materialsample", "readingscale", "miniprefs", "mininight", "night", "compact", "recent", "shortcuts",
         "lists", "listdetail", "listmove", "listadd", "listoffline", "notequery", "notepick", "albumbookmarks",
         "sync", "notebook", "nightplayer", "chapterhover", "synopsis", "chapterlocator", "series", "narrow", "seek",
@@ -164,6 +164,8 @@ def run(program, folder, server, env, item, media):
         assert server.requests == before, "offline UI made a network request"
         assert not server.ranges and not server.seeks
         save_previews(folder, Path("build/previews"))
+        if os.name == "nt":
+            save_previews(folder, Path("build/previews"), ["chaptergroups"])
         print("Window download, offline search return, inline playback, skip, sleep timer, focus and mini playback passed")
     assert not server.failed and (server.parts or server.assist) and 480 in server.images
 

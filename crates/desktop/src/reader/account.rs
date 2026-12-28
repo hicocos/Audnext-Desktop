@@ -89,13 +89,7 @@ impl Reader {
             title: "账号中心".into(),
             flags: 21,
             note: format!("{site}  ·  {origin}"),
-            actions: vec![
-                Cmd::new("刷新", "account"),
-                Cmd::new("外观与阅读", "appearance"),
-                Cmd::new("播放设置", "playback"),
-                Cmd::new("消息中心", "inbox"),
-                Cmd::new("意见反馈", "feedback"),
-            ],
+            actions: vec![Cmd::new("刷新", "account")],
             ..Default::default()
         };
         self.identity.set_name(&a.username)?;
@@ -116,7 +110,13 @@ impl Reader {
         p.rows.push(Entry {
             title: a.username,
             info: role.into(),
-            detail: quota,
+            flags: 21,
+            ..Default::default()
+        });
+        p.rows.push(Entry {
+            title: "会员与安全".into(),
+            emblem: "user-round",
+            info: quota,
             actions: vec![
                 Cmd::new("积分与会员", "points"),
                 Cmd::new("管理设备", "account.devices"),
@@ -132,14 +132,25 @@ impl Reader {
             ],
             ..Default::default()
         });
-        let mut actions = vec![Cmd::new("Telegram", "account.telegram")];
+        let mut actions = vec![Cmd::new("消息中心", "inbox")];
         if !a.administrator {
-            actions.insert(0, Cmd::new("邮箱绑定与提醒", "account.email"));
+            actions.push(Cmd::new("邮箱绑定与提醒", "account.email"));
         }
+        actions.push(Cmd::new("Telegram", "account.telegram"));
         p.rows.push(Entry {
             title: "通知与绑定".into(),
-            info: "邮件提醒与 Telegram 设置使用当前站点账号。".into(),
+            emblem: "bell",
             actions,
+            ..Default::default()
+        });
+        p.rows.push(Entry {
+            title: "偏好与支持".into(),
+            emblem: "sliders",
+            actions: vec![
+                Cmd::new("外观与阅读", "appearance"),
+                Cmd::new("播放设置", "playback"),
+                Cmd::new("意见反馈", "feedback"),
+            ],
             ..Default::default()
         });
         self.bedtime_shortcut(&mut p);

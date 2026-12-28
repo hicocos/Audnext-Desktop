@@ -465,6 +465,12 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             render(value)
             let image = ["home.edit": "shortcuts", "sync.center": "sync"][op] ?? op
             await withCheckedContinuation { done in snapshot(sheet, image) { done.resume() } }
+            if op == "account" {
+                let old = sheet.appearance
+                sheet.appearance = NSAppearance(named:.darkAqua)
+                await withCheckedContinuation { done in snapshot(sheet, "accountnight") { done.resume() } }
+                sheet.appearance = old
+            }
             if op == "tools" {
                 guard let first = toolGroups.first(where: { $0.id == "播放与声音" }),
                       let look = toolGroups.first(where: { $0.id == "外观与隐私" }) else { exit(159) }
@@ -1470,7 +1476,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             preferences[$0.actions[0].action]?.matches($0) == true
         }) else { return false }
         note.stringValue = data.note
-        note.toolTip = data.note
         note.textColor = Palette.secondary
         if action.hasPrefix("mini."), let layouts = data.rows.first(where: { $0.flags == 74 }) {
             guard layouts.actions.count == miniLayouts.count else { return false }
@@ -1499,7 +1504,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         back.setAccessibilityLabel("返回" + parent)
         header.stringValue = data.title
         note.stringValue = data.note
-        note.toolTip = data.note
         note.textColor = Palette.secondary
         let scope = data.reading?.kind ?? (data.transfers != nil ? "transfers" : "")
         let searchable = data.transfers != nil || data.actions.contains { $0.tone == "search" }
@@ -1572,6 +1576,54 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             downloads = PanelBoard(data,nil,in:list,previous:nil) { [weak self] command in
                 self?.runCommand(command)
             }
+        } else if data.flags == 21, let user = data.rows.first, user.flags == 21 {
+            let card = PanelCard()
+            card.insetGlass = true
+            card.orientation = .horizontal
+            card.alignment = .centerY
+            card.spacing = 14
+            card.edgeInsets = NSEdgeInsets(top:13,left:17,bottom:13,right:17)
+            card.widthAnchor.constraint(equalToConstant:614).isActive = true
+            let photo = NSImageView()
+            photo.widthAnchor.constraint(equalToConstant:64).isActive = true
+            photo.heightAnchor.constraint(equalToConstant:64).isActive = true
+            photo.wantsLayer = true
+            photo.layer?.cornerRadius = 32
+            photo.layer?.masksToBounds = true
+            photo.setAccessibilityLabel("账号头像")
+            if let bytes = data.picture, let image = NSImage(data:bytes) {
+                photo.image = image
+                photo.imageScaling = .scaleProportionallyUpOrDown
+            } else {
+                photo.image = Artwork.icon("user-round",36)
+                photo.imageScaling = .scaleNone
+                photo.contentTintColor = Palette.accent
+                photo.layer?.backgroundColor = Palette.soft.cgColor
+            }
+            let name = NSTextField(labelWithString:user.title)
+            name.font = .systemFont(ofSize: ReadingStyle.text(18), weight:.semibold)
+            name.textColor = Palette.ink
+            name.lineBreakMode = .byTruncatingTail
+            name.isSelectable = true
+            name.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            let role = NSTextField(labelWithString:user.info)
+            role.font = .systemFont(ofSize:13,weight:.medium)
+            role.textColor = Palette.accent
+            let labels = NSStackView(views:[name,role])
+            labels.orientation = .vertical
+            labels.alignment = .leading
+            labels.spacing = 4
+            labels.setContentHuggingPriority(.defaultLow,for:.horizontal)
+            let commands = NSStackView()
+            commands.orientation = .vertical
+            commands.alignment = .trailing
+            commands.spacing = 6
+            actions(data.actions,in:commands,width:310,insetCard:true)
+            card.addArrangedSubview(photo)
+            card.addArrangedSubview(labels)
+            card.addArrangedSubview(NSView())
+            card.addArrangedSubview(commands)
+            list.addArrangedSubview(card)
         } else if let bytes = data.picture, let image = NSImage(data: bytes) {
             let photo = NSImageView(image:image)
             let side: CGFloat = data.flags == 22 ? 202 : 78
@@ -1602,6 +1654,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         }
         var plotted = false
         for item in data.rows where data.flags != 69 && data.flags != 75 && data.transfers == nil && data.reading == nil {
+            if data.flags == 21 && item.flags == 21 { continue }
             if (data.flags == 31 || data.flags == 32) && item.flags == data.flags {
                 if !plotted { addJournal(data); plotted = true }
                 continue
