@@ -2,13 +2,17 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.5](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.5)**　·　[Windows x64](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.5/Audnext-Desktop-0.5-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.5/Audnext-Desktop-0.5-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.5/SHA256SUMS.txt)
+**[下载 0.6](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.6)**　·　[Windows x64](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/SHA256SUMS.txt)
 
 Windows 便携包未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.5 新功能**　在[下载管理](#下载与离线收听)里查找任务、重试失败项、更新许可或直接续听。离线书架会优先展示最近听过的书，专辑页和专注收听页也能直接管理下载。
+**0.6 新功能**　在[书单和书签](#书单和书签)里跨页选书、拖动排序、查找备注、回听标记片段或核对同步冲突。
 
 [液态玻璃](#液态玻璃) · [使用自己的站点](#登录自己的站点) · [播放设置](#播放设置与复听) · [键盘快捷键](#键盘快捷键) · [更新日志](CHANGELOG.md) · [架构和进度](docs/phase-one.md) · [本地开发](#本地开发)
+
+| macOS · 我的书单 | Windows · 全部书签 |
+| --- | --- |
+| [![书单封面、筛选和连播](docs/preview/macos-lists.png)](docs/preview/macos-lists.png) | [![书签位置、备注和多选](docs/preview/windows-notebook.png)](docs/preview/windows-notebook.png) |
 
 | Windows · 离线书架 | macOS · 下载管理 |
 | --- | --- |
@@ -38,14 +42,14 @@ Windows 便携包未签名。Mac 版使用临时签名，未经 Apple 公证。�
 系统可能提示无法验证开发者。请核对下载来源和校验值，按照系统提示决定是否打开。请勿关闭系统安全功能。验证 ZIP 时，在下载目录运行以下命令。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.5-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.6-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.5-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.6-macOS-arm64.zip
 ```
 
-从 0.1 至 0.4 升级时，可以在「我的收听 → 关于与更新」中点「检查更新」，或直接下载上方的 0.5 程序包。完全退出应用后再替换程序，保留系统用户目录中的设备记录、书签和下载。
+从 0.1 至 0.5 升级时，可以在「我的收听 → 关于与更新」中点「检查更新」，或直接下载上方的 0.6 程序包。完全退出应用后再替换程序，保留系统用户目录中的设备记录、书签和下载。
 
 没有站点账号也可在登录页打开「浏览示例书架」，输入「森林」「林舟」或「099987」体验书名、作者和编号检索。示例不会连接站点，也不含音频。
 
@@ -211,6 +215,34 @@ shasum -a 256 Audnext-Desktop-0.5-macOS-arm64.zip
 - 「更多」可以查看收听明细、标记已听完、复制书籍链接或附带进度的链接。把本站分享链接粘贴到书架搜索框后可打开专辑，核对版本后自行选择是否跳转。
 - 「我的收听」可切换站点和本机收听统计。本机按北京时间累计实际播放，保留最近 30 天。可设置每日目标，点击日历查看详情。站点数据支持按小时、同期对比及常听前五名，展示内容取决于站点返回。可选择原声或 13 种音效，快节奏模式会缩短较长的静音间隔。
 - 「关于与更新」可离线查看桌面更新日志。联网后可检查 GitHub 上的桌面正式版。自动检查默认关闭，启用后每 6 小时最多检查一次。同一版本可延后 24 小时提醒。安装包由用户从正式发布页获取。
+
+## 书单和书签
+
+在侧栏打开「我的书单」或「全部书签」。输入关键词直接搜索，按 **Ctrl+F** 或 **⌘F** 聚焦搜索框，按 **Esc** 清除关键词。用 ↓ 进入筛选栏，按 ← 或 → 切换分类。书单和书签的筛选在本机完成。只有「添加专辑」的搜索框会把关键词发送给当前站点，用于查找书库里的专辑。
+
+### 创建和整理书单
+
+1. 点「新建书单」填写名称。点「添加专辑」进入书库，勾选整本专辑。翻页和更换关键词时保留选择。在「核对所选」中确认顺序，点「确认加入」。每次最多加入 100 本。
+2. 只想加某几集时，在专辑的「更多」里点「选集加入书单」。可输入标题、集数或范围，例如 `1,5-12`。点「已选」查看清单和总时长，再选择目标书单。整本和单集可以同时存在，已收录的相同条目会跳过。旧站点可能只支持整本。
+3. 在书单的「全部」分类清空搜索，拖动左侧序号调整本页顺序。拖动时目标组高亮，按 Esc 取消。跨页时点序号或在「…」中选择「移到指定位置」。向前移动会放在目标组前，向后移动会放在目标组后。同一专辑的选集始终成组，组内按照集数排列。
+4. 点书单旁的播放键连播，或在详情里点「从这里听」。筛选只改变显示范围，连播按原书单顺序进行。点「下载书单」会下载条目对应的整本专辑，同一专辑只排队一次。离线打开已缓存的书单时，会跳过本机无法收听的条目。
+5. 常听的书单可在「…」里置顶，置顶只影响本机当前账号。重命名、调整顺序和删除会更新站点书单。移出书单不会删除书签、收藏或下载。
+
+| Windows · 跨页选书 | Windows · 拖动选集分组 |
+| --- | --- |
+| [![选择要加入书单的专辑](docs/preview/windows-listadd.png)](docs/preview/windows-listadd.png) | [![拖动时高亮同组单集](docs/preview/windows-listmove.png)](docs/preview/windows-listmove.png) |
+
+### 找回片段和导出笔记
+
+- 在底栏点书签图标记下当前位置，或从章节菜单在章首添加。按 **Ctrl+B** 或 **⌘B** 查看本书书签。点时间按钮回听，位置条显示在整本书中的位置。
+- 「全部书签」收录本机创建和已同步到本机的记录。打开专辑的书签页可以同步更多。搜索书名、章节或备注，点「按书筛选」选择某一本，还能叠加「待处理」和「需核对」筛选。
+- 点铅笔编辑，长备注可以展开。在「…」里可复制或删除。点「多选」后可以跨页勾选，在「导出所选」中保存为明文 TXT，请妥善保管。未进入多选时，导出范围是符合当前筛选的所有笔记。
+- 离线修改会在原账号联网后同步。如果另一个设备也修改了同一条书签，联网后点「核对两边」对照本机与站点内容。音频版本和标记位置仍匹配时可以保留两份。若站点又发生变化，请重新核对。
+- 离线回听需要本机有对应版本的完整下载及有效许可。书单和书签都没有复制音频文件。
+
+| Windows · 本书书签 | macOS · 搜索备注 |
+| --- | --- |
+| [![书签时间和全书位置](docs/preview/windows-albumbookmarks.png)](docs/preview/windows-albumbookmarks.png) | [![笔记匹配文字高亮](docs/preview/macos-notequery.png)](docs/preview/macos-notequery.png) |
 
 ## 查找设置与当前播放
 

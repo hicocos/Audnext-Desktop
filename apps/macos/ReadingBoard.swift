@@ -54,6 +54,7 @@ extension PanelBoard {
         seal.widthAnchor.constraint(equalToConstant:80).isActive = true
         seal.heightAnchor.constraint(equalToConstant:64).isActive = true
         header.addArrangedSubview(seal)
+        header.heightAnchor.constraint(greaterThanOrEqualToConstant:76).isActive = true
 
         let actions = NSStackView()
         actions.orientation = .horizontal
@@ -230,6 +231,10 @@ extension PanelBoard {
             body.addArrangedSubview(bar)
         }
         row.addArrangedSubview(body)
+        // NSStackView's horizontal edge insets do not guarantee vertical
+        // breathing room for the tallest view when aligned at its center.
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant:reading.kind == "pick" ? 58 : 80).isActive = true
+        row.heightAnchor.constraint(greaterThanOrEqualTo:body.heightAnchor,constant:20).isActive = true
         if !actions.arrangedSubviews.isEmpty { row.addArrangedSubview(actions) }
         list.addArrangedSubview(row)
     }
