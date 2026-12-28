@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import ssl
 import struct
+import threading
 import time
 import uuid
 import wave
@@ -279,6 +280,41 @@ def respond(h, path, query, body, item, device):
             if state.ranges == 2:
                 return binary(audio[a:a+8], mime, 206, {
                     "Content-Range": f"bytes {a}-{b}/{len(audio)}", "ETag": '"sample"'})
+        if state.stall_next and a == 0:
+            # Hold the first GET until its replacement arrives. Stall before
+            # headers on the first track and after a few bytes on the second.
+            if path not in state.stalled:
+                retry = threading.Event()
+                state.stalled[path] = (b, retry)
+                if path.endswith(TRACK2):
+                    h.send_response(206)
+                    h.send_header("Content-Length", str(b + 1))
+                    h.send_header("Content-Range", f"bytes 0-{b}/{len(audio)}")
+                    h.send_header("ETag", '"sample"')
+                    h.end_headers()
+                    h.wfile.write(audio[:8])
+                h.close_connection = True
+                assert retry.wait(6), "stalled range was not retried"
+                return
+            end, retry = state.stalled[path]
+            assert end == b and not retry.is_set()
+            retry.set()
+        if state.stall_next and path.endswith(TRACK) and a > 0:
+            # A slow but progressing response takes more than three seconds.
+            # It must finish with no second GET for the same bytes.
+            assert not state.trickled
+            state.trickled = True
+            h.send_response(206)
+            h.send_header("Content-Length", str(b - a + 1))
+            h.send_header("Content-Range", f"bytes {a}-{b}/{len(audio)}")
+            h.send_header("ETag", '"sample"')
+            h.end_headers()
+            size = b - a + 1
+            for part in range(9):
+                if part:
+                    time.sleep(.45)
+                h.wfile.write(audio[a + size * part // 9:a + size * (part + 1) // 9])
+            return
         if state.stall_next and path.endswith(TRACK2) and a > 0:
             # Hold a response open after the decoder has queued the first
             # part. A seek must be able to start before this request finishes.
@@ -414,8 +450,8 @@ def check(method, reader, item, negative):
     levels = c.c_uint64(1)
     assert snapshot(None,c.byref(levels)).state == -1 and levels.value == 0
 
-    def wait_for(test):
-        for _ in range(300):
+    def wait_for(test, attempts=300):
+        for _ in range(attempts):
             result = status(reader)
             assert result.state >= 0, method("reader_error", text, ptr)(reader).decode()
             if test(result):
@@ -509,7 +545,9 @@ def check(method, reader, item, negative):
         print("Slow thumbnail did not block pause, ticket consumed once")
     assert speed(reader, 150) and progress(reader, 0).speed == 150
     assert control(reader, 3, 7500) and control(reader, 2, 0)
-    wait_for(lambda s: s.position > 8200 and s.audible > paused.audible)
+    # The negative fixture also stalls two reads and trickles one across
+    # this boundary. The normal format matrix keeps its six-second budget.
+    wait_for(lambda s: s.position > 8200 and s.audible > paused.audible, 900 if negative else 300)
     if negative:
         stall = Path(os.environ["XDG_DATA_HOME"]) / "held-range"
         wait_for(lambda s: stall.exists())

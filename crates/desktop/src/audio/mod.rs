@@ -341,12 +341,18 @@ impl Connection {
         let media = self.session.as_ref().ok_or("当前为离线模式")?;
         let started = Instant::now();
         let mut delays = [8, 26, 64].into_iter();
+        let mut first = true;
         loop {
             self.state.check()?;
             let check = || self.state.check();
-            let result = self
-                .rt
-                .block_on(fetch(MediaReader::interruptible(media, &check)));
+            let mut reader = MediaReader::interruptible(media, &check);
+            if first {
+                // Leave time for a replacement request within the five-second
+                // buffer. Subsequent attempts allow the normal site timeout.
+                reader = reader.with_idle_timeout(Duration::from_secs(3));
+                first = false;
+            }
+            let result = self.rt.block_on(fetch(reader));
             let Err(error) = result else {
                 return result;
             };

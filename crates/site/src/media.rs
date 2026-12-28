@@ -212,13 +212,18 @@ impl Session {
 pub struct MediaReader<'a> {
     pub(super) account: &'a tokio::sync::Mutex<Session>,
     check: Option<&'a (dyn Fn() -> Result<()> + Sync)>,
+    idle: Option<Duration>,
 }
+
+#[derive(Clone, Copy)]
+pub(super) struct ReadIdle(pub Duration);
 
 impl<'a> MediaReader<'a> {
     pub fn new(account: &'a tokio::sync::Mutex<Session>) -> Self {
         Self {
             account,
             check: None,
+            idle: None,
         }
     }
 
@@ -227,9 +232,36 @@ impl<'a> MediaReader<'a> {
         check: &'a (dyn Fn() -> Result<()> + Sync),
     ) -> Self {
         Self {
-            account,
             check: Some(check),
+            ..Self::new(account)
         }
+    }
+
+    /// Give the first audio GET a chance to recover before its buffered
+    /// samples run out. This limit never wraps an account lock or refresh.
+    pub fn with_idle_timeout(mut self, idle: Duration) -> Self {
+        self.idle = Some(idle);
+        self
+    }
+
+    pub(super) async fn response(
+        &self,
+        request: impl Future<Output = Result<Response>>,
+    ) -> Result<Response> {
+        let Some(idle) = self.idle else {
+            return self.wait(request).await;
+        };
+        let mut response = self
+            .wait(async {
+                tokio::time::timeout(idle, request)
+                    .await
+                    .map_err(|_| INCOMPLETE_RESPONSE)?
+            })
+            .await?;
+        if response.status().is_success() {
+            response.extensions_mut().insert(ReadIdle(idle));
+        }
+        Ok(response)
     }
 
     pub(super) async fn wait<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {

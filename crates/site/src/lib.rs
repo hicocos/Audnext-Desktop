@@ -212,16 +212,29 @@ async fn bytes(mut response: Response, limit: usize) -> Result<Vec<u8>> {
     }
     let mut data = Vec::new();
     let guard = response.extensions().get::<lan::Grant>().cloned();
-    // An established, authenticated response can end mid-body without
-    // reqwest exposing a socket error (for example an HTTP/2 stream reset).
-    // Keep this distinct from offline eligibility and TLS/connect failures.
-    while let Some(chunk) = response.chunk().await.map_err(|e| {
-        if e.is_body() || e.is_decode() {
-            INCOMPLETE_RESPONSE
-        } else {
-            transport_error(e)
-        }
-    })? {
+    let idle = response.extensions().get::<media::ReadIdle>().copied();
+    loop {
+        // Restart the idle timer after each chunk. A large HLS segment
+        // can take longer than this to arrive even on a healthy stream.
+        let next = response.chunk();
+        let result = match idle {
+            Some(limit) => tokio::time::timeout(limit.0, next)
+                .await
+                .map_err(|_| INCOMPLETE_RESPONSE)?,
+            None => next.await,
+        };
+        // An authenticated response may end mid-body without exposing a
+        // socket error. This never authorizes an offline substitution.
+        let Some(chunk) = result.map_err(|e| {
+            if e.is_body() || e.is_decode() {
+                INCOMPLETE_RESPONSE
+            } else {
+                transport_error(e)
+            }
+        })?
+        else {
+            break;
+        };
         if let Some(g) = &guard {
             g.check()?;
         }

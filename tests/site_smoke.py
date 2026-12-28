@@ -858,6 +858,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.cover_gate = None
     server.parallel_covers = server.cover_refreshes = 0
     server.stall_next = False
+    server.stalled, server.trickled = {}, False
     server.media_stall = folder / "held-range"
     server.resume_seek = threading.Event()
     server.retry, server.retried, server.failed_starts = {}, set(), 0
@@ -898,6 +899,9 @@ def main(folder, program, codec=None, downloads=False, assist=False):
                 print("Old page downloads released all slots, forbidden art was evicted, and album artwork overlapped skip settings")
                 print("Four concurrent 401 responses rotated the single-use credential exactly once")
                 assert server.media_stall.exists() and server.resume_seek.is_set()
+                assert server.trickled and len(server.stalled) == 2
+                assert all(retry.is_set() for _, retry in server.stalled.values())
+                print("Stalled headers and bodies retried, slowly progressing audio completed without a retry")
                 assert len(server.retried) == 4 and not server.retry
                 print("Playback recovered from interrupted create, renewal, ready, select and truncated byte ranges")
         sync.verify(server)

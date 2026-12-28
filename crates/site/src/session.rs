@@ -526,7 +526,7 @@ impl media::MediaReader<'_> {
                 .http
                 .get(format!("{}/api/v1/{path}", site.origin))
                 .header(COOKIE, &access);
-            let response = self.wait(site.execute(configure(request))).await?;
+            let response = self.response(site.execute(configure(request))).await?;
             if response.status() == StatusCode::UNAUTHORIZED {
                 rejected = Some(access);
                 continue;
