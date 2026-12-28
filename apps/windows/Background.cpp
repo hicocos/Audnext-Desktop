@@ -95,6 +95,10 @@ struct MainWindow::Background {
         ShowWindow(window,IsIconic(window) ? SW_RESTORE:SW_SHOW);
         owner.Activate();
         SetForegroundWindow(window);
+        if (owner.activePlayer()) {
+            if (owner.follows_) owner.renderStatus(owner.audio_);
+            owner.renderTransport();
+        }
         owner.queueGlass();
     }
 
@@ -163,6 +167,10 @@ struct MainWindow::Background {
         return DefSubclassProc(handle,message,wp,lp);
     }
 };
+
+bool MainWindow::backgroundHidden() const {
+    return background_ && background_->hidden;
+}
 
 void MainWindow::setupBackground() {
     auto native=get_strong().try_as<::IWindowNative>();

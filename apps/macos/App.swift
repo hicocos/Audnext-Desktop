@@ -270,8 +270,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         ])
         dock.isHidden = true
         player.display = { [weak self] value in
-            self?.panel?.report(value)
-            self?.updateTransport()
+            guard let self else { return }
+            // The player owns the queue, media keys and journal independently
+            // of the views. Refresh them once on return from the menu bar.
+            if backgroundItem != nil && player.active { return }
+            panel?.report(value)
+            updateTransport()
         }
         player.jumped = { [weak self] direction,moved in
             guard let self else { return }
@@ -395,6 +399,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         guard !disconnecting else { return }
         let restoreMini = backgroundMini && player.active
         clearBackground()
+        if player.active { panel?.report(player.status) }
+        updateTransport()
         NSApp.activate(ignoringOtherApps: true)
         if restoreMini { openMini() } else { showMain() }
     }
@@ -2757,6 +2763,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         transfers = Task {
             do {
                 repeat {
+                    if backgroundItem != nil {
+                        try await Task.sleep(nanoseconds: 1_000_000_000)
+                        continue
+                    }
                     let value = try await shelf.download()
                     try Task.checkCancellation()
                     let count = value.pending

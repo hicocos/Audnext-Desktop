@@ -145,7 +145,11 @@ MainWindow::MainWindow() {
                 links.operation="home.links";
                 result.homeLinks=executePanel(reader.get(),links).panel.actions;
             }
-            if (reader && !job.demo && !result.signedOut && job.action>Action::Offline &&
+            // Poll for queue transitions and system media keys while hidden.
+            // End, error and automatic advancement still use the full update.
+            job.backgroundPoll = job.backgroundPoll && result.error.empty() && !result.signedOut &&
+                !result.advanced && result.audio.state>=1 && result.audio.state<=3;
+            if (reader && !job.backgroundPoll && !job.demo && !result.signedOut && job.action>Action::Offline &&
                 job.action!=Action::Thumbnail && job.action!=Action::Display && job.action!=Action::Logout) {
                 const auto tools=aud_reader_listening_tools(reader.get());
                 result.listening=ListeningTools{tools.effect ? tools.effect:"",tools.fast!=0,tools.intro,tools.outro};
@@ -153,7 +157,7 @@ MainWindow::MainWindow() {
                 result.pins.emplace();
                 if (pins.times && pins.count<=512) result.pins->assign(pins.times,pins.times+pins.count);
             }
-            if (reader && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
+            if (reader && !job.backgroundPoll && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action != Action::Display && job.action != Action::Sound &&
                 job.action > Action::Offline) {
                 if (job.action != Action::Poll && job.action != Action::Volume) {
@@ -175,11 +179,14 @@ MainWindow::MainWindow() {
                 if (job.action == Action::Detail || job.action == Action::Reopen ||
                     (job.action == Action::Skip && !job.proof) || job.action == Action::Progress)
                     result.rule = aud_reader_skip(reader.get());
-                result.download = aud_reader_download_state(reader.get());
-                if (result.download.state >= 0) {
-                    result.downloadText=aud_reader_download_text(reader.get());
-                    result.downloadTitle=aud_reader_download_line(reader.get(),0);
-                    result.downloadCaption=aud_reader_download_line(reader.get(),1);
+                // Action::Progress already refreshes the download catalog every second.
+                if (job.action!=Action::Poll || result.advanced) {
+                    result.download = aud_reader_download_state(reader.get());
+                    if (result.download.state >= 0) {
+                        result.downloadText=aud_reader_download_text(reader.get());
+                        result.downloadTitle=aud_reader_download_line(reader.get(),0);
+                        result.downloadCaption=aud_reader_download_line(reader.get(),1);
+                    }
                 }
             }
             if (reader && job.action == Action::Progress && !aud_reader_active(reader.get())) {
@@ -856,6 +863,15 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
 
 void MainWindow::display(Request const& job, Result const& result) {
     if (job.serial != serial_) return;
+    if (job.backgroundPoll) {
+        polling_=false;
+        audio_=result.audio;
+        levels_=result.levels;
+        updateMediaKeys();
+        if (siteSmoke_ || offlineSmoke_) checkPlayer(result.audio);
+        else if (!backgroundHidden()) audio(Action::Poll);
+        return;
+    }
     if (job.action==Action::Hints) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
         else fillHistory(job,result);
@@ -1275,7 +1291,8 @@ void MainWindow::display(Request const& job, Result const& result) {
         return;
     }
     if (job.action == Action::Play || job.action == Action::Chapter || job.action == Action::Control || job.action == Action::Poll) {
-        if (AlbumView().Visibility() == Visibility::Visible) displayDownload(result);
+        if ((job.action!=Action::Poll || result.advanced) && AlbumView().Visibility()==Visibility::Visible)
+            displayDownload(result);
         if (!result.error.empty()) {
             if (job.action == Action::Control && result.audio.state >= 1 && result.audio.state <= 3) {
                 if (follows_) PlayerStatus().Text(winrt::to_hstring(result.error));

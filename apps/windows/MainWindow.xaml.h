@@ -22,6 +22,7 @@ private:
     struct Background;
     std::shared_ptr<Background> background_;
     void setupBackground();
+    bool backgroundHidden() const;
     void previewBackground(bool hide);
     void closeBackground();
     void quitApplication();
@@ -69,6 +70,7 @@ private:
         int64_t skipFrom{};
         int64_t at{}, end{}, panelOffset{-1};
         bool probe{};
+        bool backgroundPoll{};
         uint64_t proof{};
     };
     struct Row {

@@ -1142,7 +1142,8 @@ void MainWindow::setupPlayback() {
     progressTimer_ = BookList().DispatcherQueue().CreateTimer();
     progressTimer_.Interval(std::chrono::seconds(1));
     progressTimer_.Tick([weak = get_weak()](auto&&, auto&&) {
-        if (auto self = weak.get()) self->changeProgress(Action::Progress);
+        if (auto self = weak.get(); self && !self->backgroundHidden())
+            self->changeProgress(Action::Progress);
     });
     RetryProgress().Click([this](auto&&, auto&&) { changeProgress(Action::Sync); });
     UseLocal().Click([this](auto&&, auto&&) { changeProgress(Action::Sync, 1); });
@@ -1445,6 +1446,7 @@ void MainWindow::audio(Action action, int32_t command, int64_t at, int skipDirec
     }
     job.probe = siteSmoke_ || offlineSmoke_;
     if (action == Action::Poll) {
+        job.backgroundPoll = backgroundHidden();
         // Monitoring must never supersede navigation, search or artwork.
         std::lock_guard lock{mutex_};
         if (pending_ || !transportPending_.empty() || polling_) return;
