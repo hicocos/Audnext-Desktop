@@ -43,6 +43,8 @@ void aud_page_free(AudPage *page);
 int32_t aud_update_command(uint32_t operation, uint64_t revision);
 // One UI consumer. Owned UTF-8 JSON, null if unchanged. A nonempty file
 // is delivered only once in response to an explicit, reverified OPEN.
+// Keep the snapshot until the system shell opens the file, then free it
+// before polling again. On Windows this also releases its read-only lock.
 char *aud_update_snapshot(uint64_t previous);
 void aud_update_snapshot_free(char *data);
 

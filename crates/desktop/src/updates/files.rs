@@ -32,7 +32,7 @@ fn matches(hash: Context, total: u64, package: &Package) -> bool {
             == package.sha256
 }
 
-pub(super) fn verify(root: &Path, package: &Package) -> Result<PathBuf> {
+pub(super) fn verify(root: &Path, package: &Package) -> Result<(PathBuf, File)> {
     if !package.valid() {
         return Err(INVALID);
     }
@@ -43,7 +43,15 @@ pub(super) fn verify(root: &Path, package: &Package) -> Result<PathBuf> {
     {
         return Err(INVALID);
     }
-    let mut file = File::open(&path).map_err(|_| DISK)?;
+    let mut open = File::options();
+    open.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ only. No replacement between rehash and ShellExecuteEx.
+        open.share_mode(1);
+    }
+    let mut file = open.open(&path).map_err(|_| DISK)?;
     let mut hash = Context::new(&SHA256);
     let mut data = [0; 65536];
     let mut received = 0;
@@ -61,7 +69,7 @@ pub(super) fn verify(root: &Path, package: &Package) -> Result<PathBuf> {
     if !matches(hash, received, package) {
         return Err(INVALID);
     }
-    Ok(path)
+    Ok((path, file))
 }
 
 pub(super) async fn download(

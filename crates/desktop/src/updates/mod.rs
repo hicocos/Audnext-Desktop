@@ -128,6 +128,8 @@ struct Snapshot {
     error: String,
     // Only present once, in the response to a user-initiated, verified open.
     file: String,
+    #[serde(skip)]
+    opened: Option<Arc<fs::File>>,
 }
 
 impl Snapshot {
@@ -148,6 +150,7 @@ impl Snapshot {
             percent: 0,
             error: String::new(),
             file: String::new(),
+            opened: None,
         }
     }
 
@@ -177,6 +180,7 @@ impl Updates {
             *latest = self.view.clone();
         }
         self.view.file.clear();
+        self.view.opened = None;
     }
 
     fn save(&mut self) {
@@ -270,10 +274,11 @@ impl Updates {
 
     async fn open(&mut self, package: &Package) -> Result<()> {
         self.confirm_source(package).await?;
-        let path = files::verify(&self.root, package).inspect_err(|_| {
+        let (path, file) = files::verify(&self.root, package).inspect_err(|_| {
             let _ = fs::remove_file(self.root.join(package.filename()));
         })?;
         self.view.file = path.to_str().ok_or(files::DISK)?.into();
+        self.view.opened = Some(Arc::new(file));
         Ok(())
     }
 
@@ -467,6 +472,14 @@ extern "C" fn aud_update_snapshot(previous: u64) -> *mut c_char {
 unsafe extern "C" fn aud_update_snapshot_free(data: *mut c_char) {
     if !data.is_null() {
         drop(unsafe { CString::from_raw(data) });
+        // The UI retains the snapshot until the shell has opened the file.
+        // Don't release a newer file that has not yet reached the UI.
+        if let Some(service) = SERVICE.get()
+            && let Ok(mut snapshot) = service.view.lock()
+            && snapshot.file.is_empty()
+        {
+            snapshot.opened = None;
+        }
     }
 }
 

@@ -65,7 +65,25 @@ try {
     if (Test-Path -LiteralPath $pref) { throw 'Expected a clean update profile' }
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($pref)) | Out-Null
     Set-Content -LiteralPath $pref -Value '{"disabled":true}'
-    Invoke-AudnextFixture $setup '/SP- /SILENT /NORESTART /AUDNEXTUPDATE=1'
+    Invoke-AudnextFixture $setup $quiet
+    Assert-AudnextInstallation
+
+    # Simulate the installed app's explicit "Exit and install" handoff. Leave
+    # the old window open briefly so Setup also exercises its wait condition.
+    $current = Start-Process "$bin\Audnext.exe" -PassThru
+    $deadline = (Get-Date).AddSeconds(30)
+    while (!$current.HasExited -and !$current.MainWindowHandle -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 250
+        $current.Refresh()
+    }
+    if ($current.HasExited -or !$current.MainWindowHandle) { throw 'Could not open the app before updating' }
+    $installer = Start-Process -FilePath $setup -PassThru -ArgumentList "/SP- /SILENT /NORESTART /AUDNEXTUPDATE=1 /AUDNEXTWAIT=$($current.Id)"
+    Start-Sleep -Seconds 2
+    if ($current.HasExited -or $installer.HasExited) { throw 'Installer did not wait for the app to exit' }
+    if (!$current.CloseMainWindow() -or !$current.WaitForExit(30000) -or $current.ExitCode) {
+        throw 'Could not close the previous window cleanly'
+    }
+    if (!$installer.WaitForExit(90000) -or $installer.ExitCode) { throw 'In-app install failed' }
     $deadline = (Get-Date).AddSeconds(30)
     do {
         Start-Sleep -Milliseconds 250

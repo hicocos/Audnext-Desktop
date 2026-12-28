@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 
 /// A process-wide release panel, independent of the shelf actor and site login.
 @MainActor
@@ -196,7 +197,21 @@ final class DesktopUpdates: NSObject {
             } else if !value.prompt && value.revision == 2 { exit(EXIT_SUCCESS) }
             else { exit(234) }
         } else if !value.file.isEmpty && panel.isVisible {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: value.file)])
+            // Preserve the download origin when the user opens the ZIP with
+            // Archive Utility. macOS still decides whether to run the app.
+            var archive = URL(fileURLWithPath: value.file)
+            var metadata = URLResourceValues()
+            metadata.quarantineProperties = [
+                kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload as String,
+                kLSQuarantineOriginURLKey as String: URL(string: "https://github.com/hicocos/Audnext-Desktop/releases")!
+            ]
+            do {
+                try archive.setResourceValues(metadata)
+                NSWorkspace.shared.activateFileViewerSelecting([archive])
+            } catch {
+                failure.stringValue = "未能保存下载来源，请从 GitHub 发布页下载。"
+                failure.isHidden = false
+            }
         }
     }
 
@@ -207,7 +222,12 @@ final class DesktopUpdates: NSObject {
         else if !value.error.isEmpty { heading.stringValue = "暂时无法检查更新" }
         else { heading.stringValue = value.checked > 0 ? "已是最新版本" : "Audnext Desktop" }
         let size = value.size > 0 ? String(format:"  ·  %.1f MB",Double(value.size) / 1048576) : ""
-        version.stringValue = "当前版本 \(value.current)  ·  Apple Silicon\(size)"
+        var detail = "当前版本 \(value.current)  ·  Apple Silicon\(size)"
+        if value.checked > 0 && !newer && !value.checking {
+            let date = Date(timeIntervalSince1970: TimeInterval(value.checked))
+            detail += "  ·  上次检查 " + date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+        }
+        version.stringValue = detail
         summary.stringValue = value.notes
         changes.isHidden = value.checking || value.notes.isEmpty
         failure.stringValue = value.error

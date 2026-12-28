@@ -72,11 +72,32 @@ begin
   Result := not (HasWebView(HKLM32) or HasWebView(HKCU));
 end;
 
+; Only wait for the process that initiated this upgrade. Never force it to
+; terminate while it is saving playback state or closing the site session.
+function OpenProcess(Access, Inherit, ProcessId: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Time: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Installed, Candidate: Int64;
+  ProcessId: Integer;
+  Handle: THandle;
 begin
   Result := '';
+  ProcessId := StrToIntDef(ExpandConstant('{param:AUDNEXTWAIT|0}'), 0);
+  if ProcessId > 0 then begin
+    Handle := OpenProcess($00100000, 0, ProcessId);
+    if Handle <> 0 then begin
+      if WaitForSingleObject(Handle, 30000) <> 0 then
+        Result := 'Audnext 仍在关闭，请等待退出后重试。';
+      CloseHandle(Handle);
+      if Result <> '' then exit;
+    end;
+  end;
   if GetPackedVersion(ExpandConstant('{app}\Audnext.exe'), Installed) and
      StrToVersion('{#FileVersion}', Candidate) and
      (ComparePackedVersion(Installed, Candidate) > 0) then

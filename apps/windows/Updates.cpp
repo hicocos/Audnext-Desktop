@@ -2,6 +2,7 @@
 #include "MainWindow.xaml.h"
 #include <filesystem>
 #include <format>
+#include <ctime>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <winrt/Windows.Data.Json.h>
@@ -145,6 +146,12 @@ void MainWindow::drawUpdates() {
     std::wstring version=std::format(L"当前版本 {}  ·  {}",u.current.c_str(),u.installed ? L"安装版" : L"便携版");
     if (setup && !u.installed) version+=L"  →  安装版";
     if (u.size) version+=std::format(L"  ·  {:.1f} MB",u.size/1048576.0);
+    if (u.checked && !newer && !checking) {
+        std::tm t{};
+        const auto checked=static_cast<std::time_t>(u.checked);
+        if (localtime_s(&t,&checked)==0)
+            version+=std::format(L"  ·  上次检查 {:02}/{:02} {:02}:{:02}",t.tm_mon+1,t.tm_mday,t.tm_hour,t.tm_min);
+    }
     UpdateVersion().Text(version);
     UpdateChangeCard().Visibility(visible(!checking && !u.notes.empty()));
     UpdateChanges().Text(u.notes);
@@ -230,7 +237,9 @@ void MainWindow::openUpdate(hstring const& raw) {
         launch.fMask=SEE_MASK_NOASYNC;
         launch.lpVerb=L"open";
         launch.lpFile=file.c_str();
-        launch.lpParameters=update_.installed ? L"/SP- /SILENT /NORESTART /AUDNEXTUPDATE=1" : L"/SP- /NORESTART";
+        std::wstring options=std::format(L"/SP- /NORESTART /AUDNEXTWAIT={}",GetCurrentProcessId());
+        if (update_.installed) options+=L" /SILENT /AUDNEXTUPDATE=1";
+        launch.lpParameters=options.c_str();
         launch.nShow=SW_SHOWNORMAL;
         // Keep the window open on SmartScreen cancellation or failure. Let
         // the normal Closed handler persist playback and release all DLLs.

@@ -131,6 +131,7 @@ async fn rehash_before_open_rejects_same_length_replacement() {
         click(&mut task, OPEN).await;
         assert_eq!(task.published.lock().unwrap().file, path.to_str().unwrap());
         assert!(task.view.file.is_empty());
+        assert!(task.published.lock().unwrap().opened.take().is_some());
         fs::write(&path, b"abce").unwrap();
         click(&mut task, OPEN).await;
         assert!(!path.exists());
@@ -200,7 +201,7 @@ async fn verify_published_artifacts() {
         .await
         .unwrap();
         assert_eq!(previous, 100);
-        let path = files::verify(&dir.0, package).unwrap();
+        let (path, _) = files::verify(&dir.0, package).unwrap();
         println!("Verified {} ({})", package.filename(), package.sha256);
         fs::remove_file(path).unwrap();
     }
