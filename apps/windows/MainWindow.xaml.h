@@ -36,6 +36,7 @@ private:
     };
     struct Request {
         std::string person, priorStatus;
+        std::vector<std::string> transferCovers;
         uint32_t personMode{};
         uint8_t coverRank{2};
         std::optional<SearchOrigin> returning;
@@ -110,7 +111,7 @@ private:
     struct TransferSummary {
         int ready{},pending{},paused{},failed{};
         std::string size,duration,free,query,location;
-        int count{},due{};
+        int count{},due{},refresh{};
         bool offline{};
     };
     struct PanelData {
@@ -257,13 +258,14 @@ private:
     void refreshPlayingSettings();
     void sizeSettingsSearch();
     struct TransferMeter {
-        Microsoft::UI::Xaml::Controls::TextBlock info;
+        Microsoft::UI::Xaml::Controls::TextBlock info,caption;
         Microsoft::UI::Xaml::Controls::ProgressBar meter;
     };
     std::vector<TransferMeter> transferMeters_;
     std::vector<Microsoft::UI::Xaml::Controls::TextBlock> transferTotals_;
     std::optional<PanelData> transferView_;
     uint64_t transferGeneration_{};
+    int transferRefreshIn_{};
     bool prompting_{};
     void clearTransferView();
     void refreshTransfers(PanelData const& data);
@@ -277,7 +279,7 @@ private:
     Microsoft::UI::Dispatching::DispatcherQueueTimer transferDelay_{nullptr};
     bool loadingQuery_{};
     void drawTransferSummary(PanelData const& data);
-    Microsoft::UI::Xaml::Controls::Button transferAction(PanelCommand const& command, bool iconOnly=false);
+    Microsoft::UI::Xaml::Controls::Button transferAction(PanelCommand const& command);
     Microsoft::UI::Xaml::Controls::Button transferMenu(std::vector<PanelCommand> const& commands, bool sort, hstring const& label);
     std::shared_ptr<TransferSeal> transferSeal_, albumSeal_;
     void setSeal(std::shared_ptr<TransferSeal>& seal, Microsoft::UI::Xaml::Controls::Image const& image, int state, int progress);

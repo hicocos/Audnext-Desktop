@@ -65,7 +65,7 @@ final class TransferBoard: NSObject {
     private let space = NSTextField(labelWithString: "")
     private let pending = NSTextField(labelWithString: "")
     private let free = NSTextField(labelWithString: "")
-    private var meters = [(NSTextField,DownloadMeter)]()
+    private var meters = [(NSTextField,NSTextField,DownloadMeter)]()
     private var filters = [TransferButton]()
     private var showingMenu = false
 
@@ -308,11 +308,10 @@ final class TransferBoard: NSObject {
         head.spacing = 9
         let info = label(item.info,width,12)
         let body = stack([head,info])
-        if !presentation.caption.isEmpty {
-            let caption = label(presentation.caption,width,12)
-            if presentation.warning { caption.textColor = Palette.danger }
-            body.addArrangedSubview(caption)
-        }
+        let caption = label(presentation.caption,width,12)
+        if presentation.warning { caption.textColor = Palette.danger }
+        caption.isHidden = presentation.caption.isEmpty
+        body.addArrangedSubview(caption)
         let bar = DownloadMeter()
         bar.widthAnchor.constraint(equalToConstant:width).isActive = true
         bar.heightAnchor.constraint(equalToConstant:5).isActive = true
@@ -321,7 +320,7 @@ final class TransferBoard: NSObject {
         bar.setAccessibilityLabel((status.state == 4 ? "收听进度 · " : "下载进度 · ") + item.title)
         body.addArrangedSubview(bar)
         setBar(bar,item)
-        meters.append((info,bar))
+        meters.append((info,caption,bar))
         row.addArrangedSubview(body)
         if !actions.arrangedSubviews.isEmpty { row.addArrangedSubview(actions) }
         list.addArrangedSubview(row)
@@ -343,11 +342,17 @@ final class TransferBoard: NSObject {
               next.actions.map({ $0.badge }) == initial.actions.map({ $0.badge }),
               zip(initial.rows,next.rows).allSatisfy({ a,b in
                   a.key == b.key && a.meter?.state == b.meter?.state && a.title == b.title &&
-                  a.flags == b.flags && a.transfer?.caption == b.transfer?.caption &&
+                  a.flags == b.flags && a.transfer?.warning == b.transfer?.warning &&
                   a.transfer?.label == b.transfer?.label && a.actions.map { $0.label } == b.actions.map { $0.label }
               }) else { return false }
         display(s,rows:next.rows)
-        for ((label,bar),item) in zip(meters,next.rows) {
+        for ((label,caption,bar),item) in zip(meters,next.rows) {
+            let status = item.transfer?.caption ?? ""
+            if caption.stringValue != status {
+                caption.stringValue = status
+                caption.toolTip = status
+                caption.isHidden = status.isEmpty
+            }
             if label.stringValue != item.info { label.stringValue = item.info; label.toolTip = item.info }
             setBar(bar,item)
         }

@@ -126,7 +126,7 @@ void MainWindow::showTransferTotals(TransferSummary const& s) {
             if (i) {
                 head.TextAlignment(TextAlignment::Right);
                 foot.TextAlignment(TextAlignment::Right);
-                head.Foreground(desk::color(Root().ActualTheme()==ElementTheme::Dark ? 0x69E1C7 : 0x065B53));
+                head.Style(desk::style(L"TransferAccent"));
             }
             for (auto const& field:{head,foot}) {
                 transferTotals_.push_back(field);
@@ -158,7 +158,7 @@ void MainWindow::drawTransferSummary(PanelData const& data) {
     setSeal(transferSeal_,transferSeal_->image,s.pending ? 2:s.failed ? 5:s.paused ? 3:s.ready ? 4:0,fraction);
 }
 
-Button MainWindow::transferAction(PanelCommand const& cmd,bool iconOnly) {
+Button MainWindow::transferAction(PanelCommand const& cmd) {
     Button key;
     const bool tab=cmd.tone=="tab" || cmd.tone=="activeTab";
     key.Style(desk::style(cmd.tone=="primary" ? L"CallToAction":cmd.tone=="activeTab" ? L"GlassActiveTool":
@@ -168,20 +168,14 @@ Button MainWindow::transferAction(PanelCommand const& cmd,bool iconOnly) {
     key.Height(32);
     key.CornerRadius({16,16,16,16});
     auto label=winrt::to_hstring(cmd.label);
-    if (iconOnly) {
-        key.Width(33);
-        key.Padding({0,0,0,0});
-        key.Content(desk::icon(L"search",16));
-    } else {
-        StackPanel content;
-        content.Orientation(Orientation::Horizontal);
-        content.Spacing(5);
-        if (!cmd.icon.empty()) content.Children().Append(desk::icon(winrt::to_hstring(cmd.icon),15));
-        auto title=caption(cmd.label,13,true);
-        if (tab && cmd.badge) title.Text(label+L" "+(cmd.badge>99 ? hstring(L"99+"):winrt::to_hstring(cmd.badge)));
-        content.Children().Append(title);
-        key.Content(content);
-    }
+    StackPanel content;
+    content.Orientation(Orientation::Horizontal);
+    content.Spacing(5);
+    if (!cmd.icon.empty()) content.Children().Append(desk::icon(winrt::to_hstring(cmd.icon),15));
+    auto title=caption(cmd.label,13,true);
+    if (tab && cmd.badge) title.Text(label+L" "+(cmd.badge>99 ? hstring(L"99+"):winrt::to_hstring(cmd.badge)));
+    content.Children().Append(title);
+    key.Content(content);
     if (tab) {
         label=label+L"，"+winrt::to_hstring(cmd.badge)+L" 本";
         if (cmd.tone=="activeTab") Automation::AutomationProperties::SetItemStatus(key,L"已选中");
@@ -272,7 +266,8 @@ void MainWindow::findTransfers() {
 void MainWindow::buildTransfers(PanelData const& data) {
     drawTransferSummary(data);
     auto const& totals=*data.transfers;
-    if (totals.pending>0) transferView_=data;
+    transferRefreshIn_=totals.refresh;
+    if (totals.refresh>0) transferView_=data;
     auto const spacing=6.;
     Grid toolbar;
     toolbar.ColumnSpacing(spacing);
@@ -423,16 +418,14 @@ void MainWindow::addTransferRow(PanelEntry const& row) {
         column(heading); column(heading,0);
         place(heading,title,0);
         auto badge=caption(row.statusLabel,12,true);
-        const bool night=Root().ActualTheme()==ElementTheme::Dark;
-        badge.Foreground(desk::color(row.warning ? (night ? 0xFFA1A6:0xAD3C45):(night ? 0x69E1C7:0x065B53)));
+        badge.Style(desk::style(row.warning ? L"TransferWarning":L"TransferAccent"));
         place(heading,badge,1);
         body.Children().Append(heading);
         body.Children().Append(info);
-        if (!row.caption.empty()) {
-            auto detail=caption(row.caption,readingSize(12));
-            if (row.warning) detail.Foreground(badge.Foreground());
-            body.Children().Append(detail);
-        }
+        auto detail=caption(row.caption,readingSize(12));
+        if (row.warning) detail.Style(desk::style(L"TransferWarning"));
+        detail.Visibility(row.caption.empty() ? Visibility::Collapsed:Visibility::Visible);
+        body.Children().Append(detail);
         ProgressBar meter;
         meter.Height(5);
         meter.Maximum(10000);
@@ -440,7 +433,7 @@ void MainWindow::addTransferRow(PanelEntry const& row) {
         Automation::AutomationProperties::SetName(meter,
             hstring(row.state==4 ? L"收听进度 · ":L"下载进度 · ")+title.Text());
         body.Children().Append(meter);
-        transferMeters_.push_back({info,meter});
+        transferMeters_.push_back({info,detail,meter});
         place(content,body,1);
         StackPanel actions;
         actions.Orientation(Orientation::Horizontal);
@@ -475,10 +468,17 @@ void MainWindow::refreshTransfers(PanelData const& data) {
         std::equal(previous.rows.begin(),previous.rows.end(),data.rows.begin(),data.rows.end(),
             [&](auto const& a,auto const& b) {
                 return a.key==b.key && a.state==b.state && a.flags==b.flags && a.title==b.title &&
-                       a.caption==b.caption && a.statusLabel==b.statusLabel && same(a.actions,b.actions);
+                       a.warning==b.warning && a.statusLabel==b.statusLabel && same(a.actions,b.actions);
             });
     if (!stable) {
         auto refreshed=data;
+        // Only this panel generation may reuse its own cover bytes. Denied
+        // or expired editions lose their images even when the ID is stable.
+        for (auto& row:refreshed.rows) {
+            if (row.state<=0 || row.state>=6 || !row.cover.empty()) continue;
+            auto found=std::find_if(previous.rows.begin(),previous.rows.end(),[&](auto const& other){return other.key==row.key;});
+            if (found!=previous.rows.end()) row.cover=found->cover;
+        }
         refreshed.previous=previous.previous;
         refreshed.offset=static_cast<int64_t>(LibraryScroll().VerticalOffset());
         renderLibrary(refreshed);
@@ -494,8 +494,15 @@ void MainWindow::refreshTransfers(PanelData const& data) {
             view.info.Text(text);
             ToolTipService::SetToolTip(view.info,box_value(text));
         }
+        auto detail=winrt::to_hstring(row.caption);
+        if (view.caption.Text()!=detail) {
+            view.caption.Text(detail);
+            view.caption.Visibility(detail.empty() ? Visibility::Collapsed:Visibility::Visible);
+            ToolTipService::SetToolTip(view.caption,box_value(detail));
+        }
         setMeter(view.meter,row.state,row.fraction,row.listened);
     }
-    if (!data.transfers->pending) transferView_.reset();
+    transferRefreshIn_=data.transfers->refresh;
+    if (!transferRefreshIn_) transferView_.reset();
 }
 }

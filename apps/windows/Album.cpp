@@ -350,8 +350,7 @@ void MainWindow::updateBookActions(bool force) {
                 case 6: label=L"授权失效"; break;
                 default: label=L"许可过期"; break;
             }
-            const bool dark=Root().ActualTheme()==ElementTheme::Dark;
-            view.time.Foreground(desk::color(local.state>=5 || local.due ? (dark ? 0xFFA1A6:0xAD3C45):(dark ? 0x69E1C7:0x065B53)));
+            view.time.Style(desk::style(local.state>=5 || local.due ? L"TransferWarning":L"TransferAccent"));
             view.time.Text(label);
             ToolTipService::SetToolTip(view.time,box_value(winrt::to_hstring(book.subtitle)));
         } else if (view.badge && finished) {
@@ -966,10 +965,12 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
         }
         std::lock_guard lock{mutex_};
         if (pending_ || !transportPending_.empty() || polling_) return;
-        if (transferView_ && !transferMenuOpen_ && !prompting_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
+        if (transferView_ && !transferMenuOpen_ && !prompting_ && --transferRefreshIn_<=0 && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
             job.operation="transfers.monitor";
             job.at=transferView_->value;
             job.query=transferView_->transfers->query;
+            for (auto const& row:transferView_->rows)
+                if (!row.cover.empty()) job.transferCovers.push_back(row.key);
             job.proof=transferGeneration_;
         } else if (!offline_ && job.section != AUD_DOWNLOADS && badgeDelay_-- <= 0) {
             job.operation = "badge";
@@ -1061,10 +1062,9 @@ void MainWindow::displayDownload(Result const& result) {
         DownloadInfo().Text(caption);
         ToolTipService::SetToolTip(DownloadInfo(),box_value(hint));
         ToolTipService::SetToolTip(DownloadPlate(),box_value(hint));
-        const bool night=Root().ActualTheme()==ElementTheme::Dark;
         const auto now=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         const bool alert=info.state>4 || (info.state==4 && info.until<=now+3*86400);
-        DownloadSource().Foreground(desk::color(alert ? (night ? 0xFFA1A6:0xAD3C45):(night ? 0x69E1C7:0x065B53)));
+        DownloadSource().Style(desk::style(alert ? L"TransferWarning":L"TransferAccent"));
     }
     const auto fraction=info.total>0 ? static_cast<int>(std::clamp(static_cast<double>(info.bytes)/info.total,0.,1.)*10000):-1;
     setSeal(albumSeal_,DownloadSeal(),std::clamp(info.state,0,7),fraction);
@@ -1240,7 +1240,6 @@ void MainWindow::resetAlbum() {
     RoomSource().Visibility(Visibility::Collapsed);
     ToolTipService::SetToolTip(RoomSource(),nullptr);
     ToolTipService::SetToolTip(DownloadPlate(),nullptr);
-    albumSeal_.reset();
     download_ = {};
     album_ = {};
     follows_ = false;

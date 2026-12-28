@@ -118,7 +118,7 @@ actor Shelf {
         return try loginResult(aud_reader_begin_login(reader, site, user, password, remember ? 1 : 0, recent ? 1 : 0, network))
     }
 
-    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0, image: URL? = nil, scroll: Int64? = nil) throws -> PanelData {
+    func panel(_ action: String, key: String = "", value: String = "", arg: Int64 = 0, image: URL? = nil, scroll: Int64? = nil, retained: [String:Data] = [:]) throws -> PanelData {
         try Task.checkCancellation()
         guard ![action, key, value].contains(where: { $0.utf8.contains(0) }) else {
             throw ShelfError(message: "输入含有无效字符")
@@ -155,7 +155,11 @@ actor Shelf {
         if panel.transfers != nil || panel.flags == 75 {
             for i in panel.rows.indices where panel.rows[i].transfer != nil {
                 try Task.checkCancellation()
-                if let photo = aud_reader_transfer_cover(reader, panel.rows[i].key) {
+                let row = panel.rows[i]
+                if (row.meter?.state ?? 0) >= 6 { continue }
+                if action == "transfers.monitor", let bytes = retained[row.key] {
+                    panel.rows[i].cover = bytes
+                } else if let photo = aud_reader_transfer_cover(reader,row.key) {
                     panel.rows[i].cover = copyImage(photo)
                     aud_image_free(photo)
                 }

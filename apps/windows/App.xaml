@@ -285,6 +285,12 @@
                 <Setter Property="Foreground" Value="{ThemeResource DeskMuted}"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
             </Style>
+            <Style x:Key="TransferAccent" TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                <Setter Property="Foreground" Value="{ThemeResource DeskAccent}"/>
+            </Style>
+            <Style x:Key="TransferWarning" TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                <Setter Property="Foreground" Value="{ThemeResource DeskDanger}"/>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

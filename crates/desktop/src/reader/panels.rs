@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 #[derive(Serialize)]
 pub(super) struct TransferSummary {
     pub ready: u32,
+    pub refresh: u32,
     pub pending: u32,
     pub paused: u32,
     pub failed: u32,

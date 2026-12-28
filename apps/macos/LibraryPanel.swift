@@ -1286,13 +1286,19 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     // The passive read never creates a navigation entry or sends an action
     // for a task. Keep focus and scroll stable when only byte counts change.
     private func monitorTransfers(_ initial: PanelData) {
+        // This cache belongs only to this presentation. Never reuse it
+        // after switching editions, changing accounts or dismissing.
+        var images = [String:Data]()
+        for row in initial.rows { images[row.key] = row.cover }
         transferMonitor = Task { [weak self, shelf] in
+            var delay = max(1,initial.transfers?.refresh ?? 1)
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    try await Task.sleep(nanoseconds: UInt64(delay)*1_000_000_000)
+                    delay = 1
                     guard let self, self.sheet.sheetParent != nil else { return }
                     guard !running, !pendingSearch, !transferField.isComposing, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
-                    var next = try await shelf.panel("transfers.monitor",value: initial.transfers?.query ?? "", arg: initial.value)
+                    var next = try await shelf.panel("transfers.monitor",value: initial.transfers?.query ?? "", arg: initial.value, retained:images)
                     try Task.checkCancellation()
                     guard !running, !pendingSearch, !transferField.isComposing, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
                     guard let summary = next.transfers else { return }
@@ -1305,7 +1311,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     }
                     note.stringValue = next.note
                     note.toolTip = next.note
-                    if summary.pending == 0 { return }
+                    if summary.refresh == 0 { return }
+                    delay = summary.refresh
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     if (error as? ShelfError)?.signedOut == true { dismiss(); failed(error) }
@@ -1570,7 +1577,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         }
         if tools { filterTools(top: false) }
         if data.transfers == nil { previousFilter = nil }
-        if let summary = data.transfers, summary.pending > 0 { monitorTransfers(data) }
+        if let summary = data.transfers, summary.refresh > 0 { monitorTransfers(data) }
         list.layoutSubtreeIfNeeded()
         let clip = scroll.contentView
         let position = min(CGFloat(data.offset ?? 0), max(0, list.bounds.height - clip.bounds.height))

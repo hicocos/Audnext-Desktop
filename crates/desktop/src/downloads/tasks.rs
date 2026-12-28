@@ -26,6 +26,7 @@ pub(crate) struct Tasks {
     pub failed: u32,
     pub pending: u32,
     pub ready: u32,
+    pub expires_in: Option<i64>,
     pub due: u32,
     pub count: u32,
     pub bytes: i64,
@@ -102,11 +103,12 @@ impl Manager {
             &format!("SELECT count(*) FILTER (WHERE state IN(1,2)),count(*) FILTER (WHERE state=3),
                 count(*) FILTER (WHERE state=5),count(*) FILTER (WHERE {scope}),
                 count(*) FILTER (WHERE {VALID}), count(*) FILTER (WHERE {DUE}),count(*),
-                coalesce(sum(bytes),0),coalesce(sum(duration) FILTER (WHERE {VALID} AND duration>0),0)
+                coalesce(sum(bytes),0),coalesce(sum(duration) FILTER (WHERE {VALID} AND duration>0),0),
+                min(until) FILTER (WHERE {VALID})-?1
                 FROM downloads"),
             params![clock,query], |r| Ok(Tasks {
                 rows: Vec::new(), pending: r.get(0)?, paused: r.get(1)?, failed: r.get(2)?,
-                total: r.get::<_,u32>(3)? as usize, ready: r.get(4)?, due: r.get(5)?, count: r.get(6)?,
+                total: r.get::<_,u32>(3)? as usize, ready: r.get(4)?, expires_in: r.get(9)?, due: r.get(5)?, count: r.get(6)?,
                 bytes: r.get(7)?, duration: r.get(8)?, page: 0,
             })))?;
         list.page = page.min(list.total.saturating_sub(1) / PAGE);

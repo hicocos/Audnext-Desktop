@@ -128,14 +128,10 @@ impl Reader {
     pub fn transfer_cover(&self, key: &str) -> Option<Vec<u8>> {
         let (item, version) = identity(key).ok()?;
         let catalog = &self.downloads.as_ref()?.catalog;
-        if !self.active()
-            || version.is_nil()
-            || catalog.version(item).ok()? != version
-            || matches!(catalog.get(item).ok()?.0.state, DENIED | EXPIRED)
-        {
+        if !self.active() || version.is_nil() {
             return None;
         }
-        catalog.artwork(item).ok()?
+        catalog.transfer_cover(item, version).ok()?
     }
 
     fn play_transfer(&mut self, key: &str) -> Result<Panel> {
@@ -313,6 +309,19 @@ impl Reader {
             title: "下载管理".into(),
             transfers: Some(TransferSummary {
                 ready: list.ready,
+                // Never poll the service for these changes. Wake for a new
+                // chunk, a playing position or a local licence deadline.
+                refresh: if list.pending > 0 {
+                    1
+                } else if let Some(ttl) = list.expires_in {
+                    let live = self
+                        .playing
+                        .as_ref()
+                        .is_some_and(|v| v.local || self.substituted());
+                    ttl.clamp(1, if live { 3 } else { 60 }) as u32
+                } else {
+                    0
+                },
                 pending: list.pending,
                 paused: list.paused,
                 failed: list.failed,
@@ -454,11 +463,18 @@ impl Reader {
                 ..Default::default()
             });
         }
-        for t in list.rows {
+        for mut t in list.rows {
             let key = format!("{}/{}", t.id, t.version);
             let s = t.status;
             let playing = self.playing.as_ref().filter(|v| v.album.item_id == t.id);
             let active = playing.is_some_and(|v| v.local || self.substituted());
+            if active
+                && let Some(status) = self.player.as_ref().and_then(|v| v.status().ok())
+                && matches!(status.state, 1..=3)
+                && (0..=t.duration).contains(&status.position)
+            {
+                t.position = status.position;
+            }
             let presentation = line(&t, active, manager.network.reason(), self.offline);
             let mut row = Entry {
                 title: t.title.clone(),

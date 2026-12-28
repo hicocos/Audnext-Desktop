@@ -1012,7 +1012,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Image x:Name="DownloadSeal" Width="55" Height="44" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
                                 <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                    <TextBlock x:Name="DownloadSource" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DeskAccent}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="DownloadSource" FontSize="13" FontWeight="SemiBold" Style="{StaticResource TransferAccent}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="DownloadInfo" FontSize="11.5" Foreground="{ThemeResource DeskMuted}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                     <ProgressBar x:Name="TransferBar" Minimum="0" Maximum="1" Height="4" Visibility="Collapsed" AutomationProperties.Name="专辑下载进度"/>
                                 </StackPanel>

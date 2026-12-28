@@ -48,7 +48,7 @@ struct PanelCommand: Decodable, Sendable {
 struct TransferSummary: Decodable, Sendable {
     let ready, pending, paused, failed: Int
     let size, duration, free, query, location: String
-    let count, due: Int
+    let count, due, refresh: Int
     let offline: Bool
 }
 

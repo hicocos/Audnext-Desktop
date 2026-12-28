@@ -28,6 +28,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private let verify: Bool
     private let offline: Bool
     private var transfer: Task<Void, Never>?
+    private var licenceRefresh: Task<Void,Never>?
     private var download: DownloadSnapshot
     private var testingDownload = false
     private var capturedTransfer = false
@@ -612,7 +613,20 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         download.local ? download.state == 4 : album.restriction.isEmpty
     }
 
+    private func scheduleLicenceRefresh(_ value: DownloadSnapshot) {
+        licenceRefresh?.cancel()
+        guard value.state == 4, !testingDownload, !closing else { return }
+        let remaining = Double(value.until) - Date().timeIntervalSince1970
+        let interval = max(1,min(remaining,60))
+        licenceRefresh = Task { [weak self] in
+            try? await Task.sleep(nanoseconds:UInt64(interval*1_000_000_000))
+            guard !Task.isCancelled, let self, !closing, !changingDownload else { return }
+            changeDownload(0)
+        }
+    }
+
     private func renderDownload(_ value: DownloadSnapshot) {
+        scheduleLicenceRefresh(value)
         let previous = download
         download = value
         let hasFile = value.state != 0
@@ -679,6 +693,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private func changeDownload(_ action: Int32) {
         guard !closing, !changingDownload else { return }
         transfer?.cancel()
+        licenceRefresh?.cancel()
         changingDownload = action != 0
         renderDownload(download)
         transfer = Task {
@@ -1210,6 +1225,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         level.dismiss()
         segment.dismiss()
         syncButton.reset()
+        licenceRefresh?.cancel()
         transfer?.cancel()
     }
 

@@ -211,7 +211,7 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                                           winrt::to_string(totals.GetNamedString(L"free")),
                                           winrt::to_string(totals.GetNamedString(L"query")),
                                           winrt::to_string(totals.GetNamedString(L"location")),
-                                          count(L"count"), count(L"due"),totals.GetNamedBoolean(L"offline")};
+                                          count(L"count"), count(L"due"),count(L"refresh"),totals.GetNamedBoolean(L"offline")};
         }
         if (p.flags==21 || p.flags==22) {
             std::unique_ptr<AudImage,decltype(&aud_image_free)> image{aud_reader_avatar(reader),aud_image_free};
@@ -235,7 +235,9 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 row.caption=winrt::to_string(transfer.GetNamedString(L"caption"));
                 row.warning=transfer.GetNamedBoolean(L"warning");
                 row.listened=static_cast<int>(transfer.GetNamedNumber(L"listened"));
-                std::unique_ptr<AudImage,decltype(&aud_image_free)> cover{aud_reader_transfer_cover(reader,row.key.c_str()),aud_image_free};
+                bool retained=std::find(job.transferCovers.begin(),job.transferCovers.end(),row.key)!=job.transferCovers.end();
+                std::unique_ptr<AudImage,decltype(&aud_image_free)> cover{
+                    retained ? nullptr : aud_reader_transfer_cover(reader,row.key.c_str()),aud_image_free};
                 if (cover) {
                     auto source=aud_image_bytes(cover.get());
                     auto bytes=aud_image_size(cover.get());

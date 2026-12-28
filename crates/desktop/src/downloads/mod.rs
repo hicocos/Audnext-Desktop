@@ -458,7 +458,7 @@ impl Manager {
         // for the licence, rate or next step. The full message is a tooltip.
         let (heading, caption) = match s.state {
             0 if s.allowed != 0 => ("离线收听".into(), "下载整本，断网后也能播放".into()),
-            0 => ("在线播放".into(), "此专辑暂不可下载".into()),
+            0 => ("离线收听".into(), "此专辑暂不可下载".into()),
             READY => {
                 let source = if s.local == 0 {
                     "已下载"

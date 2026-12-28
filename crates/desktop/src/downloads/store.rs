@@ -591,6 +591,20 @@ impl Catalog {
             |r| r.get(0),
         ))
     }
+    pub fn transfer_cover(&self, id: Uuid, version: Uuid) -> Result<Option<Vec<u8>>> {
+        db(self
+            .database
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT cover FROM downloads WHERE item=?1 AND version=?2 AND state<>6
+             AND (state<>4 OR (until>?3 AND checked<=?3+300))",
+                params![id.to_string(), version.to_string(), now()],
+                |r| r.get(0),
+            )
+            .optional())
+        .map(Option::flatten)
+    }
     pub fn artwork(&self, id: Uuid) -> Result<Option<Vec<u8>>> {
         db(self.database.lock().unwrap().query_row(
             "SELECT cover FROM downloads WHERE item=?",
