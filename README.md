@@ -58,7 +58,7 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 | --- | --- |
 | [![登录前查看新版提醒](docs/preview/windows-update-notice.png)](docs/preview/windows-update-notice.png) | [![查看更新内容和下载大小](docs/preview/windows-update-installed.png)](docs/preview/windows-update-installed.png) |
 
-截图使用模拟版本和更新内容，实际版本以正式发布页为准。
+还可以查看 [Windows 便携版的更新选项](docs/preview/windows-update-portable.png) 和 [Mac 的更新窗口](docs/preview/macos-update.png)。截图使用模拟版本和更新内容，实际版本以正式发布页为准。
 
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
