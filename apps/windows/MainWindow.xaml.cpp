@@ -886,7 +886,10 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Thumbnail) {
         if (result.signedOut) showLogin(winrt::to_hstring(result.error));
-        else if (!result.png.empty()) {
+        else if (job.operation=="paper") {
+            if (!result.png.empty() && LibraryOverlay().Visibility()==Visibility::Visible)
+                for (auto const& [id,image]:boardImages_) if (job.item==id) showImage(image,result.png);
+        } else if (!result.png.empty()) {
             // The reader may return one shared request token for the
             // banner and grid. Resolve the current rows by identity.
             const bool feature=featured_ && job.item==featured_->id;

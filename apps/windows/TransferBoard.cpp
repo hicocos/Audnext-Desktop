@@ -51,7 +51,7 @@ struct TransferSeal {
     motion::Clock::time_point tick{};
     motion::Spring lift;
     bool inside{},night{};
-    int state{-1},progress{-1},phase{-1};
+    int state{-1},progress{-1},phase{-1},stationery{-1};
     ~TransferSeal() { if (timer) timer.Stop(); }
 
     void draw(bool animate, bool force=false) {
@@ -68,7 +68,8 @@ struct TransferSeal {
         phase=value;
         night=dark;
         std::unique_ptr<AudImage,decltype(&aud_image_free)> art{
-            aud_glass_transfer(state,progress,static_cast<float>(phase)/60.f,night ? 1u:0u),aud_image_free};
+            stationery<0 ? aud_glass_transfer(state,progress,static_cast<float>(phase)/60.f,night ? 1u:0u) :
+                aud_glass_stationery(static_cast<uint32_t>(stationery),static_cast<float>(phase)/60.f,night ? 1u:0u),aud_image_free};
         if (!art || aud_image_size(art.get())!=240*192*4) return;
         if (!pixels) {
             pixels=Media::Imaging::WriteableBitmap(240,192);
@@ -79,7 +80,7 @@ struct TransferSeal {
     }
 };
 
-void MainWindow::setSeal(std::shared_ptr<TransferSeal>& ref,Image const& image,int state,int progress) {
+void MainWindow::setSeal(std::shared_ptr<TransferSeal>& ref,Image const& image,int state,int progress,int stationery) {
     if (!ref || ref->image!=image) {
         ref=std::make_shared<TransferSeal>();
         ref->image=image;
@@ -98,7 +99,8 @@ void MainWindow::setSeal(std::shared_ptr<TransferSeal>& ref,Image const& image,i
         image.ActualThemeChanged([step](auto&&,auto&&) {step(false);});
         Automation::AutomationProperties::SetAccessibilityView(image,Automation::Peers::AccessibilityView::Raw);
     }
-    bool changed=state!=ref->state || progress!=ref->progress;
+    bool changed=state!=ref->state || progress!=ref->progress || ref->stationery!=stationery;
+    ref->stationery=stationery;
     ref->state=state;
     ref->progress=progress;
     ref->draw(usesGlass() && glassMoves(),changed);
@@ -161,7 +163,7 @@ void MainWindow::drawTransferSummary(PanelData const& data) {
 Button MainWindow::transferAction(PanelCommand const& cmd) {
     Button key;
     const bool tab=cmd.tone=="tab" || cmd.tone=="activeTab";
-    key.Style(desk::style(cmd.tone=="primary" ? L"CallToAction":cmd.tone=="activeTab" ? L"GlassActiveTool":
+    key.Style(desk::style((cmd.tone=="primary" || cmd.tone=="main") ? L"CallToAction":cmd.tone=="activeTab" ? L"GlassActiveTool":
         tab ? L"Quiet":usesGlass() ? L"GlassChoice":L"SoftAction"));
     key.Padding({tab ? 7.:10.,4,tab ? 7.:10.,4});
     key.MinWidth(0);
@@ -174,10 +176,12 @@ Button MainWindow::transferAction(PanelCommand const& cmd) {
     if (!cmd.icon.empty()) content.Children().Append(desk::icon(winrt::to_hstring(cmd.icon),15));
     auto title=caption(cmd.label,13,true);
     if (tab && cmd.badge) title.Text(label+L" "+(cmd.badge>99 ? hstring(L"99+"):winrt::to_hstring(cmd.badge)));
-    content.Children().Append(title);
+    if (cmd.tone=="quick") {
+        key.Width(32); key.Padding({0,0,0,0});
+    } else content.Children().Append(title);
     key.Content(content);
     if (tab) {
-        label=label+L"，"+winrt::to_hstring(cmd.badge)+L" 本";
+        label=label+L"，"+winrt::to_hstring(cmd.badge)+(boardScope_=="transfers" ? L" 本":L" 项");
         if (cmd.tone=="activeTab") Automation::AutomationProperties::SetItemStatus(key,L"已选中");
     }
     desk::tip(key,label);
@@ -243,9 +247,9 @@ void MainWindow::setupTransferSearch() {
         using K=Windows::System::VirtualKey;
         if (composing_ || !transferSearch_) return;
         if (args.Key()==K::Enter) { args.Handled(true); findTransfers(); }
-        else if (args.Key()==K::Down && !busy_ && currentTransferTab_) {
+        else if (args.Key()==K::Down && !busy_ && (currentTransferTab_ || firstBoardAction_)) {
             args.Handled(true);
-            currentTransferTab_.Focus(FocusState::Keyboard);
+            (currentTransferTab_ ? currentTransferTab_:firstBoardAction_).Focus(FocusState::Keyboard);
         }
     });
 }
@@ -260,7 +264,21 @@ void MainWindow::findTransfers() {
     transferDelay_.Stop();
     if (!transferSearch_ || LibraryOverlay().Visibility()!=Visibility::Visible) return;
     auto query=winrt::to_string(TransferQuery().Text());
-    if (query!=transferSearch_->value) requestPanel("transfers","live",query,transferSearch_->arg);
+    auto const& cmd=*transferSearch_;
+    if (query!=cmd.value) requestPanel(cmd.action,cmd.action=="transfers" ? "live":cmd.key,query,cmd.arg);
+}
+
+void MainWindow::boardSearch(PanelCommand const& cmd,std::string const& placeholder) {
+    transferSearch_=cmd;
+    transferDelay_.Interval(cmd.action=="list.catalog.search" ? 350ms:180ms);
+    TransferSearchWell().Visibility(Visibility::Visible);
+    TransferQuery().PlaceholderText(winrt::to_hstring(placeholder+"  Ctrl+F"));
+    Automation::AutomationProperties::SetName(TransferQuery(),winrt::to_hstring(placeholder));
+    if (!transferDelay_.IsRunning() && !composing_ && winrt::to_string(TransferQuery().Text())!=cmd.value) {
+        loadingQuery_=true;
+        TransferQuery().Text(winrt::to_hstring(cmd.value));
+        loadingQuery_=false;
+    }
 }
 
 void MainWindow::buildTransfers(PanelData const& data) {
@@ -268,6 +286,45 @@ void MainWindow::buildTransfers(PanelData const& data) {
     auto const& totals=*data.transfers;
     transferRefreshIn_=totals.refresh;
     if (totals.refresh>0) transferView_=data;
+    StackPanel tools;
+    tools.Orientation(Orientation::Horizontal);
+    tools.VerticalAlignment(VerticalAlignment::Center);
+    tools.Spacing(6);
+    std::vector<PanelCommand> sort,more,pages,choices;
+    std::optional<PanelCommand> clear;
+    for (auto const& cmd:data.actions) {
+        if (cmd.tone=="tab" || cmd.tone=="activeTab") choices.push_back(cmd);
+        else if (cmd.tone=="sort" || cmd.tone=="activeSort") sort.push_back(cmd);
+        else if (cmd.tone=="clear") clear=cmd;
+        else if (!cmd.prompt.empty()) boardSearch(cmd,"搜索本机下载");
+        else if (cmd.icon.starts_with("chevron-")) pages.push_back(cmd);
+        else more.push_back(cmd);
+    }
+    tools.Children().Append(transferMenu(sort,true,L"排序"));
+    tools.Children().Append(transferMenu(more,false,L"更多下载操作"));
+    boardTabs(choices,tools);
+    if (clear) {
+        Grid search;
+        column(search); column(search,0);
+        place(search,caption("“"+totals.query+"”  ·  "+totals.location,13),0);
+        place(search,transferAction(*clear),1);
+        LibraryRows().Children().Append(search);
+    }
+    for (auto const& row:data.rows) addTransferRow(row);
+    if (!pages.empty()) {
+        Grid page;
+        column(page); column(page,0);
+        place(page,caption(totals.location,13),0);
+        StackPanel nav;
+        nav.Orientation(Orientation::Horizontal);
+        nav.Spacing(8);
+        for (auto const& cmd:pages) nav.Children().Append(transferAction(cmd));
+        place(page,nav,1);
+        LibraryRows().Children().Append(page);
+    }
+}
+
+void MainWindow::boardTabs(std::vector<PanelCommand> const& choices,StackPanel const& tools) {
     auto const spacing=6.;
     Grid toolbar;
     toolbar.ColumnSpacing(spacing);
@@ -279,32 +336,11 @@ void MainWindow::buildTransfers(PanelData const& data) {
     well.Background(desk::color(0x235C69,22));
     well.Padding({2,2,2,2});
     well.HorizontalAlignment(HorizontalAlignment::Left);
-    StackPanel tabs,tools;
+    StackPanel tabs;
     tabs.Orientation(Orientation::Horizontal);
-    tools.Orientation(Orientation::Horizontal);
-    tools.VerticalAlignment(VerticalAlignment::Center);
-    tools.Spacing(spacing);
-    std::vector<PanelCommand> sort,more,pages,choices;
-    std::optional<PanelCommand> clear;
     Button previous{nullptr};
     Border selection{nullptr};
     auto last=lastTransferTab_;
-    for (auto const& cmd:data.actions) {
-        if (cmd.tone=="tab" || cmd.tone=="activeTab") choices.push_back(cmd);
-        else if (cmd.tone=="sort" || cmd.tone=="activeSort") sort.push_back(cmd);
-        else if (cmd.tone=="clear") clear=cmd;
-        else if (!cmd.prompt.empty()) {
-            transferSearch_=cmd;
-            TransferSearchWell().Visibility(Visibility::Visible);
-            if (!transferDelay_.IsRunning() && !composing_ && winrt::to_string(TransferQuery().Text())!=cmd.value) {
-                loadingQuery_=true;
-                TransferQuery().Text(winrt::to_hstring(cmd.value));
-                loadingQuery_=false;
-            }
-        }
-        else if (cmd.icon.starts_with("chevron-")) pages.push_back(cmd);
-        else more.push_back(cmd);
-    }
     for (int n=0;n<static_cast<int>(choices.size());++n) {
         auto const& cmd=choices[n];
         auto key=transferAction(cmd);
@@ -338,29 +374,8 @@ void MainWindow::buildTransfers(PanelData const& data) {
     }
     well.Child(tabs);
     place(toolbar,well,0);
-    tools.Children().Append(transferMenu(sort,true,L"排序"));
-    tools.Children().Append(transferMenu(more,false,L"更多下载操作"));
     place(toolbar,tools,1);
     LibraryRows().Children().Append(toolbar);
-    if (clear) {
-        Grid search;
-        column(search); column(search,0);
-        place(search,caption("“"+totals.query+"”  ·  "+totals.location,13),0);
-        place(search,transferAction(*clear),1);
-        LibraryRows().Children().Append(search);
-    }
-    for (auto const& row:data.rows) addTransferRow(row);
-    if (!pages.empty()) {
-        Grid page;
-        column(page); column(page,0);
-        place(page,caption(totals.location,13),0);
-        StackPanel nav;
-        nav.Orientation(Orientation::Horizontal);
-        nav.Spacing(8);
-        for (auto const& cmd:pages) nav.Children().Append(transferAction(cmd));
-        place(page,nav,1);
-        LibraryRows().Children().Append(page);
-    }
     if (selection && previous && previous!=currentTransferTab_ && glassMoves()) {
         // Only the background moves. Tab labels, focus and hit areas stay put.
         auto old=winrt::make_weak(previous);

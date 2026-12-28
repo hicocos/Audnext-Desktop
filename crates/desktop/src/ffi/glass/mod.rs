@@ -11,6 +11,7 @@ mod motion;
 mod mount;
 mod optics;
 mod reading;
+mod stationery;
 mod switch;
 mod track;
 mod transfer;

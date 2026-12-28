@@ -428,6 +428,12 @@ void MainWindow::updateBadge(PanelData const& data) {
 }
 void MainWindow::clearTransferView() {
     ++transferGeneration_;
+    boardImages_.clear();
+    firstBoardAction_=nullptr;
+    {
+        std::lock_guard lock{mutex_};
+        std::erase_if(coversPending_,[](auto const& r){return r.operation=="paper";});
+    }
     transferView_.reset();
     transferMeters_.clear();
     transferTotals_.clear();
@@ -604,9 +610,15 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     const bool opening=LibraryOverlay().Visibility()!=Visibility::Visible;
     const bool change=!opening && LibraryTitle().Text()!=winrt::to_hstring(data.title) &&
         (returning || data.flags==61 || !data.previous.empty());
-    const bool editingQuery=data.transfers && transferSearch_ && TransferQuery().FocusState()!=FocusState::Unfocused;
+    auto scope=data.reading ? data.reading->kind:std::string(data.transfers ? "transfers":"");
+    const bool searchable=data.transfers || std::any_of(data.actions.begin(),data.actions.end(),
+        [](auto const& c){return c.tone=="search";});
+    const bool sameScope=scope==boardScope_;
+    const bool editingQuery=searchable && sameScope && transferSearch_ && TransferQuery().FocusState()!=FocusState::Unfocused;
     clearTransferView();
-    if (!data.transfers) finishTransferSearch();
+    if (!searchable || !sameScope) finishTransferSearch();
+    if (!sameScope) lastTransferTab_=-1;
+    boardScope_=scope;
     Workspace().IsHitTestVisible(false);
     TransportBar().IsHitTestVisible(false);
     LibraryOverlay().Visibility(Visibility::Visible);
@@ -691,7 +703,9 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
         }
         return first;
     };
-    if (data.transfers) {
+    if (data.reading) {
+        buildReading(data);
+    } else if (data.transfers) {
         buildTransfers(data);
     } else if (!data.picture.empty()) {
         const auto side=data.flags==22 ? 186.0 : 78.0;
@@ -716,7 +730,7 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
     else appendActions(LibraryRows(), data.actions);
     bool plotted = false;
     for (auto const& row : data.rows) {
-        if (data.flags==69 || data.transfers) break;
+        if (data.flags==69 || data.transfers || data.reading) break;
         if (data.flags==75) { addTransferRow(row); continue; }
         if ((data.flags==31 || data.flags==32) && row.flags==data.flags) {
             if (plotted) continue;
@@ -860,10 +874,10 @@ void MainWindow::renderLibrary(PanelData const& data,bool returning) {
         ToolFilter().Focus(FocusState::Programmatic);
     } else if (editingQuery) {
         // Keep the live editor and its marked text, selection and caret.
-    } else if (data.transfers && currentTransferTab_ && !data.offset) {
+    } else if ((data.transfers || data.reading) && currentTransferTab_ && !data.offset) {
         currentTransferTab_.Focus(FocusState::Programmatic);
     } else LibraryClose().Focus(FocusState::Programmatic);
-    if (!data.transfers) lastTransferTab_=-1;
+    if (!data.transfers && !data.reading) lastTransferTab_=-1;
 }
 
 winrt::fire_and_forget MainWindow::performPanel(PanelCommand command) {

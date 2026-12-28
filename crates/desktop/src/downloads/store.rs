@@ -232,7 +232,7 @@ pub(super) fn status_at(row: &rusqlite::Row<'_>, clock: i64) -> rusqlite::Result
 }
 // Compare numeric runs by length and then digits. This keeps episode 2
 // before 10, without converting potentially very long titles to integers.
-fn title_order(a: &str, b: &str) -> std::cmp::Ordering {
+pub(crate) fn title_order(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering::Equal;
     let (mut x, mut y) = (a.as_bytes(), b.as_bytes());
     while let (Some(ax), Some(by)) = (x.first(), y.first()) {
@@ -583,6 +583,23 @@ impl Catalog {
             .parse()
             .map_err(|_| CORRUPT)?;
         Ok(db(rows.next())?.is_none().then_some((id, next)))
+    }
+    // One snapshot for a potentially long book list. Never read or decode
+    // a cover or manifest unless the corresponding row is actually shown.
+    pub fn editions(&self) -> Result<std::collections::HashMap<Uuid, Uuid>> {
+        let lock = self.database.lock().unwrap();
+        let mut stmt = db(lock.prepare(
+            "SELECT item,version FROM downloads
+            WHERE state=4 AND until>?1 AND checked<=?1+300",
+        ))?;
+        let mut rows = db(stmt.query([now()]))?;
+        let mut result = std::collections::HashMap::new();
+        while let Some(r) = db(rows.next())? {
+            let item = db(r.get::<_, String>(0))?.parse().map_err(|_| CORRUPT)?;
+            let version = db(r.get::<_, String>(1))?.parse().map_err(|_| CORRUPT)?;
+            result.insert(item, version);
+        }
+        Ok(result)
     }
     pub fn at_end(&self, id: Uuid) -> Result<bool> {
         db(self.database.lock().unwrap().query_row(

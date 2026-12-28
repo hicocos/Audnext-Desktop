@@ -294,11 +294,7 @@ impl Reader {
                 self.get_collection(id)?
                     .items
                     .into_iter()
-                    .filter(|e| {
-                        e.track_current != Some(false)
-                            && e.preview.as_ref().is_none_or(|p| p.playable)
-                    })
-                    .map(|e| e.member())
+                    .filter_map(|e| e.playing())
                     .collect::<HashSet<_>>(),
             ),
             Origin::Favorites(_) => None,

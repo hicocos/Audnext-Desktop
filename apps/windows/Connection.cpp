@@ -202,6 +202,12 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
         p.next = winrt::to_string(root.GetNamedString(L"next"));
         p.value = static_cast<int64_t>(root.GetNamedNumber(L"value"));
         p.flags = static_cast<int>(root.GetNamedNumber(L"flags"));
+        if (root.HasKey(L"reading")) {
+            auto reading=root.GetNamedObject(L"reading");
+            auto field=[&](wchar_t const* name) { return winrt::to_string(reading.GetNamedString(name)); };
+            p.reading=ReadingSummary{field(L"kind"),field(L"headline"),field(L"caption"),field(L"query"),
+                                     field(L"placeholder"),field(L"location"),field(L"empty"),field(L"guidance")};
+        }
         if (root.HasKey(L"transfers")) {
             auto totals = root.GetNamedObject(L"transfers");
             auto count = [&](wchar_t const* key){ return static_cast<int>(totals.GetNamedNumber(key)); };
@@ -228,6 +234,28 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
                 static_cast<int>(r.GetNamedNumber(L"flags")), buttons(r)});
             if (r.HasKey(L"emblem")) p.rows.back().emblem=winrt::to_string(r.GetNamedString(L"emblem"));
+            if (r.HasKey(L"paper")) {
+                auto paper=r.GetNamedObject(L"paper");
+                auto& row=p.rows.back();
+                row.statusLabel=winrt::to_string(paper.GetNamedString(L"badge"));
+                row.number=winrt::to_string(paper.GetNamedString(L"number"));
+                row.paperCover=winrt::to_string(paper.GetNamedString(L"cover"));
+                row.warning=paper.GetNamedBoolean(L"warning");
+                row.fraction=static_cast<int>(paper.GetNamedNumber(L"progress"));
+                if (!row.paperCover.empty() && !row.paperCover.starts_with("reading/")) {
+                    auto known=std::find_if(p.rows.begin(),p.rows.end()-1,[&](auto const& v){return v.paperCover==row.paperCover;});
+                    if (known!=p.rows.end()-1) row.cover=known->cover;
+                    else {
+                        std::unique_ptr<AudImage,decltype(&aud_image_free)> image{
+                            aud_reader_transfer_cover(reader,row.paperCover.c_str()),aud_image_free};
+                        if (image) {
+                            auto source=aud_image_bytes(image.get());
+                            auto bytes=aud_image_size(image.get());
+                            if (source && bytes) row.cover.assign(source,source+bytes);
+                        }
+                    }
+                }
+            }
             if (r.HasKey(L"transfer")) {
                 auto transfer=r.GetNamedObject(L"transfer");
                 auto& row=p.rows.back();
@@ -411,7 +439,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             Windows::ApplicationModel::DataTransfer::DataPackage clipboard;
             clipboard.SetText(winrt::to_hstring(p.note));
             Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(clipboard);
-            LibraryNote().Text(L"链接已复制");
+            LibraryNote().Text(job.operation.ends_with(".copy") ? L"备注已复制" : L"链接已复制");
         } catch (hresult_error const&) { LibraryNote().Text(L"无法写入剪贴板"); }
     } else if (p.navigate=="player.tool" && job.operation=="tools.now") {
         openPlayerTool(p);

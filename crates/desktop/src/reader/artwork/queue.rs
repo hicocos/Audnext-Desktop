@@ -23,6 +23,7 @@ enum Picture {
     Deferred,
 }
 struct Pending {
+    panel: bool,
     item: Uuid,
     side: u32,
     resource: String,
@@ -37,11 +38,31 @@ struct Worker {
 pub(in crate::reader) struct Thumbnails {
     worker: Option<Worker>,
     pending: HashMap<u64, Pending>,
+    books: HashMap<String, (Uuid, Cover)>,
 }
 
 impl Thumbnails {
     pub(in crate::reader) fn reset(&mut self) {
         self.pending.clear();
+        self.books.clear();
+    }
+
+    pub(in crate::reader) fn reading(&mut self, page: &mut Panel, offline: bool) {
+        self.pending.retain(|_, task| !task.panel);
+        self.books.clear();
+        if offline {
+            return;
+        }
+        let scope = Uuid::new_v4();
+        for paper in page.rows.iter_mut().filter_map(|row| row.paper.as_mut()) {
+            if paper.cover.is_empty()
+                && let Some((id, cover)) = paper.online.take()
+            {
+                let key = format!("reading/{scope}/{id}");
+                self.books.insert(key.clone(), (id, cover));
+                paper.cover = key;
+            }
+        }
     }
 
     pub(in crate::reader) fn close(&mut self, rt: &Runtime) {
@@ -124,6 +145,10 @@ impl Reader {
 
     pub fn request_thumbnail(&mut self, item: &str) -> Result<u64> {
         self.discard_expired();
+        if item.starts_with("reading/") && self.active() && !self.offline {
+            let (id, cover) = self.thumbnails.books.get(item).ok_or(INVALID_PAGE)?.clone();
+            return self.queue_picture(id, Some(Thumbnail::Jacket(cover)), true, true, None);
+        }
         self.enqueue_thumbnail(Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?, true, None)
     }
 
@@ -135,12 +160,26 @@ impl Reader {
             .find(|(id, _)| *id == item)
             .map(|(_, c)| c)
             .ok_or(INVALID_PAGE)?;
-        let side = if self.grid_layout() { 240 } else { 120 };
+        self.queue_picture(item, cover.clone(), false, visible, reuse)
+    }
+    fn queue_picture(
+        &mut self,
+        item: Uuid,
+        cover: Option<Thumbnail>,
+        panel: bool,
+        visible: bool,
+        reuse: Option<u64>,
+    ) -> Result<u64> {
+        let side = if !panel && self.grid_layout() {
+            240
+        } else {
+            120
+        };
         if let Some((&ticket, task)) = self
             .thumbnails
             .pending
             .iter()
-            .find(|(_, task)| task.item == item && task.side == side)
+            .find(|(_, task)| task.item == item && task.side == side && task.panel == panel)
         {
             if visible {
                 task.visible.store(true, Ordering::Release);
@@ -153,7 +192,7 @@ impl Reader {
         let (tx, answer) = oneshot::channel();
         let visible = Arc::new(AtomicBool::new(visible));
         let mut resource = String::new();
-        if matches!(self.pages.scope, Some((Section::Downloads, _))) {
+        if !panel && matches!(self.pages.scope, Some((Section::Downloads, _))) {
             let bytes = self
                 .downloads
                 .as_ref()
@@ -163,7 +202,7 @@ impl Reader {
                 .ok_or("暂无封面")?;
             let _ = tx.send(Ok(Picture::Local(bytes)));
         } else {
-            let cover = cover.as_ref().ok_or("暂无封面")?.clone();
+            let cover = cover.ok_or("暂无封面")?;
             let cached = if let Thumbnail::Jacket(c) = &cover {
                 resource = format!("{}/{}", c.media_version_id, c.resource_id);
                 self.artwork
@@ -192,6 +231,7 @@ impl Reader {
         self.thumbnails.pending.insert(
             token,
             Pending {
+                panel,
                 item,
                 side,
                 resource,

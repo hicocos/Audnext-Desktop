@@ -152,6 +152,18 @@ actor Shelf {
             panel.picture = copyImage(photo)
             aud_image_free(photo)
         }
+        if panel.reading != nil {
+            var covers: [String: Data] = [:]
+            for i in panel.rows.indices {
+                try Task.checkCancellation()
+                guard let key = panel.rows[i].paper?.cover, !key.isEmpty, !key.hasPrefix("reading/") else { continue }
+                if covers[key] == nil, let image = aud_reader_transfer_cover(reader, key) {
+                    covers[key] = copyImage(image)
+                    aud_image_free(image)
+                }
+                panel.rows[i].cover = covers[key]
+            }
+        }
         if panel.transfers != nil || panel.flags == 75 {
             for i in panel.rows.indices where panel.rows[i].transfer != nil {
                 try Task.checkCancellation()

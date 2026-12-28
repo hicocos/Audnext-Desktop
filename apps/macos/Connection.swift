@@ -62,7 +62,19 @@ struct RowMeter: Decodable, Sendable {
     let state, fraction: Int
 }
 
+struct ReadingSummary: Decodable, Sendable {
+    let kind, headline, caption, query, placeholder, location, empty, guidance: String
+    var notes: Bool { ["notebook", "marks", "select", "books"].contains(kind) }
+}
+
+struct ReadingPaper: Decodable, Sendable {
+    let badge, number, cover: String
+    let warning: Bool
+    let progress: Int
+}
+
 struct PanelEntry: Decodable, Sendable {
+    let paper: ReadingPaper?
     var cover: Data? = nil
     let transfer: TransferLine?
     let meter: RowMeter?
@@ -78,6 +90,7 @@ struct PanelData: Decodable, Sendable {
     var previous: String?
     var offset: Int64?
     let transfers: TransferSummary?
+    let reading: ReadingSummary?
     let navigate: String
     let title, note, next: String
     let value: Int64

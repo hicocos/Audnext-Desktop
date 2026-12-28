@@ -107,6 +107,10 @@ private:
         bool warning{};
         int listened{-1};
         std::vector<uint8_t> cover;
+        std::string paperCover, number;
+    };
+    struct ReadingSummary {
+        std::string kind, headline, caption, query, placeholder, location, empty, guidance;
     };
     struct TransferSummary {
         int ready{},pending{},paused{},failed{};
@@ -123,6 +127,7 @@ private:
         std::vector<PanelCommand> actions;
         std::string navigate;
         std::optional<TransferSummary> transfers;
+        std::optional<ReadingSummary> reading;
     };
     struct Cue { std::string text; int64_t start{},end{}; uint32_t index{}; };
     struct Transcript {
@@ -272,6 +277,13 @@ private:
     void showTransferTotals(TransferSummary const& totals);
     void addTransferRow(PanelEntry const& row);
     void buildTransfers(PanelData const& data);
+    void boardTabs(std::vector<PanelCommand> const& choices, Microsoft::UI::Xaml::Controls::StackPanel const& tools);
+    void boardSearch(PanelCommand const& cmd,std::string const& placeholder);
+    void buildReading(PanelData const& data);
+    void addReadingCard(PanelEntry const& row,ReadingSummary const& reading);
+    std::string boardScope_;
+    std::vector<std::pair<std::string,Microsoft::UI::Xaml::Controls::Image>> boardImages_;
+    Microsoft::UI::Xaml::Controls::Button firstBoardAction_{nullptr};
     void setupTransferSearch();
     void finishTransferSearch();
     void findTransfers();
@@ -282,7 +294,7 @@ private:
     Microsoft::UI::Xaml::Controls::Button transferAction(PanelCommand const& command);
     Microsoft::UI::Xaml::Controls::Button transferMenu(std::vector<PanelCommand> const& commands, bool sort, hstring const& label);
     std::shared_ptr<TransferSeal> transferSeal_, albumSeal_;
-    void setSeal(std::shared_ptr<TransferSeal>& seal, Microsoft::UI::Xaml::Controls::Image const& image, int state, int progress);
+    void setSeal(std::shared_ptr<TransferSeal>& seal, Microsoft::UI::Xaml::Controls::Image const& image, int state, int progress, int stationery=-1);
     int64_t lastTransferTab_{-1};
     bool transferMenuOpen_{};
     Microsoft::UI::Xaml::Controls::Button currentTransferTab_{nullptr};

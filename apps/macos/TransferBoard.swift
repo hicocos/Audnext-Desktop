@@ -9,6 +9,7 @@ final class TransferSeal: NSView {
     private var state: Int32 = 0, progress: Int32 = -1
     private var last: [Int] = []
     private var image: CGImage?
+    var stationery: UInt32?
 
     func display(_ state: Int32, _ fraction: Int32 = -1) {
         guard self.state != state || progress != fraction else { return }
@@ -37,14 +38,18 @@ final class TransferSeal: NSView {
         let stamp = [Int(state),Int(progress),phase,night ? 1:0]
         if last != stamp {
             last = stamp
-            image = GlassScene.transfer(state,progress:progress,lift:Float(phase)/60,night:night)
+            if let stationery {
+                image = GlassScene.stationery(stationery, lift: Float(phase)/60, night: night)
+            } else {
+                image = GlassScene.transfer(state,progress:progress,lift:Float(phase)/60,night:night)
+            }
         }
         if let image { Glass.paint(image,in:bounds) }
     }
 }
 
 @MainActor
-private final class TransferButton: DeskButton, SettingsSurface {
+final class BoardButton: DeskButton, SettingsSurface {
     var commands = [PanelCommand]()
     var arrows: ((Int) -> Void)?
     override func keyDown(with event: NSEvent) {
@@ -57,16 +62,18 @@ private final class TransferButton: DeskButton, SettingsSurface {
 }
 
 @MainActor
-final class TransferBoard: NSObject {
+final class PanelBoard: NSObject {
+    weak var firstResult: BoardButton?
+    var artwork: [(String, NSImageView)] = []
     private let initial: PanelData
     private let run: (PanelCommand) -> Void
-    private let seal = TransferSeal()
+    let seal = TransferSeal()
     private let header = NSTextField(labelWithString: "")
     private let space = NSTextField(labelWithString: "")
     private let pending = NSTextField(labelWithString: "")
     private let free = NSTextField(labelWithString: "")
     private var meters = [(NSTextField,NSTextField,DownloadMeter)]()
-    private var filters = [TransferButton]()
+    var filters = [BoardButton]()
     private var showingMenu = false
 
     init(_ data: PanelData, _ totals: TransferSummary?, in list: NSStackView, previous: Int64?,
@@ -74,6 +81,10 @@ final class TransferBoard: NSObject {
         initial = data
         run = perform
         super.init()
+        if let reading = data.reading {
+            buildReading(data, reading, in: list, previous: previous)
+            return
+        }
         guard let totals else {
             for item in data.rows { add(item,to:list) }
             return
@@ -94,7 +105,7 @@ final class TransferBoard: NSObject {
         }
     }
 
-    private func card(_ inset: CGFloat = 14) -> PanelCard {
+    func card(_ inset: CGFloat = 14) -> PanelCard {
         let box = PanelCard()
         box.insetGlass = true
         box.orientation = .horizontal
@@ -104,14 +115,14 @@ final class TransferBoard: NSObject {
         box.widthAnchor.constraint(equalToConstant:614).isActive = true
         return box
     }
-    private func stack(_ views: [NSView]) -> NSStackView {
+    func stack(_ views: [NSView]) -> NSStackView {
         let box = NSStackView(views: views)
         box.orientation = .vertical
         box.alignment = .leading
         box.spacing = 5
         return box
     }
-    private func label(_ text: String, _ w: CGFloat, _ size: CGFloat, bold: Bool = false) -> NSTextField {
+    func label(_ text: String, _ w: CGFloat, _ size: CGFloat, bold: Bool = false) -> NSTextField {
         let value = NSTextField(labelWithString: text)
         value.font = .systemFont(ofSize: size,weight: bold ? .semibold : .regular)
         value.textColor = bold ? Palette.ink : Palette.secondary
@@ -160,9 +171,9 @@ final class TransferBoard: NSObject {
         for label in [header,space,pending,free] { label.toolTip = label.stringValue }
     }
 
-    private func key(_ commands:[PanelCommand], _ title:String, _ glyph:String?,
-                     _ kind:DeskButton.Kind, help: String? = nil) -> TransferButton {
-        let key = TransferButton(title:title,target:self,action:#selector(choose(_:)),kind:kind,
+    func key(_ commands:[PanelCommand], _ title:String, _ glyph:String?,
+                     _ kind:DeskButton.Kind, help: String? = nil) -> BoardButton {
+        let key = BoardButton(title:title,target:self,action:#selector(choose(_:)),kind:kind,
                                  glyph:glyph?.isEmpty == false ? glyph:nil,height:31,size:13)
         key.commands = commands
         key.radius = 15
@@ -175,7 +186,7 @@ final class TransferBoard: NSObject {
         return key
     }
 
-    @objc private func choose(_ sender:TransferButton) {
+    @objc private func choose(_ sender:BoardButton) {
         guard sender.window != nil, let first = sender.commands.first else { return }
         if sender.commands.count == 1 && sender.glyph != "more-horizontal" {
             run(first)
@@ -199,10 +210,13 @@ final class TransferBoard: NSObject {
     }
 
     func focusSelection() {
-        if let key = filters.first(where: { $0.selected }) { key.window?.makeFirstResponder(key) }
+        if let key = filters.first(where: { $0.selected }) ?? firstResult {
+            key.window?.makeFirstResponder(key)
+            key.scrollToVisible(key.bounds)
+        }
     }
 
-    private func addToolbar(_ commands:[PanelCommand], previous:Int64?, to list:NSStackView) {
+    func addToolbar(_ commands:[PanelCommand], previous:Int64?, to list:NSStackView, reading:ReadingSummary? = nil) {
         let tabs = GlassChoiceGrid()
         tabs.well = true
         tabs.orientation = .horizontal
@@ -219,12 +233,12 @@ final class TransferBoard: NSObject {
                 if c.prompt.isEmpty, c.icon?.hasPrefix("chevron-") != true { tools.append(c) }
             }
         }
-        var old: TransferButton?
+        var old: BoardButton?
         for (i,c) in selections.enumerated() {
             let count = c.badge ?? 0
             let compact = count > 99 ? "99+" : "\(count)"
             let caption = count > 0 ? "\(c.label) \(compact)" : c.label
-            let button = key([c], caption, nil, .plain, help:"\(c.label)，\(count) 本")
+            let button = key([c], caption, nil, .plain, help:"\(c.label)，\(count)" + (reading == nil ? " 本" : " 项"))
             button.inset = 7
             button.selectionBehind = true
             button.selected = c.tone == "activeTab"
@@ -236,18 +250,29 @@ final class TransferBoard: NSObject {
             filters.append(button)
             tabs.addArrangedSubview(button)
         }
-        let line = NSStackView(views:[tabs])
+        let line = NSStackView(views:selections.isEmpty ? [] : [tabs])
         line.spacing = 6
         line.alignment = .centerY
         if let current = sort.first(where: { $0.tone == "activeSort" }) {
             let room = tabs.fittingSize.width < 424
             line.addArrangedSubview(key(sort,room ? current.label : "","arrow-up-down",.soft,help:"排序 · \(current.label)"))
         }
-        line.addArrangedSubview(key(tools,"","more-horizontal",.soft,help:"更多下载操作"))
+        if let reading {
+            let utilities = commands.filter { $0.tone == "utility" }
+            if selections.isEmpty && utilities.isEmpty { return }
+            if selections.isEmpty { line.addArrangedSubview(label(reading.location, 230, 13)) }
+            line.addArrangedSubview(NSView())
+            for c in utilities {
+                line.addArrangedSubview(key([c], c.label, c.icon, .soft))
+            }
+            line.widthAnchor.constraint(equalToConstant:614).isActive = true
+        } else {
+            line.addArrangedSubview(key(tools,"","more-horizontal",.soft,help:"更多下载操作"))
+        }
         list.addArrangedSubview(line)
         let current = filters.first { $0.selected }
         tabs.select(current,from:old,animate:old != nil)
-        if old != nil, old !== current, let current {
+        if old != nil, old !== current, let current, !(current.window?.firstResponder is NSTextView) {
             current.window?.makeFirstResponder(current)
         }
     }

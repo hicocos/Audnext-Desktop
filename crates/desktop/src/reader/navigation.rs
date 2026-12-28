@@ -40,9 +40,8 @@ impl Route {
             | "playback" | "sound" | "output" | "storage" | "subtitles" | "about"
             | "about.help" | "account" | "account.devices" | "account.revoked"
             | "account.email" | "account.telegram" | "points" | "discover" | "library"
-            | "album.tools" | "album.description" | "marks" | "lists" | "order.current" => {
-                (op, "", "", 0)
-            }
+            | "album.tools" | "album.description" | "marks" | "order.current" => (op, "", "", 0),
+            "lists" | "list.restore" | "marks.filter" => (op, key, value.trim(), arg),
             "transfers" | "transfers.sort" => ("transfers", "", value.trim(), arg),
             "sync.center" | "search.history" | "listen" | "local.days" | "account.security" => {
                 (op, "", "", arg)
@@ -77,6 +76,7 @@ impl Route {
                 | "marks"
                 | "marks.page"
                 | "marks.search"
+                | "marks.filter"
                 | "chapter.tools"
                 | "cue.tools"
                 | "feedback.album"
@@ -86,7 +86,8 @@ impl Route {
     fn group(&self) -> &str {
         match self.op.as_str() {
             "discover.people" | "discover.search" | "discover.page" => "people",
-            "marks.search" | "marks.page" => "marks",
+            "marks.search" | "marks.page" | "marks.filter" => "marks",
+            "list.restore" => "list.view",
             "listen" | "local.days" => "days",
             "order.page" => "order.current",
             op => op,
@@ -190,7 +191,24 @@ impl Reader {
                     .transfers
                     .as_ref()
                     .map_or(value, |summary| summary.query.as_str());
-                let route = Route::read(op, key, value, arg).map(|mut route| {
+                // Use only the resulting read and displayed search. Creation,
+                // renaming, annotation text and selection commands are never
+                // replayable, even when a write changed the panel title.
+                let route = match panel.reading.as_ref() {
+                    Some(v) if v.kind == "lists" => Route::read("lists", "", &v.query, panel.value),
+                    Some(v) if v.kind == "list" => panel
+                        .actions
+                        .iter()
+                        .find(|c| c.action == "list.reload")
+                        .and_then(|c| Route::read("list.restore", &c.key, &v.query, panel.value)),
+                    Some(v) if v.kind == "marks" => panel
+                        .actions
+                        .iter()
+                        .find(|c| c.action == "marks.search")
+                        .and_then(|c| Route::read("marks.filter", &c.key, &v.query, panel.value)),
+                    _ => Route::read(op, key, value, arg),
+                };
+                let route = route.map(|mut route| {
                     if op == "discover.related" {
                         route.arg = panel.value;
                     }
@@ -209,9 +227,52 @@ impl Reader {
                             | "list.download"
                     );
                 restore = self.navigation.show(route, &panel.title, offset, update);
+                // Query/filter changes start at the first row. Switching
+                // selection, editing or picking from a page preserves the row.
+                if matches!(
+                    op,
+                    "notebook.search"
+                        | "notebook.page"
+                        | "notebook.group"
+                        | "notebook.status"
+                        | "notebook.pending"
+                        | "notebook.reset"
+                        | "notebook.book"
+                        | "notebook.all"
+                        | "notebook.books.pick"
+                        | "notebook.books.page"
+                        | "notebook.books.search"
+                        | "list.find"
+                        | "list.selected"
+                        | "list.page"
+                        | "list.catalog.search"
+                        | "list.catalog.next"
+                        | "list.catalog.previous"
+                        | "list.catalog.review"
+                        | "list.catalog.back"
+                        | "list.first"
+                        | "list.last"
+                        | "list.search"
+                        | "list.turn"
+                        | "list.filter"
+                        | "list.reset"
+                ) {
+                    restore = 0;
+                }
                 // The batch token changes with each edit and must not be
                 // replayed. Keep only the current selection sheet's offset.
-                if matches!(op, "batch.toggle" | "batch.clear" | "batch.pick") {
+                if matches!(
+                    op,
+                    "batch.toggle"
+                        | "batch.clear"
+                        | "batch.pick"
+                        | "list.toggle"
+                        | "list.match"
+                        | "list.catalog.toggle"
+                        | "notebook.toggle"
+                        | "notebook.pick"
+                        | "notebook.clear"
+                ) {
                     restore = offset;
                 }
             }

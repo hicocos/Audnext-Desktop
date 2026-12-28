@@ -23,7 +23,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub(crate) use store::{Catalog, LocalCard, Status, active, file, owner, private_dir, size};
+pub(crate) use store::{
+    Catalog, LocalCard, Status, active, file, owner, private_dir, size, title_order,
+};
 use store::{db, decode};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::runtime::Handle;

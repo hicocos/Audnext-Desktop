@@ -11,6 +11,7 @@ pub(crate) struct Filter {
     pub book: Option<Uuid>,
     pub grouped: bool,
     pub pending: bool,
+    pub conflicts: bool,
     pub page: usize,
     pub picked: Option<HashSet<Uuid>>,
 }
@@ -19,7 +20,15 @@ pub(crate) struct Row {
     pub title: String,
     pub chapter: String,
 }
+pub(crate) struct BookGroup {
+    pub item: Uuid,
+    pub title: String,
+    pub count: usize,
+    pub pending: usize,
+}
 pub(crate) struct Results {
+    pub counts: [usize; 3],
+    pub books: usize,
     pub total: usize,
     pub text_count: usize,
     pub rows: Vec<Row>,
@@ -93,6 +102,37 @@ impl Store {
         }
         tx.commit().map_err(|_| DISK)
     }
+    /// Labels are optional, scoped to this profile and tied to the edition
+    /// that supplied the chapter. Do not pull the catalog for this picker.
+    pub fn marked_books(&self) -> Result<Vec<BookGroup>> {
+        let db = self.0.lock().unwrap();
+        let mut q = db
+            .prepare(
+                "SELECT n.item, coalesce(max(l.title),max(d.title),'未记录书名') AS title,
+            count(*),sum(n.pending<>0)
+            FROM reader_notes n LEFT JOIN note_labels l ON l.item=n.item AND l.id=n.id
+                AND l.version=json_extract(n.body,'$.point.media_version_id')
+            LEFT JOIN downloads d ON d.item=n.item
+            WHERE n.pending=2 OR json_extract(n.body,'$.text') IS NOT NULL
+            GROUP BY n.item ORDER BY title COLLATE audio_title,n.item",
+            )
+            .map_err(|_| DISK)?;
+        let mut cursor = q.query([]).map_err(|_| DISK)?;
+        let mut rows = vec![];
+        while let Some(r) = cursor.next().map_err(|_| DISK)? {
+            rows.push(BookGroup {
+                item: r
+                    .get::<_, String>(0)
+                    .map_err(|_| DISK)?
+                    .parse()
+                    .map_err(|_| DISK)?,
+                title: r.get(1).map_err(|_| DISK)?,
+                count: r.get::<_, u32>(2).map_err(|_| DISK)? as usize,
+                pending: r.get::<_, u32>(3).map_err(|_| DISK)? as usize,
+            });
+        }
+        Ok(rows)
+    }
     pub fn index(&self, f: &Filter, export: bool) -> Result<Results> {
         let db = self.0.lock().unwrap();
         let order = if f.grouped {
@@ -104,7 +144,7 @@ impl Store {
         let stop = start.saturating_add(PAGE);
         let mut stmt=db.prepare(&format!(
             "WITH notes AS (
-                SELECT n.item,n.id,
+                SELECT n.item,n.id,n.pending,
                     coalesce(l.title,d.title,'未记录书名') AS title,
                     coalesce(l.chapter,'') AS chapter,
                     json_extract(n.body,'$.stamp') AS stamp,
@@ -115,24 +155,35 @@ impl Store {
                 LEFT JOIN note_labels l ON l.item=n.item AND l.id=n.id
                     AND l.version=json_extract(n.body,'$.point.media_version_id')
                 LEFT JOIN downloads d ON d.item=n.item
-                WHERE (?1 IS NULL OR n.item=?1) AND (?2=0 OR n.pending<>0) AND (n.pending=2 OR json_extract(n.body,'$.text') IS NOT NULL)
+                WHERE (?1 IS NULL OR n.item=?1) AND (n.pending=2 OR json_extract(n.body,'$.text') IS NOT NULL)
             )
-            SELECT item,id,title,chapter,token,note IS NOT NULL FROM notes
-            WHERE ?3='' OR instr(lower(title || ' ' || chapter || ' ' || coalesce(note,'')),lower(?3))>0
+            SELECT item,id,title,chapter,token,note IS NOT NULL,pending FROM notes
+            WHERE ?2='' OR instr(lower(title || ' ' || chapter || ' ' || coalesce(note,'')),lower(?2))>0
             ORDER BY {order}")).map_err(|_|DISK)?;
         let mut cursor = stmt
-            .query(params![f.book.map(|v| v.to_string()), f.pending, f.query])
+            .query(params![f.book.map(|v| v.to_string()), f.query])
             .map_err(|_| DISK)?;
         let mut result = Results {
+            counts: [0; 3],
+            books: 0,
             total: 0,
             text_count: 0,
             rows: vec![],
             retained: HashSet::new(),
             signature: [0; 32],
         };
+        let mut books = HashSet::new();
         let mut signature = Context::new(&SHA256);
         let mut bytes = 0;
         while let Some(row) = cursor.next().map_err(|_| DISK)? {
+            let state: i32 = row.get(6).map_err(|_| DISK)?;
+            result.counts[0] += 1;
+            result.counts[1] += usize::from(state != 0);
+            result.counts[2] += usize::from(state == 2);
+            if (f.pending && state == 0) || (f.conflicts && state != 2) {
+                continue;
+            }
+            books.insert(row.get::<_, String>(0).map_err(|_| DISK)?);
             let text: bool = row.get(5).map_err(|_| DISK)?;
             let token: String = row.get(4).map_err(|_| DISK)?;
             let token: Uuid = token.parse().map_err(|_| DISK)?;
@@ -173,6 +224,7 @@ impl Store {
                 chapter,
             });
         }
+        result.books = books.len();
         result
             .signature
             .copy_from_slice(signature.finish().as_ref());

@@ -36,8 +36,45 @@ pub(super) struct RowMeter {
     pub fraction: i32,
 }
 
+pub(super) fn location(page: usize, pages: usize, total: usize) -> String {
+    if pages > 1 {
+        format!("共 {total} 项  ·  第 {} / {pages} 页", page + 1)
+    } else {
+        format!("共 {total} 项")
+    }
+}
+
+/// Presentation hints for book lists, track selection and local notes.
+/// Access, edits and navigation are always decided by the commands.
+#[derive(Default, Serialize)]
+pub(super) struct Reading {
+    pub kind: &'static str,
+    pub headline: String,
+    pub caption: String,
+    pub query: String,
+    pub placeholder: &'static str,
+    pub location: String,
+    pub empty: &'static str,
+    pub guidance: &'static str,
+}
+
+#[derive(Default, Serialize)]
+pub(super) struct Paper {
+    pub badge: String,
+    pub warning: bool,
+    pub number: String,
+    /// The native view sees a local edition key or a short-lived thumbnail
+    /// ticket. It never receives a site URL or session credential.
+    #[serde(skip)]
+    pub online: Option<(Uuid, Cover)>,
+    pub cover: String,
+    pub progress: i32,
+}
+
 #[derive(Default, Serialize)]
 pub(super) struct Panel {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<Reading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transfers: Option<TransferSummary>,
     pub title: String,
@@ -52,6 +89,8 @@ pub(super) struct Panel {
 
 #[derive(Default, Serialize)]
 pub(super) struct Entry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper: Option<Paper>,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub emblem: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -165,6 +204,22 @@ impl Command {
             action: action.into(),
             ..Self::default()
         }
+    }
+    pub fn style(mut self, tone: &'static str, icon: &'static str) -> Self {
+        self.tone = tone;
+        self.icon = icon;
+        self
+    }
+    pub fn filter(mut self, selected: bool, count: usize) -> Self {
+        self.tone = if selected { "activeTab" } else { "tab" };
+        self.badge = Some(count.min(u32::MAX as usize) as u32);
+        self
+    }
+    pub fn search(mut self, text: &str) -> Self {
+        self.value = text.into();
+        self.tone = "search";
+        self.icon = "search";
+        self
     }
     pub fn key(mut self, k: impl ToString) -> Self {
         self.key = k.to_string();
@@ -320,7 +375,7 @@ impl Reader {
                 self.sync_view = Default::default();
             }
         }
-        let p = match action {
+        let mut p = match action {
             op if op.starts_with("access.") => self.access_panel(op, key, value, arg)?,
             op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,
             "order.start" => self.start_order(key, arg)?,
@@ -346,6 +401,9 @@ impl Reader {
             }
             _ => self.library_panel(action, key, value, arg)?,
         };
+        if p.reading.is_some() {
+            self.thumbnails.reading(&mut p, self.offline);
+        }
         Ok(p)
     }
 }

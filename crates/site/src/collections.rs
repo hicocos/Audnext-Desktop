@@ -17,6 +17,8 @@ pub struct Collection {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Preview {
     pub playable: bool,
+    pub duration_ms: Option<i64>,
+    pub cover_url: Option<String>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Entry {
@@ -35,6 +37,37 @@ pub struct Member {
     pub track_id: Option<Uuid>,
 }
 impl Entry {
+    /// The server keeps source_track_id stable across media revisions.
+    /// Playback and duplicate detection must use the resolved current track.
+    pub fn playing(&self) -> Option<Member> {
+        if self.track_current == Some(false) || self.preview.as_ref().is_some_and(|v| !v.playable) {
+            return None;
+        }
+        let track_id = match self.source_track_id {
+            Some(_) => {
+                self.media_version_id.filter(|id| !id.is_nil())?;
+                Some(
+                    self.track
+                        .as_ref()
+                        .filter(|t| !t.track_id.is_nil())?
+                        .track_id,
+                )
+            }
+            None if self.track.is_none() => None,
+            None => return None,
+        };
+        Some(Member {
+            item_id: self.item_id,
+            track_id,
+        })
+    }
+    pub fn cover(&self) -> Option<crate::media::Cover> {
+        let url = self.preview.as_ref()?.cover_url.as_deref()?;
+        crate::media::Cover::parse(url).filter(|c| {
+            self.media_version_id
+                .is_none_or(|v| c.media_version_id == v)
+        })
+    }
     pub fn member(&self) -> Member {
         Member {
             item_id: self.item_id,

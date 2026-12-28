@@ -213,6 +213,8 @@ AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);
 // Native UI: nonblocking, page-scoped alternative. First-row warming is a
 // no-op unless on an unmetered network with caching enabled and Home open.
 void aud_reader_warm_home(AudReader *reader);
+/* Also accepts a reading/ ticket from this reader's current list or notebook.
+   Treat it as opaque. A refreshed panel invalidates the previous requests. */
 uint64_t aud_reader_request_thumbnail(AudReader *reader, const char *item_id);
 // Poll a nonzero token on the reader queue while pending=1. On completion
 // (pending=0) the optional image belongs to the caller. Page changes cancel.
@@ -285,6 +287,8 @@ AudImage *aud_glass_catalog(float x, float y, uint32_t dark); // 480 x 288 BGRA
 // Local edition and status seal, owned 240 x 192 premultiplied BGRA.
 // AudDownload state, 0..10000 byte fraction (-1 unknown), 0..1 hover lift.
 AudImage *aud_glass_transfer(int32_t state, int32_t progress, float lift, uint32_t dark);
+// Glass list jacket (0) or ribbon notebook (1). Same size and ownership.
+AudImage *aud_glass_stationery(uint32_t kind, float lift, uint32_t dark);
 // Same artwork while pending. A scan takes 2.6 seconds and returns to rest.
 AudImage *aud_glass_searching(float seconds, uint32_t dark);
 // A 120 x 120 premultiplied BGRA plate underneath a native symbol.

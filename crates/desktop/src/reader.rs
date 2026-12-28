@@ -262,6 +262,7 @@ pub(crate) struct Reader {
     thumbnails: artwork::Thumbnails,
     sequence: sequence::Sequence,
     picker: Option<collections::Picker>,
+    list_view: collections::ListView,
     navigation: navigation::Navigation,
     discovery: discovery::Discover,
     timer_defaults: (bool, u32),
@@ -275,6 +276,7 @@ pub(crate) struct Reader {
     review: Option<crate::notes::Comparison>,
     records: Option<records::Records>,
     notebook: Option<notebook::Notebook>,
+    mark_scope: Option<bookmarks::Scope>,
     batch: Option<batch::Batch>,
     sync_view: sync_center::View,
     export: Option<export::Pending>,
@@ -313,6 +315,7 @@ impl Reader {
             thumbnails: Default::default(),
             sequence: Default::default(),
             picker: None,
+            list_view: Default::default(),
             navigation: Default::default(),
             discovery: Default::default(),
             timer_defaults: (false, 0),
@@ -326,6 +329,7 @@ impl Reader {
             review: None,
             records: None,
             notebook: None,
+            mark_scope: None,
             batch: None,
             sync_view: Default::default(),
             export: None,
@@ -1464,12 +1468,14 @@ impl Reader {
             self.review = None;
             self.records = None;
             self.notebook = None;
+            self.mark_scope = None;
             self.batch = None;
             self.sync_view = Default::default();
             self.export = None;
             self.cancel_login();
             self.captions = None;
             self.picker = None;
+            self.list_view = Default::default();
             self.navigation = Default::default();
             self.discovery = Default::default();
             self.pages = Pages::default();
@@ -1498,12 +1504,14 @@ impl Reader {
         self.review = None;
         self.records = None;
         self.notebook = None;
+        self.mark_scope = None;
         self.batch = None;
         self.sync_view = Default::default();
         self.export = None;
         self.cancel_login();
         self.captions = None;
         self.picker = None;
+        self.list_view = Default::default();
         self.navigation = Default::default();
         self.discovery = Default::default();
         self.selected = None;

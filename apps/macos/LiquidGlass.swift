@@ -324,6 +324,12 @@ final class GlassScene: @unchecked Sendable {
         return Self.image(raw,240,192)
     }
 
+    static func stationery(_ kind: UInt32, lift: Float, night: Bool) -> CGImage? {
+        guard let raw = aud_glass_stationery(kind, lift, night ? 1 : 0) else { return nil }
+        defer { aud_image_free(raw) }
+        return Self.image(raw, 240, 192)
+    }
+
     static func searchArt(_ offset: NSPoint, night: Bool, scan: Float? = nil) -> CGImage? {
         let pixels: OpaquePointer?
         if let scan { pixels = aud_glass_searching(scan,night ? 1:0) }

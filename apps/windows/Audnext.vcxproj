@@ -86,6 +86,7 @@
     <ClCompile Include="Catalog.cpp" />
     <ClCompile Include="CatalogFooter.cpp" />
     <ClCompile Include="TransferBoard.cpp" />
+    <ClCompile Include="ReadingBoard.cpp" />
     <ClCompile Include="GlassSwitch.cpp" />
     <ClInclude Include="GlassMotion.h" />
     <ClCompile Include="Album.cpp" />

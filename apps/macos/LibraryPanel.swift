@@ -161,7 +161,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var bodyWidth: NSLayoutConstraint!
     private let spinner = NSProgressIndicator()
     private var transferMonitor: Task<Void,Never>?
-    private var downloads: TransferBoard?
+    private var downloads: PanelBoard?
+    private var illustrated: Task<Void,Never>?
+    private var boardScope = ""
     private var previousFilter: Int64?
     private var rootRequest = true
     private var accessTicket: Int64 = 0
@@ -703,7 +705,10 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         guard transferSearch != nil, !transferField.isComposing else { return }
         pendingSearch = true
         searchDelay = Task { [weak self] in
-            if !immediate { try? await Task.sleep(nanoseconds:180_000_000) }
+            if !immediate {
+                let remote = self?.transferSearch?.action == "list.catalog.search"
+                try? await Task.sleep(nanoseconds: remote ? 350_000_000 : 180_000_000)
+            }
             while !Task.isCancelled, let self, transferSearch != nil {
                 if !running && !transferField.isComposing && sheet.attachedSheet == nil {
                     guard let command = transferSearch else { return }
@@ -711,7 +716,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     let text = transferField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
                     if text == command.value { return }
                     guard text.unicodeScalars.count <= 120 else { note.stringValue = "请输入 120 字以内的关键词"; return }
-                    request("transfers",key:"live",value:text,arg:command.arg)
+                    request(command.action,key:command.action == "transfers" ? "live" : command.key,
+                            value:text,arg:command.arg)
                     return
                 }
                 try? await Task.sleep(nanoseconds:60_000_000)
@@ -767,6 +773,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         }
         transferMonitor?.cancel()
         transferMonitor = nil
+        illustrated?.cancel()
+        illustrated = nil
         downloads = nil
         soundControls = nil
         readingScale = nil
@@ -843,7 +851,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         running = true
         changingPassword = action == "account.password" || ["access.recover","access.renew","access.confirm","access.verified","access.register","access.prepare"].contains(action)
         if action.hasPrefix("transfers.") || action == "list.download" { downloadsEdited = true }
-        if !editingPreference && !(action == "transfers" && key == "live") {
+        if !editingPreference && !(action == "transfers" && key == "live") && action != transferSearch?.action {
             note.textColor = .secondaryLabelColor
             note.stringValue = changingPassword ? "正在提交，请稍候…" : "正在读取…"
         }
@@ -930,7 +938,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     note.stringValue = data.note
                 } else if data.navigate == "copy" {
                     NSPasteboard.general.clearContents()
-                    note.stringValue = NSPasteboard.general.setString(data.note, forType: .string) ? "链接已复制" : "无法写入剪贴板"
+                    note.stringValue = NSPasteboard.general.setString(data.note, forType: .string) ? (action.hasSuffix(".copy") ? "备注已复制" : "链接已复制") : "无法写入剪贴板"
                 } else if data.navigate == "player.tool" && action == "tools.now" {
                     pendingTool = data
                     endSheet(returning: true)
@@ -1431,7 +1439,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         note.stringValue = data.note
         note.toolTip = data.note
         note.textColor = Palette.secondary
-        clear(keepingDownloads:data.transfers != nil)
+        let scope = data.reading?.kind ?? (data.transfers != nil ? "transfers" : "")
+        let searchable = data.transfers != nil || data.actions.contains { $0.tone == "search" }
+        let oldTab = boardScope == scope ? previousFilter : nil
+        clear(keepingDownloads: searchable && scope == boardScope)
+        boardScope = scope
         rowCount = data.rows.count
         let tools = data.flags == 61
         let isSettings = data.rows.contains { (70...74).contains($0.flags) }
@@ -1444,7 +1456,43 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             bodyLeading.constant = 180
             bodyWidth.constant = 434
         }
-        if let summary = data.transfers {
+        if searchable {
+            let placeholder = data.reading?.placeholder ?? "搜索本机下载"
+            transferField.entryHint = placeholder + "  ⌘F"
+            transferField.setAccessibilityLabel(placeholder)
+        }
+        if let reading = data.reading {
+            transferSearch = data.actions.first { $0.tone == "search" }
+            transferBox.isHidden = transferSearch == nil
+            if searchable && !pendingSearch && !transferField.isComposing &&
+               transferField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines) != reading.query {
+                transferField.stringValue = reading.query
+                transferField.currentEditor()?.string = reading.query
+            }
+            let board = PanelBoard(data, nil, in: list, previous: oldTab) { [weak self] command in
+                self?.runCommand(command)
+            }
+            previousFilter = data.actions.first { $0.tone == "activeTab" }?.arg
+            downloads = board
+            if !board.artwork.isEmpty {
+                illustrated = Task { [weak self, weak board, shelf] in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    guard !Task.isCancelled, let board, self?.downloads === board else { return }
+                    var pending = Set<String>()
+                    for (key,_) in board.artwork where pending.insert(key).inserted {
+                        guard !Task.isCancelled, self?.downloads === board else { return }
+                        do {
+                            guard let bytes = try await shelf.thumbnail(key), !Task.isCancelled,
+                                  self?.downloads === board, let cover = NSImage(data:bytes) else { continue }
+                            for (other,picture) in board.artwork where other == key {
+                                picture.image = cover
+                                picture.contentTintColor = nil
+                            }
+                        } catch { return }
+                    }
+                }
+            }
+        } else if let summary = data.transfers {
             transferBox.isHidden = false
             transferSearch = data.actions.first { !$0.prompt.isEmpty }
             if !pendingSearch && !transferField.isComposing &&
@@ -1452,14 +1500,14 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                 transferField.stringValue = summary.query
                 transferField.currentEditor()?.string = summary.query
             }
-            let board = TransferBoard(data, summary, in: list, previous: previousFilter) { [weak self] command in
+            let board = PanelBoard(data, summary, in: list, previous: previousFilter) { [weak self] command in
                 self?.runCommand(command)
             }
             previousFilter = data.actions.first(where: { $0.tone == "activeTab" })?.arg
             downloads = board
         } else if data.flags == 75 {
             actions(data.actions,in:list,width:604)
-            downloads = TransferBoard(data,nil,in:list,previous:nil) { [weak self] command in
+            downloads = PanelBoard(data,nil,in:list,previous:nil) { [weak self] command in
                 self?.runCommand(command)
             }
         } else if let bytes = data.picture, let image = NSImage(data: bytes) {
@@ -1491,7 +1539,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             actions(data.actions, in: list, width: 604)
         }
         var plotted = false
-        for item in data.rows where data.flags != 69 && data.flags != 75 && data.transfers == nil {
+        for item in data.rows where data.flags != 69 && data.flags != 75 && data.transfers == nil && data.reading == nil {
             if (data.flags == 31 || data.flags == 32) && item.flags == data.flags {
                 if !plotted { addJournal(data); plotted = true }
                 continue
@@ -1576,7 +1624,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             list.addArrangedSubview(box)
         }
         if tools { filterTools(top: false) }
-        if data.transfers == nil { previousFilter = nil }
+        if data.transfers == nil && data.reading == nil { previousFilter = nil }
         if let summary = data.transfers, summary.refresh > 0 { monitorTransfers(data) }
         list.layoutSubtreeIfNeeded()
         let clip = scroll.contentView

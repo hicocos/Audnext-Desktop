@@ -1,11 +1,18 @@
 use super::{
     library::{STALE, clock, id, point},
-    panels::{Command as Cmd, Entry, Panel},
+    panels::{Command as Cmd, Entry, Panel, Paper, Reading, location},
     *,
 };
 use crate::notes::{CHANGED, Note, Store};
 use audnext_site::media::Layout;
 const PAGE: usize = 40;
+#[derive(Clone)]
+pub(super) struct Scope {
+    album: String,
+    query: String,
+    page: usize,
+    tab: usize,
+}
 
 fn note_text(layout: &Layout, at: i64, value: &str) -> String {
     let raw = value.trim();
@@ -192,8 +199,28 @@ impl Reader {
         let mut notice = String::new();
         let mut page = 0usize;
         let mut query = "";
+        let mut tab = 0;
+        let prior = self
+            .mark_scope
+            .as_ref()
+            .filter(|v| v.album == token)
+            .cloned();
+        if matches!(
+            op,
+            "marks.edit"
+                | "marks.delete"
+                | "marks.refresh"
+                | "marks.server"
+                | "marks.local"
+                | "marks.both"
+        ) && let Some(scope) = prior.as_ref()
+        {
+            query = &scope.query;
+            tab = scope.tab;
+            page = scope.page;
+        }
         match op {
-            "marks" => self.review = None,
+            "marks" | "marks.refresh" => self.review = None,
             "marks.add" => {
                 self.verify_album(key)?;
                 let layout = &self.edition.as_ref().ok_or(STALE)?.layout;
@@ -204,7 +231,7 @@ impl Reader {
                 store.add(&mark)?;
                 notice = format!("已在 {} 添加书签", clock(arg));
             }
-            "marks.edit" | "marks.delete" | "marks.review" => {
+            "marks.edit" | "marks.delete" | "marks.review" | "marks.copy" => {
                 let (album, target) = key.split_once(':').ok_or(CHANGED)?;
                 self.verify_album(album)?;
                 let (mark, tag) = keys(target)?;
@@ -212,6 +239,14 @@ impl Reader {
                     return self.compare_note(&store, item, mark, tag);
                 }
                 let current = store.get(item, mark)?;
+                if op == "marks.copy" {
+                    current.verify(tag)?;
+                    return Ok(Panel {
+                        navigate: "copy".into(),
+                        note: current.text.ok_or(CHANGED)?,
+                        ..Default::default()
+                    });
+                }
                 let layout = &self.edition.as_ref().ok_or(STALE)?.layout;
                 let text = (op == "marks.edit").then(|| {
                     if value.trim().is_empty() && current.point.media_version_id != version {
@@ -236,24 +271,37 @@ impl Reader {
                 self.online(async |s| store.resolve(s, &shown, op).await)?;
                 notice = "已按选择处理书签".into();
             }
-            "marks.search" | "marks.page" | "marks.export" => {
+            "marks.search" | "marks.page" | "marks.export" | "marks.filter" => {
                 self.verify_album(if op == "marks.export" {
                     key.split_once(':').ok_or(CHANGED)?.0
                 } else {
                     key
                 })?;
                 query = value.trim();
-                if query.chars().count() > 120 {
+                if query.chars().count() > 120 || query.chars().any(char::is_control) {
                     return Err("搜索内容最多 120 个字符");
                 }
+                let index = usize::try_from(arg).map_err(|_| STALE)?;
                 if op == "marks.page" {
-                    page = usize::try_from(arg).map_err(|_| STALE)?;
+                    page = index;
+                } else if op == "marks.filter" {
+                    page = index / 4;
+                    tab = index % 4;
+                } else {
+                    tab = index;
+                }
+                if tab > 2 {
+                    return Err(INVALID_PAGE);
                 }
             }
             _ => return Err(INVALID_PAGE),
         }
         let mut local = self.offline;
-        if !local && !matches!(op, "marks.search" | "marks.page" | "marks.export") {
+        let filtering = matches!(
+            op,
+            "marks.search" | "marks.page" | "marks.export" | "marks.filter"
+        );
+        if !local && !filtering {
             match self.online(async |s| store.refresh(s, item).await) {
                 Ok(()) => {}
                 Err(e)
@@ -271,24 +319,30 @@ impl Reader {
                 Err(e) => return Err(e),
             }
         }
-        self.label_bookmarks();
+        if !filtering {
+            self.label_bookmarks();
+        }
         let notes = store.list(item)?;
         let pending = notes
             .iter()
             .filter(|m| m.error.is_none() && m.dirty())
             .count();
         let conflicts = notes.iter().filter(|m| m.error.is_some()).count();
-        if !local && pending > 0 {
+        if !filtering && !local && pending > 0 {
             let _ = self.sync.as_ref().ok_or(SIGN_IN)?.action(0, 0);
         }
         let mut p = Panel {
             title: "本书书签与笔记".into(),
-            actions: vec![Cmd::new("刷新", "marks"), Cmd::new("全部书签", "notebook")],
+            actions: vec![
+                Cmd::new("刷新", "marks.refresh"),
+                Cmd::new("全部书签", "notebook").style("utility", "bookmark"),
+            ],
             ..Default::default()
         };
         if let Ok(at) = self.current_at() {
             p.actions.push(
                 Cmd::new("添加书签", "marks.add")
+                    .style("main", "bookmark")
                     .key(&token)
                     .arg(at)
                     .prompt(
@@ -300,13 +354,16 @@ impl Reader {
         p.actions.push(
             Cmd::new("搜索笔记", "marks.search")
                 .key(&token)
-                .prompt("章节名、序号或书签备注", query),
+                .prompt("章节名、序号或书签备注", query)
+                .search(query)
+                .arg(tab as i64),
         );
         let layout = &self.edition.as_ref().ok_or(STALE)?.layout;
         let chapters = album::chapters(layout);
         let timeline = album::timeline(layout)?;
         let words = query.to_lowercase();
         let mut matches = vec![];
+        let mut counts = [0; 3];
         for m in &notes {
             if m.text.is_none() && m.error.is_none() {
                 continue;
@@ -327,9 +384,16 @@ impl Reader {
                     .is_some_and(|s| s.to_lowercase().contains(&words))
                 || chapter.is_some_and(|i| album::matches(i + 1, &chapters[i].0, query))
             {
-                matches.push((m, chapter, available));
+                let ok = [true, m.dirty() || m.error.is_some(), m.error.is_some()];
+                for (n, v) in counts.iter_mut().zip(ok) {
+                    *n += usize::from(v);
+                }
+                if ok[tab] {
+                    matches.push((m, chapter, available));
+                }
             }
         }
+        matches.sort_by_key(|(n, _, _)| (n.point.book_ms, n.id));
         let mut selection = ring::digest::Context::new(&SHA256);
         let mut n = 0;
         for &(note, _, _) in &matches {
@@ -390,6 +454,7 @@ impl Reader {
             .confirm(&format!(
                 "按书中时间顺序导出 {n} 条笔记，包含本机尚未同步的编辑。请妥善保管明文 TXT 文件。"
             ));
+            cmd = cmd.style("side", "download").arg(tab as i64);
             cmd.value = query.into();
             p.actions.push(cmd);
         }
@@ -397,11 +462,55 @@ impl Reader {
         page = page.min(pages - 1);
         for (label, to) in [("上一页", page.checked_sub(1)), ("下一页", Some(page + 1))] {
             if let Some(n) = to.filter(|&n| n < pages) {
-                let mut cmd = Cmd::new(label, "marks.page").key(&token).arg(n as i64);
+                let mut cmd = Cmd::new(label, "marks.filter")
+                    .key(&token)
+                    .arg((n * 4 + tab) as i64);
                 cmd.value = query.into();
                 p.actions.push(cmd);
             }
         }
+        for (i, label) in ["全部", "待处理", "需核对"].iter().enumerate() {
+            let mut cmd = Cmd::new(label, "marks.filter")
+                .key(&token)
+                .arg(i as i64)
+                .filter(i == tab, counts[i]);
+            cmd.value = query.into();
+            p.actions.push(cmd);
+        }
+        if tab != 0 || !query.is_empty() {
+            p.actions.push(
+                Cmd::new("清除筛选", "marks.filter")
+                    .key(&token)
+                    .style("", "rotate-cw"),
+            );
+        }
+        let filtered = tab != 0 || !query.is_empty();
+        let caption = self.selected.as_ref().ok_or(STALE)?.album.title.clone();
+        p.reading = Some(Reading {
+            kind: "marks",
+            headline: format!("{} 条书签", matches.len()),
+            caption,
+            query: query.into(),
+            placeholder: "搜索章节、序号或备注",
+            location: location(page, pages, matches.len()),
+            empty: if filtered {
+                "没有匹配的书签"
+            } else {
+                "这本书还没有书签"
+            },
+            guidance: if filtered {
+                "清除筛选，或试试其他章节名。"
+            } else {
+                "播放时点击书签图标，或在章节菜单中添加。"
+            },
+        });
+        p.value = (page * 4 + tab) as i64;
+        self.mark_scope = Some(Scope {
+            album: token.clone(),
+            query: query.into(),
+            page,
+            tab,
+        });
         let mut hints = vec![];
         if !notice.is_empty() {
             hints.push(notice);
@@ -409,18 +518,14 @@ impl Reader {
         if local {
             hints.push("本机记录".into());
         }
-        if !query.is_empty() {
-            hints.push(format!("搜索「{query}」"));
-        }
-        hints.push(format!("{} 条", matches.len()));
-        if pages > 1 {
-            hints.push(format!("第 {} / {pages} 页", page + 1));
-        }
         if pending > 0 {
             hints.push(format!("{pending} 条待同步"));
         }
         if conflicts > 0 {
             hints.push(format!("{conflicts} 条需要核对"));
+        }
+        if hints.is_empty() {
+            hints.push("书签按时间排列，点时间按钮回到原位置。".into());
         }
         p.note = hints.join("  ·  ");
         for &(m, chapter, available) in matches.iter().skip(page * PAGE).take(PAGE) {
@@ -436,7 +541,11 @@ impl Reader {
             if let Some(error) = m.error.as_ref() {
                 info.push_str(&format!("  ·  {error}"));
                 if !self.offline {
-                    actions.push(Cmd::new("核对两边", "marks.review").key(&target));
+                    actions.push(
+                        Cmd::new("核对两边", "marks.review")
+                            .key(&target)
+                            .style("side", ""),
+                    );
                 }
             } else if let Some(text) = m.text.as_deref() {
                 if m.dirty() {
@@ -445,19 +554,54 @@ impl Reader {
                 actions.push(
                     Cmd::new("编辑备注", "marks.edit")
                         .key(&target)
-                        .prompt("最多 2048 个字符", text),
+                        .prompt("最多 2048 个字符", text)
+                        .style("quick", "square-pen"),
                 );
+                actions.push(Cmd::new("复制备注", "marks.copy").key(&target));
                 actions.push(
                     Cmd::new("删除", "marks.delete")
                         .key(target)
-                        .confirm("从当前账号删除这条书签？离线时会在下次联网后同步删除。"),
+                        .confirm(&format!(
+                            "删除本书 {} 的书签？离线时会在下次联网后同步删除。",
+                            clock(at)
+                        )),
                 );
             }
             p.rows.push(Entry {
-                title: chapter.map_or_else(
-                    || clock(at),
-                    |i| format!("{}  ·  {}", clock(at), chapters[i].0),
-                ),
+                title: chapter.map_or_else(|| "书签".into(), |i| chapters[i].0.clone()),
+                key: item.to_string(),
+                at,
+                paper: Some(Paper {
+                    badge: if m.error.is_some() {
+                        "需核对"
+                    } else if !available {
+                        "旧版音频"
+                    } else if m.dirty() {
+                        "待同步"
+                    } else {
+                        "已同步"
+                    }
+                    .into(),
+                    warning: !available || m.error.is_some(),
+                    progress: if available {
+                        transfers::fraction(at, layout.duration_ms)
+                    } else {
+                        -1
+                    },
+                    number: clock(at),
+                    cover: if available && self.selected.as_ref().is_some_and(|s| s.local) {
+                        token.clone()
+                    } else {
+                        String::new()
+                    },
+                    online: self
+                        .selected
+                        .as_ref()
+                        .filter(|_| available)
+                        .and_then(|s| s.album.cover.clone())
+                        .filter(|image| image.media_version_id == version)
+                        .map(|image| (item, image)),
+                }),
                 info,
                 detail: m.text.clone().unwrap_or_else(|| "本机已删除".into()),
                 actions,

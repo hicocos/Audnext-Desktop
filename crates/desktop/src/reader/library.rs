@@ -118,6 +118,12 @@ impl Reader {
         }
         Ok(())
     }
+    pub(super) fn local_editions(&self) -> Result<std::collections::HashMap<Uuid, Uuid>> {
+        self.downloads
+            .as_ref()
+            .map(|m| m.catalog.editions())
+            .unwrap_or_else(|| Ok(Default::default()))
+    }
     pub(super) fn album_context(&self) -> Result<(Uuid, Uuid)> {
         let e = self.edition.as_ref().ok_or(STALE)?;
         Ok((e.item, e.layout.media_version_id))
