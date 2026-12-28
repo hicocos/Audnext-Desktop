@@ -18,6 +18,27 @@ $portable = Join-Path $folder '便携版'
 $sentinel = Join-Path $dataFolder "$([guid]::NewGuid()).keep"
 $quiet = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-'
 
+# Closing the window now keeps the player in the tray by default. Exercise
+# the same explicit Quit path used by the in-app installer and Ctrl+Q.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AudnextWindow {
+    [DllImport("user32.dll", EntryPoint="PostMessageW", SetLastError=true)]
+    private static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
+    public static bool Quit(IntPtr window) {
+        return PostMessage(window, 0x0112, new UIntPtr(0xE320u), IntPtr.Zero);
+    }
+}
+'@
+function Exit-AudnextFixture([System.Diagnostics.Process]$Process) {
+    if (!$Process.MainWindowHandle -or
+        ![AudnextWindow]::Quit($Process.MainWindowHandle) -or
+        !$Process.WaitForExit(30000) -or $Process.ExitCode) {
+        throw 'The installed app did not quit cleanly'
+    }
+}
+
 function Invoke-AudnextFixture([string]$File, [string]$Arguments) {
     $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru
     if (!$process.WaitForExit(90000)) { throw "Timed out: $File" }
@@ -80,9 +101,7 @@ try {
     $installer = Start-Process -FilePath $setup -PassThru -ArgumentList "/SP- /SILENT /NORESTART /AUDNEXTUPDATE=1 /AUDNEXTWAIT=$($current.Id)"
     Start-Sleep -Seconds 2
     if ($current.HasExited -or $installer.HasExited) { throw 'Installer did not wait for the app to exit' }
-    if (!$current.CloseMainWindow() -or !$current.WaitForExit(30000) -or $current.ExitCode) {
-        throw 'Could not close the previous window cleanly'
-    }
+    Exit-AudnextFixture $current
     if (!$installer.WaitForExit(90000) -or $installer.ExitCode) { throw 'In-app install failed' }
     $deadline = (Get-Date).AddSeconds(30)
     do {
@@ -92,9 +111,7 @@ try {
             Select-Object -First 1
     } until ($running -or (Get-Date) -ge $deadline)
     if (!$running) { throw 'Installer did not restart the installed app' }
-    if (!$running.CloseMainWindow() -or !$running.WaitForExit(30000) -or $running.ExitCode) {
-        throw 'Updated app did not close cleanly'
-    }
+    Exit-AudnextFixture $running
     if (!(Get-Content $pref -Raw | ConvertFrom-Json).disabled) { throw 'Automatic update preference lost' }
     Remove-Item -LiteralPath $pref
     Write-Host 'The updated app relaunched, retained its preferences and closed cleanly.'
