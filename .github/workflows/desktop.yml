@@ -62,11 +62,13 @@ jobs:
           retention-days: 7
   windows:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: microsoft/setup-msbuild@v3
       - run: ./apps/windows/build.ps1 -Smoke
+      - run: ./apps/windows/package.ps1
+      - run: ./tests/windows_install.ps1
       - run: python tests/site_smoke.py build/windows/Audnext.exe
       - run: python tests/site_smoke.py build/windows/Audnext.exe --downloads
       - run: python tests/session_smoke.py build/windows/Audnext.exe
@@ -80,9 +82,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Audnext-Windows-x64
-          path: |
-            build/windows/
-            !build/windows/**/*.pdb
-            !build/windows/**/*.lib
-            !build/windows/**/*.exp
+          path: build/packages/Audnext-Desktop-*-Windows-x64*
+          if-no-files-found: error
           retention-days: 7
