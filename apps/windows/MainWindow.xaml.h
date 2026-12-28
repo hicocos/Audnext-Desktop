@@ -1018,6 +1018,22 @@ private:
     bool switching_{};
     bool busy_{};
     bool batchActive_{}, stopBatch_{};
+    struct UpdateState {
+        uint64_t revision{}, size{}, checked{};
+        hstring phase, kind, latest, notes, current, error;
+        bool prompt{}, automatic{}, installed{}, alternate{}, background{};
+        int percent{};
+        Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
+        winrt::weak_ref<Microsoft::UI::Xaml::Controls::Control> focus;
+    } update_;
+    bool updateSmoke_{};
+    void setupUpdates();
+    void pollUpdates();
+    void showUpdates(bool check);
+    void hideUpdates(bool later);
+    void drawUpdates();
+    void openUpdate(hstring const& path);
+    void updateCommand(uint32_t command);
     bool smoke_{};
     bool siteSmoke_{};
     bool rememberTest_{};

@@ -61,6 +61,23 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
+        <StackPanel>
+            <Border x:Name="UpdateBanner" Background="{ThemeResource DeskSoft}" Padding="15,6" Visibility="Collapsed">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <BitmapIcon UriSource="ms-appx:///Controls/download.png" Width="17" Height="17" Foreground="{ThemeResource DeskAccent}"/>
+                    <TextBlock Grid.Column="1" x:Name="UpdateNotice" Foreground="{ThemeResource DeskInk}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                    <Button x:Name="UpdateView" Grid.Column="2" Style="{StaticResource CallToAction}" Content="查看更新" FontSize="13"/>
+                    <Button x:Name="UpdateSnooze" Grid.Column="3" Style="{StaticResource Quiet}" Content="稍后提醒" FontSize="13"
+                            ToolTipService.ToolTip="24 小时内不再提醒这个版本"/>
+                </Grid>
+            </Border>
         <Grid x:Name="SyncPanel" Visibility="Collapsed" Margin="24,10,24,0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -74,6 +91,7 @@
                 <Button x:Name="UseRemote" Content="保留站点" Visibility="Collapsed"/>
             </StackPanel>
         </Grid>
+        </StackPanel>
         <Grid Grid.Row="1" x:Name="LoginView">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="46*"/>
@@ -163,6 +181,8 @@
                         <Button x:Name="AccountAccess" Content="注册 · 续期 · 找回密码" Style="{StaticResource Quiet}" FontSize="13"
                                 HorizontalAlignment="Left" Padding="5,5" Foreground="{ThemeResource DeskAccent}"
                                 ToolTipService.ToolTip="填写站点和用户名后，可注册新账号、续期或用恢复码重置密码"/>
+                        <Button x:Name="LoginUpdate" Content="检查更新" Style="{StaticResource Quiet}" HorizontalAlignment="Right" Margin="0,0,70,0"
+                                Padding="5,5" FontSize="13" ToolTipService.ToolTip="查看版本和更新设置"/>
                         <Button x:Name="StartHelp" Content="使用帮助" Style="{StaticResource Quiet}" HorizontalAlignment="Right" Padding="5,5"
                                 FontSize="13" ToolTipService.ToolTip="无需登录即可查看帮助与更新日志（F1）"/>
                     </Grid>
@@ -2037,6 +2057,71 @@
                         </Border>
                     </Grid>
                 </Grid>
+            </Border>
+        </Grid>
+        <!-- Keep the update sheet out of PageScene and away from capture of the glass layer. -->
+        <Grid x:Name="UpdateOverlay" Grid.RowSpan="2" Visibility="Collapsed" Padding="18"
+              Background="#72091823" TabFocusNavigation="Cycle" AutomationProperties.Name="版本更新">
+            <Border MaxWidth="488" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="22"
+                    Background="{ThemeResource DeskPaper}" BorderBrush="{ThemeResource DeskLine}" BorderThickness="1">
+                <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Padding="25,23" Spacing="14">
+                        <Grid ColumnSpacing="13">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Image Source="ms-appx:///Audnext.png" Width="52" Height="52" AutomationProperties.AccessibilityView="Raw"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                <TextBlock x:Name="UpdateHeading" Text="Audnext Desktop" FontWeight="SemiBold" FontSize="21"
+                                           TextWrapping="Wrap" Foreground="{ThemeResource DeskInk}" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="UpdateVersion" Style="{StaticResource Note}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Button x:Name="UpdateClose" Grid.Column="2" Style="{StaticResource IconAction}" VerticalAlignment="Top"
+                                    AutomationProperties.Name="关闭更新" ToolTipService.ToolTip="关闭（Esc）">
+                                <FontIcon Glyph="&#xE711;" FontSize="13"/>
+                            </Button>
+                        </Grid>
+                        <Border x:Name="UpdateChangeCard" Style="{StaticResource PanelCard}" Visibility="Collapsed">
+                            <StackPanel Spacing="7">
+                                <TextBlock Text="本次更新" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource DeskAccent}"/>
+                                <TextBlock x:Name="UpdateChanges" FontSize="14" LineHeight="22" TextWrapping="Wrap" IsTextSelectionEnabled="True" Foreground="{ThemeResource DeskInk}"/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Spacing="8">
+                            <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed" Minimum="0" Maximum="100" Height="5"
+                                         AutomationProperties.Name="更新进度"/>
+                            <TextBlock x:Name="UpdateStatus" Style="{StaticResource Note}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="UpdateError" Foreground="{ThemeResource DeskDanger}" FontSize="13" TextWrapping="Wrap"
+                                       Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
+                            <Button x:Name="UpdateMain" Style="{StaticResource CallToAction}" Content="检查更新" Height="42" FontSize="15"
+                                    HorizontalAlignment="Stretch" IsEnabled="False"/>
+                            <Grid x:Name="UpdateOptions" Visibility="Collapsed" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="UpdateKind" Style="{StaticResource Quiet}" Padding="3,4" FontSize="13"
+                                        Foreground="{ThemeResource DeskAccent}" Content="改用安装版"/>
+                                <Button x:Name="UpdateLater" Grid.Column="1" Style="{StaticResource Quiet}" Padding="3,4" FontSize="13"
+                                        Content="24 小时后提醒"/>
+                            </Grid>
+                        </StackPanel>
+                        <Border Height="1" Background="{ThemeResource DeskLine}"/>
+                        <StackPanel Spacing="3">
+                            <CheckBox x:Name="UpdateAutomatic" Content="自动检查新版本" IsEnabled="False"/>
+                            <TextBlock Text="启动时检查，此后每 6 小时最多一次。仅连接 GitHub，不会发送站点或账号信息。" FontSize="12"
+                                       Foreground="{ThemeResource DeskMuted}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <Grid>
+                                <Button x:Name="UpdateRefresh" Style="{StaticResource Quiet}" Padding="3,4" Content="重新检查" FontSize="13"/>
+                                <Button x:Name="UpdateWebsite" Style="{StaticResource Quiet}" Padding="3,4" HorizontalAlignment="Right"
+                                        Content="GitHub 发布页 ↗" FontSize="13" Foreground="{ThemeResource DeskAccent}"/>
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
         <!-- Local specular light, always outside hit testing and accessibility. -->

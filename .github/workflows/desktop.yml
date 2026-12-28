@@ -69,6 +69,7 @@ jobs:
       - run: ./apps/windows/build.ps1 -Smoke
       - run: ./apps/windows/package.ps1
       - run: ./tests/windows_install.ps1
+      - run: python tests/update_smoke.py build/windows/Audnext.exe
       - run: python tests/site_smoke.py build/windows/Audnext.exe
       - run: python tests/site_smoke.py build/windows/Audnext.exe --downloads
       - run: python tests/session_smoke.py build/windows/Audnext.exe

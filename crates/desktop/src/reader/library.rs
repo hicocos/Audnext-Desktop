@@ -170,7 +170,7 @@ impl Reader {
             }
             "sound" | "sound.select" | "sound.fast" => self.sound_tools(op, key, arg),
             op if op.starts_with("discover") => self.discover(op, key, value, arg),
-            op if op.starts_with("about") => self.about(op, key, arg),
+            op if op.starts_with("about") => self.about(op),
             op if op.starts_with("search.") => self.search_panel(op, key, arg),
             "home.preview" => Ok(self.home_preview()),
             op if op.starts_with("home.") => self.home_shortcuts(op, key, arg),
@@ -353,20 +353,6 @@ impl Reader {
         };
         self.queue_shortcut(&mut p);
         self.bedtime_shortcut(&mut p);
-        let next = self.update_reminder();
-        if !next.is_empty() {
-            p.rows.insert(
-                0,
-                Entry {
-                    title: format!("有新版本 {next}"),
-                    actions: vec![
-                        Cmd::new("正式发布页", "about.open"),
-                        Cmd::new("稍后提醒", "about.later").key(next),
-                    ],
-                    ..Default::default()
-                },
-            );
-        }
         if let Some(now) = self.now_tools() {
             p.rows.insert(0, now);
         }
@@ -481,6 +467,7 @@ impl Reader {
             vec![
                 Cmd::new("使用帮助", "about.help"),
                 Cmd::new("关于与更新", "about"),
+                Cmd::new("检查更新", "about.check"),
             ],
         ));
         let has_player = p.rows.iter().any(|group| group.flags == 68);
@@ -545,6 +532,7 @@ impl Reader {
                     "media.privacy" => ("audio-lines", "切换系统媒体面板中显示的内容"),
                     "about.help" => ("book-open", "查看操作指南与快捷键"),
                     "about" => ("settings", "当前版本、更新记录和发布页"),
+                    "about.check" => ("download", "检查新版本、下载更新和设置提醒"),
                     _ => continue,
                 };
                 cmd.icon = icon;

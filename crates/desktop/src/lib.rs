@@ -10,6 +10,7 @@ pub mod playback;
 mod progress;
 mod reader;
 mod skip;
+mod updates;
 mod vault;
 
 use rusqlite::{Connection, Result, params};

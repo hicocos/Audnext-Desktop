@@ -118,6 +118,10 @@ bool MainWindow::addInstant() {
 
 bool MainWindow::shortcut(Windows::System::VirtualKey key) {
     using Key = Windows::System::VirtualKey;
+    if (UpdateOverlay().Visibility()==Visibility::Visible) {
+        if (key==Key::Escape) hideUpdates(false);
+        return true;
+    }
     if (key==Key::Escape && room_ && (finishRoomScrub(false) || finishRoomPull(false))) return true;
     if (key==Key::Escape && JumpOptions().IsOpen()) { JumpOptions().Hide(); return true; }
     if (key==Key::Escape && turn_.held) { finishTurn(false,true); return true; }

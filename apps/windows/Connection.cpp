@@ -122,6 +122,7 @@ winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect, bool accountAccess
 }
 
 void MainWindow::requestPanel(std::string operation, std::string key, std::string value, int64_t arg) {
+    if (operation == "about.check") { showUpdates(true); return; }
     if (busy_) return;
     hideHistory();
     Request job;
@@ -488,6 +489,8 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
     } else if (p.navigate == "close" || p.navigate == "captions.cleared") {
         closeLibrary();
         if (p.navigate == "captions.cleared") closeCaptions();
+    } else if (p.navigate == "updates") {
+        showUpdates(true);
     } else if (p.navigate == "releases") {
         Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(L"https://github.com/hicocos/Audnext-Desktop/releases"));
     } else if (p.navigate == "search") {

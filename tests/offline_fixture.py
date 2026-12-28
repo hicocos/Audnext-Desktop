@@ -16,9 +16,9 @@ import wave
 import zlib
 
 
-def save_previews(folder, output):
+def save_previews(folder, output, names=None):
     output.mkdir(parents=True, exist_ok=True)
-    for name in (
+    for name in names or (
         "login", "download", "offline", "shelf", "player", "background", "mini", "miniline", "minitools", "minidirectory", "miniskip", "minisound",
         "minitimer", "minicount", "timer", "skip", "rate", "volume", "repeat", "captions", "home", "browse",
         "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches",

@@ -72,7 +72,12 @@ pub(crate) fn directory() -> Result<PathBuf> {
             && env::args_os().any(|v| {
                 matches!(
                     v.to_str(),
-                    Some("--remember-smoke" | "--restore-smoke" | "--cleared-smoke")
+                    Some(
+                        "--remember-smoke"
+                            | "--restore-smoke"
+                            | "--cleared-smoke"
+                            | "--update-smoke"
+                    )
                 )
             });
         let home = if isolated {

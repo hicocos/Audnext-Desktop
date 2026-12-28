@@ -28,6 +28,24 @@ AudTextMatch aud_page_match(const AudPage *page, uint32_t row, uint32_t field, u
 int32_t aud_page_portrait(const AudPage *page, uint32_t index);
 void aud_page_free(AudPage *page);
 
+// Nonblocking process-wide release worker. No reader handle, account or site.
+// Start once. Use the displayed snapshot revision for each user command.
+// Stale clicks are ignored. Cancel interrupts a pending download immediately.
+#define AUD_UPDATE_START 0u
+#define AUD_UPDATE_CHECK 1u
+#define AUD_UPDATE_ENABLE 2u
+#define AUD_UPDATE_DISABLE 3u
+#define AUD_UPDATE_SNOOZE 4u
+#define AUD_UPDATE_DOWNLOAD 5u
+#define AUD_UPDATE_CANCEL 6u
+#define AUD_UPDATE_OPEN 7u
+#define AUD_UPDATE_SWITCH 8u
+int32_t aud_update_command(uint32_t operation, uint64_t revision);
+// One UI consumer. Owned UTF-8 JSON, null if unchanged. A nonempty file
+// is delivered only once in response to an explicit, reverified OPEN.
+char *aud_update_snapshot(uint64_t previous);
+void aud_update_snapshot_free(char *data);
+
 // Local UI preferences, independent of reader handles and cloud preferences.
 // Zero means Liquid Glass with normal transparency and motion.
 #define AUD_MATERIAL_CLASSIC 1u

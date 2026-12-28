@@ -37,6 +37,12 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked
 [Files]
 Source: "{#BuildDir}\installer\portable\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[INI]
+Filename: "{app}\Audnext.install"; Section: "Audnext"; Key: "Version"; String: "{#AppVersion}"
+
+[UninstallDelete]
+Type: files; Name: "{app}\Audnext.install"
+
 [Icons]
 Name: "{userprograms}\Audnext"; Filename: "{app}\Audnext.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\Audnext"; Filename: "{app}\Audnext.exe"; WorkingDir: "{app}"; Tasks: desktopicon

@@ -34,6 +34,7 @@ MainWindow::MainWindow() {
         sizeAlbum(args.NewSize().Width,args.NewSize().Height);
     });
     auto command = std::wstring_view(GetCommandLineW());
+    updateSmoke_ = command.ends_with(L" --update-smoke");
     smoke_ = command.ends_with(L" --smoke");
     siteSmoke_ = command.ends_with(L" --site-smoke");
     downloadSmoke_ = command.ends_with(L" --download-smoke");
@@ -199,6 +200,7 @@ MainWindow::MainWindow() {
     });
 
     Closed([this](auto&&, auto&&) {
+        if (update_.timer) update_.timer.Stop();
         discardFeature();
         closeGlass();
         releaseMediaKeys();
@@ -272,7 +274,11 @@ MainWindow::MainWindow() {
     Previous().Click([this](auto&&, auto&&) { if (index_ > 0) request(index_ - 1); });
     Next().Click([this](auto&&, auto&&) { request(index_ + 1); });
     ReloadButton().Click([this](auto&&, auto&&) { request(0, false, true); });
-    if (smoke_) {
+    if (updateSmoke_) {
+        if (!GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", nullptr, 0)) ExitProcess(233);
+        showLogin(L"");
+        setupUpdates();
+    } else if (smoke_) {
         openBrowser(true);
     } else if (offlineSmoke_) {
         if (!GetEnvironmentVariableW(L"AUDNEXT_SMOKE_PORT", nullptr, 0)) ExitProcess(63);
@@ -292,6 +298,7 @@ MainWindow::MainWindow() {
     } else {
         busy_ = true;
         showLogin(L"正在检查自动登录…");
+        if (!restoreTest_ && !clearedTest_) setupUpdates();
         Request job;
         job.action = Action::Restore;
         enqueue(std::move(job));
@@ -500,7 +507,7 @@ void MainWindow::openBrowser(bool demo, bool offline) {
     ScopeLabel().Text(L"全部书库");
     ListShortcut().Visibility(demo ? Visibility::Collapsed : Visibility::Visible);
     AudioFavorites().Visibility(Visibility::Collapsed);
-    ReadingLabel().Text(L"我的收听");
+    ReadingLabel().Text(update_.prompt ? L"我的收听 · 更新" : L"我的收听");
     selectSection(offline ? AUD_DOWNLOADS : demo ? AUD_SHELF : AUD_HOME);
     DownloadTab().Text(L"本机下载");
     SearchBox().PlaceholderText(demo ? L"搜索书名或作者" : offline ? L"搜索本机书名、作者、演播或系列" : L"搜书名、作者或粘贴书籍链接");
@@ -1438,7 +1445,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
     auto lifetime = get_strong();
     wchar_t directory[MAX_PATH]{};
     auto size = GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", directory, MAX_PATH);
-    if ((offlineSmoke_ || downloadSmoke_) && size && size < MAX_PATH) {
+    if ((offlineSmoke_ || downloadSmoke_ || updateSmoke_) && size && size < MAX_PATH) {
         try {
             winrt::apartment_context ui;
             if (name==L"lists" || name==L"listdetail" || name==L"listadd") {
@@ -1535,7 +1542,14 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
             // Some headless machines have no renderer. Keep the interaction assertions.
         }
     }
-    if (name == L"login") openOffline();
+    if (name == L"update-notice" && updateSmoke_) {
+        showUpdates(false);
+        if (!UpdateMain().IsEnabled() || UpdateChangeCard().Visibility()!=Visibility::Visible ||
+            !update_.alternate || update_.kind!=L"portable") ExitProcess(235);
+        snapshot(L"update");
+    } else if (name == L"update" && updateSmoke_) {
+        updateCommand(AUD_UPDATE_SWITCH);
+    } else if (name == L"login") openOffline();
     else if (name == L"access") {
         closeLibrary();
         PasswordInput().Password(L"fixture-password");

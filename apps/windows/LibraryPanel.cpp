@@ -426,7 +426,6 @@ void MainWindow::closeLibrary(bool restoreMini) {
     if (goBack && activePlayer()) setCompact(true);
 }
 void MainWindow::updateBadge(PanelData const& data) {
-    ReadingLabel().Text(data.next.empty() ? L"我的收听" : L"我的收听 · 更新");
     announcementFirst_ = data.value == 0 && data.flags != 0;
     InboxBadge().Text(data.value ? winrt::to_hstring(data.title) : hstring(L"消息"));
     NoticeDot().Visibility(announcementFirst_ ? Visibility::Visible : Visibility::Collapsed);
