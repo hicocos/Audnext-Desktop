@@ -178,15 +178,25 @@ impl Session {
             .await?;
         super::read(response).await
     }
+    pub async fn release_download(&mut self, version: Uuid) -> Result<()> {
+        self.authorized(
+            Method::DELETE,
+            &format!("me/downloads/{version}"),
+            StatusCode::NO_CONTENT,
+            |r| r.timeout(Duration::from_secs(4)),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+impl super::media::MediaReader<'_> {
     pub async fn download_chunk(
-        &mut self,
+        &self,
         version: Uuid,
         file: &Entry,
         offset: u64,
     ) -> Result<Vec<u8>> {
-        if !self.download_channel() {
-            return Err(DENIED);
-        }
         let path = file.path(version)?;
         if offset >= file.length_bytes {
             return Err(INVALID);
@@ -194,7 +204,7 @@ impl Session {
         let end = (offset + BLOCK).min(file.length_bytes) - 1;
         let range = format!("bytes={offset}-{end}");
         let response = self
-            .authorized(Method::GET, &path, StatusCode::PARTIAL_CONTENT, |r| {
+            .media_get(&path, StatusCode::PARTIAL_CONTENT, false, |r| {
                 r.header(RANGE, &range)
                     .header(IF_RANGE, &file.etag)
                     .header("Accept-Encoding", "identity")
@@ -219,21 +229,16 @@ impl Session {
             // An If-Range miss is a full representation, never an append.
             return Err(CHANGED);
         }
-        let data = bytes(response, len as usize).await?;
+        let data = self.wait(bytes(response, len as usize)).await?;
         if data.len() as u64 != len {
             return Err(INVALID_RESPONSE);
         }
+        // A concurrent request may have revoked the account during this GET.
+        let account = self.wait(async { Ok(self.account.lock().await) }).await?;
+        if !account.is_active() || !account.download_channel() {
+            return Err(DENIED);
+        }
         Ok(data)
-    }
-    pub async fn release_download(&mut self, version: Uuid) -> Result<()> {
-        self.authorized(
-            Method::DELETE,
-            &format!("me/downloads/{version}"),
-            StatusCode::NO_CONTENT,
-            |r| r.timeout(Duration::from_secs(4)),
-        )
-        .await?;
-        Ok(())
     }
 }
 

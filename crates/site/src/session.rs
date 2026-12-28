@@ -435,13 +435,6 @@ impl Session {
                 rotated = self.authorize(Some(&access), rotated).await?;
                 continue;
             }
-            if expected == StatusCode::PARTIAL_CONTENT
-                && response.status() == StatusCode::OK
-                && path.starts_with("media/")
-                && path.contains("/downloads/")
-            {
-                return Ok(response);
-            }
             return checked(response, expected).await;
         }
     }
@@ -513,11 +506,17 @@ impl media::MediaReader<'_> {
         conditional: bool,
         configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     ) -> Result<Response> {
+        let download = expected == StatusCode::PARTIAL_CONTENT
+            && path.starts_with("media/")
+            && path.contains("/downloads/");
         let mut rejected = None;
         let mut rotated = false;
         loop {
             let (site, access) = {
                 let mut session = self.wait(async { Ok(self.account.lock().await) }).await?;
+                if download && !session.download_channel() {
+                    return Err(download::DENIED);
+                }
                 // Once rotation begins it must finish and persist the replacement.
                 // Never pass this future to wait().
                 rotated = session.authorize(rejected.as_ref(), rotated).await?;
@@ -532,7 +531,11 @@ impl media::MediaReader<'_> {
                 rejected = Some(access);
                 continue;
             }
-            if conditional && response.status() == StatusCode::NOT_MODIFIED {
+            // Only an If-Range download may return a full representation.
+            // Its caller still verifies offset, complete size and ETag.
+            if (download && response.status() == StatusCode::OK)
+                || (conditional && response.status() == StatusCode::NOT_MODIFIED)
+            {
                 return Ok(response);
             }
             return self.wait(checked(response, expected)).await;

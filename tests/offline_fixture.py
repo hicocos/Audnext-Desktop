@@ -11,6 +11,7 @@ import re
 import sqlite3
 import struct
 import subprocess
+import threading
 import time
 import wave
 import zlib
@@ -99,6 +100,12 @@ def respond(h, path, item, media):
     h.send_header("Content-Range", f"bytes {start}-{end}/{len(data) + (state.fault == 'range')}")
     h.end_headers()
     try:
+        if getattr(state, "hold_chunk", False):
+            state.hold_chunk = False
+            h.wfile.write(payload[:8])
+            state.chunk_started.set()
+            assert state.chunk_release.wait(4), "slow download held the account mutex"
+            payload = payload[8:]
         h.wfile.write(payload)
     except (BrokenPipeError, ConnectionResetError):
         assert state.fault in ("etag", "range")
@@ -322,7 +329,19 @@ def check_api(lib, folder, server, item, media):
         time.sleep(.14)
         assert len(server.parts) == parts and info(client).state == 1
         assert "等待非计费网络" in panel("transfers")["rows"][0]["info"]
+        server.chunk_started = threading.Event()
+        server.chunk_release = threading.Event()
+        server.hold_chunk = True
         cost(1)
+        assert server.chunk_started.wait(4)
+        try:
+            started = time.monotonic()
+            assert panel("account")["rows"][0]["title"] == "示例读者"
+            elapsed = time.monotonic() - started
+            assert elapsed < 2.5
+            print(f"Account and portrait loaded in {elapsed:.2f} s with a download block stalled")
+        finally:
+            server.chunk_release.set()
         wait(lambda: info(client).bytes == 512 * 1024)
         cost(2)
         wait(lambda: info(client).state == 1)
@@ -340,7 +359,7 @@ def check_api(lib, folder, server, item, media):
         assert paused["transfers"]["paused"] == 1 and paused["transfers"]["pending"] == 0
         assert paused["rows"][0]["meter"]["fraction"] == queued["rows"][0]["meter"]["fraction"]
         assert panel("transfers.resume_all")["rows"]
-        # Closing the window during a resumed transfer must also preserve the partial.
+        # Quitting the application during a resumed transfer must also preserve the partial.
         restart()
         assert offline(client)
         select()

@@ -1,5 +1,5 @@
-//! A single transfer queue per device profile. The network lock covers just one
-//! bounded request, so downloads release it between chunks for playback and sync.
+//! A single transfer queue per device profile. Download blocks use the
+//! authenticated media reader so a slow response cannot starve playback.
 mod activity;
 mod meter;
 pub(crate) mod network;
@@ -8,7 +8,7 @@ pub(crate) mod tasks;
 use audnext_site::{
     Book, Books, Result, Session,
     download::{self, Entry, Manifest},
-    media::{Album, Lease},
+    media::{Album, Lease, MediaReader},
 };
 use rusqlite::params;
 use std::{
@@ -198,11 +198,14 @@ impl Transfer {
     fn chunk(&self, id: Uuid, version: Uuid, entry: &Entry, offset: u64) -> Result<Vec<u8>> {
         // Retry only a read of this exact byte range, outside the session lock.
         for delay in [5, 15, 0] {
-            match self.link.call(async |s| {
-                self.network.check()?;
-                s.download_chunk(version, entry, offset).await
-            }) {
-                Err(e) if delay > 0 && download::unavailable(e) => {
+            self.check(id)?;
+            let media = MediaReader::new(&self.link.account);
+            match self
+                .link
+                .rt
+                .block_on(media.download_chunk(version, entry, offset))
+            {
+                Err(e) if delay > 0 && audnext_site::media::retryable(e) => {
                     let _ = self
                         .catalog
                         .step(id, RUNNING, RUNNING, "连接中断，正在重试");
@@ -245,10 +248,7 @@ impl Transfer {
                     self.network.check().ok()?;
                     self.link
                         .rt
-                        .block_on(
-                            audnext_site::media::MediaReader::new(&self.link.account)
-                                .cover(c, true),
-                        )
+                        .block_on(MediaReader::new(&self.link.account).cover(c, true))
                         .ok()
                 })
                 .and_then(|bytes| crate::album::png(bytes, 480).ok());
