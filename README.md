@@ -2,13 +2,19 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.7](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.7)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/SHA256SUMS.txt)
+**[下载 0.8](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.8)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/SHA256SUMS.txt)
 
 Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.7 新功能**　Windows 新增中文安装向导。两端均可在应用内查看新版本、下载并校验更新。Windows 安装版支持确认后退出升级，完成后自动重新打开。
+**0.8**　「发现」已融入主窗口。书目默认按封面网格显示，封面优先加载可见区域。自动登录后，侧栏显示站点用户名和头像。播放器会根据倍速提前缓冲，短时断流可自动重试。
+
+**关闭窗口后默认继续播放和下载。** 点系统托盘图标或 Mac 菜单栏里的 Audnext 恢复。按 `Ctrl+Q` 或 `⌘Q` 完全退出。想让关闭按钮直接退出，请在[外观与阅读](#后台播放和迷你播放器)里关掉「关闭窗口后在后台运行」。
 
 [液态玻璃](#液态玻璃) · [使用自己的站点](#登录自己的站点) · [播放设置](#播放设置与复听) · [键盘快捷键](#键盘快捷键) · [更新日志](CHANGELOG.md) · [架构和进度](docs/phase-one.md) · [本地开发](#本地开发)
+
+| Windows · 发现 | macOS · 账号中心 |
+| --- | --- |
+| [![在主窗口浏览随心听和人物作品](docs/preview/windows-discover.png)](docs/preview/windows-discover.png) | [![深色模式下的头像、用户名和账号操作](docs/preview/macos-accountnight.png)](docs/preview/macos-accountnight.png) |
 
 | macOS · 我的书单 | Windows · 全部书签 |
 | --- | --- |
@@ -34,15 +40,17 @@ Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证�
 
 ## 安装与更新
 
-**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.7 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
+**从 0.7 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
+
+**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.8 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
 
 | 下载 | 安装方法 |
 | --- | --- |
-| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
-| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
-| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
+| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
+| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
+| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
 
-Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
+Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
 
 ### 以后如何更新
 
@@ -63,22 +71,20 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.7-Windows-x64-Setup.exe
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.7-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.8-Windows-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.8-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.8-macOS-arm64.zip
 ```
-
-没有站点账号也可在登录页打开「浏览示例书架」，输入「森林」「林舟」或「099987」体验书名、作者和编号检索。示例不会连接站点，也不含音频。
 
 ## 液态玻璃
 
 首次启动默认使用液态玻璃。点登录页左下角的「界面材质」可以在登录前试用。进入书架后点顶部的太阳图标，或按 Windows 的 `Ctrl+,`、Mac 的 `⌘,` 打开「外观与阅读」。
 
 - **液态玻璃**会在圆角处折射背景，高光跟随指针。按住进度、音量、倍速或片头片尾滑块时，滑块会展开，底下的刻度随之弯折。拖选首页或书库的分段选项时，高亮会跟着移动。
-- **封面与背景**联动。把指针移到封面上，局部图案会随高光折射。横向拖动首页「接着听」可以预览邻近书目，出现「松开切换」后松手，横幅随新封面换色。从书架进入专辑、进入专注收听或返回时，封面跟着移动。专注模式会标出当前字幕或章节，并在下方显示这一句或这一章的进度。
+- **封面与背景**联动。指针移过封面时，光泽随之移动，封面上的图案和文字保持原位。横向拖动首页「接着听」可以预览邻近书目，出现「松开切换」后松手，横幅随新封面换色。从书架进入专辑、进入专注收听或返回时，封面跟着移动。专注模式会标出当前字幕或章节，并在下方显示这一句或这一章的进度。
 - **书库和搜索**　搜索框的边缘跟随鼠标折射背景。最近搜索浮层会柔化下方的书墙，选中书的封面色会映到底栏。列表与网格间切换时，选中的封面随布局移动。等待较久时，放大镜会扫过书脊。空结果插画里的镜片也能跟着鼠标移动。
 - **设置面板**从窗口内的背景取色，边缘折射柔化后的色块。打开「外观与阅读」，在「液态玻璃」示例上移动鼠标，可以看到局部放大的波形。拖动字号滑杆会预览中文样例，松手保存。
 - **播放条**跟随正在听的书换色。播放键、快进和快退共用一块玻璃底板。按钮下方的高光跟随指针移动，书名旁的小波形随实际输出音量变化。
@@ -89,13 +95,15 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 
 ## 登录自己的站点
 
-还没有账号或暂时无法登录时，先填写站点和用户名，再点「注册·续期·找回」。根据站点设置填写邀请码、验证邮箱、绑定 Telegram 或完成人机验证。注册成功后单独登录，注册本身不占用设备名额。会员到期后 7 天内可用密码查询积分、预览续期码并确认续期。忘记密码时向管理员索取一次性恢复码，重置后原登录会话会失效。
+还没有账号或暂时无法登录时，先在登录页填写站点和用户名，再点「注册·续期·找回」。根据站点设置填写邀请码、验证邮箱、绑定 Telegram 或完成人机验证。注册成功后单独登录，注册本身不占用设备名额。会员到期后 7 天内可用密码查询积分、预览续期码并确认续期。忘记密码时向管理员索取一次性恢复码，重置后原登录会话会失效。
+
+[Windows 登录页](docs/preview/windows-login.png) · [Mac 登录页](docs/preview/macos-login.png)
 
 1. 启动应用，填写站点的 HTTPS 源地址、账号和密码，例如 `https://books.example.org`。地址可以带端口或末尾斜杠。请核实域名，勿填写 API 路径。
 2. 登录后首页汇总接着听、系列续听和最近上架。旧站点缺少首页接口时可从收藏开始。「收藏」按最近收藏时间排列。「在听」显示站点已确认的收听进度。「书库」可浏览当前账号有权查看且有音频的书目。书库、作者和演播者每页最多 24 项，收藏和在听每页最多 50 本。
 3. 在「收藏」或「在听」中输入关键词会切到「书库」。按 ↓ 进入结果，清空关键词、按 Esc 或点击返回箭头可回到搜索前的栏目和页码。详见[书库与搜索](#书库与搜索)。
 4. 在书库中点书目旁的爱心即可收藏整本专辑。在「专辑收藏」中选中一本书，可取消收藏。用「退出登录」结束会话并清除窗口内容。
-5. 登录页可离线查看「使用帮助」和更新日志。「浏览示例书架」独立生成 10 万条模拟书目，不会联系站点。
+5. 登录页可以离线查看「使用帮助」和更新日志。有本机下载时，点「离线书架」继续收听。
 
 ### 最近账号和局域网
 
@@ -113,6 +121,10 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 设备号、倍速偏好、同步记录和主动下载的内容保存在本机。首次登录会在站点登记一个设备，后续在同一台电脑上按站点和账号复用设备号。退出不会释放站点设备名额。如设备被撤销，按提示再次登录。需要额外验证时，按站点提示完成极验或输入从站点机器人私聊获取的 12 位 Telegram 绑定码。绑定会关联两个账号，请只用自己的绑定码。Windows 的极验窗口需要 Microsoft Edge WebView2 运行时。
 
 ### 账号中心
+
+登录后点侧栏左下角的头像或用户名。自动登录也会从当前站点读取这两项资料。选图和裁剪时，侧栏会保留原头像，确认更换或移除后才更新。
+
+[Windows 浅色账号中心](docs/preview/windows-account.png) · [Windows 深色账号中心](docs/preview/windows-accountnight.png) · [Mac 账号中心](docs/preview/macos-account.png)
 
 - 从侧栏或「我的收听」进入「账号中心」，查看设备、权限和安全记录。撤销其他设备会使其凭据失效并释放名额。修改密码会停止播放，成功后所有设备需要重新登录，保留桌面设备登记。
 - 选择 JPEG、PNG 或 WebP，在本机旋转、缩放、裁剪。确认后上传 256 × 256 的 JPEG。也可恢复默认头像。
@@ -135,6 +147,7 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 | --- | --- |
 | [![当前章节保留进度，悬停另一章显示播放与定位入口](docs/preview/windows-chapterhover.png)](docs/preview/windows-chapterhover.png) | [![可选择和复制的专辑简介](docs/preview/macos-synopsis.png)](docs/preview/macos-synopsis.png) |
 
+- **查看长目录**　超过 100 章时可按分组定位。章节行直接显示播放与定位操作，指针停留时不会再重复弹出章名。[浅色分组框](docs/preview/windows-chaptergroups.png) · [深色分组框](docs/preview/windows-chaptergroupsnight.png)
 - **查看简介**　点封面、简介摘要或「简介」标签。长文可滚动和复制。点「目录」或按 Esc 返回，保留原先的搜索、分组和顺序。
 - **直接收听**　点封面右下角播放或暂停。外圈显示全书进度，封面边缘的光随输出音量变化。没有原图时，桌面端在本机绘制替代封面。
 - **章内定位**　点目录右侧的章节时长，输入距该章开头的时间。也可以拖动滑块，或点「起点」「25%」「50%」「75%」。上方左右箭头预览前一章或后一章。
@@ -210,7 +223,7 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 ### 筛选、排序和收藏
 
 - **筛选进度**　直接点选或拖选「全部、未开始、在听、已听完」。没有结果时可以保留关键词，单独清除筛选。
-- **切换视图**　首次浏览书库默认看封面，关键词结果默认看列表。点右上角的视图图标切换，旁边的下箭头可直接选择列表、紧凑封面、标准封面或大封面。旧版手动选过的布局会保留。书库、搜索结果和人物作品分别记住排序。部分站点只支持按书名和相关度排序。
+- **切换视图**　首次打开书目、搜索结果和本机下载时默认使用封面网格，作者和演播者仍按列表显示。点右上角的视图图标切换，旁边的下箭头可直接选择列表、紧凑封面、标准封面或大封面。旧版手动选过的布局会保留。书库、搜索结果和人物作品分别记住排序。部分站点只支持按书名和相关度排序。
 - **收藏和翻页**　点爱心收藏或取消收藏，列表留在当前位置。选中书目后，点底栏封面或「详情」查看专辑。有多页时点页码，可回到第一页、最近访问的前几页或前进一页。
 - **本机下载**　选「本机」只在本机文件和记录中查找，可直接筛选「可离线、任务、需处理」。「更多筛选」还提供许可将到期、可接着听、未开始和已播至结尾等选项。
 
@@ -225,7 +238,7 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 | [![Windows 首页与续听横幅](docs/preview/windows-home.png)](docs/preview/windows-home.png) | [![在首页横向拖动时预览下一本书](docs/preview/macos-turn.png)](docs/preview/macos-turn.png) |
 
 - 首页「接着听」可用鼠标横向拖动、右下角的箭头、触控板横滑或 Shift 加滚轮切换最近在听的书。拖动中按 Esc 取消。下方的「最近上架」「系列续听」可以点击或拖选，松手后才切换。点快捷栏右侧的编辑图标可调整顺序和内容，每个账号最多四个入口。窄窗自动收起侧栏文字，点左上角菜单可展开。
-- 在「发现」里随心听一本或浏览人物作品。同系列的书从专辑「更多」进入。
+- 在侧栏点「发现」，在主窗口切换「随心听」「还没听过」「作者」「演播者」。点「换一批」继续浏览。人物作品支持搜索和返回。发现页单独记住网格或列表偏好。同系列的书从专辑「更多」进入。[Windows 发现页](docs/preview/windows-discover.png) · [Mac 发现页](docs/preview/macos-discover.png)
 - 「外观与阅读」提供跟随系统、浅色和深色，文字可调至 80% 至 150%，封面有三种大小。可手动从账号读取或保存明暗模式和字号。夜间播放器、封面大小、播放器时间显示和字幕字号保留在本机。
 - 「最近收听」可查看在听和已听完的书目。清理前请核对预览中的范围和条数，最近收听会涉及当前账号的所有书库。单本明细和消息按各自页面的范围处理。
 - 书库的进度筛选、搜索范围、历史记录和键盘操作见[书库与搜索](#书库与搜索)。
@@ -283,6 +296,15 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 
 ## 后台播放和迷你播放器
 
+默认点主窗口或迷你播放器的关闭按钮会隐藏窗口，已开始的播放和下载会继续。要让关闭按钮直接退出，点书架顶部的太阳图标，或按 `Ctrl+,` / `⌘,` 打开「外观与阅读」，关闭「关闭窗口后在后台运行」。这个开关由当前系统用户的所有站点账号共用。
+
+| 平台 | 重新打开 | 完全退出 |
+| --- | --- | --- |
+| Windows | 单击系统托盘的 Audnext 图标，或再次启动同一位置的程序 | 右击托盘图标选择「退出 Audnext」，或在窗口中按 Ctrl+Q |
+| Mac | 点菜单栏图标选择「打开 Audnext」，或点程序坞图标 | 在菜单栏选择「退出 Audnext」，或按 ⌘Q |
+
+隐藏窗口会保留登录状态。共享电脑上离开前请主动退出登录。[Windows 设置](docs/preview/windows-appearance.png) · [Mac 设置](docs/preview/macos-appearance.png)
+
 | Windows · 迷你播放器 | macOS · 迷你播放器 |
 | --- | --- |
 | [![Windows 播放中的小窗](docs/preview/windows-mini.png)](docs/preview/windows-mini.png) | [![macOS 播放中的小窗](docs/preview/macos-mini.png)](docs/preview/macos-mini.png) |
@@ -306,7 +328,6 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 - **收为单行**　点小窗的折叠键，或按 **Ctrl+Alt+C** / **⌘⌥C**。靠近屏幕下方时下沿保持原位，靠近上方时上沿保持原位。按同一快捷键可展开。
 - **快速调节**　单行模式下点调节图标，选择倍速、片头片尾、音效、定时或应用音量。指针停在这个图标上时，滚轮每格调节应用音量 5%，右键切换静音。静音时图标旁有橙色提示。展开模式有独立的工具按钮和齿轮入口。两种模式都保留目录、书签和完整进度条。
 - **记住小窗**　在「我的收听 → 外观与隐私 → 迷你播放器设置」里选布局、置顶和声音光效，按账号保存在本机。也能从「外观与阅读」进入。声音光效使用实际输出音量，暂停、静音或开启减弱动效后停止。
-- 最小化窗口后仍可收听。播放或暂停时关闭主窗口会转入迷你播放器。关闭迷你窗口会退出应用，也可以先停止播放再关闭主窗口。macOS 可随时按 ⌘Q 退出。
 - 在系统支持时可用媒体键暂停、继续和停止播放。系统媒体面板默认只显示应用名，可在「我的收听」允许显示书名、章节和封面。支持上一章、下一章和系统媒体面板定位，实际可用的控件取决于系统。进入系统睡眠或退出应用后不会继续播放。
 
 ## 键盘快捷键
@@ -314,6 +335,7 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 | 操作 | Windows | macOS |
 | --- | --- | --- |
 | 使用帮助 | F1 | ⌘? |
+| 完全退出应用 | Ctrl+Q | ⌘Q |
 | 搜索书目、目录或字幕 | Ctrl+F | ⌘F |
 | 切换到书目、作者、演播者、本机 | Ctrl+1 至 Ctrl+4 | ⌘1 至 ⌘4 |
 | 从搜索框进入结果、从第一项回到搜索框 | ↓、↑ | ↓、↑ |
@@ -373,7 +395,7 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 
 1. 在专辑页点「下载专辑」。站点须开放下载入口，账号须有播放和下载权限。也可以从书单批量下载，选集按所属专辑整本下载。下载期间可以继续浏览书架。
 2. 在「本机下载」筛选「可离线」，确认需要的书已经下载完成。专辑页会显示许可期限。许可最长 30 天，可能随会员到期而提前结束。
-3. 直接关闭应用即可。下次从登录页点「离线书架」，打开上次登录账号的本机书目。**主动退出登录会关闭离线入口**，重新登录原账号后恢复。「返回登录」会保留下载。
+3. 用 Ctrl+Q 或 ⌘Q 完全退出应用。下次从登录页点「离线书架」，打开上次登录账号的本机书目。**主动退出登录会关闭离线入口**，重新登录原账号后恢复。「返回登录」会保留下载。
 
 ### 找到上次听的书
 
@@ -403,11 +425,13 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 
 [搜索下载](docs/preview/macos-queuefind.png) · [核对清理清单](docs/preview/windows-cleanup.png)
 
-「我的收听 → 存储管理」可查看占用，清除或关闭在线封面缓存。该缓存上限为 80 MiB 和 1,200 张，退出登录会清理。开启自动登录后，还能在恢复会话时先看到同一书库近 12 小时的新书标题和统计。预览只供查看，联网后自动更新。关闭或清理在线封面缓存也会移除首页预览。下载副本有独立封面。
+「我的收听 → 存储管理」可查看占用，清除或关闭在线封面缓存。书架优先加载选中和可见的封面。同一页可直接复用已经显示过的图片。跨页复用磁盘缓存时，先向站点确认权限和版本，图片未变就只收确认信息。磁盘缓存上限为 80 MiB 和 1,200 张，退出登录会清理。开启自动登录后，还能在恢复会话时先看到同一书库近 12 小时的新书标题和统计。预览只供查看，联网后自动更新。关闭或清理在线封面缓存也会移除首页预览。下载副本有独立封面。
 
 下载按站点、账号和设备隔离。音频、临时分片、封面、专辑信息、字幕副本、书签笔记和进度数据保存在当前系统用户目录下，未额外加密。Windows 使用 `%LOCALAPPDATA%\Audnext\Desktop`，macOS 使用 `~/Library/Application Support/Audnext/Desktop`。共享电脑上请使用独立的系统账号，离开前主动退出登录。
 
 ## 倍速与收听进度
+
+在线播放会按倍速调整预读量。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
 
 - 在专辑页、底栏或小窗点倍速按钮，可选 0.5× 至 3×，每档间隔 0.05×，默认 1×。播放中也可切换。可设置账号默认速度，或单独记住本书的速度，以后再改回跟随默认值。偏好在本机按站点、账号和设备隔离。
 - 在线播放时，每累计 10 秒实际输出就保存一段收听，暂停、变速、跳转和停止也会分段结算。比如用 2× 听 10 秒，书中位置约前进 20 秒，实际听时只增加 10 秒。缓冲和跳过的部分不计入听时。
@@ -417,8 +441,6 @@ shasum -a 256 Audnext-Desktop-0.7-macOS-arm64.zip
 - 进度和速度设置存放在用户数据目录的 SQLite 数据库中，未额外加密。清理应用数据前请确认同步完成。服务端已归档的回执或超过提交期限的记录会保留在本机并停止重传。
 
 联网播放下载副本时，如果没有未确认的本机记录，会读取同版本的站点续播位置。离线时优先从本机保存的进度继续。离线收听记录在原账号重新登录后补传。进度提交有独立期限，如果下载时无法取得同步会话，或提交窗口已过期，仍可在离线许可有效时收听，此时只保存本机位置。
-
-示例书架不含音频，不会提交进度。
 
 ## 本地开发
 
@@ -437,6 +459,7 @@ cargo run --locked --release -p audnext-desktop --example shelf_bench
 
 ```powershell
 ./apps/windows/build.ps1 -Smoke
+python tests/background_smoke.py build/windows/Audnext.exe
 python tests/site_smoke.py build/windows/Audnext.exe
 python tests/site_smoke.py build/windows/Audnext.exe --downloads
 python tests/session_smoke.py build/windows/Audnext.exe
@@ -455,6 +478,7 @@ python tests/session_smoke.py build/windows/Audnext.exe
 apps/macos/build.sh
 build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
 build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
+python3 tests/background_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
 python3 tests/update_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
 python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
 python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
@@ -478,6 +502,8 @@ python3 tests/session_smoke.py --protocol
 
 `tests/session_smoke.py` 使用合成凭据。原生测试启动三个独立进程，依次检查勾选登录、轮换后重启恢复、主动退出后不再联网。macOS 测试需要当前用户可访问的已解锁钥匙串。CI 单独创建临时钥匙串。协议测试覆盖过期、损坏、站点暂不可用、身份不匹配、错误延期、撤销和请求中断。
 
+Linux 下可用 `cargo build --release --locked -p audnext-desktop` 和 `python3 tests/cover_bench.py target/release/libaudnext_desktop.so` 复测封面获取耗时。默认每次请求增加 100 毫秒延迟，分别测量首次加载、同一页再次显示和翻页返回。[测试条件与结果](docs/phase-one.md#封面加载对比)
+
 Linux 安装 FFmpeg 后可运行 `python3 tests/media_formats.py target/debug/libaudnext_desktop.so`，额外验证 MP3、M4A/AAC、FLAC、Ogg Vorbis 的在线与离线播放，以及分片 MP4 HLS 在线播放。FFmpeg 仅用于生成测试数据，客户端运行时无需安装。原生平台用 `cargo test --release --locked -p audnext-desktop --lib audio::output::tests -- --nocapture` 检查音频回调。没有默认输出设备时会报告跳过设备测试。
 
 ### 命令行探测
@@ -496,7 +522,7 @@ cargo run --locked -p audnext-site -- https://books.example.org
 | [在线书架](crates/desktop/src/reader.rs) | 串行访问站点、设备登记、服务器分页游标和当前页可操作的 UUID |
 | [辅助面板](crates/desktop/src/reader) | 账号、书单、收藏、足迹、播放设置、下载、字幕和导出的操作与快照 |
 | [本机字幕](crates/desktop/src/captions) | 字幕格式解析、时间同步和本机副本管理 |
-| [示例书架](crates/desktop/src/lib.rs) | 用 SQLite FTS5 检索连续中文字符，书名和作者独立索引。演示数据 ID 连续，空查询直接按主键跳页 |
+| [开发测试用书架](crates/desktop/src/lib.rs) | 用 SQLite FTS5 检索连续中文字符，书名和作者独立索引。演示数据 ID 连续，空查询直接按主键跳页 |
 | [include/audnext.h](include/audnext.h) | 原生界面共享的 C 接口。每个书架由单一后台队列持有，界面在释放结果页前复制文字 |
 | [专辑详情](crates/desktop/src/album.rs) | 生成目录、过滤简介、校验可播性、将受限尺寸的缩略图统一为 PNG |
 | [站点媒体](crates/site/src/media.rs) | 创建、轮询、选择、续期与关闭播放会话，校验媒体路径、范围和版本 |
@@ -514,4 +540,4 @@ cargo run --locked -p audnext-site -- https://books.example.org
 
 `shelf_bench` 分开记录生成数据并建索引的时间和各类查询延迟。每类预热 5 次，再取 100 次样本，按最近秩统计 P50、P95、P99 和最大值。查询包含最多 101 条记录的读取与字符串分配，额外一条用于判断能否翻页。数据在内存中，结果不包含窗口绘制、键盘输入等待、封面、网络或磁盘读取。跨机器比较应保留硬件和操作系统信息。
 
-后续将测量封面滚动帧时间、真实起播延迟、跨轨间隔与长时间播放功耗。接口依据 [Audnext OpenAPI](https://github.com/hicocos/Audnext/blob/main/api/openapi.json) 和[播放与同步协议](https://github.com/hicocos/Audnext/blob/main/docs/develop/playback.md)。
+封面加载对比只计入共享核心的请求、解码和缓存。原生窗口滚动帧时间、真实起播延迟、跨轨间隔与长时间播放功耗需要在实际设备上另外测量。接口依据 [Audnext OpenAPI](https://github.com/hicocos/Audnext/blob/main/api/openapi.json) 和[播放与同步协议](https://github.com/hicocos/Audnext/blob/main/docs/develop/playback.md)。
