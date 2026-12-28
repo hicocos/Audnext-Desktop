@@ -13,6 +13,11 @@ fn help(offline: bool) -> Panel {
     } else {
         ("Ctrl+", "Ctrl+Alt+", "F1")
     };
+    let restore = if cfg!(target_os = "macos") {
+        "从菜单栏或程序坞重新打开"
+    } else {
+        "点系统托盘的 Audnext 图标，或再次启动同一份应用"
+    };
     let back = if cfg!(target_os = "macos") {
         "⌘["
     } else {
@@ -37,6 +42,16 @@ fn help(offline: bool) -> Panel {
                     "{key}F  搜索书目、章节、书单、书签或下载    {key}K  查找设置和功能\n↓  进入搜索结果    Enter  打开选中的书或定位章节\n{key}Enter  在书架播放选中的书    空格或 {key}P  播放或暂停\n{key}L  打开底栏目录或定位当前章节    {key}J  跳到指定时间\n{key}B  打开书签    {alt}B  在播放处加书签\n{back}  返回上一层面板    Esc  结束搜索或关闭面板"
                 ),
             ),
+            Entry {
+                actions: vec![Cmd::new("外观与阅读", "appearance")],
+                ..topic(
+                    "关闭窗口和退出应用",
+                    &format!(
+                        "默认关闭窗口后继续播放和下载。{restore}。按 {key}Q 完全退出。
+希望点关闭按钮就退出时，在「外观与阅读」里关掉「关闭窗口后在后台运行」。此开关在本机共用。共享电脑上离开前请退出登录。"
+                    ),
+                )
+            },
             topic(
                 "书库与搜索",
                 &format!(
@@ -75,7 +90,7 @@ fn help(offline: bool) -> Panel {
             },
             topic(
                 "在书架上听",
-                "首页「接着听」可横向拖动预览上一本或下一本，看到「松开切换」后松手，也可使用左右箭头。点封面右下角的播放键可以直接听，左下角可以打开详情或更多操作。双击书目打开专辑。书库与搜索结果可分别选择网格或列表。点视图图标旁的箭头切换封面大小。窗口收窄后侧栏只显示图标，点左上角菜单可展开。",
+                "首页「接着听」可横向拖动预览上一本或下一本，看到「松开切换」后松手，也可使用左右箭头。点封面右下角的播放键可以直接听，左下角可以打开详情或更多操作。双击书目打开专辑。书目默认使用封面网格，书库、搜索结果和发现可分别切换到列表。「发现」在主窗口里，点「换一批」可刷新随心听。点视图图标旁的箭头切换封面大小。窗口收窄后侧栏只显示图标，点左上角菜单可展开。",
             ),
             topic(
                 "专辑详情与目录",
@@ -125,7 +140,7 @@ fn help(offline: bool) -> Panel {
                 ],
                 ..topic(
                     "离线前先做什么",
-                    "在专辑页点「下载专辑」，等整本下载完。在「本机下载」筛选「可离线」，核对许可后直接关闭应用。下次从登录页打开「离线书架」，在续听卡片继续播放。主动退出账号或改密后，需要重新登录才能打开。",
+                    "在专辑页点「下载专辑」，等整本下载完。在「本机下载」筛选「可离线」，核对许可后完全退出应用。下次从登录页打开「离线书架」，在续听卡片继续播放。主动退出账号或改密后，需要重新登录才能打开。",
                 )
             },
             Entry {
@@ -168,8 +183,7 @@ fn help(offline: bool) -> Panel {
     p
 }
 
-/// The login screen and the sample library must never load an account,
-/// even if the system credential store or the network is unavailable.
+/// Login help must work without a site or access to the credential store.
 pub(super) fn start_help() -> Panel {
     let mut p = help(true);
     p.actions.clear();

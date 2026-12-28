@@ -64,6 +64,28 @@ Set-Content -LiteralPath $sentinel -Value 'preserve'
 try {
     Invoke-AudnextFixture $setup "$quiet /TASKS=desktopicon"
     Assert-AudnextInstallation
+    Invoke-AudnextFixture "$bin\unins000.exe" $quiet
+    if (Test-Path -LiteralPath "$bin\Audnext.exe") { throw 'Clean install did not uninstall' }
+
+    # Test an actual 0.7 installation, then keep its binary to produce a
+    # protected sign-in record for the new build's cold-start check.
+    $previous = Join-Path $folder 'v0.7'
+    $oldSetup = Join-Path $folder 'v0.7-setup.exe'
+    Invoke-WebRequest 'https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe' -OutFile $oldSetup
+    if ((Get-FileHash $oldSetup).Hash -ne 'd53080c21619b0e4480bd2a787429fe274f12fb7aec311f9634ce8c93b4e93cb') {
+        throw 'Unexpected 0.7 installer'
+    }
+    Invoke-AudnextFixture $oldSetup "$quiet /TASKS=desktopicon"
+    Assert-AudnextInstallation
+    Copy-Item -LiteralPath $bin -Destination $previous -Recurse
+    Invoke-AudnextFixture $setup $quiet
+    Assert-AudnextInstallation
+    if ((Get-Item "$bin\Audnext.exe").VersionInfo.ProductVersion -ne (Get-Item "$portable\Audnext.exe").VersionInfo.ProductVersion) {
+        throw 'Installed version did not advance'
+    }
+    python tests/session_smoke.py "$bin\Audnext.exe" --upgrade-from "$previous\Audnext.exe"
+    if ($LASTEXITCODE) { throw 'Installed 0.7 session migration failed' }
+    Write-Host 'Upgraded a verified 0.7 installation and restored its protected login.'
     python tests/update_smoke.py "$bin\Audnext.exe"
     if ($LASTEXITCODE) { throw 'Installed update preview failed' }
 
