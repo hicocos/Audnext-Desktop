@@ -13,6 +13,7 @@ struct GlassPresets;
 struct RoomMotion;
 struct CoverTransition;
 struct FinderMotion;
+struct TransferSeal;
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
@@ -99,10 +100,16 @@ private:
         std::vector<PanelCommand> actions;
         int state{-1},fraction{-1};
         std::string emblem;
+        std::string statusLabel, caption;
+        bool warning{};
+        int listened{-1};
+        std::vector<uint8_t> cover;
     };
     struct TransferSummary {
         int ready{},pending{},paused{},failed{};
-        std::string size;
+        std::string size,duration,free,query,location;
+        int count{},due{};
+        bool offline{};
     };
     struct PanelData {
         std::vector<uint8_t> picture;
@@ -259,7 +266,16 @@ private:
     void clearTransferView();
     void refreshTransfers(PanelData const& data);
     void showTransferTotals(TransferSummary const& totals);
-    void addTransferRow(PanelEntry const& row, Microsoft::UI::Xaml::Controls::StackPanel const& target);
+    void addTransferRow(PanelEntry const& row);
+    void buildTransfers(PanelData const& data);
+    void drawTransferSummary(PanelData const& data);
+    Microsoft::UI::Xaml::Controls::Button transferAction(PanelCommand const& command, bool iconOnly=false);
+    Microsoft::UI::Xaml::Controls::Button transferMenu(std::vector<PanelCommand> const& commands, bool sort, hstring const& label);
+    std::shared_ptr<TransferSeal> transferSeal_, albumSeal_;
+    void setSeal(std::shared_ptr<TransferSeal>& seal, Microsoft::UI::Xaml::Controls::Image const& image, int state, int progress);
+    int64_t lastTransferTab_{-1};
+    bool transferMenuOpen_{};
+    Microsoft::UI::Xaml::Controls::Button currentTransferTab_{nullptr};
     std::vector<ToolGroup> toolGroups_;
     std::string selectedGroup_;
     std::optional<PanelCommand> soleTool_;

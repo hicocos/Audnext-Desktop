@@ -330,6 +330,13 @@ def check_api(lib, folder, server, item, media):
         assert "可离线收听 1 / 1" in panel("storage")["rows"][0]["info"]
         first = panel("transfers", arg=3)["rows"][0]
         assert first["meter"] == {"state": 4, "fraction": 10000}
+        assert first["transfer"]["listened"] <= 0 and first["transfer"]["label"] == "可离线收听"
+        assert first["actions"][0]["action"] == "transfers.play"
+        assert first["actions"][-1]["confirm"] and first["actions"][-1]["action"] == "transfers.remove"
+        assert not send_panel(client, b"transfers.play", (first["key"].split("/")[0] + "/00000000-0000-0000-0000-000000000000").encode(), b"", 0)
+        cover = method("reader_transfer_cover", ptr, ptr, text)(client, first["key"].encode())
+        assert cover
+        method("image_free", None, ptr)(cover)
         renewal = next(a for a in first["actions"] if a["action"] == "transfers.renew")
         blocks = len(server.parts)
         assert panel("transfers.renew", renewal["key"])["rows"] and len(server.parts) == blocks
@@ -365,6 +372,25 @@ def check_api(lib, folder, server, item, media):
         db.close()
         before = server.requests
         assert offline(client)
+        # Inspect sorting, filters, page keys, local author search and permissions
+        # on the same 18 tasks used by the removal fixture below.
+        downloads = panel("transfers", value="已暂停")
+        assert downloads["transfers"]["count"] == 18 and downloads["transfers"]["paused"] == 17
+        assert downloads["transfers"]["offline"] and len(downloads["rows"]) == 16
+        assert not any(a["action"] in ("transfers.network", "batch.renew") for a in downloads["actions"])
+        def follow(view, label):
+            cmd = next(a for a in view["actions"] if a["label"] == label)
+            return panel(cmd["action"], cmd["key"], cmd["arg"], cmd["value"])
+        ordered = follow(downloads, "书名")
+        assert ordered["rows"][2]["title"] == "已暂停 2"
+        last = follow(ordered, "下一页")
+        assert last["rows"][0]["title"] == "已暂停 16"
+        assert last["transfers"]["query"] == "已暂停"
+        ready = follow(follow(last, "清除搜索"), "可收听")
+        assert len(ready["rows"]) == 1 and ready["rows"][0]["key"] == first["key"]
+        assert any(a["label"] == "书名" and a["tone"] == "activeSort" for a in ready["actions"])
+        assert not panel("transfers", value="无匹配下载")["rows"][0]["key"]
+        assert server.requests == before
         view = panel("batch.remove")
         assert "已选 0 本" in view["note"] and len(view["rows"]) == 16
         view = batch_step(view, "page")
@@ -637,6 +663,10 @@ def check_api(lib, folder, server, item, media):
         assert offline(client)
         select()
         assert info(client).state == 7 and not play(client, 0, 1)
+        expired = panel("transfers", arg=2)["rows"][0]
+        assert expired["transfer"]["warning"] and not any(c["action"] == "transfers.play" for c in expired["actions"])
+        assert not method("reader_transfer_cover", ptr, ptr, text)(client, expired["key"].encode())
+        assert not send_panel(client, b"transfers.play", expired["key"].encode(), b"", 0)
         restart()
         login()
         select()

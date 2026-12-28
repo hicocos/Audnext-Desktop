@@ -13,6 +13,7 @@ mod optics;
 mod reading;
 mod switch;
 mod track;
+mod transfer;
 mod transport;
 mod trim;
 use super::Image;

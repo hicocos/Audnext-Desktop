@@ -696,6 +696,15 @@ extern "C" fn aud_reader_poll_thumbnail(
     }
 }
 #[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_transfer_cover(
+    client: Option<&Client>,
+    key: *const c_char,
+) -> *mut Image {
+    client
+        .and_then(|c| c.reader.transfer_cover(unsafe { input(key).ok()? }))
+        .map_or(null_mut(), |bytes| Box::into_raw(Box::new(Image(bytes))))
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_thumbnail(
     client: Option<&mut Client>,
     id: *const c_char,

@@ -47,7 +47,15 @@ struct PanelCommand: Decodable, Sendable {
 
 struct TransferSummary: Decodable, Sendable {
     let ready, pending, paused, failed: Int
-    let size: String
+    let size, duration, free, query, location: String
+    let count, due: Int
+    let offline: Bool
+}
+
+struct TransferLine: Decodable, Sendable {
+    let label, caption: String
+    let warning: Bool
+    let listened: Int
 }
 
 struct RowMeter: Decodable, Sendable {
@@ -55,6 +63,8 @@ struct RowMeter: Decodable, Sendable {
 }
 
 struct PanelEntry: Decodable, Sendable {
+    var cover: Data? = nil
+    let transfer: TransferLine?
     let meter: RowMeter?
     let emblem: String?
     let actions: [PanelCommand]
@@ -72,7 +82,7 @@ struct PanelData: Decodable, Sendable {
     let title, note, next: String
     let value: Int64
     let flags: Int
-    let rows: [PanelEntry]
+    var rows: [PanelEntry]
 }
 
 @MainActor

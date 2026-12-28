@@ -96,7 +96,7 @@ private final class CommandButton: DeskButton, SettingsSurface {
     }
 }
 
-private final class PanelCard: NSStackView, SettingsSurface {
+final class PanelCard: NSStackView, SettingsSurface {
     var insetGlass = false
     private let face = GlassLens()
     var highlighted = false
@@ -156,8 +156,8 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private var bodyWidth: NSLayoutConstraint!
     private let spinner = NSProgressIndicator()
     private var transferMonitor: Task<Void,Never>?
-    private var totals = [NSTextField]()
-    private var meters = [(info: NSTextField, bar: DownloadMeter)]()
+    private var downloads: TransferBoard?
+    private var previousFilter: Int64?
     private var rootRequest = true
     private var accessTicket: Int64 = 0
     private let note = NSTextField(wrappingLabelWithString: "")
@@ -680,8 +680,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     private func clear() {
         transferMonitor?.cancel()
         transferMonitor = nil
-        meters.removeAll()
-        totals.removeAll()
+        downloads = nil
         soundControls = nil
         readingScale = nil
         preferences.removeAll()
@@ -879,8 +878,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
 
     @objc private func performCommand(_ button: CommandButton) {
         guard !running, button.window === sheet else { return }
-        let c = button.command
-        if (c.action == "appearance.material" || c.action == "mini.line") && button.selected { return }
+        let op = button.command.action
+        if (op == "appearance.material" || op == "mini.line") && button.selected { return }
+        runCommand(button.command)
+    }
+
+    private func runCommand(_ c: PanelCommand) {
+        guard !running, sheet.sheetParent != nil else { return }
         if !filterBox.isHidden { toolFocus = (c.action,c.arg) }
         if c.action == "avatar.choose" {
             let picker = NSOpenPanel()
@@ -1184,98 +1188,6 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
         list.addArrangedSubview(calendar)
     }
 
-    private func addTransferTotals(_ summary: TransferSummary) {
-        let strip = PanelCard()
-        strip.alignment = .centerY
-        strip.distribution = .fillEqually
-        strip.widthAnchor.constraint(equalToConstant: 614).isActive = true
-        strip.edgeInsets = NSEdgeInsets(top: 13,left: 6,bottom: 13,right: 6)
-        for (i, label) in ["可离线收听","下载中","已暂停","失败","已保存"].enumerated() {
-            let title = NSTextField(labelWithString: label)
-            let number = NSTextField(labelWithString: "")
-            number.font = .monospacedDigitSystemFont(ofSize: i == 4 ? 17 : 21,weight: .semibold)
-            number.textColor = i == 0 ? Palette.accent : Palette.ink
-            number.alignment = .center
-            title.font = .systemFont(ofSize: 12, weight: .medium)
-            title.textColor = Palette.secondary
-            let group = NSStackView(views: [number,title])
-            group.orientation = .vertical
-            group.alignment = .centerX
-            group.spacing = 4
-            strip.addArrangedSubview(group)
-            totals.append(number)
-        }
-        list.addArrangedSubview(strip)
-        updateTransferTotals(summary)
-    }
-
-    private func updateTransferTotals(_ summary: TransferSummary) {
-        let values = [String(summary.ready),String(summary.pending),String(summary.paused),String(summary.failed),summary.size]
-        for (label,value) in zip(totals,values) { label.stringValue = value }
-        if totals.count == 5 {
-            totals[3].textColor = summary.failed > 0 ? Palette.danger : Palette.ink
-            totals[1].textColor = summary.pending > 0 ? Palette.accent : Palette.ink
-        }
-    }
-
-    private func updateMeter(_ meter: DownloadMeter, item: PanelEntry) {
-        guard let task = item.meter, task.fraction >= 0, (1...3).contains(task.state) else {
-            meter.isHidden = true
-            return
-        }
-        meter.isHidden = false
-        meter.fraction = CGFloat(task.fraction)/10000
-        meter.setAccessibilityLabel("下载进度 · " + item.title)
-    }
-
-    private func addTransfer(_ item: PanelEntry) {
-        let card = PanelCard()
-        let width: CGFloat = 580
-        let empty = item.meter == nil
-        card.orientation = .vertical
-        card.spacing = empty ? 11 : 8
-        card.alignment = empty ? .centerX : .leading
-        card.widthAnchor.constraint(equalToConstant: 614).isActive = true
-        let pad: CGFloat = empty ? 29 : 15
-        card.edgeInsets = NSEdgeInsets(top: pad,left: 17,bottom: pad,right: 17)
-        let icon = NSImageView()
-        let title = line(item.title, width: empty ? width : width-30, size: empty ? 17 : 15, bold: true)
-        let info = line(item.info, width: width, size: 13)
-        let state = item.meter?.state ?? 0
-        let image = state == 3 ? "pause-fill" : state == 4 ? "hard-drive" : state >= 5 ? "bell" : "download"
-        let size: CGFloat = empty ? 31 : 18
-        icon.image = Artwork.icon(image,size)
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.contentTintColor = state >= 5 ? Palette.danger : Palette.accent
-        icon.widthAnchor.constraint(equalToConstant: size).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: size).isActive = true
-        info.textColor = Palette.secondary
-        if empty {
-            title.alignment = .center
-            info.alignment = .center
-            card.addArrangedSubview(icon)
-            card.addArrangedSubview(title)
-        } else {
-            let top = NSStackView(views: [icon,title])
-            top.spacing = 10
-            card.addArrangedSubview(top)
-        }
-        card.addArrangedSubview(info)
-        let bar = DownloadMeter()
-        bar.widthAnchor.constraint(equalToConstant: width).isActive = true
-        bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
-        updateMeter(bar,item: item)
-        card.addArrangedSubview(bar)
-        meters.append((info,bar))
-        if !item.detail.isEmpty {
-            let detail = line(item.detail,width: width,size: 13)
-            detail.textColor = Palette.accent
-            card.addArrangedSubview(detail)
-        }
-        actions(item.actions, in: card, width: width, insetCard: true)
-        list.addArrangedSubview(card)
-    }
-
     // The passive read never creates a navigation entry or sends an action
     // for a task. Keep focus and scroll stable when only byte counts change.
     private func monitorTransfers(_ initial: PanelData) {
@@ -1285,28 +1197,19 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
                     try await Task.sleep(nanoseconds: 1_000_000_000)
                     guard let self, self.sheet.sheetParent != nil else { return }
                     guard !running, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
-                    var next = try await shelf.panel("transfers.monitor",arg: initial.value)
+                    var next = try await shelf.panel("transfers.monitor",value: initial.transfers?.query ?? "", arg: initial.value)
                     try Task.checkCancellation()
                     guard !running, sheet.attachedSheet == nil, NSEvent.pressedMouseButtons == 0 else { continue }
                     guard let summary = next.transfers else { return }
-                    let stable = meters.count == next.rows.count && next.value == initial.value &&
-                        zip(initial.rows,next.rows).allSatisfy { before,after in
-                            before.key == after.key && before.meter?.state == after.meter?.state &&
-                            before.flags == after.flags && before.title == after.title
-                        } && initial.actions.map { $0.label } == next.actions.map { $0.label }
+                    let stable = downloads?.update(next) == true
                     if !stable {
                         next.previous = initial.previous
                         next.offset = Int64(max(0,scroll.contentView.bounds.origin.y))
                         render(next)
                         return
                     }
-                    updateTransferTotals(summary)
                     note.stringValue = next.note
                     note.toolTip = next.note
-                    for (view,item) in zip(meters,next.rows) {
-                        if view.info.stringValue != item.info { view.info.stringValue = item.info }
-                        updateMeter(view.bar,item: item)
-                    }
                     if summary.pending == 0 { return }
                 } catch {
                     guard let self, !Task.isCancelled else { return }
@@ -1439,8 +1342,13 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             bodyLeading.constant = 180
             bodyWidth.constant = 434
         }
-        if let transfers = data.transfers { addTransferTotals(transfers) }
-        if let bytes = data.picture, let image = NSImage(data: bytes) {
+        if let summary = data.transfers {
+            let board = TransferBoard(data, summary, in: list, previous: previousFilter) { [weak self] command in
+                self?.runCommand(command)
+            }
+            previousFilter = data.actions.first(where: { $0.tone == "activeTab" })?.arg
+            downloads = board
+        } else if let bytes = data.picture, let image = NSImage(data: bytes) {
             let photo = NSImageView(image:image)
             let side: CGFloat = data.flags == 22 ? 202 : 78
             photo.widthAnchor.constraint(equalToConstant: side).isActive = true
@@ -1469,13 +1377,9 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             actions(data.actions, in: list, width: 604)
         }
         var plotted = false
-        for item in data.rows where data.flags != 69 {
+        for item in data.rows where data.flags != 69 && data.transfers == nil {
             if (data.flags == 31 || data.flags == 32) && item.flags == data.flags {
                 if !plotted { addJournal(data); plotted = true }
-                continue
-            }
-            if data.transfers != nil {
-                addTransfer(item)
                 continue
             }
             if tools {
@@ -1558,6 +1462,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
             list.addArrangedSubview(box)
         }
         if tools { filterTools(top: false) }
+        if data.transfers == nil { previousFilter = nil }
         if let summary = data.transfers, summary.pending > 0 { monitorTransfers(data) }
         list.layoutSubtreeIfNeeded()
         let clip = scroll.contentView

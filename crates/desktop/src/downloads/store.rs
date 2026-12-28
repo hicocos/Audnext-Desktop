@@ -188,6 +188,10 @@ pub fn display(s: Status, message: &str) -> String {
 }
 
 pub(super) fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, String)> {
+    status_at(row, now())
+}
+
+pub(super) fn status_at(row: &rusqlite::Row<'_>, clock: i64) -> rusqlite::Result<(Status, String)> {
     let mut s = Status {
         state: row.get(0)?,
         bytes: row.get(1)?,
@@ -198,7 +202,7 @@ pub(super) fn status(row: &rusqlite::Row<'_>) -> rusqlite::Result<(Status, Strin
         ..Default::default()
     };
     let mut message: String = row.get(6)?;
-    if s.state == READY && (now() >= s.until || now() + 300 < row.get::<_, i64>(7)?) {
+    if s.state == READY && (clock >= s.until || clock + 300 < row.get::<_, i64>(7)?) {
         s.state = EXPIRED;
         message = "请联网更新离线许可".into();
     } else if s.state == READY
@@ -565,6 +569,13 @@ impl Catalog {
             .parse()
             .map_err(|_| CORRUPT)?;
         Ok(db(rows.next())?.is_none().then_some((id, next)))
+    }
+    pub fn at_end(&self, id: Uuid) -> Result<bool> {
+        db(self.database.lock().unwrap().query_row(
+            "SELECT duration>0 AND position=duration FROM downloads WHERE item=?",
+            [id.to_string()],
+            |r| r.get(0),
+        ))
     }
     pub fn artwork(&self, id: Uuid) -> Result<Option<Vec<u8>>> {
         db(self.database.lock().unwrap().query_row(

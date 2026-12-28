@@ -205,7 +205,12 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
             auto totals = root.GetNamedObject(L"transfers");
             auto count = [&](wchar_t const* key){ return static_cast<int>(totals.GetNamedNumber(key)); };
             p.transfers = TransferSummary{count(L"ready"), count(L"pending"), count(L"paused"), count(L"failed"),
-                                          winrt::to_string(totals.GetNamedString(L"size"))};
+                                          winrt::to_string(totals.GetNamedString(L"size")),
+                                          winrt::to_string(totals.GetNamedString(L"duration")),
+                                          winrt::to_string(totals.GetNamedString(L"free")),
+                                          winrt::to_string(totals.GetNamedString(L"query")),
+                                          winrt::to_string(totals.GetNamedString(L"location")),
+                                          count(L"count"), count(L"due"),totals.GetNamedBoolean(L"offline")};
         }
         if (p.flags==21 || p.flags==22) {
             std::unique_ptr<AudImage,decltype(&aud_image_free)> image{aud_reader_avatar(reader),aud_image_free};
@@ -222,6 +227,20 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
                 winrt::to_string(r.GetNamedString(L"detail")), static_cast<int64_t>(r.GetNamedNumber(L"at")),
                 static_cast<int>(r.GetNamedNumber(L"flags")), buttons(r)});
             if (r.HasKey(L"emblem")) p.rows.back().emblem=winrt::to_string(r.GetNamedString(L"emblem"));
+            if (p.transfers && r.HasKey(L"transfer")) {
+                auto transfer=r.GetNamedObject(L"transfer");
+                auto& row=p.rows.back();
+                row.statusLabel=winrt::to_string(transfer.GetNamedString(L"label"));
+                row.caption=winrt::to_string(transfer.GetNamedString(L"caption"));
+                row.warning=transfer.GetNamedBoolean(L"warning");
+                row.listened=static_cast<int>(transfer.GetNamedNumber(L"listened"));
+                std::unique_ptr<AudImage,decltype(&aud_image_free)> cover{aud_reader_transfer_cover(reader,row.key.c_str()),aud_image_free};
+                if (cover) {
+                    auto source=aud_image_bytes(cover.get());
+                    auto bytes=aud_image_size(cover.get());
+                    if (source && bytes) row.cover.assign(source,source+bytes);
+                }
+            }
             if (r.HasKey(L"meter")) {
                 auto meter = r.GetNamedObject(L"meter");
                 p.rows.back().state=static_cast<int>(meter.GetNamedNumber(L"state"));

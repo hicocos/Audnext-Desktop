@@ -11,6 +11,9 @@ pub(crate) struct Task {
     pub title: String,
     pub info: String,
     pub status: Status,
+    pub position_only: bool,
+    pub position: i64,
+    pub duration: i64,
 }
 pub(crate) struct Candidate {
     pub task: Task,
@@ -22,6 +25,11 @@ pub(crate) struct Tasks {
     pub paused: u32,
     pub failed: u32,
     pub pending: u32,
+    pub ready: u32,
+    pub due: u32,
+    pub count: u32,
+    pub bytes: i64,
+    pub duration: i64,
     pub total: usize,
     pub page: usize,
 }
@@ -62,67 +70,77 @@ impl Manager {
             .ok()
             .map(|n| size(n.min(i64::MAX as u64) as i64))
     }
-    pub fn tasks(&self, filter: i64, page: usize) -> Result<Tasks> {
-        let now = now();
-        let (condition, order) = match filter {
-            0 => (
-                "1",
-                "CASE state WHEN 2 THEN 0 WHEN 1 THEN 1 WHEN 5 THEN 2 WHEN 6 THEN 3 WHEN 3 THEN 4 ELSE 5 END, CASE WHEN state=1 THEN queued ELSE -queued END, rowid",
-            ),
-            1 => (
-                "state IN(1,2,3,5)",
-                "CASE state WHEN 2 THEN 0 WHEN 1 THEN 1 WHEN 5 THEN 2 ELSE 3 END,queued,rowid",
-            ),
-            2 => (
-                "state=6 OR (state=4 AND (until<=?1+259200 OR checked>?1+300))",
-                "until,rowid",
-            ),
-            3 => ("1", "bytes DESC,rowid"),
+    // Counts and rows share the same lock and licence clock. The header
+    // describes the account, while total and page refer to the filtered view.
+    pub fn tasks(&self, filter: usize, order: usize, page: usize, query: &str) -> Result<Tasks> {
+        const VALID: &str = "state=4 AND until>?1 AND checked<=?1+300";
+        const DUE: &str = "state=6 OR (state=4 AND (until<=?1+259200 OR checked>?1+300))";
+        let condition = match filter {
+            0 => "1",
+            1 => "state IN(1,2,3,5)",
+            2 => DUE,
+            3 => VALID,
+            4 => "state=5",
             _ => return Err(CHANGED),
         };
+        let order = match order {
+            0 => "CASE state WHEN 2 THEN 0 WHEN 1 THEN 1 WHEN 5 THEN 2 WHEN 6 THEN 3 WHEN 3 THEN 4 ELSE 5 END,
+                 CASE WHEN state=1 THEN queued ELSE -queued END, rowid",
+            1 => "rowid DESC",
+            2 => "bytes DESC,rowid DESC",
+            3 => "CASE WHEN state=4 THEN until ELSE 9223372036854775807 END,rowid DESC",
+            4 => "title COLLATE audio_title,rowid DESC",
+            5 => "played DESC,rowid DESC",
+            _ => return Err(CHANGED),
+        };
+        let scope = format!(
+            "({condition}) AND (?2='' OR instr(lower(title || ' ' || credits),lower(?2))>0)"
+        );
         let c = self.catalog.database.lock().unwrap();
-        let (pending,paused,failed,total):(u32,u32,u32,u32)=db(c.query_row(
-            &format!("SELECT count(*) FILTER (WHERE state IN(1,2)),count(*) FILTER (WHERE state=3),count(*) FILTER (WHERE state=5),
-                      count(*) FILTER (WHERE {condition}) FROM downloads WHERE ?1 IS NOT NULL"),[now],
-            |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))))?;
-        let total = total as usize;
-        let page = page.min(total.saturating_sub(1) / PAGE);
+        let clock = now();
+        let mut list = db(c.query_row(
+            &format!("SELECT count(*) FILTER (WHERE state IN(1,2)),count(*) FILTER (WHERE state=3),
+                count(*) FILTER (WHERE state=5),count(*) FILTER (WHERE {scope}),
+                count(*) FILTER (WHERE {VALID}), count(*) FILTER (WHERE {DUE}),count(*),
+                coalesce(sum(bytes),0),coalesce(sum(duration) FILTER (WHERE {VALID} AND duration>0),0)
+                FROM downloads"),
+            params![clock,query], |r| Ok(Tasks {
+                rows: Vec::new(), pending: r.get(0)?, paused: r.get(1)?, failed: r.get(2)?,
+                total: r.get::<_,u32>(3)? as usize, ready: r.get(4)?, due: r.get(5)?, count: r.get(6)?,
+                bytes: r.get(7)?, duration: r.get(8)?, page: 0,
+            })))?;
+        list.page = page.min(list.total.saturating_sub(1) / PAGE);
         let mut stmt = db(c.prepare(&format!(
-            "SELECT {},item,version,title FROM downloads WHERE {condition}
-            ORDER BY {order} LIMIT ?2 OFFSET ?3",
+            "SELECT {},item,version,title,position,duration FROM downloads WHERE {scope}
+            ORDER BY {order} LIMIT ?3 OFFSET ?4",
             store::FIELDS
         )))?;
-        let mut rows = Vec::new();
-        for row in db(
-            stmt.query_map(params![now, PAGE as i64, (page * PAGE) as i64], |r| {
-                let (status, reason) = store::status(r)?;
-                Ok((
-                    r.get::<_, String>("item")?,
-                    r.get::<_, String>("version")?,
-                    r.get("title")?,
-                    status,
-                    reason,
-                ))
-            }),
-        )? {
-            let (item, version, title, status, reason) = db(row)?;
-            let id = item.parse().map_err(|_| CORRUPT)?;
-            rows.push(Task {
+        let mut rows = db(stmt.query(params![
+            clock,
+            query,
+            PAGE as i64,
+            (list.page * PAGE) as i64
+        ]))?;
+        while let Some(r) = db(rows.next())? {
+            let (status, reason) = db(store::status_at(r, clock))?;
+            let uuid = |column: &str| {
+                db(r.get::<_, String>(column))?
+                    .parse::<Uuid>()
+                    .map_err(|_| CORRUPT)
+            };
+            let id = uuid("item")?;
+            list.rows.push(Task {
                 id,
-                version: version.parse().map_err(|_| CORRUPT)?,
-                title,
+                version: uuid("version")?,
+                title: db(r.get("title"))?,
+                position_only: status.state == READY && !reason.is_empty(),
                 info: self.task_label(id, status, &reason),
                 status,
+                position: db(r.get("position"))?,
+                duration: db(r.get("duration"))?,
             });
         }
-        Ok(Tasks {
-            rows,
-            paused,
-            failed,
-            pending,
-            total,
-            page,
-        })
+        Ok(list)
     }
     // These rows cannot be touched by the transfer worker. Capture their
     // identities once so a refresh, requeue or replacement invalidates review.
@@ -137,7 +155,7 @@ impl Manager {
         };
         let conn = self.catalog.database.lock().unwrap();
         let mut stmt=db(conn.prepare(&format!(
-            "SELECT {},item,version,substr(title,1,320),rowid,queued FROM downloads WHERE {condition} AND item<>? ORDER BY {order}",store::FIELDS)))?;
+            "SELECT {},item,version,substr(title,1,320),rowid,queued,position,duration FROM downloads WHERE {condition} AND item<>? ORDER BY {order}",store::FIELDS)))?;
         let mut rows = db(stmt.query([excluded.map(|v| v.to_string()).unwrap_or_default()]))?;
         let mut result = vec![];
         let deadline = now() + 3 * 86400;
@@ -153,8 +171,11 @@ impl Manager {
                     id: uuid(9)?,
                     version: uuid(10)?,
                     title: db(r.get(11))?,
+                    position_only: status.state == READY && !reason.is_empty(),
                     info: store::display(status, &reason),
                     status,
+                    position: db(r.get("position"))?,
+                    duration: db(r.get("duration"))?,
                 },
                 due: renew && (status.state == EXPIRED || status.until <= deadline),
                 identity: (db(r.get(12))?, db(r.get(13))?),

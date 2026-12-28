@@ -948,10 +948,10 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
         if (job.operation == "badge" && result.error.empty()) updateBadge(result.panel);
         if (job.operation=="transfers.monitor" && transferView_ && job.proof==transferGeneration_ &&
-            !prompting_ && !busy_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
+            !transferMenuOpen_ && !prompting_ && !busy_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
             if (result.error.empty()) refreshTransfers(result.panel);
             else {
-                clearTransferView();
+                transferView_.reset();
                 LibraryNote().Text(L"自动更新已暂停。点刷新可重试。");
             }
         }

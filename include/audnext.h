@@ -193,6 +193,9 @@ const AudImage *aud_album_jacket(const AudAlbum *album);
 // Small blurred cover, borrowed until aud_album_free. NULL if no readable cover.
 const AudImage *aud_album_backdrop(const AudAlbum *album);
 void aud_album_free(AudAlbum *album);
+// Local transfer item/version key from a panel. Does not change the shelf
+// selection or access the network. Free a non-null result with aud_image_free.
+AudImage *aud_reader_transfer_cover(const AudReader *reader, const char *key);
 AudImage *aud_reader_thumbnail(AudReader *reader, const char *item_id);
 // Native UI: nonblocking, page-scoped alternative. First-row warming is a
 // no-op unless on an unmetered network with caching enabled and Home open.
@@ -266,6 +269,9 @@ AudImage *aud_glass_bookplate(uint32_t edition);
 AudImage *aud_glass_catalog_reflection(const AudGlassScene *cover, uint32_t dark);
 // Magnifier over the illustrated shelf. Signed pointer coordinates -1..1.
 AudImage *aud_glass_catalog(float x, float y, uint32_t dark); // 480 x 288 BGRA
+// Local edition and status seal, owned 240 x 192 premultiplied BGRA.
+// AudDownload state, 0..10000 byte fraction (-1 unknown), 0..1 hover lift.
+AudImage *aud_glass_transfer(int32_t state, int32_t progress, float lift, uint32_t dark);
 // Same artwork while pending. A scan takes 2.6 seconds and returns to rest.
 AudImage *aud_glass_searching(float seconds, uint32_t dark);
 // A 120 x 120 premultiplied BGRA plate underneath a native symbol.

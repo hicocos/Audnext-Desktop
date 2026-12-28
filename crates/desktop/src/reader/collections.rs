@@ -379,7 +379,7 @@ impl Reader {
                     return Err(EDIT);
                 }
                 let added = self.downloads.as_ref().ok_or(SIGN_IN)?.schedule(&plan)?;
-                let mut p = self.transfers("transfers", "", 0)?;
+                let mut p = self.transfers("transfers", "", "", 0)?;
                 p.note = format!(
                     "已加入 {added} 本，跳过已有任务 {} 本。下载前将逐本核对授权。",
                     plan.len() - added

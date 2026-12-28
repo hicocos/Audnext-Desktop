@@ -125,6 +125,15 @@ actor Shelf {
             panel.picture = copyImage(photo)
             aud_image_free(photo)
         }
+        if panel.transfers != nil {
+            for i in panel.rows.indices where panel.rows[i].transfer != nil {
+                try Task.checkCancellation()
+                if let photo = aud_reader_transfer_cover(reader, panel.rows[i].key) {
+                    panel.rows[i].cover = copyImage(photo)
+                    aud_image_free(photo)
+                }
+            }
+        }
         return panel
     }
 

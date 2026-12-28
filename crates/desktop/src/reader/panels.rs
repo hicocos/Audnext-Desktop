@@ -11,6 +11,21 @@ pub(super) struct TransferSummary {
     pub paused: u32,
     pub failed: u32,
     pub size: String,
+    pub duration: String,
+    pub free: String,
+    pub count: u32,
+    pub due: u32,
+    pub query: String,
+    pub location: String,
+    pub offline: bool,
+}
+#[derive(Serialize)]
+pub(super) struct TransferLine {
+    pub label: String,
+    pub caption: String,
+    pub warning: bool,
+    /// Listening progress only. The row meter is always the transfer.
+    pub listened: i32,
 }
 
 #[derive(Serialize)]
@@ -40,6 +55,8 @@ pub(super) struct Entry {
     pub emblem: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meter: Option<RowMeter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<TransferLine>,
     pub actions: Vec<Command>,
     pub key: String,
     pub title: String,
@@ -117,7 +134,7 @@ impl Command {
             | "home.clear"
             | "account.email.clear" => "remove",
             "notebook.play" | "exact" | "order.start" | "bedtime.play" | "chapter.play"
-            | "transfers.resume" => "primary",
+            | "transfers.resume" | "transfers.play" => "primary",
             _ => "",
         };
         let icon = match action {
@@ -125,9 +142,8 @@ impl Command {
             _ if label == "下一页" || label == "右移" => "chevron-right",
             _ if label == "上一页" || label == "左移" => "chevron-left",
             _ if label == "搜索" => "search",
-            "notebook.play" | "exact" | "order.start" | "bedtime.play" | "chapter.play" => {
-                "play-fill"
-            }
+            "notebook.play" | "exact" | "order.start" | "bedtime.play" | "chapter.play"
+            | "transfers.play" => "play-fill",
             "transfers.resume" | "list.download" => "download",
             "transfers.pause" => "pause-fill",
             "transfers.renew" | "sync.run" => "rotate-cw",

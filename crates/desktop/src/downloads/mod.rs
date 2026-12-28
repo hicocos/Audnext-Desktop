@@ -43,7 +43,7 @@ const CORRUPT: &str = "音频文件缺失或校验失败，请联网修复";
 const BUSY: &str = "正在结束下载，请稍后重试";
 pub type Account = Arc<tokio::sync::Mutex<Session>>;
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
 }
 

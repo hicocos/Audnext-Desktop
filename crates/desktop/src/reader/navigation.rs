@@ -43,8 +43,10 @@ impl Route {
             | "album.tools" | "album.description" | "marks" | "lists" | "order.current" => {
                 (op, "", "", 0)
             }
-            "transfers" | "sync.center" | "search.history" | "listen" | "local.days"
-            | "account.security" => (op, "", "", arg),
+            "transfers" | "transfers.sort" => ("transfers", "", value.trim(), arg),
+            "sync.center" | "search.history" | "listen" | "local.days" | "account.security" => {
+                (op, "", "", arg)
+            }
             "inbox" | "sync.conflicts" | "feedback" | "history" | "recent" | "tracks"
             | "tracks.album" | "tracks.albums" | "goal" | "chapter.tools" | "cue.tools"
             | "list.view" | "discover.related" | "discover.people" | "order.page"

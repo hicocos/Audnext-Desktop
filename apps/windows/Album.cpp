@@ -932,9 +932,10 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
         }
         std::lock_guard lock{mutex_};
         if (pending_ || !transportPending_.empty() || polling_) return;
-        if (transferView_ && !prompting_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
+        if (transferView_ && !transferMenuOpen_ && !prompting_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
             job.operation="transfers.monitor";
             job.at=transferView_->value;
+            job.query=transferView_->transfers->query;
             job.proof=transferGeneration_;
         } else if (!offline_ && job.section != AUD_DOWNLOADS && badgeDelay_-- <= 0) {
             job.operation = "badge";
