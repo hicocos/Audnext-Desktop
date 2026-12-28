@@ -12,6 +12,7 @@ use image::{
 use std::{
     ffi::{CStr, CString},
     io::Cursor,
+    sync::atomic::{AtomicBool, Ordering},
 };
 const INVALID: &str = "请选用可读取的 JPEG、PNG 或 WebP 图片，最大 16 MB";
 const STALE: &str = "头像状态已变化，请重新打开账号中心";
@@ -27,21 +28,36 @@ struct Badge {
 pub(super) struct Identity {
     task: Option<tokio::task::JoinHandle<Result<Badge>>>,
     name: Option<CString>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl Identity {
     pub(super) fn set_name(&mut self, name: &str) -> Result<()> {
         self.name = Some(CString::new(name).map_err(|_| INVALID_PAGE)?);
+        self.cancelled.store(true, Ordering::Release);
         Ok(())
     }
 
     pub(super) fn close(&mut self, rt: &Runtime) {
         self.name = None;
+        self.cancelled.store(true, Ordering::Release);
         if let Some(task) = self.task.take() {
             // Drain the worker before the account is unwrapped for logout.
             // A single-use cookie exchange must not be cancelled halfway.
             let _ = rt.block_on(task);
         }
+    }
+}
+
+// Retry brief transport failures once. A missing or forbidden photo is
+// final, and can never hide the signed-in username.
+async fn read_badge<T, F: Future<Output = Result<T>>>(request: impl Fn() -> F) -> Result<T> {
+    match request().await {
+        Err(error) if audnext_site::media::retryable(error) => {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            request().await
+        }
+        result => result,
     }
 }
 
@@ -61,11 +77,20 @@ impl Reader {
                 self.avatar.current = badge.image;
             } else {
                 let account = session.clone();
+                let cancelled = Arc::new(AtomicBool::new(false));
+                self.identity.cancelled = cancelled.clone();
                 self.identity.task = Some(self.rt.spawn(async move {
-                    let media = MediaReader::new(&account);
-                    let info = media.identity().await?;
+                    let check = || {
+                        if cancelled.load(Ordering::Acquire) {
+                            Err(STALE)
+                        } else {
+                            Ok(())
+                        }
+                    };
+                    let media = MediaReader::interruptible(&account, &check);
+                    let info = read_badge(|| media.identity()).await?;
                     let image = if let Some(id) = info.avatar_id
-                        && let Ok(data) = media.avatar(id).await
+                        && let Ok(data) = read_badge(|| media.avatar(id)).await
                     {
                         tokio::task::spawn_blocking(move || album::png(data, 256))
                             .await

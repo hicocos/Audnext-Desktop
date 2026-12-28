@@ -111,14 +111,18 @@ MainWindow::MainWindow() {
                 // The new grid density invalidates the reader's thumbnail
                 // tickets. A stale poll cannot stand in for the new image.
                 lock.lock();
-                std::erase_if(coversPending_,[&](auto const& queued){ return queued.serial==job.serial; });
+                std::erase_if(coversPending_,[&](auto const& queued){
+                    return queued.serial==job.serial && queued.operation!="identity";
+                });
                 lock.unlock();
             }
             if (result.imagePending) {
                 // Yield to transport and navigation while the authorized GET
                 // is in flight. A newer page supersedes all its thumbnails.
                 lock.lock();
-                if (pending_) continue;
+                // A passive status poll must not swallow the outstanding
+                // account read or an image belonging to the same page.
+                if (pending_ && pending_->serial!=job.serial) continue;
                 coversPending_.push_back(std::move(job));
                 const auto active=static_cast<size_t>(std::count_if(coversPending_.begin(),coversPending_.end(),
                     [](auto const& r){ return r.proof!=0; }));

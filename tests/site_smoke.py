@@ -222,6 +222,9 @@ class Fixture(BaseHTTPRequestHandler):
             assert query == {"limit": ["100"]}
             return self.reply(200, {"items": [{"library_id": OTHER, "name": "声音书房", "availability": "online"}],
                                     "next_cursor": None})
+        if state.exercise_conflict and path in ("me", "me/avatar/" + OTHER) and path not in state.badge_retries:
+            state.badge_retries.add(path)
+            return self.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
         if path == "me/avatar" and self.command == "DELETE":
             state.avatar_removed = True
             return self.reply(204)
@@ -454,7 +457,13 @@ def smoke_library(library, origin):
     free_image = method("image_free", None, ptr)
     def check_identity(reader, attempt):
         wait = num()
-        for _ in range(200):
+        assert not poll_identity(reader, c.byref(wait)) and wait.value
+        # A page change while /me and the avatar are in flight must keep
+        # the original identity task. Its answers belong to the account.
+        changed = page(reader, 1, b"", 0)
+        assert changed
+        free_page(changed)
+        for _ in range(300):
             name = poll_identity(reader, c.byref(wait))
             if not wait.value:
                 break
@@ -482,7 +491,7 @@ def smoke_library(library, origin):
         data = json.loads(panel(reader,b"account",b"",b"",0))
         remove = next(a for a in data["actions"] if a["action"] == "avatar.remove")
         assert panel(reader,b"avatar.remove",remove["key"].encode(),b"",0)
-        assert not portrait(reader)
+        assert poll_identity(reader,c.byref(wait)) == name and not portrait(reader)
         print("The account rail used the confirmed avatar, ignored a crop draft and cleared on removal")
 
     def check_discovery(reader, browse):
@@ -840,6 +849,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     reading.setup(server, ITEM, media)
     server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
+    server.badge_retries = set()
     server.test_root = folder
     server.held_covers = 0
     server.cover_release = threading.Event()
@@ -881,6 +891,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
         if program.endswith(".so"):
             assert server.conditional and 240 in server.images and 240 in server.revalidated
             if server.exercise_conflict:
+                assert server.badge_retries == {"me", "me/avatar/" + OTHER}
                 assert server.parallel_covers == 4 and server.cover_refreshes == 1
                 assert server.held_covers == 4 and server.cover_release.is_set()
                 assert server.album_requests == {"skip", "cover"}
