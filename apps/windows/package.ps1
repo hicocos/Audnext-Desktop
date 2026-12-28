@@ -34,7 +34,7 @@ foreach ($name in 'Audnext.exe','audnext_desktop.dll','msvcp140.dll','Audnext.ic
 $language = Join-Path $staging 'ChineseSimplified.isl'
 $hash = '7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278'
 if (!(Test-Path -LiteralPath $language) -or (Get-FileHash $language).Hash -ne $hash) {
-    Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/cfdf48923178df4b4f040e038b423aa555a61ffc/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile $language
+    Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/cfdf48923178df4b4f040e038b423aa555a61ffc/Files/Languages/Unofficial/ChineseSimplified.isl' -OutFile $language -MaximumRetryCount 3 -RetryIntervalSec 3
 }
 if ((Get-FileHash $language).Hash -ne $hash) { throw 'Inno Setup language file failed verification' }
 $base = Join-Path $output "Audnext-Desktop-$version-Windows-x64"

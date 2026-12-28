@@ -71,7 +71,7 @@ try {
     # protected sign-in record for the new build's cold-start check.
     $previous = Join-Path $folder 'v0.7'
     $oldSetup = Join-Path $folder 'v0.7-setup.exe'
-    Invoke-WebRequest 'https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe' -OutFile $oldSetup
+    Invoke-WebRequest 'https://github.com/hicocos/Audnext-Desktop/releases/download/v0.7/Audnext-Desktop-0.7-Windows-x64-Setup.exe' -OutFile $oldSetup -MaximumRetryCount 3 -RetryIntervalSec 3
     if ((Get-FileHash $oldSetup).Hash -ne 'd53080c21619b0e4480bd2a787429fe274f12fb7aec311f9634ce8c93b4e93cb') {
         throw 'Unexpected 0.7 installer'
     }
@@ -93,7 +93,7 @@ try {
     # installed app, against the isolated loopback fixture, never a real login.
     $oldArchive = Join-Path $folder 'v0.6.zip'
     $old = Join-Path $folder 'v0.6'
-    Invoke-WebRequest 'https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-Windows-x64.zip' -OutFile $oldArchive
+    Invoke-WebRequest 'https://github.com/hicocos/Audnext-Desktop/releases/download/v0.6/Audnext-Desktop-0.6-Windows-x64.zip' -OutFile $oldArchive -MaximumRetryCount 3 -RetryIntervalSec 3
     if ((Get-FileHash $oldArchive).Hash -ne 'f6bada60bf0fa0a0b60e196d5deb0c1b6c6a3945d27e16e5f40200b76547fee5') {
         throw 'Unexpected 0.6 archive'
     }
