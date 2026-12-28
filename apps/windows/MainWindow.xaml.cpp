@@ -200,6 +200,7 @@ MainWindow::MainWindow() {
     });
 
     Closed([this](auto&&, auto&&) {
+        closeBackground();
         if (update_.timer) update_.timer.Stop();
         discardFeature();
         closeGlass();
@@ -216,6 +217,7 @@ MainWindow::MainWindow() {
     });
     setupPlayback();
     setupTransport();
+    setupBackground();
     setupListeningTools();
     setupMixer();
     setupCaptions();
@@ -273,7 +275,9 @@ MainWindow::MainWindow() {
     Previous().Click([this](auto&&, auto&&) { if (index_ > 0) request(index_ - 1); });
     Next().Click([this](auto&&, auto&&) { request(index_ + 1); });
     ReloadButton().Click([this](auto&&, auto&&) { request(0, false, true); });
-    if (updateSmoke_) {
+    if (command.ends_with(L" --background-smoke")) {
+        showLogin(L"");
+    } else if (updateSmoke_) {
         if (!GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", nullptr, 0)) ExitProcess(233);
         showLogin(L"");
         setupUpdates();
@@ -902,7 +906,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 showIdentity(result.accountName,result.png);
             if (rememberTest_ || restoreTest_) {
                 if (AccountLabel().Text()!=L"示例读者" || !AccountPortrait().Source()) ExitProcess(69);
-                if (rememberTest_) Close();
+                if (rememberTest_) quitApplication();
                 else logout();
             }
         } else if (job.operation=="paper") {
@@ -1074,7 +1078,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             if (restoreTest_) ExitProcess(66);
             RememberLogin().IsChecked(false);
             showLogin(job.action == Action::Forget ? L"已清除本机自动登录凭据" : L"密码不会保存。自动登录凭据由 Windows 保护。");
-            if (clearedTest_) Close();
+            if (clearedTest_) quitApplication();
         } else {
             if (clearedTest_ || (restoreTest_ && !result.origin.starts_with("https://127.0.0.1:"))) ExitProcess(67);
             SiteBox().Text(winrt::to_hstring(result.origin));
@@ -1207,11 +1211,11 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (job.action == Action::Logout) {
         RememberLogin().IsChecked(false);
         showLogin(result.error.empty() ? hstring(L"已退出登录") : winrt::to_hstring(result.error));
-        if (restoreTest_) Close();
+        if (restoreTest_) quitApplication();
         if (siteSmoke_) {
             if (checkStep_ != 7 || !rows_.empty() || !PasswordInput().Password().empty() ||
                 BrowserView().Visibility() != Visibility::Collapsed) ExitProcess(20);
-            Close();
+            quitApplication();
         }
         return;
     }
@@ -1415,7 +1419,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     } else if (smoke_) {
         if (BookList().Items().Size() != pageSize || job.query != "森林" ||
             rows_.front().title.find("森林") == std::string::npos) ExitProcess(2);
-        Close();
+        quitApplication();
     } else if (siteSmoke_) {
         checkOnline();
     } else if (downloadSmoke_ || offlineSmoke_) {

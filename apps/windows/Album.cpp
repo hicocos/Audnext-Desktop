@@ -1088,7 +1088,7 @@ void MainWindow::displayDownload(Result const& result) {
     if (downloadSmoke_ && info.state >= 3) {
         if (info.state != 4 || info.total == 0 || info.total != info.bytes ||
             DownloadButton().Visibility() != Visibility::Visible || DownloadLabel().Text() != L"本机播放") ExitProcess(61);
-        Close();
+        quitApplication();
     }
 }
 
@@ -1402,9 +1402,8 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     }
     if ((siteSmoke_ || offlineSmoke_) && playerStep_ == 9) {
         if (!follows_ || compact_ || audio_.state != 2) ExitProcess(74);
-        leavingTest_ = true;
         if (siteSmoke_) logout();
-        else Close();
+        else quitApplication();
         return;
     }
     if (downloadSmoke_) {
@@ -1670,7 +1669,12 @@ void MainWindow::checkPlayer(AudStatus value) {
         if (offlineSmoke_) snapshot(L"player");
         else leaveAlbum();
     } else if (playerStep_ == 5 && value.state == 2 && value.audible > frames_) {
-        ++playerStep_;
+        playerStep_=-8;
+        frames_=value.audible;
+        previewBackground(true);
+    } else if (playerStep_ == -8 && value.state == 2 && value.audible > frames_) {
+        playerStep_=6;
+        previewBackground(false);
         snapshot(L"background");
     } else if (playerStep_ == 6 && value.state == 3 && (!offlineSmoke_ || backgroundQuery_)) {
         ++playerStep_;
@@ -1679,6 +1683,9 @@ void MainWindow::checkPlayer(AudStatus value) {
         seekNow(3200);
     } else if (playerStep_ == 7 && value.state == 3 && value.position == 3200) {
         ++playerStep_;
+        previewBackground(true);
+        previewBackground(false);
+        if (!compact_) ExitProcess(243);
         frames_ = value.audible;
         remote(Windows::Media::SystemMediaTransportControlsButton::Play);
     } else if (playerStep_ == 8 && value.state == 2 && value.audible > frames_) {

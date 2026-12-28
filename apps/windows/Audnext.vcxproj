@@ -96,6 +96,7 @@
     <ClCompile Include="RoomGestures.cpp" />
     <ClCompile Include="CoverTransition.cpp" />
     <ClCompile Include="Transport.cpp" />
+    <ClCompile Include="Background.cpp" />
     <ClCompile Include="MiniPlayer.cpp" />
     <ClCompile Include="MiniTools.cpp" />
     <ClCompile Include="PlayingSettings.cpp" />

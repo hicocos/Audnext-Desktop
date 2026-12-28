@@ -541,6 +541,13 @@ def smoke_library(library, origin):
             assert load(1)[2] == -1
             panel = method("reader_panel", text, ptr, text, text, text, c.c_int64)
             browse = method("reader_browse", ptr, ptr, num, text, num, num)
+            background = method("background_enabled",num)
+            assert background() == (1 if attempt == 0 else 0)
+            assert not panel(reader,b"appearance.background",b"",b"",2)
+            appearance = json.loads(panel(reader,b"appearance.background",b"",b"",attempt))
+            toggle = next(r for r in appearance["rows"] if r["actions"] and r["actions"][0]["action"] == "appearance.background")
+            assert toggle["at"] == attempt == background()
+            assert panel(reader,b"appearance.reset",b"",b"",0) and background() == attempt
             if attempt == 0 and os.environ.get("AUDNEXT_FORMAT_TEST") != "1":
                 check_discovery(reader,browse)
             scoped = method("page_library", text, ptr)

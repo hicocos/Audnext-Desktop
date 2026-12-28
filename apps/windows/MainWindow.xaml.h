@@ -14,10 +14,17 @@ struct RoomMotion;
 struct CoverTransition;
 struct FinderMotion;
 struct TransferSeal;
+bool activateBackgroundWindow();
 struct MainWindow : MainWindowT<MainWindow> {
     MainWindow();
 
 private:
+    struct Background;
+    std::shared_ptr<Background> background_;
+    void setupBackground();
+    void previewBackground(bool hide);
+    void closeBackground();
+    void quitApplication();
     enum class Action { Login, Restore, Forget, Offline, Page, Favorite, Logout, Thumbnail, Detail, Reopen, Play, Control, Poll,
                         Progress, Speed, Sync, Download, Chapter, SleepTimer, Skip, ReadSkip, Panel, Like, Volume, Repeat, Captions, Display, Sound, Hints };
     struct SearchOrigin {
@@ -875,7 +882,6 @@ private:
     bool scrubbingBar_{};
     Windows::Graphics::RectInt32 normalBounds_{};
     Windows::Graphics::RectInt32 miniBounds_{};
-    bool leavingTest_{};
     bool backgroundQuery_{};
     bool searchPending_{};
     static constexpr size_t chapterGroupSize = 100;

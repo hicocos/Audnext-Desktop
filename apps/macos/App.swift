@@ -193,6 +193,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var exitButton = DeskButton(title: "退出登录", target: self, action: #selector(logout), kind: .plain, glyph: nil, height: 27, size: 12)
     private lazy var favorite = DeskButton(title: "加入收藏", target: self, action: #selector(setFavorite), kind: .soft, glyph: "heart", height: 34, size: 13)
 
+    private var backgroundItem: NSStatusItem?
+    private var backgroundMini = false
     private let window = ReaderWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1080, height: 752),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -330,6 +332,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         mark("main_to_window")
+        if CommandLine.arguments.contains("--background-smoke") {
+            Task { await checkWindowClose() }
+            return
+        }
         let updatePreview = CommandLine.arguments.contains("--update-smoke")
         if updatePreview || !(verifySite || verifyDownload || verifyOffline || verifyUI || rememberTest ||
                               restoreTest || clearedTest || CommandLine.arguments.contains("--measure-startup")) {
@@ -367,7 +373,69 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        aud_background_enabled() == 0
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if backgroundItem != nil { restoreBackground(); return false }
+        return true
+    }
+
+    private func clearBackground() {
+        if let item = backgroundItem { NSStatusBar.system.removeStatusItem(item) }
+        backgroundItem = nil
+    }
+
+    @objc private func toggleBackgroundPlayback() {
+        if player.active { player.toggle() }
+    }
+
+    @objc private func restoreBackground() {
+        guard !disconnecting else { return }
+        let restoreMini = backgroundMini && player.active
+        clearBackground()
+        NSApp.activate(ignoringOtherApps: true)
+        if restoreMini { openMini() } else { showMain() }
+    }
+
+    private func hideToMenuBar(_ sender: NSWindow) {
+        guard backgroundItem == nil else { return }
+        backgroundMini = sender === mini
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let icon = NSApp.applicationIconImage?.copy() as? NSImage {
+            icon.size = NSSize(width:18,height:18)
+            item.button?.image = icon
+        } else { item.button?.title = "A" }
+        item.button?.setAccessibilityLabel("Audnext")
+        item.button?.toolTip = "Audnext"
+        let menu = NSMenu()
+        menu.addItem(withTitle:"打开 Audnext", action:#selector(restoreBackground), keyEquivalent:"").target = self
+        if player.active {
+            menu.addItem(withTitle:"播放 / 暂停", action:#selector(toggleBackgroundPlayback),keyEquivalent:"").target = self
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle:"退出 Audnext",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").target = NSApp
+        item.menu = menu
+        backgroundItem = item
+        history.dismiss()
+        if !loginView.isHidden { password.stringValue = "" }
+        window.orderOut(nil)
+        mini.orderOut(nil)
+    }
+
+    private func checkWindowClose() async {
+        let expected = ProcessInfo.processInfo.environment["AUDNEXT_EXPECT_BACKGROUND"] == "1"
+        guard expected == (aud_background_enabled() != 0) else { exit(241) }
+        window.performClose(nil)
+        try? await Task.sleep(nanoseconds:200_000_000)
+        guard expected, !window.isVisible, backgroundItem?.menu != nil else { exit(242) }
+        _ = applicationShouldHandleReopen(NSApp,hasVisibleWindows:false)
+        guard window.isVisible, backgroundItem == nil else { exit(243) }
+        window.performClose(nil)
+        guard backgroundItem != nil else { exit(244) }
+        NSApp.terminate(nil)
+    }
 
     func windowDidResize(_ notification: Notification) {
         guard let resized = notification.object as? NSWindow, resized === window else { return }
@@ -398,15 +466,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === window && player.active && !disconnecting {
-            openMini()
-            return false
-        }
-        if sender !== window {
-            NSApp.terminate(nil)
-            return false
-        }
-        return true
+        guard !disconnecting else { return false }
+        if aud_background_enabled() != 0 { hideToMenuBar(sender) }
+        else { NSApp.terminate(nil) }
+        return false
     }
 
     private func updatePlayerTheme() {
@@ -418,7 +481,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func openMini() {
-        guard player.active else { return }
+        guard backgroundItem == nil, player.active else { return }
         returnFlight.stop()
         player.sound.dismiss()
         dock.dismissTools()
@@ -431,6 +494,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showMain() {
+        guard backgroundItem == nil else { return }
         player.sound.dismiss()
         small.dismissTools()
         window.makeKeyAndOrderFront(nil)
@@ -495,6 +559,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if disconnected { return .terminateNow }
         if disconnecting { return .terminateCancel }
+        clearBackground()
+        accountRead?.cancel()
+        notifications?.cancel()
         request?.cancel()
         transfers?.cancel()
         syncButton.reset()
@@ -3071,13 +3138,23 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             }
             await until { player.status.audible > lastFrames }
             await withCheckedContinuation { done in snapshot(window, "background") { done.resume() } }
+            let playing = player.transportRate.token
+            lastFrames = player.status.audible
+            window.performClose(nil)
+            await until { !window.isVisible && !mini.isVisible && backgroundItem != nil && player.status.audible > lastFrames }
+            restoreBackground()
+            guard window.isVisible, backgroundItem == nil, player.transportRate.token == playing else { exit(245) }
             dock.toggle()
             if offline {
                 let results = try? await shelf.page("林舟", index: 0, section: 3)
                 guard results?.books.count == 1 else { exit(EXIT_FAILURE) }
             }
             await until { player.status.state == 3 }
-            window.performClose(nil)
+            openMini()
+            await until { mini.isVisible && !window.isVisible }
+            mini.performClose(nil)
+            await until { !mini.isVisible && !window.isVisible && backgroundItem != nil }
+            restoreBackground()
             await until { mini.isVisible && !window.isVisible }
             guard mini.level == .floating else { exit(EXIT_FAILURE) }
             small.togglePin()

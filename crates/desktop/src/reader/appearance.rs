@@ -196,6 +196,7 @@ impl Reader {
             "appearance.motion" if n <= 1 => {
                 material::set(STILL, n * STILL)?;
             }
+            "appearance.background" if n <= 1 => material::set_background(n == 1)?,
             "appearance.theme" => v.theme = n,
             "appearance.night" => self.remember_display(2, n)?,
             "appearance.font" => v.percent = n,
@@ -296,6 +297,16 @@ impl Reader {
                         .collect(),
                     ..Default::default()
                 },
+                Entry::toggle(
+                    "关闭窗口后在后台运行",
+                    if cfg!(target_os = "macos") {
+                        "这台电脑上的所有账号共用。点关闭按钮会隐藏窗口，收听和下载继续。从菜单栏或程序坞恢复，按 ⌘Q 完全退出。"
+                    } else {
+                        "这台电脑上的所有账号共用。点关闭按钮会隐藏窗口，收听和下载继续。从系统托盘恢复，按 Ctrl+Q 完全退出。"
+                    },
+                    "appearance.background",
+                    material::background(),
+                ),
                 Entry::toggle(
                     "夜间播放器",
                     "专辑、字幕和迷你播放器单独使用深色。书架和站点设置保持不变。",

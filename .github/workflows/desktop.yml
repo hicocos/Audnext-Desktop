@@ -32,6 +32,7 @@ jobs:
       - run: cargo run --locked --release -p audnext-desktop --example shelf_bench
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --smoke
       - run: build/macos/Audnext.app/Contents/MacOS/Audnext --ui-smoke
+      - run: python3 tests/background_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/update_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext
       - run: python3 tests/site_smoke.py build/macos/Audnext.app/Contents/MacOS/Audnext --downloads
@@ -68,6 +69,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: microsoft/setup-msbuild@v3
       - run: ./apps/windows/build.ps1 -Smoke
+      - run: python tests/background_smoke.py build/windows/Audnext.exe
       - run: ./apps/windows/package.ps1
       - run: ./tests/windows_install.ps1
       - run: python tests/update_smoke.py build/windows/Audnext.exe

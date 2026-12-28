@@ -606,16 +606,6 @@ void MainWindow::setupTransport() {
     ExpandPlayer().Click([this](auto&&,auto&&) { expandPlayer(); });
     NowTitle().Tapped([this](auto&&,auto&&) { expandPlayer(); });
     NowFrame().Tapped([this](auto&&,auto&&) { expandPlayer(); });
-    AppWindow().Closing([weak = get_weak()](auto&&,auto&& args) {
-        if (auto self = weak.get(); self && self->activePlayer() && !self->compact_ && !self->leavingTest_) {
-            args.Cancel(true);
-            if (self->LibraryOverlay().Visibility()==Visibility::Visible) {
-                if (self->busy_ || self->batchActive_) return;
-                self->closeLibrary();
-            }
-            self->setCompact(true);
-        }
-    });
 }
 
 // The mini player uses the same window, worker and transport controls. Switching

@@ -16,6 +16,39 @@ const SUPPORTED: u32 = CLASSIC | OPAQUE | STILL;
 const STORAGE: &str = "无法保存这台电脑的界面设置，请检查存储权限";
 
 static PREFS: Mutex<Option<u32>> = Mutex::new(None);
+// This applies before login as well as to every account. A separate byte
+// keeps the historical material flags readable by older clients.
+static BACKGROUND: Mutex<Option<bool>> = Mutex::new(None);
+
+fn keep_running(path: &Path) -> bool {
+    load(path) != Some(0)
+}
+
+pub(crate) fn background() -> bool {
+    let Ok(mut state) = BACKGROUND.lock() else {
+        return true;
+    };
+    *state.get_or_insert_with(|| match directory() {
+        Ok(dir) => keep_running(&dir.with_file_name("background")),
+        Err(_) => true,
+    })
+}
+
+pub(crate) fn set_background(enabled: bool) -> Result<()> {
+    let mut state = BACKGROUND.lock().map_err(|_| STORAGE)?;
+    store(
+        &directory()?.with_file_name("background"),
+        u32::from(enabled),
+    )
+    .map_err(|_| STORAGE)?;
+    *state = Some(enabled);
+    Ok(())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_background_enabled() -> i32 {
+    i32::from(background())
+}
 
 fn load(path: &Path) -> Option<u32> {
     let mut data = [0; 2];
@@ -92,4 +125,18 @@ fn material_is_bounded_and_independent_of_accounts() {
     fs::remove_dir_all(base).unwrap();
     assert!(set(OPAQUE, CLASSIC).is_err());
     assert!(set(8, 8).is_err());
+}
+
+#[test]
+fn closing_defaults_to_background_and_an_explicit_off_survives_restart() {
+    let base = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let path = base.join("background");
+    assert!(keep_running(&path));
+    store(&path, 0).unwrap();
+    assert!(!keep_running(&path));
+    store(&path, 1).unwrap();
+    assert!(keep_running(&path));
+    fs::write(&path, b"bad").unwrap();
+    assert!(keep_running(&path));
+    fs::remove_dir_all(base).unwrap();
 }

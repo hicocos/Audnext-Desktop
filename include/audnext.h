@@ -54,6 +54,8 @@ void aud_update_snapshot_free(char *data);
 #define AUD_MATERIAL_OPAQUE 2u
 #define AUD_MATERIAL_STILL 4u
 uint32_t aud_material_flags(void);
+// Local to this computer, available before sign-in. Explicit Quit always exits.
+int32_t aud_background_enabled(void);
 int32_t aud_material_set(uint32_t mask, uint32_t value); // change masked bits, 1 on success
 
 // Online API. Serialize ALL calls for a reader on a background queue.

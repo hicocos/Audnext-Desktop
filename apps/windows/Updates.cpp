@@ -107,7 +107,7 @@ void MainWindow::pollUpdates() {
                 snapshot(L"update-notice");
             }
             else if (u.revision==2 && u.kind==L"setup" && !u.installed) hideUpdates(true);
-            else if (u.revision==(u.installed ? 2u:3u) && !u.prompt) Close();
+            else if (u.revision==(u.installed ? 2u:3u) && !u.prompt) quitApplication();
             else ExitProcess(234);
             return;
         }
@@ -244,7 +244,7 @@ void MainWindow::openUpdate(hstring const& raw) {
         // Keep the window open on SmartScreen cancellation or failure. Let
         // the normal Closed handler persist playback and release all DLLs.
         if (ShellExecuteExW(&launch)) {
-            Close();
+            quitApplication();
             return;
         }
         UpdateError().Text(L"没有启动安装程序。可重试或前往发布页手动更新。");
