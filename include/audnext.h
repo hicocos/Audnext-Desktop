@@ -97,8 +97,12 @@ typedef struct AudDownload {
 // and pending includes both queued and running albums.
 AudDownload aud_reader_download_state(AudReader *reader);
 const char *aud_reader_download_text(const AudReader *reader); // copy before next poll
+// Compact source and licence/rate strings (0 and 1), borrowed until the
+// next download poll. Both empty for an overview, null on invalid index.
+const char *aud_reader_download_line(const AudReader *reader, uint32_t index);
 // 1 enqueue/resume, 2 pause, 3 remove from this device, 4 use the downloaded
 // version of the current online album, 5 use its online source instead.
+// 6 checks the existing edition's licence without requeueing audio.
 // 5 is available only when the current detail was authorized online.
 int32_t aud_reader_can_stream(const AudReader *reader);
 int32_t aud_reader_download(AudReader *reader, int32_t action);
@@ -139,7 +143,7 @@ int32_t aud_page_grid(const AudPage *page); // Current profile and section, 0 li
 typedef struct AudLocalCard {
     int32_t state, bytes_fraction;
     int64_t played, until;
-    int32_t due, local_only;
+    int32_t due, local_only, resolved; // resolved != 0 when local details are available
 } AudLocalCard;
 AudLocalCard aud_page_local(const AudPage *page, uint32_t index);
 int64_t aud_page_duration(const AudPage *page, uint32_t index); // whole book ms, 0 if unknown

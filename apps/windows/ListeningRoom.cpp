@@ -45,6 +45,7 @@ void MainWindow::restRoom(bool dim,bool immediate) {
         apply(button,0.72);
     apply(RoomArrows(),0.64);
     apply(RoomEdit(),0.64);
+    apply(RoomSource(),0.64);
     apply(RoomKey(),0.44);
 }
 
@@ -91,6 +92,7 @@ void MainWindow::setupRoom() {
     setupRoomScrub();
     setupRoomPull();
     FocusButton().Click([this](auto&&,auto&&){ toggleRoom(); });
+    RoomSource().Click([this](auto&&,auto&&) { if (!busy_ && room_ && download_.local) requestPanel("transfers"); });
     RoomEdit().Click([this](auto&&,auto&&){ if (!busy_ && activePlayer() && follows_) exitRoom(true); });
     RoomHeading().Click([this](auto&&,auto&&){ followRoom(); });
     RoomLocate().Click([this](auto&&,auto&&){ followRoom(); });
@@ -313,6 +315,7 @@ void MainWindow::sizeRoom(bool animate) {
     RoomBook().Width((std::max)(cover*0.8, w*0.284));
     RoomFrame().Height(cover);
     RoomFrame().Width(std::round(cover*0.8));
+    RoomSourceLabel().Visibility(cover*0.8<126 ? Visibility::Collapsed:Visibility::Visible);
     const auto key=std::clamp(std::round(cover*0.2),32.,48.);
     const auto inset=std::round(key*0.24);
     RoomKey().Width(key);

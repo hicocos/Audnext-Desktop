@@ -203,7 +203,9 @@ actor Shelf {
         guard value.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
         return DownloadSnapshot(state: value.state, allowed: value.allowed != 0, local: value.local != 0,
             canStream: aud_reader_can_stream(reader) != 0, pending: value.pending, bytes: value.bytes, total: value.total,
-            text: String(cString: aud_reader_download_text(reader)))
+            text: String(cString: aud_reader_download_text(reader)),
+            heading: String(cString:aud_reader_download_line(reader,0)),
+            caption: String(cString:aud_reader_download_line(reader,1)), until:value.until)
     }
 
     func favorite(_ id: String, enabled: Bool) throws {
@@ -304,6 +306,8 @@ struct DownloadSnapshot: Sendable {
     let bytes: Int64
     let total: Int64
     let text: String
+    let heading, caption: String
+    let until: Int64
     var busy: Bool { state == 1 || state == 2 }
 }
 

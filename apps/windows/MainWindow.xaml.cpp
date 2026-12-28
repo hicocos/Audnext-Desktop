@@ -175,7 +175,11 @@ MainWindow::MainWindow() {
                     (job.action == Action::Skip && !job.proof) || job.action == Action::Progress)
                     result.rule = aud_reader_skip(reader.get());
                 result.download = aud_reader_download_state(reader.get());
-                if (result.download.state >= 0) result.downloadText = aud_reader_download_text(reader.get());
+                if (result.download.state >= 0) {
+                    result.downloadText=aud_reader_download_text(reader.get());
+                    result.downloadTitle=aud_reader_download_line(reader.get(),0);
+                    result.downloadCaption=aud_reader_download_line(reader.get(),1);
+                }
             }
             if (reader && job.action == Action::Progress && !aud_reader_active(reader.get())) {
                 result.signedOut = true;
@@ -650,7 +654,8 @@ void MainWindow::selectionChanged() {
     }
     for (size_t row = 0; row < actions_.size(); ++row) revealPlay(row);
     PlaySelected().Visibility(resume ? Visibility::Visible : Visibility::Collapsed);
-    DetailButton().Content(winrt::box_value(hstring(currentSection()==AUD_CATALOG ? L"详情" : L"专辑详情")));
+    const bool pending=currentSection()==AUD_DOWNLOADS && i>=0 && static_cast<size_t>(i)<rows_.size() && !rows_[i].local.resolved;
+    DetailButton().Content(winrt::box_value(hstring(pending ? L"管理下载":currentSection()==AUD_CATALOG ? L"详情" : L"专辑详情")));
     DetailButton().Visibility(!demo_ && !people_ && i >= 0 && static_cast<size_t>(i) < rows_.size() ?
                               Visibility::Visible : Visibility::Collapsed);
     if (i < 0 || static_cast<size_t>(i) >= rows_.size() || rows_[i].favorite < 0) {
@@ -976,7 +981,7 @@ void MainWindow::display(Request const& job, Result const& result) {
                 auto& row = rows_[i];
                 auto const& fresh = result.rows[i];
                 auto const& view = localRows_[i];
-                if (row.local.state!=fresh.local.state || row.local.due!=fresh.local.due ||
+                if (row.local.resolved!=fresh.local.resolved || row.local.state!=fresh.local.state || row.local.due!=fresh.local.due ||
                     row.local.bytes_fraction!=fresh.local.bytes_fraction) refreshButtons=true;
                 row.local=fresh.local;
                 if (row.subtitle != fresh.subtitle || row.byline!=fresh.byline) {
@@ -1210,7 +1215,10 @@ void MainWindow::display(Request const& job, Result const& result) {
             return;
         }
         displayDownload(result);
-        if (!result.error.empty()) DownloadInfo().Text(winrt::to_hstring(result.error));
+        if (!result.error.empty()) {
+            DownloadInfo().Text(winrt::to_hstring(result.error));
+            ToolTipService::SetToolTip(DownloadInfo(),box_value(DownloadInfo().Text()));
+        }
         else if (job.command == 4 || job.command == 5) audio(Action::Play, 0, -1);
         return;
     }

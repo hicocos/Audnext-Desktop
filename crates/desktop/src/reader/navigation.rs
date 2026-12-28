@@ -186,6 +186,10 @@ impl Reader {
             let panel = self.panel_data(op, key, value, arg)?;
             let mut restore = 0;
             if panel.navigate.is_empty() && self.active() {
+                let value = panel
+                    .transfers
+                    .as_ref()
+                    .map_or(value, |summary| summary.query.as_str());
                 let route = Route::read(op, key, value, arg).map(|mut route| {
                     if op == "discover.related" {
                         route.arg = panel.value;

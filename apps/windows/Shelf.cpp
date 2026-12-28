@@ -482,6 +482,13 @@ void MainWindow::showOrder(uint32_t order, bool recent, bool searching) {
 
 void MainWindow::openBook(std::string const& item, bool autoplay, bool banner) {
     if (busy_ || demo_ || item.empty()) return;
+    if (!autoplay && currentSection()==AUD_DOWNLOADS) {
+        auto found=std::find_if(rows_.begin(),rows_.end(),[&](auto const& b){return b.id==item;});
+        if (found!=rows_.end() && !found->local.resolved) {
+            requestPanel("transfers","title",found->title);
+            return;
+        }
+    }
     if (autoplay && isCurrent(item)) {
         audio(Action::Control, audio_.state == 3 ? 2 : 1);
         return;

@@ -493,7 +493,8 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
             self->rows_[i].id != id) return;
         if (self->grid_) self->BookGrid().SelectedIndex(static_cast<int>(i));
         else self->BookList().SelectedIndex(static_cast<int>(i));
-        if (action == 2) self->favorite();
+        if (action==3) self->requestPanel("transfers","title",self->rows_[i].title);
+        else if (action == 2) self->favorite();
         else if (action == 1 || self->rows_[i].quickPlay) self->openBook(id, action == 0);
     };
     auto play = [invoke](auto&&, auto&&) { invoke(0); };
@@ -506,7 +507,13 @@ void MainWindow::installActions(uint32_t i, Grid const& line, Grid const& art) {
     MenuFlyoutItem detail;
     detail.Text(L"专辑详情");
     detail.Click([invoke](auto&&,auto&&) { invoke(1); });
-    menu.Items().Append(detail);
+    if (!book.local.state || book.local.resolved) menu.Items().Append(detail);
+    if (book.local.state) {
+        MenuFlyoutItem manage;
+        manage.Text(L"管理这本书");
+        manage.Click([invoke](auto&&,auto&&){ invoke(3); });
+        menu.Items().Append(manage);
+    }
     if (book.favorite >= 0) {
         MenuFlyoutItem favoriteItem;
         favoriteItem.Text(book.favorite ? L"取消收藏" : L"加入收藏");
@@ -1035,24 +1042,42 @@ void MainWindow::displayDownload(Result const& result) {
     }
     bool transferring = info.state == 1 || info.state == 2;
     bool active = follows_ && activePlayer();
-    auto text = info.state == 0 ?
-        hstring(info.allowed ? L"下载后可从离线书架收听" : L"此专辑暂不可下载") : winrt::to_hstring(result.downloadText);
-    if (info.local) text = hstring(offline_ ? L"离线收听  ·  " : L"本机副本  ·  ") + text;
-    DownloadInfo().MinHeight(info.state==0 ? 18.:34.);
-    if (text != DownloadInfo().Text()) {
-        DownloadInfo().Text(text);
-        ToolTipService::SetToolTip(DownloadInfo(),box_value(text));
+    if (result.downloadTitle.empty()) {
+        // A batch may remove this local edition while its panel is open.
+        // The resulting profile overview must never be shown as album data.
+        if (previous.local && info.state>=0 && !busy_ && LibraryOverlay().Visibility()!=Visibility::Visible)
+            leaveAlbum();
+        else download_=previous;
+        return;
     }
+    RoomSource().Visibility(info.local && info.state==4 ? Visibility::Visible:Visibility::Collapsed);
+    const auto title=winrt::to_hstring(result.downloadTitle);
+    const auto caption=winrt::to_hstring(result.downloadCaption);
+    const auto hint=winrt::to_hstring(result.downloadText.empty() ? result.downloadCaption:result.downloadText);
+    if (title!=DownloadSource().Text() || caption!=DownloadInfo().Text() || previous.until!=info.until) {
+        RoomSourceLabel().Text(offline_ ? L"离线收听":L"本机播放");
+        desk::tip(RoomSource(),hstring(L"下载管理 · ")+hint);
+        DownloadSource().Text(title);
+        DownloadInfo().Text(caption);
+        ToolTipService::SetToolTip(DownloadInfo(),box_value(hint));
+        ToolTipService::SetToolTip(DownloadPlate(),box_value(hint));
+        const bool night=Root().ActualTheme()==ElementTheme::Dark;
+        const auto now=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const bool alert=info.state>4 || (info.state==4 && info.until<=now+3*86400);
+        DownloadSource().Foreground(desk::color(alert ? (night ? 0xFFA1A6:0xAD3C45):(night ? 0x69E1C7:0x065B53)));
+    }
+    const auto fraction=info.total>0 ? static_cast<int>(std::clamp(static_cast<double>(info.bytes)/info.total,0.,1.)*10000):-1;
+    setSeal(albumSeal_,DownloadSeal(),std::clamp(info.state,0,7),fraction);
     TransferBar().Visibility((transferring || info.state == 3) && info.total > 0 ? Visibility::Visible : Visibility::Collapsed);
     TransferBar().Value(info.total > 0 ? static_cast<double>(info.bytes) / info.total : 0.0);
     DownloadButton().Visibility(info.allowed && (!info.local || info.state != 4 || result.canStream) ? Visibility::Visible : Visibility::Collapsed);
     DownloadButton().IsEnabled(info.state != 4 || !active);
-    RemoveButton().Visibility(info.state > 0 && !transferring ? Visibility::Visible : Visibility::Collapsed);
+    RemoveButton().Visibility(info.state > 0 && !transferring && !active ? Visibility::Visible : Visibility::Collapsed);
     RemoveButton().IsEnabled(!active);
     DownloadGlyph().Glyph(transferring ? L"\xE769" : info.state == 4 ? L"\xE768" : L"\xE896");
     DownloadLabel().Text(transferring ? L"暂停下载" : info.state == 3 ? L"继续下载" :
                          info.state == 4 ? (info.local ? L"在线播放" : L"本机播放") : info.state == 5 ? L"重试下载" :
-                         info.state >= 6 ? L"更新许可" : L"下载专辑");
+                         info.state == 6 ? L"重新验证" : info.state == 7 ? L"更新许可" : L"下载专辑");
     if (previous.state != info.state || previous.local != info.local) renderStatus(follows_ ? audio_ : AudStatus{});
     if (downloadSmoke_ && !capturedTransfer_ && transferring && info.bytes > 0 && info.bytes < info.total) {
         capturedTransfer_ = true;
@@ -1104,8 +1129,11 @@ void MainWindow::setupPlayback() {
     FullDescription().Click([this](auto&&,auto&&){ albumPage(!readingNotes_); });
     TimeMode().Click([this](auto&&,auto&&){ advanceClock(false); });
     SharedPoint().Click([this](auto&&,auto&&) { if (album_.target>=0) jump(album_.target); });
+    ManageDownloads().Click([this](auto&&,auto&&) {
+        if (!busy_ && AlbumView().Visibility()==Visibility::Visible) requestPanel("transfers");
+    });
     DownloadButton().Click([this](auto&&, auto&&) {
-        download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? (download_.local ? 5 : 4) : 1);
+        download(download_.state == 1 || download_.state == 2 ? 2 : download_.state == 4 ? (download_.local ? 5 : 4) : download_.state == 7 ? 6 : 1);
     });
     CancelRemove().Click([this](auto&&, auto&&) { RemoveFlyout().Hide(); });
     ConfirmRemove().Click([this](auto&&, auto&&) {
@@ -1208,6 +1236,11 @@ void MainWindow::resetAlbum() {
     sounding_ = -1;
     PlayerStatus().Text(L"");
     DownloadInfo().Text(L"");
+    DownloadSource().Text(L"");
+    RoomSource().Visibility(Visibility::Collapsed);
+    ToolTipService::SetToolTip(RoomSource(),nullptr);
+    ToolTipService::SetToolTip(DownloadPlate(),nullptr);
+    albumSeal_.reset();
     download_ = {};
     album_ = {};
     follows_ = false;
@@ -1289,7 +1322,12 @@ void MainWindow::sizeAlbum(double width, double height) {
     NotesBody().LineHeight(readingSize(27));
     NotesCredits().FontSize(readingSize(14));
     NotesDetails().FontSize(readingSize(13));
-    DownloadInfo().MaxLines(2);
+    DownloadInfo().MaxLines(1);
+    const auto available=side-(tight ? 24:36);
+    DownloadSeal().Visibility(available<217 || dense ? Visibility::Collapsed:Visibility::Visible);
+    ManageLabel().Visibility(available<221 ? Visibility::Collapsed:Visibility::Visible);
+    ManageLabel().Text(available<255 ? L"管理":L"下载管理");
+    DownloadSource().FontSize(available<260 ? 12:13);
     AlbumView().RowSpacing(tight ? 7 : 13);
     const double pad=narrow ? 18 : 27;
     AlbumView().Padding(Thickness{pad,tight ? 8.0 : 14.0,pad,tight ? 9.0 : 16.0});
@@ -1426,6 +1464,7 @@ void MainWindow::renderStatus(AudStatus status) {
     bool active = status.state >= 1 && status.state <= 3;
     bool allowed = playable();
     if (download_.state == 4) DownloadButton().IsEnabled(!active);
+    RemoveButton().Visibility(!active && download_.state>=3 ? Visibility::Visible:Visibility::Collapsed);
     RemoveButton().IsEnabled(!active);
     RewindAudio().IsEnabled(active);
     ForwardAudio().IsEnabled(active);

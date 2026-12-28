@@ -450,6 +450,11 @@ def check_api(lib, folder, server, item, media):
         wait(lambda: audio(client).audible > 0)
         assert control(client, 1, 0) and control(client, 3, 4500)
         wait(lambda: audio(client).position == 4500)
+        listening = panel("transfers")["rows"][0]
+        assert [c["action"] for c in listening["actions"]] == ["transfers.play"]
+        assert panel("transfers.play", listening["key"])["navigate"] == "playing"
+        assert audio(client).state == 3 and audio(client).position == 4500
+        assert read(3) == item
         assert not seek_chapter(client, now_key + b"-stale", 1)
         assert not seek_chapter(client, now_key, 2) and audio(client).position == 4500
         assert seek_chapter(client, now_key, 1)
@@ -683,10 +688,16 @@ def check_api(lib, folder, server, item, media):
         assert expired["transfer"]["warning"] and not any(c["action"] == "transfers.play" for c in expired["actions"])
         assert not method("reader_transfer_cover", ptr, ptr, text)(client, expired["key"].encode())
         assert not send_panel(client, b"transfers.play", expired["key"].encode(), b"", 0)
+        line = method("reader_download_line", text, ptr, num)
+        assert info(client).state == 7 and "过期" in line(client, 0).decode()
+        assert not download(client, 6)
         restart()
         login()
         select()
-        assert download(client, 1)
+        chunks = len(server.parts)
+        assert download(client, 6) and info(client).state == 4
+        assert len(server.parts) == chunks and "本机播放" in line(client, 0).decode()
+        assert "许可" in line(client, 1).decode() and line(client, 2) is None
         finish()
         select(False)
         switched = method("reader_substituted", num, ptr)

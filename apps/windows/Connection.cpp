@@ -253,6 +253,10 @@ MainWindow::Result MainWindow::executePanel(AudReader* reader, Request const& jo
 
 void MainWindow::displayPanel(Request const& job, Result const& result) {
     auto const& p = result.panel;
+    if ((job.operation=="transfers.remove" || job.operation=="batch.next") && download_.local &&
+        result.download.state>=0 && result.downloadTitle.empty() && AlbumView().Visibility()==Visibility::Visible)
+        localAlbumRemoved_=true;
+    if (p.navigate=="playing" || p.navigate=="detail") localAlbumRemoved_=false;
     LibraryWait().IsActive(false);
     LibraryRows().IsHitTestVisible(true);
     if (offlineSmoke_ && job.operation=="marks.add") {

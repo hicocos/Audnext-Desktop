@@ -157,7 +157,7 @@ private:
         uint32_t jumpSeconds{15};
         AudProgress progress{};
         AudDownload download{};
-        std::string downloadText;
+        std::string downloadText,downloadTitle,downloadCaption;
         std::string progressText;
         std::vector<Row> rows;
         std::string error;
@@ -697,6 +697,7 @@ private:
     bool substituted_{};
     AudDelivery delivery_{};
     bool downloadsEdited_{};
+    bool localAlbumRemoved_{};
     bool recordsEdited_{};
     int mediaChapter_{-2};
     std::string mediaAlbum_;

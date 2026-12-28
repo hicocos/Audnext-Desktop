@@ -99,6 +99,7 @@ pub struct LocalCard {
     pub until: i64,
     pub due: i32,
     pub local_only: i32,
+    pub resolved: i32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -136,7 +137,7 @@ pub fn display_wait(s: Status, message: &str, waiting: Option<&str>) -> String {
     }
     display(s, message)
 }
-fn valid_until(s: Status) -> String {
+pub(super) fn valid_until(s: Status) -> String {
     OffsetDateTime::from_unix_timestamp(s.until)
         .ok()
         .and_then(|v| v.checked_to_offset(time::UtcOffset::from_hms(8, 0, 0).ok()?))
@@ -629,7 +630,7 @@ impl Catalog {
             .ok_or(DISK)?;
         let c = self.database.lock().unwrap();
         let mut stmt = db(c.prepare(&format!(
-            "SELECT {FIELDS},item,title,credits,position,duration,played FROM downloads WHERE
+            "SELECT {FIELDS},item,title,credits,position,duration,played,detail<>'' AS resolved FROM downloads WHERE
             ({condition}) AND ?2 IS NOT NULL AND instr(lower(title || ' ' || credits),lower(?1))>0
             ORDER BY {order} LIMIT ?3 OFFSET ?4"
         )))?;
@@ -665,6 +666,7 @@ impl Catalog {
                     until: s.until,
                     due: i32::from(s.state == READY && s.until <= clock + 3 * 86400),
                     local_only: i32::from(s.state == READY && !msg.is_empty()),
+                    resolved: row.get("resolved")?,
                 };
                 let short = match s.state {
                     READY if local.due != 0 => "许可将到期".into(),
@@ -915,6 +917,7 @@ mod tests {
             .list("广播剧", 0, 2, 2 | (3 << 4), Some("等待网络"))
             .unwrap();
         assert_eq!(cards[0].state, QUEUED);
+        assert_eq!(cards[0].resolved, 1);
         assert_eq!(tasks.items[0].id, a.item_id);
         assert!(tasks.items[1].subtitle.contains("等待网络"));
         assert!(catalog.list("", 0, 10, 1, None).unwrap().0.items.is_empty());

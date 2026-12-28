@@ -346,6 +346,13 @@ impl Transfer {
     }
 }
 
+pub(crate) struct Snapshot {
+    pub status: Status,
+    pub message: String,
+    pub heading: String,
+    pub caption: String,
+}
+
 pub(crate) struct Manager {
     meter: Arc<meter::Meter>,
     pub network: Arc<network::Gate>,
@@ -416,9 +423,15 @@ impl Manager {
         }
         Ok((value, text))
     }
-    pub fn status(&self, selection: Option<&Selected>) -> Result<(Status, String)> {
+    pub fn status(&self, selection: Option<&Selected>) -> Result<Snapshot> {
         let Some(selected) = selection else {
-            return self.overview();
+            let (status, message) = self.overview()?;
+            return Ok(Snapshot {
+                status,
+                message,
+                heading: String::new(),
+                caption: String::new(),
+            });
         };
         let (mut s, message) = self.catalog.get(selected.album.item_id)?;
         s.pending = self.catalog.active_jobs()?;
@@ -429,14 +442,102 @@ impl Manager {
             !version.is_nil() && Some(version) != selected.album.media_version_id
         } {
             s.allowed = 0;
-            return Ok((s, "已保存其他音频版本，可在「本机下载」中查看".into()));
+            return Ok(Snapshot {
+                status: s,
+                message: "已保存其他音频版本，可在「本机下载」中查看".into(),
+                heading: "已保存其他版本".into(),
+                caption: "请在本机下载中查看".into(),
+            });
         }
         let note = if s.state == READY {
             store::ready_album(s, &message)
         } else {
             self.task_label(selected.album.item_id, s, &message)
         };
-        Ok((s, note))
+        // Reserve one line for the source or transfer state and a second
+        // for the licence, rate or next step. The full message is a tooltip.
+        let (heading, caption) = match s.state {
+            0 if s.allowed != 0 => ("离线收听".into(), "下载整本，断网后也能播放".into()),
+            0 => ("在线播放".into(), "此专辑暂不可下载".into()),
+            READY => {
+                let source = if s.local == 0 {
+                    "已下载"
+                } else if self.link.is_none() {
+                    "离线收听"
+                } else {
+                    "本机播放"
+                };
+                let heading = format!("{source}  ·  {} 集  ·  {}", s.count, size(s.bytes));
+                let until = store::valid_until(s);
+                let left = s.until.saturating_sub(now());
+                let caption = if !message.is_empty() {
+                    let days = (left.max(1) - 1) / 86400 + 1;
+                    if left <= 86400 {
+                        format!(
+                            "进度仅存本机 · 许可不足 {} 小时",
+                            (left.max(1) - 1) / 3600 + 1
+                        )
+                    } else {
+                        format!("进度仅存本机 · 许可约 {days} 天")
+                    }
+                } else if left <= 3 * 86400 {
+                    let mins = (left.max(1) - 1) / 60 + 1;
+                    if mins <= 60 {
+                        format!("许可剩余 {mins} 分钟，请联网更新")
+                    } else {
+                        format!("许可剩余 {} 小时，请联网更新", (mins + 59) / 60)
+                    }
+                } else {
+                    format!("许可至 {until} 北京时间")
+                };
+                (heading, caption)
+            }
+            QUEUED | RUNNING | PAUSED => {
+                let mode = if s.state == PAUSED {
+                    "已暂停"
+                } else if s.state == RUNNING {
+                    "下载中"
+                } else {
+                    "排队中"
+                };
+                let mut head = mode.into();
+                if s.total > 0 {
+                    let percent = (i128::from(s.bytes) * 100 / i128::from(s.total)).clamp(0, 100);
+                    head = format!(
+                        "{mode} {percent}%  ·  {} / {}",
+                        size(s.bytes),
+                        size(s.total)
+                    );
+                }
+                let line = if s.state == PAUSED {
+                    if self.link.is_none() {
+                        "登录原账号后可继续下载".into()
+                    } else {
+                        "已保留分片，可从断点继续".into()
+                    }
+                } else if let Some(wait) = self.network.reason() {
+                    wait.into()
+                } else if let Some((id, rate)) = self.meter.description()
+                    && id == selected.album.item_id
+                {
+                    rate
+                } else if s.count > 0 {
+                    format!("已完成 {} / {} 集", s.done, s.count)
+                } else {
+                    "正在准备下载".into()
+                };
+                (head, line)
+            }
+            FAILED => ("下载失败".into(), message.clone()),
+            DENIED => ("授权失效".into(), message.clone()),
+            _ => ("离线许可已过期".into(), "联网复核即可更新许可".into()),
+        };
+        Ok(Snapshot {
+            status: s,
+            message: note,
+            heading,
+            caption,
+        })
     }
     fn task_label(&self, id: Uuid, status: Status, message: &str) -> String {
         let waiting = self.network.reason();

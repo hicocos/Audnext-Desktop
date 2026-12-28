@@ -139,7 +139,7 @@ final class ListeningRow: NSTableRowView {
 /// visible on a selected item so it is also discoverable without a mouse.
 @MainActor
 final class BookActions: NSObject {
-    enum Command: Int { case play, detail, favorite }
+    enum Command: Int { case play, detail, favorite, downloads }
     let play = ShelfPlayButton(title: "", target: nil, action: nil, kind: .main, glyph: "play-fill", height: 36)
     let more = ShelfMenuButton(title: "", target: nil, action: nil, kind: .round, glyph: "more-horizontal")
     let heart = ShelfMenuButton(title:"",target:nil,action:nil,kind:.round,glyph:"heart")
@@ -283,13 +283,14 @@ final class BookActions: NSObject {
             heart.setAccessibilityLabel(heart.toolTip)
             heart.setAccessibilityValue(saved ? 1:0)
         }
-        directDetail = badge != nil && book.favorite == nil
+        directDetail = badge != nil && book.favorite == nil && book.local.state == 0
         more.glyph = directDetail ? "book-open":"more-horizontal"
         more.toolTip = (directDetail ? "专辑详情":"更多操作") + " · " + book.title
         more.setAccessibilityLabel(more.toolTip)
         options.removeAllItems()
         if playable { add(label, .play) }
-        add("专辑详情", .detail)
+        if book.local.state == 0 || book.local.resolved != 0 { add("专辑详情",.detail) }
+        if book.local.state != 0 { add("管理这本书",.downloads) }
         if let saved = book.favorite { add(saved ? "取消收藏" : "加入收藏", .favorite) }
         host?.menu = enabled ? options : nil
         reveal()

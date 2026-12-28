@@ -531,7 +531,7 @@ impl Reader {
         Ok(())
     }
 
-    pub fn download_state(&mut self) -> Result<(downloads::Status, String)> {
+    pub fn download_state(&mut self) -> Result<downloads::Snapshot> {
         self.discard_expired();
         self.downloads
             .as_ref()
@@ -574,12 +574,27 @@ impl Reader {
         let selected = self.selected.as_mut().ok_or(INVALID_PAGE)?;
         let downloads = self.downloads.as_ref().ok_or(SIGN_IN)?;
         if action == 4 {
-            let (status, _) = downloads.status(Some(selected))?;
+            let status = downloads.status(Some(selected))?.status;
             if status.state != downloads::READY || status.allowed == 0 || selected.local {
                 return Err("当前专辑版本没有可播放的本机下载");
             }
             selected.local = true;
             return Ok(());
+        }
+        if action == 6 {
+            let item = selected.album.item_id;
+            if !selected.allowed
+                || self
+                    .playing
+                    .as_ref()
+                    .is_some_and(|p| p.album.item_id == item)
+            {
+                return Err("请先停止播放，再更新离线许可");
+            }
+            let version = selected.album.media_version_id.ok_or(INVALID_PAGE)?;
+            let changed = downloads.edit("transfers.renew", item, version);
+            self.discard_expired();
+            return changed;
         }
         downloads.action(selected, action)?;
         if action == 3 && selected.local {
@@ -981,7 +996,7 @@ impl Reader {
             && selected.allowed
             && self.downloads.as_ref().is_some_and(|d| {
                 d.status(Some(&selected))
-                    .is_ok_and(|(s, _)| s.allowed != 0 && s.state == downloads::READY)
+                    .is_ok_and(|v| v.status.allowed != 0 && v.status.state == downloads::READY)
             });
         self.selected = Some(selected);
         self.edition = edition;

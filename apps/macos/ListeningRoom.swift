@@ -9,6 +9,7 @@ final class ListeningRoom: NSView {
     private(set) lazy var playbackKey = CoverPlaybackKey(art)
     func setJacket(_ scene: GlassScene?) { art.jacket = scene; reading.invalidateLight() }
     private let byline = CoverByline(frame:.zero)
+    let source = DeskButton(title:"离线收听",target:nil,action:nil,kind:.inverse,glyph:"hard-drive",height:27,size:12)
     private let title = NSTextField(labelWithString: "")
     private let credits = NSTextField(labelWithString: "")
     private let heading = DeskButton(title: "", target: nil, action: nil, kind: .inverse, glyph: "audio-lines")
@@ -43,7 +44,7 @@ final class ListeningRoom: NSView {
     var seek: (Int64) -> Void = { _ in }
     var showsText: Bool { useText }
     var browsedLine: Int? { browsing }
-    var secondaryControls: [NSView] { [previous,jump,next,edit] }
+    var secondaryControls: [NSView] { [previous,jump,next,edit,source] }
     var destination: Int64 { browsing.map { startTime($0) } ?? position }
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -55,6 +56,13 @@ final class ListeningRoom: NSView {
         art.corner = 16
         art.border = true
         art.image = artwork
+        source.isHidden = true
+        source.iconSize = 13
+        source.iconInk = Palette.mint
+        source.inset = 9
+        source.gap = 5
+        source.radius = 14
+        source.opticalRole = .inverse
         title.stringValue = album.title
         title.toolTip = album.title
         title.textColor = .white
@@ -93,7 +101,7 @@ final class ListeningRoom: NSView {
         byline.addSubview(title)
         byline.addSubview(credits)
         art.byline = byline
-        for v: NSView in [backlight,art,playbackKey,byline,change,heading,reading,previous,jump,next,locate,edit] {
+        for v: NSView in [backlight,art,playbackKey,byline,change,heading,reading,previous,jump,next,locate,edit,source] {
             addSubview(v)
         }
         reading.activate = { [weak self] index in self?.choose(index) }
@@ -143,6 +151,8 @@ final class ListeningRoom: NSView {
         backlight.frame = NSRect(x: 0, y: 0, width: start, height: min(h,art.frame.maxY+62))
         backlight.needsDisplay = true
         playbackKey.align()
+        source.iconOnly = art.frame.width < 126
+        source.frame = NSRect(x:art.frame.minX+9,y:art.frame.minY+9,width:source.iconOnly ? 27:91,height:27)
         title.font = .systemFont(ofSize: tight ? 20 : 24, weight: .bold)
         byline.resting = NSRect(x:origin-1,y:art.frame.maxY+14,width:start-origin-18,height:54)
         title.frame = NSRect(x:0,y:0,width:byline.bounds.width,height:32)

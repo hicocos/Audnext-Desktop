@@ -400,6 +400,7 @@ void MainWindow::closeLibrary(bool restoreMini) {
     Workspace().IsHitTestVisible(true);
     TransportBar().IsHitTestVisible(true);
     badgeDelay_ = 0;
+    if (std::exchange(localAlbumRemoved_,false) && !busy_ && AlbumView().Visibility()==Visibility::Visible) leaveAlbum();
     if (downloadsEdited_ && !busy_ && currentSection()==AUD_DOWNLOADS &&
         BrowserView().Visibility()==Visibility::Visible) request(index_);
     if (recordsEdited_ && !busy_ && (currentSection()==AUD_LISTENING || currentSection()==AUD_HOME) &&

@@ -1007,18 +1007,32 @@
                         </Button>
                     </StackPanel>
                     <StackPanel Grid.Row="2" Spacing="5">
-                        <Border Background="{ThemeResource DeskRule}" Height="1" Margin="2,0,2,3"/>
-                        <TextBlock x:Name="DownloadInfo" FontSize="12" Foreground="{ThemeResource DeskMuted}" TextAlignment="Center"
-                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-                        <ProgressBar x:Name="TransferBar" Minimum="0" Maximum="1" Visibility="Collapsed" AutomationProperties.Name="专辑下载进度"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="5">
-                            <Button x:Name="DownloadButton" Style="{StaticResource SoftAction}" Padding="10,5" Visibility="Collapsed" AutomationProperties.Name="下载控制">
+                        <Border x:Name="DownloadPlate" Background="{ThemeResource GlassTint}" CornerRadius="16" Margin="-5,0" Padding="5,4,9,4">
+                            <Grid ColumnSpacing="4" Height="47">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Image x:Name="DownloadSeal" Width="55" Height="44" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DownloadSource" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource DeskAccent}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="DownloadInfo" FontSize="11.5" Foreground="{ThemeResource DeskMuted}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                    <ProgressBar x:Name="TransferBar" Minimum="0" Maximum="1" Height="4" Visibility="Collapsed" AutomationProperties.Name="专辑下载进度"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+                            <Button x:Name="DownloadButton" Style="{StaticResource SoftAction}" MinWidth="0" Padding="8,4" Height="31" Visibility="Collapsed" AutomationProperties.Name="下载控制">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon x:Name="DownloadGlyph" Glyph="&#xE896;" FontSize="16"/>
-                                    <TextBlock x:Name="DownloadLabel" Text="下载专辑"/>
+                                    <TextBlock x:Name="DownloadLabel" Text="下载专辑" FontSize="13"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="RemoveButton" Content="移除下载" Style="{StaticResource Quiet}" Padding="8,5" Visibility="Collapsed">
+                            <Button x:Name="ManageDownloads" Style="{StaticResource SoftAction}" Padding="8,4" Height="31" MinWidth="0" CornerRadius="15" AutomationProperties.Name="下载管理" ToolTipService.ToolTip="下载管理，查看队列和更新许可">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/hard-drive.png" Width="14" Height="14"/>
+                                    <TextBlock x:Name="ManageLabel" Text="下载管理" FontSize="13"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="RemoveButton" Content="移除" Style="{StaticResource Quiet}" MinWidth="0" Height="31" Padding="5,3" Visibility="Collapsed"
+                                    ToolTipService.ToolTip="移除本机下载" AutomationProperties.Name="移除本机下载">
                                 <Button.Flyout>
                                     <Flyout x:Name="RemoveFlyout">
                                         <StackPanel MaxWidth="285" Spacing="12">
@@ -1303,6 +1317,14 @@
                             </Canvas>
                             <Border x:Name="RoomGlass" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                             <Border x:Name="RoomTap" Background="Transparent" AutomationProperties.AccessibilityView="Raw"/>
+                            <Button x:Name="RoomSource" Style="{StaticResource Quiet}" Visibility="Collapsed" Height="27"
+                                    Margin="9,9,0,0" MinWidth="0" MinHeight="0" Padding="8,3" CornerRadius="14" Background="#CC102E3B" Foreground="White"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.Name="打开下载管理">
+                                <StackPanel Spacing="5" Orientation="Horizontal">
+                                    <BitmapIcon UriSource="ms-appx:///Controls/hard-drive.png" Width="13" Height="13" Foreground="#97EBD7"/>
+                                    <TextBlock x:Name="RoomSourceLabel" FontSize="12" Text="离线收听"/>
+                                </StackPanel>
+                            </Button>
                             <Button x:Name="RoomKey" Style="{StaticResource PlayDisc}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                     Margin="0,0,11,11" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                     MinWidth="0" MinHeight="0" AutomationProperties.Name="播放当前专辑">

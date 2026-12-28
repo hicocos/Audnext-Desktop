@@ -835,6 +835,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             self.monitorBadge()
             if self.libraryTools.recordsEdited && [1,4].contains(self.currentSection) && !self.browser.isHidden {
                 self.load(0, fresh:true)
+            } else if self.libraryTools.downloadsEdited, let panel = self.panel {
+                panel.transfersDidChange()
             } else if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
                 self.load(self.pageIndex, preserve: true)
             }
@@ -2159,6 +2161,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func loadAlbum(_ id: String?, banner: Bool = false) {
+        if let id, currentSection == 3, let book = books.first(where: { $0.id == id }),
+           book.local.state != 0 && book.local.resolved == 0 {
+            libraryTools.show(window,action:"transfers",key:"title",value:book.title)
+            return
+        }
         clearCoverSource()
         loadingNotice?.cancel()
         request?.cancel()
@@ -2655,7 +2662,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         for row in books.indices {
                             let book = page.books[row]
                             guard book.local.played != books[row].local.played || book.local.due != books[row].local.due ||
-                                  book.local.state != books[row].local.state || book.local.bytes_fraction != books[row].local.bytes_fraction ||
+                                  book.local.resolved != books[row].local.resolved || book.local.state != books[row].local.state || book.local.bytes_fraction != books[row].local.bytes_fraction ||
                                   book.subtitle != books[row].subtitle || book.progress != books[row].progress ||
                                   book.quickPlay != books[row].quickPlay || book.duration != books[row].duration else { continue }
                             books[row] = book
@@ -2899,6 +2906,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             switch command {
             case .play: if self.books[row].quickPlay { self.playOnShelf(id) }
             case .detail: self.loadAlbum(id)
+            case .downloads: self.libraryTools.show(self.window,action:"transfers",key:"title",value:self.books[row].title)
             case .favorite: self.setFavorite()
             }
         }
@@ -2910,7 +2918,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func updateSelection() {
         (grid ? coverScroll : shelfScroll).markSelection()
         let row = selectedBook
-        details.title = currentSection == 2 ? "详情" : "专辑详情"
+        let pending = currentSection == 3 && books.indices.contains(row) && books[row].local.resolved == 0
+        details.title = pending ? "管理下载" : currentSection == 2 ? "详情" : "专辑详情"
         details.isHidden = demo || peopleMode != 0 || !books.indices.contains(row)
         let selected = books.indices.contains(row) ? books[row] : nil
         if currentSection == 2 {

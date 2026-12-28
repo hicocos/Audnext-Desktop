@@ -191,11 +191,15 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     private let status = NSTextField(labelWithString: "")
     private let bars = OutputBars()
     private let downloadInfo = NSTextField(wrappingLabelWithString: "")
-    private let downloadDivider = PaintedView(Palette.rule)
+    private let downloadPlate = PaintedView(Palette.rail.withAlphaComponent(0.52),radius:16)
+    private let downloadSeal = TransferSeal()
+    private let downloadTitle = NSTextField(labelWithString:"")
+    private lazy var manage = DeskButton(title:"下载管理",target:self,action:#selector(openTransfers),
+                                         kind:.soft,glyph:"hard-drive",height:31,size:13)
     private let progress = DownloadMeter(frame: .zero)
     private lazy var shared = DeskButton(title: "", target: self, action: #selector(openSharedTime), kind: .link)
     private lazy var save = DeskButton(title: "下载专辑", target: self, action: #selector(toggleDownload), kind: .soft, glyph: "download")
-    private lazy var remove = DeskButton(title: "移除下载", target: self, action: #selector(confirmRemoval), kind: .plain)
+    private lazy var remove = DeskButton(title: "移除", target: self, action: #selector(confirmRemoval), kind: .plain)
     private lazy var captions = CaptionView(controller, album: album)
     private lazy var readButton = DeskButton(title: "字幕跟读", target: self, action: #selector(readAlong), kind: .soft, glyph: "book-open")
     private let slider = Timeline()
@@ -295,21 +299,36 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let shallow = height < 313
         let inset: CGFloat = side < 270 ? 12:18
         let available = side-2*inset
-        // Reserve both transfer lines even while the byte count is short.
-        // The cover and its play target should not jump as the ETA changes.
         let bottom = height - (tight ? 9:14)
-        let rowWidth: CGFloat = (save.isHidden ? 0 : 108) + (remove.isHidden ? 0 : 83)
-        let x = max(1, round((side-rowWidth)/2))
-        save.frame = NSRect(x:x, y:bottom-32, width:107, height:32)
-        remove.frame = NSRect(x:x+(save.isHidden ? 0:108), y:bottom-32, width:83, height:32)
-        let statusHeight: CGFloat = download.state == 0 && available >= 180 ? 18:34
-        let infoY = bottom - (rowWidth > 0 ? 36:0) - statusHeight - (progress.isHidden ? 0:7)
-        downloadInfo.frame = NSRect(x:inset, y:infoY, width:available, height:statusHeight)
-        downloadInfo.maximumNumberOfLines = 2
-        downloadInfo.preferredMaxLayoutWidth = available
-        progress.frame = NSRect(x:inset+5,y:downloadInfo.frame.maxY+1,width:available-10,height:3)
-        let rule = infoY - (tight ? 6:10)
-        downloadDivider.frame = NSRect(x:inset+2,y:rule,width:available-4,height:1)
+        let compact = available < 260
+        let actWidth:CGFloat = save.isHidden ? 0:compact ? 98:107
+        let removeWidth:CGFloat = remove.isHidden ? 0:47
+        let mini = available < 210 && actWidth > 0
+        manage.iconOnly = mini
+        manage.title = compact && actWidth > 0 ? "管理":"下载管理"
+        let manageWidth:CGFloat = mini ? 31 : compact && actWidth > 0 ? 66:103
+        let x = round((side-actWidth-removeWidth-manageWidth-6)/2)
+        save.frame = NSRect(x:x,y:bottom-31,width:actWidth,height:31)
+        manage.frame = NSRect(x:x+actWidth+3,y:bottom-31,width:manageWidth,height:31)
+        remove.frame = NSRect(x:manage.frame.maxX+3,y:bottom-31,width:removeWidth,height:31)
+        // The same well holds the acknowledgement, rate and expiry notice.
+        // Reserve the track even before the first network chunk arrives.
+        let wellHeight: CGFloat = shallow ? 44:55
+        let y0 = bottom - 36 - wellHeight
+        downloadPlate.frame = NSRect(x:inset-5,y:y0,width:available+10,height:wellHeight)
+        let badge: CGFloat = available < 217 || shallow ? 0:55
+        downloadSeal.isHidden = badge == 0
+        downloadSeal.frame = NSRect(x:inset-3,y:y0+round((wellHeight-44)/2)-1,width:55,height:44)
+        let start = inset + (badge > 0 ? badge:6)
+        let width = side - inset - start - 5
+        let textY0 = y0 + (shallow ? 2:7)
+        downloadTitle.frame = NSRect(x:start,y:textY0,width:width,height:18)
+        downloadTitle.font = .systemFont(ofSize:compact ? 12:13,weight:.semibold)
+        downloadInfo.frame = NSRect(x:start,y:textY0+19,width:width,height:16)
+        downloadInfo.maximumNumberOfLines = 1
+        downloadInfo.preferredMaxLayoutWidth = width
+        progress.frame = NSRect(x:start,y:y0+wellHeight-7,width:width,height:4)
+        let rule = y0 - (tight ? 4:8)
         let header: CGFloat = tight ? 14:22
         let gap: CGFloat = tight ? 11:16
         let creditHeight: CGFloat = album.credits.isEmpty || shallow ? 0:21
@@ -419,6 +438,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         captions.onDocument = { [weak self] in self?.refreshRoom(force: true) }
         focusButton.toolTip = "专注收听 (⌘I)"
         focusButton.inset = 10
+        room.source.target = self
+        room.source.action = #selector(openTransfers)
         room.manage = { [weak self] in self?.leaveFocus(editor: true) }
         room.seek = { [weak self] at in
             guard let self, focusing, follows, controller.active, !closing, canPlay else { return }
@@ -529,7 +550,21 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
             }
         }
         downloadInfo.font = .systemFont(ofSize: 11.5)
-        downloadInfo.cell?.wraps = true
+        downloadInfo.cell?.wraps = false
+        downloadInfo.alignment = .left
+        downloadTitle.lineBreakMode = .byTruncatingTail
+        downloadPlate.opticalRole = .settingsCard
+        downloadSeal.setAccessibilityElement(false)
+        manage.toolTip = "下载管理，查看队列和更新许可"
+        manage.setAccessibilityLabel("下载管理")
+        remove.toolTip = "移除本机下载"
+        remove.setAccessibilityLabel("移除本机下载")
+        for key in [save,manage,remove] {
+            key.radius = 16
+            key.controlHeight = 31
+            key.iconSize = 14
+            key.gap = 4
+        }
         progress.setAccessibilityElement(true)
         progress.setAccessibilityRole(.progressIndicator)
         progress.setAccessibilityLabel("专辑下载进度")
@@ -549,7 +584,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         }
         artwork.byline = byline
         for field:NSView in [title,credits,fullInfo] { byline.addSubview(field) }
-        for v: NSView in [backlight, artwork, artworkKey, byline, downloadDivider, downloadInfo, progress, save, remove] {
+        for v: NSView in [backlight, artwork, artworkKey, byline, downloadPlate, downloadSeal, downloadTitle, downloadInfo, progress, save, manage, remove] {
             backdrop.addSubview(v)
         }
         emptyDirectory.alignment = .center
@@ -581,15 +616,24 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         let previous = download
         download = value
         let hasFile = value.state != 0
-        let label = value.allowed ? "下载后可从离线书架收听" : "此专辑暂不可下载"
-        let prefix = value.local ? (offline ? "离线收听  ·  " : "本机副本  ·  ") : ""
-        let text = prefix + (hasFile ? value.text : label)
-        downloadInfo.stringValue = text.components(separatedBy: .newlines).prefix(2).joined(separator: "\n")
-        downloadInfo.toolTip = text
-        downloadInfo.textColor = value.state == 4 ? Palette.accent : (value.state > 4 ? .systemOrange : Palette.secondary)
+        let tooltip = value.text.isEmpty ? value.caption:value.text
+        let due = value.state == 4 && Double(value.until) - Date().timeIntervalSince1970 <= 3*86400
+        room.source.isHidden = !value.local || value.state != 4
+        room.source.title = offline ? "离线收听":"本机播放"
+        room.source.toolTip = "下载管理 · " + tooltip
+        room.source.setAccessibilityLabel(room.source.title + "，打开下载管理")
+        downloadTitle.stringValue = value.heading
+        downloadTitle.toolTip = tooltip
+        downloadTitle.textColor = value.state > 4 || due ? Palette.danger:Palette.accent
+        downloadInfo.stringValue = value.caption
+        downloadInfo.toolTip = tooltip
+        downloadInfo.textColor = value.state > 4 || due ? Palette.danger:Palette.secondary
+        let percent = value.total > 0 ? Int32(min(1,max(0,Double(value.bytes)/Double(value.total)))*10000) : -1
+        downloadSeal.display(value.state,percent)
+        manage.isEnabled = !changingDownload
         progress.isHidden = !(value.busy || value.state == 3) || value.total == 0
         progress.fraction = CGFloat(value.bytes) / CGFloat(max(1, value.total))
-        remove.isHidden = !hasFile || value.busy
+        remove.isHidden = !hasFile || value.busy || (1...3).contains(state)
         remove.isEnabled = !changingDownload && !(1...3).contains(state)
         save.isHidden = !value.allowed || (value.state == 4 && value.local && !value.canStream)
         save.isEnabled = !changingDownload && (value.state != 4 || !(1...3).contains(state))
@@ -598,7 +642,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         case 3: save.title = "继续下载"
         case 4: save.title = value.local ? "在线播放" : "本机播放"
         case 5: save.title = "重试下载"
-        case 6, 7: save.title = "更新许可"
+        case 6: save.title = "重新验证"
+        case 7: save.title = "更新许可"
         default: save.title = "下载专辑"
         }
         save.glyph = value.busy ? "pause-fill" : (value.state == 4 ? "play-fill" : "download")
@@ -606,8 +651,17 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         if value.state != previous.state || value.local != previous.local { update(state, current) }
     }
 
+    @objc private func openTransfers() {
+        if !closing && !changingDownload { controller.tools("transfers") }
+    }
+
+    func transfersDidChange() {
+        guard !closing, !changingDownload else { return }
+        changeDownload(0)
+    }
+
     @objc private func toggleDownload() {
-        changeDownload(download.busy ? 2 : (download.state == 4 ? (download.local ? 5 : 4) : 1))
+        changeDownload(download.busy ? 2 : download.state == 7 ? 6 : download.state == 4 ? (download.local ? 5 : 4) : 1)
     }
 
     @objc private func confirmRemoval() {
@@ -632,7 +686,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                 var value = try await shelf.download(action)
                 try Task.checkCancellation()
                 changingDownload = false
-                if action == 3 && download.local { closePanel(); return }
+                if download.local && (action == 3 || value.heading.isEmpty) { closePanel(); return }
                 while true {
                     renderDownload(value)
                     if testingDownload && !capturedTransfer && value.busy && value.bytes > 0 && value.bytes < value.total {
@@ -656,6 +710,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
                 if (error as? ShelfError)?.signedOut == true { leave(error); return }
                 changingDownload = false
                 renderDownload(download)
+                downloadInfo.textColor = Palette.danger
                 downloadInfo.stringValue = (error as? ShelfError)?.message ?? "下载操作失败，请重试"
             }
         }
@@ -703,6 +758,8 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         current = position
         let active = (1...3).contains(state)
         let allowed = canPlay
+        let hide = download.state == 0 || download.busy || active
+        if remove.isHidden != hide { remove.isHidden = hide; needsLayout = true }
         remove.isEnabled = !changingDownload && !active
         if download.state == 4 { save.isEnabled = !changingDownload && !active }
         slider.update(album,at:position,player:controller,active:active)

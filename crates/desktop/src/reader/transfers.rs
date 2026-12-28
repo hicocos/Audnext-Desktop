@@ -154,8 +154,8 @@ impl Reader {
                 0
             };
             match current {
-                1 | 2 => (),
-                3 => self.control(2, 0)?,
+                // “回到播放” is navigation. Keep a paused chapter paused.
+                1..=3 => (),
                 _ => {
                     let probe = self.player.as_ref().is_some_and(Player::probing);
                     let at = if detail.duration > 0
@@ -192,7 +192,20 @@ impl Reader {
         arg: i64,
     ) -> Result<Panel> {
         let (filter, requested) = decode(arg)?;
-        let query = query.trim();
+        // Shelf shortcuts prefill a local search. Titles can be longer than
+        // an interactive query. They are data, never a command or file key.
+        let title;
+        let query = if op == "transfers" && key == "title" {
+            title = query
+                .trim()
+                .chars()
+                .take_while(|c| !c.is_control())
+                .take(120)
+                .collect::<String>();
+            title.trim()
+        } else {
+            query.trim()
+        };
         if query.chars().count() > 120 || query.chars().any(char::is_control) {
             return Err("请输入 120 字以内的单行关键词");
         }

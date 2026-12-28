@@ -173,6 +173,7 @@ struct Client {
     error: CString,
     progress: CString,
     download: CString,
+    download_lines: [CString; 2],
 }
 
 impl Client {
@@ -203,6 +204,7 @@ extern "C" fn aud_reader_new() -> *mut Client {
             error: CString::default(),
             progress: CString::default(),
             download: CString::default(),
+            download_lines: Default::default(),
         }))
     })
 }
@@ -909,15 +911,22 @@ extern "C" fn aud_reader_offline(client: Option<&mut Client>) -> i32 {
 #[unsafe(no_mangle)]
 extern "C" fn aud_reader_download_state(client: Option<&mut Client>) -> crate::downloads::Status {
     if let Some(c) = client
-        && let Some((status, message)) = c.call(|r| r.download_state())
+        && let Some(snapshot) = c.call(|r| r.download_state())
     {
-        c.download = text(&message);
-        return status;
+        c.download = text(&snapshot.message);
+        c.download_lines = [text(&snapshot.heading), text(&snapshot.caption)];
+        return snapshot.status;
     }
     crate::downloads::Status {
         state: -1,
         ..Default::default()
     }
+}
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_download_line(client: Option<&Client>, index: u32) -> *const c_char {
+    client
+        .and_then(|c| c.download_lines.get(index as usize))
+        .map_or(null(), |s| s.as_ptr())
 }
 #[unsafe(no_mangle)]
 extern "C" fn aud_reader_download_text(client: Option<&Client>) -> *const c_char {

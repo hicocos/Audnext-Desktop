@@ -426,7 +426,7 @@ void MainWindow::setupGlass() {
     auto layout=[weak](auto&&,auto&&) { if (auto self=weak.get()) self->queueGlass(); };
     for (FrameworkElement const& view: std::vector<FrameworkElement>{
         Root(), LoginView(), LoginPlate(), BrowserView(), Sidebar(), FindWell(), FindPalette(), ProgressModes(), PlaySelected(), LocalOptions(), HomeShortcuts(), ContinuePanel(),
-        AlbumView(), AlbumToolPlate(), AlbumHeader(), NotesGlass(), DownloadButton(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), DockWindow(), RoomField()}) {
+        AlbumView(), AlbumToolPlate(), AlbumHeader(), NotesGlass(), DownloadPlate(), ManageDownloads(), DownloadButton(), CoverFrame(), RoomFrame(), CoverKey(), RoomKey(), DeckPlate(), TransportBar(), DockWindow(), RoomField()}) {
         view.Loaded(layout);
         view.SizeChanged(layout);
         view.RegisterPropertyChangedCallback(UIElement::VisibilityProperty(),[weak](auto&&,auto&&) {
@@ -822,7 +822,7 @@ void MainWindow::prepareAlbumGlass() {
     // transport under freshly dark glyphs while waiting for worker pixels.
     AlbumTransportLens().Background(nullptr);
     AlbumKeyLight().Background(nullptr);
-    for (auto const& button:{FocusButton(),ReadAlong(),ToggleAudio(),DownloadButton()})
+    for (auto const& button:{FocusButton(),ReadAlong(),ToggleAudio(),ManageDownloads(),DownloadButton()})
         button.ClearValue(Control::BackgroundProperty());
     const auto mode=room_ ? 2u:dark ? 1u:0u;
     auto field=g.albumMode==mode ? g.albumBrush:g.alternateMode==mode ? g.alternateBrush:Brush{nullptr};
@@ -835,7 +835,7 @@ void MainWindow::prepareAlbumGlass() {
         if (view!=FocusButton() && view!=AlbumTransportLens() && view!=DeckPlate() &&
             view!=AlbumToolPlate() && view!=AlbumGlass() && view!=ToggleAudio() &&
             view!=ChapterQuery() && view!=AlbumTabs() && view!=ReadAlong() && view!=RoomTabs() &&
-            view!=RoomArrows() && view!=NotesGlass() && view!=DownloadButton()) continue;
+            view!=RoomArrows() && view!=NotesGlass() && view!=DownloadPlate() && view!=ManageDownloads() && view!=DownloadButton()) continue;
         const auto& spec=item.spec;
         if (item.brush && spec.scale>0 && (spec.dark!=0)==dark &&
             std::abs(view.ActualWidth()*spec.scale-spec.width)<1. &&
@@ -853,7 +853,7 @@ void MainWindow::discardAlbumGlass() {
     if (g.colour) g.colour.Stop();
     g.colour=nullptr;
     AlbumColour().Background(nullptr);
-    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio(),CoverKey(),RoomKey(),DownloadButton()})
+    for (auto const& button:{ReadAlong(),FocusButton(),ToggleAudio(),CoverKey(),RoomKey(),ManageDownloads(),DownloadButton()})
         button.ClearValue(Control::BackgroundProperty());
     ChapterQuery().ClearValue(Control::BackgroundProperty());
     g.cover.reset();
@@ -899,7 +899,7 @@ void MainWindow::discardAlbumGlass() {
                layer.target==AlbumGlass() || layer.target==AlbumToolPlate() ||
                layer.target==DeckPlate() || layer.target==AlbumTransportLens() || layer.target==AlbumKeyLight() ||
                layer.target==ChapterQuery() || layer.target==ReadAlong() || layer.target==AlbumTabs() ||
-               layer.target==NotesGlass() || layer.target==DownloadButton() ||
+               layer.target==NotesGlass() || layer.target==DownloadPlate() || layer.target==ManageDownloads() || layer.target==DownloadButton() ||
                layer.target==FocusButton() || layer.target==ToggleAudio();
     });
 }
@@ -1526,7 +1526,7 @@ void MainWindow::updateMaterial() {
     for (auto const& button:{DemoButton(),OfflineButton(),TransferButton(),PersonBack(),EditKeywords(),
          DetailButton(),FavoriteButton(),PlayChapter(),After15(),After30(),After60(),AfterCurrent(),
          CountOne(),CountTwo(),CountThree(),CountFive(),CountTen(),
-         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),DownloadButton(),
+         ExtendSleep(),ExtendTen(),ExtendFifteen(),UseIntro(),UseOutro(),SoundOriginal(),ManageDownloads(),DownloadButton(),
          ImportCaptions(),CueTools(),AlignCue(),EarlierCues(),LaterCues(),ResetCues(),
          RoomLocate(),RateDown(),RateUp(),VolumeMute(),ChangeOutput(),RepeatChapter(),
          RepeatRecent(),HereA(),HereB(),DirectoryLocate(),IntroLess(),IntroMore(),OutroLess(),OutroMore()}) {
@@ -2001,6 +2001,8 @@ winrt::fire_and_forget MainWindow::drawGlass() {
                     if (readingNotes_) add(NotesGlass(),stage,albumCard,22);
                     else add(ChapterQuery(),stage,field,18);
                     add(ReadAlong(),stage,control,18);
+                    add(DownloadPlate(),stage,settingsCard,16);
+                    add(ManageDownloads(),stage,control,16);
                     add(DownloadButton(),stage,control,17);
                 }
                 if (focus) {
