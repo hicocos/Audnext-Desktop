@@ -75,13 +75,15 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(photo)
 
     def auth(self, rotated):
+        access, refresh = ("e", "f") if self.server.second_rotation else ("c", "d") if rotated else ("a", "b")
+        self.server.current_access = ACCESS + access * 43
         self.reply(200, {
             "user_id": OTHER if self.server.mode == "other-profile" or (rotated and self.server.mode == "wrong-user") else USER,
             "device": {"device_id": OTHER if rotated and self.server.mode == "wrong-device" else DEVICE},
             "transport": "web",
             "access_expires_at": "2090-01-01T00:00:00Z", "refresh_expires_at": "2090-02-01T00:00:00Z",
-        }, [ACCESS + ("c" if rotated else "a") * 43 + "; Path=/api/v1",
-            REFRESH + ("d" if rotated else "b") * 43 + "; Path=/api/v1/auth/refresh"])
+        }, [self.server.current_access + "; Path=/api/v1",
+            REFRESH + refresh * 43 + "; Path=/api/v1/auth/refresh"])
 
     def serve(self):
         state = self.server
@@ -174,10 +176,10 @@ class Fixture(BaseHTTPRequestHandler):
             else:
                 assert "device_id" not in data
             state.logins += 1
-            state.expired = False
+            state.expired = state.second_rotation = False
             return self.auth(False)
         if path == "me/recent/cleanup":
-            assert self.command == "POST" and cookies == [ACCESS + "c" * 43]
+            assert self.command == "POST" and cookies == [state.current_access]
             data = json.loads(body)
             if "snapshot" in data:
                 assert data == {"shelf": "in_progress", "snapshot": "a" * 64}
@@ -187,15 +189,21 @@ class Fixture(BaseHTTPRequestHandler):
         if not path.startswith(("playback/", "sync/", "me/collections/")) and "/bookmarks/" not in path and not path.endswith(("/skip-settings", "/completion")):
             assert not body
         if path == "auth/refresh":
-            assert self.command == "POST" and cookies == [REFRESH + "b" * 43]
-            assert state.expired and state.rotations < state.logins
-            state.rotations += 1
+            assert self.command == "POST" and state.expired
+            if cookies == [REFRESH + "d" * 43]:
+                assert state.exercise_conflict and state.parallel_covers == 4
+                assert not state.second_rotation and state.cover_refreshes == 0
+                state.second_rotation = True
+                state.cover_refreshes += 1
+            else:
+                assert cookies == [REFRESH + "b" * 43] and state.rotations < state.logins
+                state.rotations += 1
             return self.auth(True)
         if not state.expired:
             assert cookies == [ACCESS + "a" * 43] and (path == "me/shelf" or state.downloads)
             state.expired = True
             return self.reply(401, {"code": "UNAUTHORIZED"})
-        assert cookies == [ACCESS + "c" * 43]
+        assert cookies == [state.current_access]
         if path == "me/collections" or path.startswith("me/collections/"):
             return reading.respond(self, path, query, body)
         if path == f"items/{ITEM}/bookmarks" or path.startswith(f"items/{ITEM}/bookmarks/"):
@@ -785,7 +793,10 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
     server.cover_gate = None
-    server.parallel_covers = 0
+    server.parallel_covers = server.cover_refreshes = 0
+    server.stall_next = False
+    server.media_stall = folder / "held-range"
+    server.resume_seek = threading.Event()
     server.retry, server.retried, server.failed_starts = {}, set(), 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -817,7 +828,9 @@ def main(folder, program, codec=None, downloads=False, assist=False):
         if program.endswith(".so"):
             assert server.conditional and 240 in server.images and 240 in server.revalidated
             if server.exercise_conflict:
-                assert server.parallel_covers == 4
+                assert server.parallel_covers == 4 and server.cover_refreshes == 1
+                print("Four concurrent 401 responses rotated the single-use credential exactly once")
+                assert server.media_stall.exists() and server.resume_seek.is_set()
                 assert len(server.retried) == 4 and not server.retry
                 print("Playback recovered from interrupted create, renewal, ready, select and truncated byte ranges")
         sync.verify(server)

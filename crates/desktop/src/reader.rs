@@ -1071,7 +1071,7 @@ impl Reader {
             Thumbnail::Jacket(c) => self.online_cover(id, &c, side),
             Thumbnail::Portrait(person) => {
                 let session = self.session.as_ref().ok_or(SIGN_IN)?;
-                let data = self.rt.block_on(MediaReader(session).portrait(person));
+                let data = self.rt.block_on(MediaReader::new(session).portrait(person));
                 self.discard_expired();
                 album::png(data?, side)
             }
@@ -1101,6 +1101,7 @@ impl Reader {
         if scheduled.is_none() && self.sleep().mode != 1 {
             self.prefs.cancel_pending();
         }
+        let replacing = self.player.is_some();
         self.stop()?;
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
@@ -1111,7 +1112,8 @@ impl Reader {
         if probe && !self.loopback {
             log.enabled = false;
         }
-        if log.enabled {
+        // stop() already flushed the preceding player's journal.
+        if log.enabled && !replacing {
             service.flush();
         }
         let source = if selected.local {

@@ -62,7 +62,7 @@ impl Reader {
             } else {
                 let account = session.clone();
                 self.identity.task = Some(self.rt.spawn(async move {
-                    let media = MediaReader(&account);
+                    let media = MediaReader::new(&account);
                     let info = media.identity().await?;
                     let image = if let Some(id) = info.avatar_id
                         && let Ok(data) = media.avatar(id).await

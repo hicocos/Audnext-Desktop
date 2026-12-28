@@ -343,7 +343,10 @@ impl Connection {
         let mut delays = [8, 26, 64].into_iter();
         loop {
             self.state.check()?;
-            let result = self.rt.block_on(fetch(MediaReader(media)));
+            let check = || self.state.check();
+            let result = self
+                .rt
+                .block_on(fetch(MediaReader::interruptible(media, &check)));
             let Err(error) = result else {
                 return result;
             };
@@ -388,6 +391,10 @@ fn play(
     local: Option<Box<crate::downloads::Copy>>,
 ) -> Result<()> {
     let output = output::Output::open(&c.state, probe)?;
+    // Reserve once before decoding. Growing and moving the queue while
+    // holding the audio callback's lock can cause audible dropouts.
+    let source = VecDeque::with_capacity(decode::capacity(output.rate, c.session.is_some()));
+    c.state.flow.lock().unwrap().source = source;
     let _stage = tempo::Stage::start(&c.state, output.rate)?;
     let timeline = album::timeline(&edition.layout)?;
     let meter = crate::progress::daily::Meter::new(&log, edition.item, output.rate);

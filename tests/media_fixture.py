@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 import io
 import json
 import math
+import os
+from pathlib import Path
 import re
 import struct
 import time
@@ -205,7 +207,9 @@ def respond(h, path, query, body, item, device):
         state.images.add(size)
         if state.cover_gate is not None and state.parallel_covers < 4:
             state.parallel_covers += 1
-            state.cover_gate.wait()
+            order = state.cover_gate.wait()
+            time.sleep(.025 * order)  # some old requests finish after the new cookie arrives
+            return h.reply(401, {"code": "UNAUTHORIZED"})
         if state.exercise_conflict and state.details and size == 240:
             time.sleep(.40)  # A slow cover must not block the transport controls.
         tag = f'"art-{variant}-{size}"'
@@ -236,6 +240,21 @@ def respond(h, path, query, body, item, device):
             if state.ranges == 2:
                 return binary(audio[a:a+8], mime, 206, {
                     "Content-Range": f"bytes {a}-{b}/{len(audio)}", "ETag": '"sample"'})
+        if state.stall_next and path.endswith(TRACK2) and a > 0:
+            # Hold a response open after the decoder has queued the first
+            # part. A seek must be able to start before this request finishes.
+            state.stall_next = False
+            h.send_response(206)
+            h.send_header("Content-Type", mime)
+            h.send_header("Content-Length", str(b - a + 1))
+            h.send_header("Content-Range", f"bytes {a}-{b}/{len(audio)}")
+            h.send_header("ETag", '"sample"')
+            h.end_headers()
+            h.wfile.write(audio[a:a+8])
+            state.media_stall.touch()
+            assert state.resume_seek.wait(4), "stale range blocked the new target"
+            h.close_connection = True
+            return
         if state.details == 4:
             return h.reply(403, {"code": "FORBIDDEN", "message": "do not display"})
         etag = '"changed"' if state.details == 3 else '"sample"'
@@ -303,6 +322,12 @@ def respond(h, path, query, body, item, device):
             assert data["if_target_id"] == state.target
             state.conditional += 1
         state.seeks += 1
+        if state.exercise_conflict:
+            if data["position"]["book_ms"] == 7500:
+                state.stall_next = True
+            elif data["position"]["book_ms"] == 15700:
+                assert state.media_stall.exists()
+                state.resume_seek.set()
         return receipt(200, data["position"])
     if path == "playback/sessions/" + SESSION + "/close":
         assert not body
@@ -374,8 +399,11 @@ def check(method, reader, item, negative):
     if negative:
         class Delivery(c.Structure):
             _fields_ = [("route", num), ("buffered", num)]
-        actual = method("reader_delivery", Delivery, ptr)(reader)
-        assert actual.route == 1 and actual.buffered >= 0
+        delivery = method("reader_delivery", Delivery, ptr)
+        wait_for(lambda s: delivery(reader).buffered > 4500)
+        actual = delivery(reader)
+        assert actual.route == 1 and actual.buffered > 4000
+        print("Double-speed playback preloaded more than 4.5 s of media without delaying startup")
         page = method("reader_page", ptr, ptr, num, text, num)
         current = method("reader_is_current", num, ptr)
         assert current(reader)
@@ -443,8 +471,17 @@ def check(method, reader, item, negative):
     assert speed(reader, 150) and progress(reader, 0).speed == 150
     assert control(reader, 3, 7500) and control(reader, 2, 0)
     wait_for(lambda s: s.position > 8200 and s.audible > paused.audible)
+    if negative:
+        stall = Path(os.environ["XDG_DATA_HOME"]) / "held-range"
+        wait_for(lambda s: stall.exists())
+        assert delivery(reader).buffered > 0
+        started = time.monotonic()
     assert control(reader, 3, 15700)
     wait_for(lambda s: s.state == 4)
+    if negative:
+        elapsed = time.monotonic() - started
+        assert elapsed < 2.5, elapsed
+        print(f"Seek during a stalled audio response and playback to end took {elapsed:.2f} s")
     assert control(reader, 0, 0)
     if negative:
         assert playing_skip(reader, active_rate.token).state == -1

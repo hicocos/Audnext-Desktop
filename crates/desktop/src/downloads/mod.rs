@@ -246,7 +246,8 @@ impl Transfer {
                     self.link
                         .rt
                         .block_on(
-                            audnext_site::media::MediaReader(&self.link.account).cover(c, true),
+                            audnext_site::media::MediaReader::new(&self.link.account)
+                                .cover(c, true),
                         )
                         .ok()
                 })

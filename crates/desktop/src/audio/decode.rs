@@ -12,8 +12,26 @@ use symphonia::core::{
     units::Time,
 };
 
+const BLOCK: usize = 2048;
+const MAX_FRAMES: usize = 12 * 1024 * 1024 / size_of::<Frame>();
+
+// Aim for five seconds of *listening* ahead at the current online speed.
+// The callback can start immediately. Limit memory at 3x or high sample rates,
+// and keep the smaller read-ahead for disk playback.
+fn high_water(rate: u32, percent: u32, online: bool) -> usize {
+    let frames = if online {
+        rate as usize * 5 * percent.clamp(50, 300) as usize / 100
+    } else {
+        rate as usize * 3
+    };
+    frames.min(MAX_FRAMES - BLOCK)
+}
+
+pub(super) fn capacity(rate: u32, online: bool) -> usize {
+    high_water(rate, 300, online) + BLOCK
+}
+
 impl Engine {
-    // Limit the queued PCM to about 3 seconds even if the network is fast.
     fn push(&mut self, frames: &mut Vec<Frame>) -> Result<()> {
         loop {
             self.check()?;
@@ -22,7 +40,7 @@ impl Engine {
                 if flow.stop || flow.seek.is_some() {
                     return Err(super::INTERRUPTED);
                 }
-                if flow.source.len() < 3 * self.rate as usize {
+                if flow.source.len() < high_water(self.rate, flow.percent, self.local.is_none()) {
                     if let Some(last) = frames.last() {
                         flow.buffer.until = last.at;
                     }
@@ -174,7 +192,7 @@ impl Engine {
                         at: time.min(end),
                     });
                     phase += step;
-                    if frames.len() >= 2048 {
+                    if frames.len() >= BLOCK {
                         self.push(&mut frames)?;
                     }
                     if time >= end {
@@ -192,5 +210,29 @@ impl Engine {
             return Err(DECODE);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefetch_covers_speed_changes_but_stays_bounded() {
+        for rate in [44100, 48000] {
+            for speed in [50, 100, 150, 200] {
+                assert_eq!(
+                    high_water(rate, speed, true),
+                    rate as usize * 5 * speed as usize / 100
+                );
+            }
+            assert_eq!(high_water(rate, 300, false), 3 * rate as usize);
+        }
+        for rate in [8000, 48000, 96000, 192000, 384000] {
+            for online in [false, true] {
+                assert!(capacity(rate, online) <= MAX_FRAMES);
+                assert!(high_water(rate, 300, online) + BLOCK <= capacity(rate, online));
+            }
+        }
     }
 }

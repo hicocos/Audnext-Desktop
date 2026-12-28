@@ -225,7 +225,9 @@ impl Reader {
             .and_then(|v| v.lookup(&item, side, &resource));
         let tag = cached.as_ref().map(|v| v.tag.as_str());
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
-        let response = self.rt.block_on(MediaReader(session).artwork(c, side, tag));
+        let response = self
+            .rt
+            .block_on(MediaReader::new(session).artwork(c, side, tag));
         self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);

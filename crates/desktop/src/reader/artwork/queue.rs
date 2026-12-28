@@ -126,7 +126,7 @@ impl Worker {
                 let session = session.clone();
                 running.spawn(async move {
                     if !job.answer.is_closed() {
-                        let result = job.fetch(MediaReader(&session)).await;
+                        let result = job.fetch(&session).await;
                         let _ = job.answer.send(result);
                     }
                 });
@@ -139,7 +139,15 @@ impl Worker {
 }
 
 impl Work {
-    async fn fetch(&mut self, account: MediaReader<'_>) -> Result<Picture> {
+    async fn fetch(&mut self, session: &Mutex<Session>) -> Result<Picture> {
+        let check = || {
+            if self.answer.is_closed() {
+                Err(UNAVAILABLE)
+            } else {
+                Ok(())
+            }
+        };
+        let account = MediaReader::interruptible(session, &check);
         if !self.visible.load(Ordering::Acquire) && !downloads::network::unmetered() {
             return Ok(Picture::Deferred);
         }

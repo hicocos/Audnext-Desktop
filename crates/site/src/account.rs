@@ -369,11 +369,12 @@ pub struct Identity {
 
 impl media::MediaReader<'_> {
     pub async fn identity(&self) -> Result<Identity> {
-        let response = Session::media_get(self.0, "me", StatusCode::OK, false, |r| {
-            r.timeout(Duration::from_secs(4))
-        })
-        .await?;
-        let identity: Identity = read(response).await?;
+        let response = self
+            .media_get("me", StatusCode::OK, false, |r| {
+                r.timeout(Duration::from_secs(4))
+            })
+            .await?;
+        let identity: Identity = self.wait(read(response)).await?;
         if !valid_name(&identity.username) || identity.avatar_id.is_some_and(|id| id.is_nil()) {
             return Err(INVALID_RESPONSE);
         }
@@ -383,15 +384,12 @@ impl media::MediaReader<'_> {
         if id.is_nil() {
             return Err(INVALID_RESPONSE);
         }
-        let response = Session::media_get(
-            self.0,
-            &format!("me/avatar/{id}"),
-            StatusCode::OK,
-            false,
-            |r| r.timeout(Duration::from_secs(4)),
-        )
-        .await?;
-        avatar_bytes(response).await
+        let response = self
+            .media_get(&format!("me/avatar/{id}"), StatusCode::OK, false, |r| {
+                r.timeout(Duration::from_secs(4))
+            })
+            .await?;
+        self.wait(avatar_bytes(response)).await
     }
 }
 

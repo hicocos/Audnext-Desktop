@@ -207,7 +207,47 @@ impl Session {
     }
 }
 
-pub struct MediaReader<'a>(pub &'a tokio::sync::Mutex<Session>);
+/// Short-lived access to read-only resources. Abandon obsolete requests
+/// without ever dropping a single-use credential exchange in progress.
+pub struct MediaReader<'a> {
+    pub(super) account: &'a tokio::sync::Mutex<Session>,
+    check: Option<&'a (dyn Fn() -> Result<()> + Sync)>,
+}
+
+impl<'a> MediaReader<'a> {
+    pub fn new(account: &'a tokio::sync::Mutex<Session>) -> Self {
+        Self {
+            account,
+            check: None,
+        }
+    }
+
+    pub fn interruptible(
+        account: &'a tokio::sync::Mutex<Session>,
+        check: &'a (dyn Fn() -> Result<()> + Sync),
+    ) -> Self {
+        Self {
+            account,
+            check: Some(check),
+        }
+    }
+
+    pub(super) async fn wait<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
+        let Some(check) = self.check else {
+            return operation.await;
+        };
+        // Re-poll the same future. A tick never starts a second request.
+        let mut operation = std::pin::pin!(operation);
+        loop {
+            check()?;
+            if let Ok(result) =
+                tokio::time::timeout(Duration::from_millis(40), operation.as_mut()).await
+            {
+                return result;
+            }
+        }
+    }
+}
 
 impl MediaReader<'_> {
     pub async fn portrait(&self, id: Uuid) -> Result<Vec<u8>> {
@@ -215,11 +255,12 @@ impl MediaReader<'_> {
             return Err(INVALID_RESPONSE);
         }
         let resource = format!("discovery/avatars/{id}");
-        let response = Session::media_get(self.0, &resource, StatusCode::OK, false, |request| {
-            request.timeout(Duration::from_secs(5))
-        })
-        .await?;
-        bytes(response, 2 * 1024 * 1024).await
+        let response = self
+            .media_get(&resource, StatusCode::OK, false, |request| {
+                request.timeout(Duration::from_secs(5))
+            })
+            .await?;
+        self.wait(bytes(response, 2 * 1024 * 1024)).await
     }
 
     pub async fn artwork(&self, cover: &Cover, size: u32, cached: Option<&str>) -> Result<Artwork> {
@@ -228,15 +269,16 @@ impl MediaReader<'_> {
         }
         let resource = format!("{}/{size}", cover.path()?);
         let tag = cached.filter(|v| validator(v));
-        let response = Session::media_get(self.0, &resource, StatusCode::OK, tag.is_some(), |r| {
-            let r = r.timeout(Duration::from_secs(5));
-            if let Some(tag) = tag {
-                r.header(IF_NONE_MATCH, tag)
-            } else {
-                r
-            }
-        })
-        .await?;
+        let response = self
+            .media_get(&resource, StatusCode::OK, tag.is_some(), |r| {
+                let r = r.timeout(Duration::from_secs(5));
+                if let Some(tag) = tag {
+                    r.header(IF_NONE_MATCH, tag)
+                } else {
+                    r
+                }
+            })
+            .await?;
         let headers = response.headers();
         let persist = !headers.get_all(CACHE_CONTROL).iter().any(|v| {
             v.to_str().map_or(true, |s| {
@@ -256,7 +298,7 @@ impl MediaReader<'_> {
         }
         let etag = etag.filter(|_| persist).map(str::to_owned);
         Ok(Artwork::Fresh {
-            data: bytes(response, 2 * 1024 * 1024).await?,
+            data: self.wait(bytes(response, 2 * 1024 * 1024)).await?,
             etag,
         })
     }
@@ -458,16 +500,15 @@ impl Session {
 
 impl MediaReader<'_> {
     pub async fn ready(&self, id: Uuid, target: Uuid) -> Result<Playback> {
-        read(
-            Session::media_get(
-                self.0,
+        self.wait(read(
+            self.media_get(
                 &format!("playback/sessions/{id}/playback"),
                 StatusCode::OK,
                 false,
                 |r| r.query(&[("target_id", target.to_string())]),
             )
             .await?,
-        )
+        ))
         .await
     }
     pub async fn range(
@@ -483,10 +524,11 @@ impl MediaReader<'_> {
         }
         let path = source.checked_path(version)?;
         let range = format!("bytes={start}-{end}");
-        let response = Session::media_get(self.0, &path, StatusCode::PARTIAL_CONTENT, false, |r| {
-            r.header(RANGE, &range)
-        })
-        .await?;
+        let response = self
+            .media_get(&path, StatusCode::PARTIAL_CONTENT, false, |r| {
+                r.header(RANGE, &range)
+            })
+            .await?;
         let expected = format!("bytes {start}-{end}/{len}");
         let headers = response.headers();
         if headers.get(CONTENT_RANGE).and_then(|h| h.to_str().ok()) != Some(expected.as_str())
@@ -497,7 +539,7 @@ impl MediaReader<'_> {
             return Err("站点返回的音频范围或版本不匹配");
         }
         let size = (end - start + 1) as usize;
-        let chunk = bytes(response, size).await?;
+        let chunk = self.wait(bytes(response, size)).await?;
         if chunk.len() != size {
             return Err(SHORT_RANGE);
         }
@@ -509,20 +551,21 @@ impl MediaReader<'_> {
             return Err(INVALID_RESPONSE);
         }
         let url = source.checked_path(version)?;
-        let response = Session::media_get(self.0, &url, StatusCode::OK, false, |r| r).await?;
-        String::from_utf8(bytes(response, 1024 * 1024).await?).map_err(|_| INVALID_RESPONSE)
+        let response = self.media_get(&url, StatusCode::OK, false, |r| r).await?;
+        String::from_utf8(self.wait(bytes(response, 1024 * 1024)).await?)
+            .map_err(|_| INVALID_RESPONSE)
     }
 
     pub async fn segment(&self, version: Uuid, id: Uuid) -> Result<Vec<u8>> {
-        let response = Session::media_get(
-            self.0,
-            &format!("media/{version}/segments/{id}"),
-            StatusCode::OK,
-            false,
-            |r| r,
-        )
-        .await?;
-        bytes(response, 8 * 1024 * 1024).await
+        let response = self
+            .media_get(
+                &format!("media/{version}/segments/{id}"),
+                StatusCode::OK,
+                false,
+                |r| r,
+            )
+            .await?;
+        self.wait(bytes(response, 8 * 1024 * 1024)).await
     }
 }
 

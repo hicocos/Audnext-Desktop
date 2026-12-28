@@ -446,39 +446,6 @@ impl Session {
         }
     }
 
-    // Keep the refresh credential and login store behind the session mutex.
-    // A slow thumbnail or audio body should never serialize other requests.
-    pub(super) async fn media_get(
-        account: &tokio::sync::Mutex<Self>,
-        path: &str,
-        expected: StatusCode,
-        conditional: bool,
-        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
-    ) -> Result<Response> {
-        let mut rejected = None;
-        let mut rotated = false;
-        loop {
-            let (site, access) = {
-                let mut session = account.lock().await;
-                rotated = session.authorize(rejected.as_ref(), rotated).await?;
-                (session.site.clone(), session.tokens.access.clone())
-            };
-            let request = site
-                .http
-                .get(format!("{}/api/v1/{path}", site.origin))
-                .header(COOKIE, &access);
-            let response = site.execute(configure(request)).await?;
-            if response.status() == StatusCode::UNAUTHORIZED {
-                rejected = Some(access);
-                continue;
-            }
-            if conditional && response.status() == StatusCode::NOT_MODIFIED {
-                return Ok(response);
-            }
-            return checked(response, expected).await;
-        }
-    }
-
     pub(super) async fn get<T: DeserializeOwned>(
         &mut self,
         path: &str,
@@ -533,6 +500,43 @@ impl Session {
         let ended = self.site.end(&self.tokens.access).await;
         cleared?;
         ended
+    }
+}
+
+impl media::MediaReader<'_> {
+    // Keep the refresh credential and login store behind the session mutex.
+    // A slow thumbnail or audio body should never serialize other requests.
+    pub(super) async fn media_get(
+        &self,
+        path: &str,
+        expected: StatusCode,
+        conditional: bool,
+        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<Response> {
+        let mut rejected = None;
+        let mut rotated = false;
+        loop {
+            let (site, access) = {
+                let mut session = self.wait(async { Ok(self.account.lock().await) }).await?;
+                // Once rotation begins it must finish and persist the replacement.
+                // Never pass this future to wait().
+                rotated = session.authorize(rejected.as_ref(), rotated).await?;
+                (session.site.clone(), session.tokens.access.clone())
+            };
+            let request = site
+                .http
+                .get(format!("{}/api/v1/{path}", site.origin))
+                .header(COOKIE, &access);
+            let response = self.wait(site.execute(configure(request))).await?;
+            if response.status() == StatusCode::UNAUTHORIZED {
+                rejected = Some(access);
+                continue;
+            }
+            if conditional && response.status() == StatusCode::NOT_MODIFIED {
+                return Ok(response);
+            }
+            return self.wait(checked(response, expected)).await;
+        }
     }
 }
 
