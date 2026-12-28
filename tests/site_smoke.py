@@ -675,6 +675,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     reading.setup(server, ITEM, media)
     server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
+    server.retry, server.retried, server.failed_starts = {}, set(), 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -703,7 +704,10 @@ def main(folder, program, codec=None, downloads=False, assist=False):
         assert server.details and server.ranges and server.starts == server.closes == (3 if expected == 7 and not codec else 1) and server.seeks
         assert 480 in server.images and server.renewed
         if program.endswith(".so"):
-            assert server.conditional and 120 in server.images and 120 in server.revalidated
+            assert server.conditional and 240 in server.images and 240 in server.revalidated
+            if server.exercise_conflict:
+                assert len(server.retried) == 4 and not server.retry
+                print("Playback recovered from interrupted create, renewal, ready, select and truncated byte ranges")
         sync.verify(server)
         print("Album, artwork, PCM, seek and playback session cleanup passed")
         print("HTTPS login, rotation, favorites, listening, Unicode search, cursor paging and logout passed")

@@ -137,8 +137,30 @@ def respond(h, path, query, body, item, device):
 
     def key():
         key = uuid.UUID(h.headers["Idempotency-Key"])
-        assert key.version == 4 and key not in state.keys
+        assert key.version == 4
+        if path in state.retry:
+            assert (key, body) == state.retry.pop(path), "a playback retry must repeat the exact key and body"
+            state.retried.add(path)
+            if state.fault == "cannot-start" and state.failed_starts < 2:
+                state.retry[path] = (key, body)
+            return False
+        assert key not in state.keys
         state.keys.add(key)
+        if state.exercise_conflict and path not in state.retried:
+            state.retry[path] = (key, body)
+            if path.endswith("/renew"):
+                # The server committed the operation but the response was cut off.
+                h.send_response(200)
+                h.send_header("Content-Length", "200")
+                h.end_headers()
+                h.wfile.write(b'{"state":"active"')
+                h.close_connection = True
+            else:
+                h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
+            return True
+        if state.fault == "cannot-start":
+            state.retry[path] = (key, body)
+        return False
 
     def lease(status="active"):
         return {"branch_id": state.branch, "initial_base_revision": state.base if state.downloads else 7,
@@ -181,7 +203,7 @@ def respond(h, path, query, body, item, device):
         size = int(path.split("/")[-1])
         assert size in (120, 240, 480)
         state.images.add(size)
-        if state.exercise_conflict and state.details and size == 120:
+        if state.exercise_conflict and state.details and size == 240:
             time.sleep(.40)  # A slow cover must not block the transport controls.
         tag = f'"art-{variant}-{size}"'
         headers = {"ETag": tag, "Cache-Control": "private, no-cache"}
@@ -206,8 +228,11 @@ def respond(h, path, query, body, item, device):
         if state.exercise_conflict and state.ranges == 1:
             state.fault_range = (path, a, b)
             return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
-        if state.exercise_conflict and state.ranges == 2:
+        if state.exercise_conflict and state.ranges in (2, 3):
             assert state.fault_range == (path, a, b)
+            if state.ranges == 2:
+                return binary(audio[a:a+8], mime, 206, {
+                    "Content-Range": f"bytes {a}-{b}/{len(audio)}", "ETag": '"sample"'})
         if state.details == 4:
             return h.reply(403, {"code": "FORBIDDEN", "message": "do not display"})
         etag = '"changed"' if state.details == 3 else '"sample"'
@@ -216,17 +241,22 @@ def respond(h, path, query, body, item, device):
     if path == "playback/sessions/" + SESSION + "/playback" and h.command == "GET":
         assert query.get("target_id") == [state.target]
         assert state.renewed and state.pending_position
+        if state.exercise_conflict and "ready" not in state.retried:
+            state.retried.add("ready")
+            return h.reply(502, {"code": "TEMPORARY_UNAVAILABLE"})
         pos = state.pending_position
         state.pending_position = None
         return receipt(200, pos, same_target=True)
     assert h.command == "POST"
     if path == "playback/sessions/" + SESSION + "/renew":
-        key()
+        if key():
+            return
         assert not body
         state.renewed = True
         return h.reply(200, lease())
     if path == "playback/sessions":
-        key()
+        if key():
+            return
         data = json.loads(body)
         assert data["device_id"] == device and data["item_id"] == item and data["media_version_id"] == V
         assert data["capabilities"]["hls"]
@@ -239,6 +269,7 @@ def respond(h, path, query, body, item, device):
             return h.reply(429, {"code": "QUOTA_EXCEEDED", "details": {"reason": "playback"}})
         assert data["capabilities"]["formats"]
         if state.fault == "cannot-start":
+            state.failed_starts += 1
             return h.reply(503, {"code": "TEMPORARY_UNAVAILABLE"})
         if state.fault == "playback-full":
             return h.reply(429, {"code": "QUOTA_EXCEEDED", "details": {"reason": "playback"}})
@@ -261,7 +292,8 @@ def respond(h, path, query, body, item, device):
         return h.reply(201, {"target_id": state.target, "session": short, "timeline": LAYOUT,
                              "position": pos, "state": "preparing", "retry_after_seconds": 2})
     if path == "playback/sessions/" + SESSION + "/playback":
-        key()
+        if key():
+            return
         data = json.loads(body)
         assert not data.get("force_transcode"), "transport errors must never trigger a transcode"
         if "if_target_id" in data:

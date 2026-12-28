@@ -39,7 +39,7 @@ use crate::{
     skip,
     vault::Vault,
 };
-use audnext_site::media::Cover;
+use audnext_site::media::{Cover, MediaReader};
 use audnext_site::{
     Books, Contributor, DEVICE_CONFLICT, LoginStore, Result, Section, Session, Site,
 };
@@ -1068,7 +1068,10 @@ impl Reader {
         match cover.clone() {
             Thumbnail::Jacket(c) => self.online_cover(id, &c, side),
             Thumbnail::Portrait(person) => {
-                album::png(self.online(async |s| s.portrait(person).await)?, side)
+                let session = self.session.as_ref().ok_or(SIGN_IN)?;
+                let data = self.rt.block_on(MediaReader(session).portrait(person));
+                self.discard_expired();
+                album::png(data?, side)
             }
         }
     }

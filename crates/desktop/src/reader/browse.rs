@@ -453,7 +453,7 @@ impl Reader {
         };
         choice(&key)
             .or_else(|| if section == 2 { choice("grid.2") } else { None })
-            .unwrap_or(section == 4 || key == "grid.catalog")
+            .unwrap_or(true)
     }
     pub(super) fn set_layout(&mut self, key: &str, section: i64) -> Result<panels::Panel> {
         if self.layout_section()? as i64 != section || (section == 2 && self.people_scope() != 0) {

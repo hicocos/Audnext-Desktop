@@ -1,13 +1,26 @@
 //! Native clients request an image, then poll it without holding up player
-//! controls. One task per account submits at most one authorized GET at once.
+//! controls. Four reads may overlap, but the session rotates credentials serially.
 //! Changing the page drops the response channels. It does not cancel a token
 //! rotation or write a stale response to another page's cache.
 use super::*;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::atomic::{AtomicBool, Ordering},
 };
 use tokio::sync::{mpsc, oneshot};
+
+const PARALLEL: usize = 4;
+const PAGE_BYTES: usize = 12 * 1024 * 1024;
+
+// A row may be realized more than once on the current page, or used by
+// both the banner and the wall. Only reuse an already authorized rendering
+// for that page. Never reuse a no-store image, portrait or offline copy.
+struct Rendering {
+    item: Uuid,
+    side: u32,
+    resource: String,
+    png: Vec<u8>,
+}
 
 struct Work {
     cover: Thumbnail,
@@ -37,6 +50,7 @@ struct Worker {
 #[derive(Default)]
 pub(in crate::reader) struct Thumbnails {
     worker: Option<Worker>,
+    rendered: VecDeque<Rendering>,
     pending: HashMap<u64, Pending>,
     books: HashMap<String, (Uuid, Cover)>,
 }
@@ -45,6 +59,29 @@ impl Thumbnails {
     pub(in crate::reader) fn reset(&mut self) {
         self.pending.clear();
         self.books.clear();
+        self.rendered.clear();
+    }
+
+    pub(super) fn forget(&mut self, id: Uuid) {
+        self.rendered.retain(|v| v.item != id);
+        self.pending.retain(|_, v| v.item != id);
+    }
+
+    fn display(&mut self, item: Uuid, side: u32, resource: String, png: &[u8]) {
+        self.rendered.retain(|v| v.item != item || v.side != side);
+        let mut bytes = self.rendered.iter().map(|v| v.png.len()).sum::<usize>() + png.len();
+        while bytes > PAGE_BYTES {
+            let Some(oldest) = self.rendered.pop_front() else {
+                return;
+            };
+            bytes -= oldest.png.len();
+        }
+        self.rendered.push_back(Rendering {
+            item,
+            side,
+            resource,
+            png: png.to_vec(),
+        });
     }
 
     pub(in crate::reader) fn reading(&mut self, page: &mut Panel, offline: bool) {
@@ -78,54 +115,79 @@ impl Worker {
     fn new(rt: &Runtime, session: Arc<Mutex<Session>>) -> Self {
         let (inbox, mut jobs) = mpsc::unbounded_channel::<Work>();
         let task = rt.spawn(async move {
-            while let Some(job) = jobs.recv().await {
+            let mut running = tokio::task::JoinSet::new();
+            while let Some(mut job) = jobs.recv().await {
                 if job.answer.is_closed() {
                     continue;
                 }
-                let data = {
-                    let mut account = session.lock().await;
-                    if job.answer.is_closed() {
-                        continue;
-                    }
-                    if !job.visible.load(Ordering::Acquire) && !downloads::network::unmetered() {
-                        let _ = job.answer.send(Ok(Picture::Deferred));
-                        continue;
-                    }
-                    let tag = job.cached.as_ref().map(|hit| hit.tag.as_str());
-                    match &job.cover {
-                        Thumbnail::Jacket(cover) => account.artwork(cover, job.side, tag).await,
-                        Thumbnail::Portrait(id) => account
-                            .portrait(*id)
-                            .await
-                            .map(|data| Artwork::Fresh { data, etag: None }),
-                    }
-                };
-                if job.answer.is_closed() {
-                    continue;
+                if running.len() >= PARALLEL {
+                    running.join_next().await;
                 }
-                // The session lock has been released before rasterizing.
-                let picture = match data {
-                    Ok(Artwork::Current) => job
-                        .cached
-                        .map(|hit| Picture::Cached(hit.png))
-                        .ok_or(UNAVAILABLE),
-                    Ok(Artwork::Fresh { data, etag }) => {
-                        let side = job.side;
-                        tokio::task::spawn_blocking(move || album::png(data, side))
-                            .await
-                            .unwrap_or(Err(UNAVAILABLE))
-                            .map(|png| match job.cover {
-                                Thumbnail::Jacket(_) => Picture::Decoded(png, etag),
-                                // Portraits are transient and never share a cover cache key.
-                                Thumbnail::Portrait(_) => Picture::Local(png),
-                            })
+                let session = session.clone();
+                running.spawn(async move {
+                    if !job.answer.is_closed() {
+                        let result = job.fetch(MediaReader(&session)).await;
+                        let _ = job.answer.send(result);
                     }
-                    Err(error) => Err(error),
-                };
-                let _ = job.answer.send(picture);
+                });
             }
+            // Never abort an in-progress rotation when leaving an account.
+            while running.join_next().await.is_some() {}
         });
         Self { inbox, task }
+    }
+}
+
+impl Work {
+    async fn fetch(&mut self, account: MediaReader<'_>) -> Result<Picture> {
+        if !self.visible.load(Ordering::Acquire) && !downloads::network::unmetered() {
+            return Ok(Picture::Deferred);
+        }
+        let mut retry = true;
+        let response = loop {
+            let tag = self.cached.as_ref().map(|hit| hit.tag.as_str());
+            let result = match &self.cover {
+                Thumbnail::Jacket(cover) => account.artwork(cover, self.side, tag).await,
+                Thumbnail::Portrait(id) => account
+                    .portrait(*id)
+                    .await
+                    .map(|data| Artwork::Fresh { data, etag: None }),
+            };
+            if self.answer.is_closed() {
+                return Err(UNAVAILABLE);
+            }
+            match result {
+                Err(error)
+                    if retry
+                        && self.visible.load(Ordering::Acquire)
+                        && audnext_site::media::retryable(error) =>
+                {
+                    retry = false;
+                    tokio::time::sleep(Duration::from_millis(220)).await;
+                    if self.answer.is_closed() {
+                        return Err(UNAVAILABLE);
+                    }
+                }
+                other => break other?,
+            }
+        };
+        match response {
+            Artwork::Current => self
+                .cached
+                .take()
+                .map(|hit| Picture::Cached(hit.png))
+                .ok_or(UNAVAILABLE),
+            Artwork::Fresh { data, etag } => {
+                let side = self.side;
+                let png = tokio::task::spawn_blocking(move || album::png(data, side))
+                    .await
+                    .unwrap_or(Err(UNAVAILABLE))?;
+                Ok(match self.cover {
+                    Thumbnail::Jacket(_) => Picture::Decoded(png, etag),
+                    Thumbnail::Portrait(_) => Picture::Local(png),
+                })
+            }
+        }
     }
 }
 
@@ -203,29 +265,38 @@ impl Reader {
             let _ = tx.send(Ok(Picture::Local(bytes)));
         } else {
             let cover = cover.ok_or("暂无封面")?;
-            let cached = if let Thumbnail::Jacket(c) = &cover {
+            if let Thumbnail::Jacket(c) = &cover {
                 resource = format!("{}/{}", c.media_version_id, c.resource_id);
-                self.artwork
-                    .as_ref()
-                    .and_then(|cache| cache.lookup(&item.to_string(), side, &resource))
-            } else {
-                None
-            };
-            let session = self.session.as_ref().ok_or(SIGN_IN)?;
-            let worker = self
+            }
+            if let Some(hit) = self
                 .thumbnails
-                .worker
-                .get_or_insert_with(|| Worker::new(&self.rt, session.clone()));
-            worker
-                .inbox
-                .send(Work {
-                    cover,
-                    side,
-                    cached,
-                    visible: visible.clone(),
-                    answer: tx,
-                })
-                .map_err(|_| UNAVAILABLE)?;
+                .rendered
+                .iter()
+                .find(|v| v.item == item && v.side == side && v.resource == resource)
+            {
+                let _ = tx.send(Ok(Picture::Local(hit.png.clone())));
+            } else {
+                let cached = self
+                    .artwork
+                    .as_ref()
+                    .filter(|_| !resource.is_empty())
+                    .and_then(|cache| cache.lookup(&item.to_string(), side, &resource));
+                let session = self.session.as_ref().ok_or(SIGN_IN)?;
+                let worker = self
+                    .thumbnails
+                    .worker
+                    .get_or_insert_with(|| Worker::new(&self.rt, session.clone()));
+                worker
+                    .inbox
+                    .send(Work {
+                        cover,
+                        side,
+                        cached,
+                        visible: visible.clone(),
+                        answer: tx,
+                    })
+                    .map_err(|_| UNAVAILABLE)?;
+            }
         }
         let token = reuse.unwrap_or_else(|| (Uuid::new_v4().as_u128() as u64).max(1));
         self.thumbnails.pending.insert(
@@ -269,13 +340,17 @@ impl Reader {
             Ok(Picture::Cached(png)) => {
                 if let Some(cache) = &self.artwork {
                     cache.touch(&key, side);
+                    self.thumbnails.display(item, side, resource, &png);
                 }
                 Ok(Some(png))
             }
             Ok(Picture::Decoded(png, tag)) => {
                 if let Some(cache) = &mut self.artwork {
-                    if let Some(tag) = tag {
+                    if let Some(tag) = tag
+                        && cache.enabled
+                    {
                         let _ = cache.save(&key, side, &resource, &tag, &png);
+                        self.thumbnails.display(item, side, resource, &png);
                     } else {
                         cache.remove(&key);
                     }
@@ -293,7 +368,7 @@ impl Reader {
                     self.browse.forget_paths();
                     self.thumbnails.reset();
                 }
-                if !resource.is_empty() && !audnext_site::download::unavailable(error) {
+                if !resource.is_empty() && !audnext_site::media::retryable(error) {
                     self.remove_artwork(item);
                 }
                 Err(error)

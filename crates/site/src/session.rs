@@ -381,6 +381,34 @@ impl Session {
         Ok(())
     }
 
+    // Refresh cookies are single use. Many read-only media GETs can observe
+    // the same expired access cookie. Only the first rejection of that exact
+    // cookie may rotate the session, even when replies arrive out of order.
+    async fn authorize(&mut self, rejected: Option<&HeaderValue>, retried: bool) -> Result<bool> {
+        if !self.live {
+            return Err(NEED_LOGIN);
+        }
+        if self.network_state() < 0 {
+            return Err(lan::PAUSED);
+        }
+        if let Some(access) = rejected {
+            if access != self.tokens.access {
+                return Ok(true);
+            }
+            if retried {
+                self.live = false;
+                if let Some(store) = self.store.take() {
+                    store.clear()?;
+                }
+                return Err(NEED_LOGIN);
+            }
+        } else if self.tokens.expires > OffsetDateTime::now_utc() + Duration::from_secs(45) {
+            return Ok(false);
+        }
+        self.rotate().await?;
+        Ok(true)
+    }
+
     pub(super) async fn authorized(
         &mut self,
         method: Method,
@@ -388,29 +416,7 @@ impl Session {
         expected: StatusCode,
         configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     ) -> Result<Response> {
-        self.send_authorized(method, path, expected, false, configure)
-            .await
-    }
-
-    pub(super) async fn send_authorized(
-        &mut self,
-        method: Method,
-        path: &str,
-        expected: StatusCode,
-        conditional_get: bool,
-        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
-    ) -> Result<Response> {
-        if !self.live {
-            return Err(NEED_LOGIN);
-        }
-        if self.network_state() < 0 {
-            return Err(lan::PAUSED);
-        }
-        let mut rotated =
-            self.tokens.expires <= OffsetDateTime::now_utc() + Duration::from_secs(45);
-        if rotated {
-            self.rotate().await?;
-        }
+        let mut rotated = self.authorize(None, false).await?;
         loop {
             let mut req = self
                 .site
@@ -425,28 +431,48 @@ impl Session {
             }
             let response = self.site.execute(configure(req)).await?;
             if response.status() == StatusCode::UNAUTHORIZED {
-                if rotated {
-                    self.live = false;
-                    if let Some(store) = self.store.take() {
-                        store.clear()?;
-                    }
-                    return Err(NEED_LOGIN);
-                }
-                self.rotate().await?;
-                rotated = true;
+                let access = self.tokens.access.clone();
+                rotated = self.authorize(Some(&access), rotated).await?;
                 continue;
-            }
-            if conditional_get
-                && method == Method::GET
-                && response.status() == StatusCode::NOT_MODIFIED
-            {
-                return Ok(response);
             }
             if expected == StatusCode::PARTIAL_CONTENT
                 && response.status() == StatusCode::OK
                 && path.starts_with("media/")
                 && path.contains("/downloads/")
             {
+                return Ok(response);
+            }
+            return checked(response, expected).await;
+        }
+    }
+
+    // Keep the refresh credential and login store behind the session mutex.
+    // A slow thumbnail or audio body should never serialize other requests.
+    pub(super) async fn media_get(
+        account: &tokio::sync::Mutex<Self>,
+        path: &str,
+        expected: StatusCode,
+        conditional: bool,
+        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<Response> {
+        let mut rejected = None;
+        let mut rotated = false;
+        loop {
+            let (site, access) = {
+                let mut session = account.lock().await;
+                rotated = session.authorize(rejected.as_ref(), rotated).await?;
+                (session.site.clone(), session.tokens.access.clone())
+            };
+            let request = site
+                .http
+                .get(format!("{}/api/v1/{path}", site.origin))
+                .header(COOKIE, &access);
+            let response = site.execute(configure(request)).await?;
+            if response.status() == StatusCode::UNAUTHORIZED {
+                rejected = Some(access);
+                continue;
+            }
+            if conditional && response.status() == StatusCode::NOT_MODIFIED {
                 return Ok(response);
             }
             return checked(response, expected).await;

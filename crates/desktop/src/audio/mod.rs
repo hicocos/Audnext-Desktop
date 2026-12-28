@@ -16,7 +16,7 @@ use crate::{
 };
 use audnext_site::{
     Result, Session,
-    media::{Lease, Media, Playback, PlaybackMode, Point},
+    media::{Lease, Media, MediaReader, Playback, PlaybackMode, Point},
 };
 use std::{
     collections::VecDeque,
@@ -337,17 +337,18 @@ struct Connection {
 impl Connection {
     /// Retry only immutable media GETs. Keep decoded audio flowing, release
     /// the session between attempts, and abandon the old range on seek/stop.
-    fn media_get<T>(&self, fetch: impl AsyncFn(&mut Session) -> Result<T>) -> Result<T> {
+    fn media_get<T>(&self, fetch: impl AsyncFn(MediaReader<'_>) -> Result<T>) -> Result<T> {
+        let media = self.session.as_ref().ok_or("当前为离线模式")?;
         let started = Instant::now();
-        let mut delays = [5, 16].into_iter();
+        let mut delays = [8, 26, 64].into_iter();
         loop {
             self.state.check()?;
-            let result = self.call(&fetch);
+            let result = self.rt.block_on(fetch(MediaReader(media)));
             let Err(error) = result else {
                 return result;
             };
-            if !audnext_site::download::unavailable(error)
-                || started.elapsed() > Duration::from_secs(2)
+            if !audnext_site::media::retryable(error)
+                || started.elapsed() >= Duration::from_secs(18)
             {
                 return Err(error);
             }
@@ -835,7 +836,7 @@ impl Engine {
                     "preparing" if started.elapsed() < Duration::from_secs(120) => {
                         let after = receipt.retry_after_seconds.unwrap_or(1).clamp(1, 120);
                         self.wait(Duration::from_secs(after))?;
-                        *receipt = self.c.call(async |s| s.ready(self.id, target).await)?;
+                        *receipt = self.c.media_get(async |s| s.ready(self.id, target).await)?;
                     }
                     _ => return Err("音频准备失败或等待超时"),
                 }

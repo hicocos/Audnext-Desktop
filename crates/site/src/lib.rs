@@ -34,6 +34,7 @@ const REFRESH: &str = "__Secure-audiobook-refresh";
 const BAD_SESSION: &str = "站点返回的会话不匹配";
 const NETWORK: &str = "HTTPS 请求失败，请检查站点地址、证书和网络";
 const TRANSPORT: &str = "站点连接中断，请检查网络";
+const INCOMPLETE_BODY: &str = "站点响应在传输中中断，请稍后重试";
 const TEMPORARY: &str = "站点暂时不可用，请稍后重试";
 fn transport_error(error: reqwest::Error) -> &'static str {
     use std::{error::Error, io::ErrorKind as Kind};
@@ -199,7 +200,16 @@ async fn bytes(mut response: Response, limit: usize) -> Result<Vec<u8>> {
     }
     let mut data = Vec::new();
     let guard = response.extensions().get::<lan::Grant>().cloned();
-    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+    // An established, authenticated response can end mid-body without
+    // reqwest exposing a socket error (for example an HTTP/2 stream reset).
+    // Keep this distinct from offline eligibility and TLS/connect failures.
+    while let Some(chunk) = response.chunk().await.map_err(|e| {
+        if e.is_body() || e.is_decode() {
+            INCOMPLETE_BODY
+        } else {
+            transport_error(e)
+        }
+    })? {
         if let Some(g) = &guard {
             g.check()?;
         }
@@ -232,6 +242,9 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
     if status.is_redirection() {
         return Err("站点要求重定向，请直接使用最终的 HTTPS 源地址");
     }
+    let retry_after = response
+        .headers()
+        .contains_key(reqwest::header::RETRY_AFTER);
     let problem = read::<Problem>(response).await.ok();
     let reason = problem
         .as_ref()
@@ -314,7 +327,8 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         _ if status == StatusCode::FORBIDDEN => "站点拒绝访问",
         _ if status == StatusCode::TOO_MANY_REQUESTS => "请求过于频繁，请稍后再试",
         _ if status == StatusCode::BAD_REQUEST => BAD_QUERY,
-        _ if matches!(status.as_u16(), 408 | 502 | 503 | 504) => TEMPORARY,
+        Some("SITE_MAINTENANCE") => "站点维护中，请稍后重试",
+        _ if matches!(status.as_u16(), 408 | 502 | 503 | 504) && !retry_after => TEMPORARY,
         _ if status.is_server_error() => "站点服务异常，请稍后再试",
         _ => "站点请求未成功，请核对站点和设备信息",
     })

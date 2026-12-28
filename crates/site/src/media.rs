@@ -205,41 +205,38 @@ impl Session {
         }
         Ok(detail)
     }
+}
 
-    pub async fn portrait(&mut self, id: Uuid) -> Result<Vec<u8>> {
+pub struct MediaReader<'a>(pub &'a tokio::sync::Mutex<Session>);
+
+impl MediaReader<'_> {
+    pub async fn portrait(&self, id: Uuid) -> Result<Vec<u8>> {
         if id.is_nil() {
             return Err(INVALID_RESPONSE);
         }
         let resource = format!("discovery/avatars/{id}");
-        let response = self
-            .authorized(Method::GET, &resource, StatusCode::OK, |request| {
-                request.timeout(Duration::from_secs(5))
-            })
-            .await?;
+        let response = Session::media_get(self.0, &resource, StatusCode::OK, false, |request| {
+            request.timeout(Duration::from_secs(5))
+        })
+        .await?;
         bytes(response, 2 * 1024 * 1024).await
     }
 
-    pub async fn artwork(
-        &mut self,
-        cover: &Cover,
-        size: u32,
-        cached: Option<&str>,
-    ) -> Result<Artwork> {
+    pub async fn artwork(&self, cover: &Cover, size: u32, cached: Option<&str>) -> Result<Artwork> {
         if !matches!(size, 120 | 240 | 360 | 480) {
             return Err(INVALID_RESPONSE);
         }
         let resource = format!("{}/{size}", cover.path()?);
         let tag = cached.filter(|v| validator(v));
-        let response = self
-            .send_authorized(Method::GET, &resource, StatusCode::OK, tag.is_some(), |r| {
-                let r = r.timeout(Duration::from_secs(5));
-                if let Some(tag) = tag {
-                    r.header(IF_NONE_MATCH, tag)
-                } else {
-                    r
-                }
-            })
-            .await?;
+        let response = Session::media_get(self.0, &resource, StatusCode::OK, tag.is_some(), |r| {
+            let r = r.timeout(Duration::from_secs(5));
+            if let Some(tag) = tag {
+                r.header(IF_NONE_MATCH, tag)
+            } else {
+                r
+            }
+        })
+        .await?;
         let headers = response.headers();
         let persist = !headers.get_all(CACHE_CONTROL).iter().any(|v| {
             v.to_str().map_or(true, |s| {
@@ -264,7 +261,7 @@ impl Session {
         })
     }
 
-    pub async fn cover(&mut self, cover: &Cover, large: bool) -> Result<Vec<u8>> {
+    pub async fn cover(&self, cover: &Cover, large: bool) -> Result<Vec<u8>> {
         match self
             .artwork(cover, if large { 480 } else { 120 }, None)
             .await?
@@ -273,7 +270,16 @@ impl Session {
             Artwork::Current => Err(INVALID_RESPONSE),
         }
     }
+}
 
+// A short read is safe to repeat from the original byte offset. Never
+// append its partial data, relax an ETag check, or infer an offline license.
+const SHORT_RANGE: &str = "音频数据不完整";
+pub fn retryable(error: &str) -> bool {
+    matches!(error, TRANSPORT | TEMPORARY | INCOMPLETE_BODY | SHORT_RANGE)
+}
+
+impl Session {
     async fn command(
         &mut self,
         path: &str,
@@ -296,6 +302,37 @@ impl Session {
             },
         )
         .await
+    }
+
+    // Only operations made idempotent by the playback API enter this loop.
+    // Use the original UUID and JSON even if the connection failed *after*
+    // the server allocated a session, switched tracks or renewed a lease.
+    async fn playback_command<T: DeserializeOwned>(
+        &mut self,
+        path: &str,
+        key: Uuid,
+        body: Option<&Value>,
+        status: StatusCode,
+    ) -> Result<T> {
+        let started = std::time::Instant::now();
+        let mut delays = [200, 650].into_iter();
+        loop {
+            let result = match self.command(path, Some(key), body, status).await {
+                Ok(response) => read(response).await,
+                Err(error) => Err(error),
+            };
+            let Err(error) = result else { return result };
+            if !self.is_active()
+                || !retryable(error)
+                || started.elapsed() >= Duration::from_secs(18)
+            {
+                return Err(error);
+            }
+            let Some(delay) = delays.next() else {
+                return Err(error);
+            };
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+        }
     }
 
     pub async fn create_playback(
@@ -338,14 +375,16 @@ impl Session {
             body["start_position"] = json!(start);
         }
         let key = Uuid::new_v4();
-        let response = self
-            .command("", Some(key), Some(&body), StatusCode::CREATED)
+        let result: Result<Playback> = self
+            .playback_command("", key, Some(&body), StatusCode::CREATED)
             .await;
-        let result: Result<Playback> = match response {
-            Ok(response) => read(response).await,
-            Err(e @ (NETWORK | TRANSPORT)) => Err(e),
-            Err(error) => return Err(error),
-        };
+        // A definitive refusal never allocated anything. Only an ambiguous
+        // transport failure or unusable receipt requires cancel-creation.
+        if let Err(e) = result
+            && !matches!(e, NETWORK | TRANSPORT | INCOMPLETE_BODY | INVALID_RESPONSE)
+        {
+            return Err(e);
+        }
         let result = result.and_then(|p| {
             if p.session.session_id.is_nil()
                 || p.session.device_id != self.device_id()
@@ -384,35 +423,21 @@ impl Session {
         if transcode {
             body["force_transcode"] = true.into();
         }
-        read(
-            self.command(
-                &format!("/{id}/playback"),
-                Some(Uuid::new_v4()),
-                Some(&body),
-                StatusCode::OK,
-            )
-            .await?,
-        )
-        .await
-    }
-
-    pub async fn ready(&mut self, id: Uuid, target: Uuid) -> Result<Playback> {
-        self.get(
-            &format!("playback/sessions/{id}/playback"),
-            &[("target_id", &target.to_string())],
+        self.playback_command(
+            &format!("/{id}/playback"),
+            Uuid::new_v4(),
+            Some(&body),
+            StatusCode::OK,
         )
         .await
     }
 
     pub async fn renew(&mut self, id: Uuid) -> Result<Lease> {
-        read(
-            self.command(
-                &format!("/{id}/renew"),
-                Some(Uuid::new_v4()),
-                None,
-                StatusCode::OK,
-            )
-            .await?,
+        self.playback_command(
+            &format!("/{id}/renew"),
+            Uuid::new_v4(),
+            None,
+            StatusCode::OK,
         )
         .await
     }
@@ -429,9 +454,24 @@ impl Session {
         }
         Ok(())
     }
+}
 
+impl MediaReader<'_> {
+    pub async fn ready(&self, id: Uuid, target: Uuid) -> Result<Playback> {
+        read(
+            Session::media_get(
+                self.0,
+                &format!("playback/sessions/{id}/playback"),
+                StatusCode::OK,
+                false,
+                |r| r.query(&[("target_id", target.to_string())]),
+            )
+            .await?,
+        )
+        .await
+    }
     pub async fn range(
-        &mut self,
+        &self,
         version: Uuid,
         source: &Media,
         start: u64,
@@ -443,11 +483,10 @@ impl Session {
         }
         let path = source.checked_path(version)?;
         let range = format!("bytes={start}-{end}");
-        let response = self
-            .authorized(Method::GET, &path, StatusCode::PARTIAL_CONTENT, |r| {
-                r.header(RANGE, &range)
-            })
-            .await?;
+        let response = Session::media_get(self.0, &path, StatusCode::PARTIAL_CONTENT, false, |r| {
+            r.header(RANGE, &range)
+        })
+        .await?;
         let expected = format!("bytes {start}-{end}/{len}");
         let headers = response.headers();
         if headers.get(CONTENT_RANGE).and_then(|h| h.to_str().ok()) != Some(expected.as_str())
@@ -460,31 +499,29 @@ impl Session {
         let size = (end - start + 1) as usize;
         let chunk = bytes(response, size).await?;
         if chunk.len() != size {
-            return Err("音频数据不完整");
+            return Err(SHORT_RANGE);
         }
         Ok(chunk)
     }
 
-    pub async fn manifest(&mut self, version: Uuid, source: &Media) -> Result<String> {
+    pub async fn manifest(&self, version: Uuid, source: &Media) -> Result<String> {
         if source.kind != "manifests" {
             return Err(INVALID_RESPONSE);
         }
         let url = source.checked_path(version)?;
-        let response = self
-            .authorized(Method::GET, &url, StatusCode::OK, |r| r)
-            .await?;
+        let response = Session::media_get(self.0, &url, StatusCode::OK, false, |r| r).await?;
         String::from_utf8(bytes(response, 1024 * 1024).await?).map_err(|_| INVALID_RESPONSE)
     }
 
-    pub async fn segment(&mut self, version: Uuid, id: Uuid) -> Result<Vec<u8>> {
-        let response = self
-            .authorized(
-                Method::GET,
-                &format!("media/{version}/segments/{id}"),
-                StatusCode::OK,
-                |r| r,
-            )
-            .await?;
+    pub async fn segment(&self, version: Uuid, id: Uuid) -> Result<Vec<u8>> {
+        let response = Session::media_get(
+            self.0,
+            &format!("media/{version}/segments/{id}"),
+            StatusCode::OK,
+            false,
+            |r| r,
+        )
+        .await?;
         bytes(response, 8 * 1024 * 1024).await
     }
 }

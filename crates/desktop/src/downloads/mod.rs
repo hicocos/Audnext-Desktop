@@ -242,11 +242,12 @@ impl Transfer {
                 .as_ref()
                 .filter(|c| c.media_version_id == version)
                 .and_then(|c| {
+                    self.network.check().ok()?;
                     self.link
-                        .call(async |s| {
-                            self.network.check()?;
-                            s.cover(c, true).await
-                        })
+                        .rt
+                        .block_on(
+                            audnext_site::media::MediaReader(&self.link.account).cover(c, true),
+                        )
                         .ok()
                 })
                 .and_then(|bytes| crate::album::png(bytes, 480).ok());

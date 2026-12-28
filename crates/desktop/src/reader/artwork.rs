@@ -211,6 +211,7 @@ impl Reader {
         }
     }
     pub(super) fn remove_artwork(&mut self, id: Uuid) {
+        self.thumbnails.forget(id);
         if let Some(c) = self.artwork.as_ref() {
             c.remove(&id.to_string());
         }
@@ -223,7 +224,12 @@ impl Reader {
             .as_ref()
             .and_then(|v| v.lookup(&item, side, &resource));
         let tag = cached.as_ref().map(|v| v.tag.as_str());
-        let response = self.online(async |s| s.artwork(c, side, tag).await);
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        let response = self.rt.block_on(MediaReader(session).artwork(c, side, tag));
+        self.discard_expired();
+        if !self.active() {
+            return Err(SIGN_IN);
+        }
         match response {
             Ok(Artwork::Current) => {
                 if let Some(cache) = self.artwork.as_ref() {
@@ -243,7 +249,7 @@ impl Reader {
                 Ok(png)
             }
             Err(e) => {
-                if !audnext_site::download::unavailable(e) {
+                if !audnext_site::media::retryable(e) {
                     self.remove_artwork(id);
                 }
                 Err(e)
@@ -300,7 +306,7 @@ impl Reader {
             } else {
                 "已关闭本机缓存".into()
             };
-            row.detail = "封面复用前先向站点确认。仅在非计费网络预取首页首排。自动登录时可预览 12 小时内的新书标题和统计。退出登录会清理两项缓存。".into();
+            row.detail = "同一页复用已加载的封面，跨页使用磁盘缓存前向站点确认。仅在非计费网络预取首页首排。自动登录时可预览 12 小时内的新书标题和统计。退出登录会清理两项缓存。".into();
             if c.enabled {
                 row.actions.push(
                     Cmd::new("关闭并清理", "storage.artwork")
