@@ -565,13 +565,13 @@ void MainWindow::clearPage() {
 }
 
 void MainWindow::selectSection(int section) {
-    if (section < 0 || section > static_cast<int>(AUD_HOME)) return;
+    if (section < 0 || section > discoverSection) return;
     section_ = section;
     queueGlass();
     const auto ordinary = desk::style(L"NavAction");
     const auto selected = desk::style(L"NavSelected");
     int index = 0;
-    for (auto const& button : {NavShelf(), NavListening(), NavCatalog(), NavDownloads(), NavHome()}) {
+    for (auto const& button : {NavShelf(), NavListening(), NavCatalog(), NavDownloads(), NavHome(), DiscoverButton()}) {
         const bool active = index++ == section;
         button.Style(active ? selected : ordinary);
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetItemStatus(button, active ? L"已选中" : L"");
@@ -584,6 +584,7 @@ void MainWindow::selectSection(int section) {
     focusResults_=false;
     switching_ = true;
     searchMode_ = 0;
+    if (section==discoverSection) discoverTab_=0;
     SearchBox().Text(L"");
     switching_ = false;
     request(0);
@@ -627,7 +628,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     searchControls();
     if (!demo_ && !offline_) {
         const wchar_t* labels[]{L"专辑收藏", L"在听", L"书库", L"本机下载", L"首页"};
-        Heading().Text(labels[job.section < 5 ? job.section : 0]);
+        Heading().Text(discovering() ? L"发现":labels[job.section < 5 ? job.section : 0]);
     }
     if (contributor_) Heading().Text(L"作品");
     else if (searchOrigin_) Heading().Text(job.section==AUD_DOWNLOADS ? L"本机搜索" : L"搜索");
@@ -638,6 +639,8 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
     LocalOrder().IsEnabled(false);
     job.options = (job.section == AUD_CATALOG ? filters_ | order | searchMode_ :
         job.section == AUD_DOWNLOADS ? localFilter_ | order : order & 1024u) | (fresh ? 8 : 0);
+    if (discovering() && !searchMode_)
+        job.options=(discoverTab_==1 ? AUD_DISCOVER_NEW:AUD_DISCOVER_MIX) | (fresh ? 8u:0u);
     job.index = index;
     if (job.returning && index && job.section!=AUD_DOWNLOADS) job.options |= AUD_RETURN_PAGE;
     if (contributor_) { job.person=contributor_->id; job.personMode=contributor_->mode; }
@@ -1334,7 +1337,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         localOrder_=result.catalogOrder;
         displayLocalMenus();
     }
-    if (job.section==AUD_CATALOG && !people_ && job.query.find("://")==std::string::npos)
+    if (job.section==AUD_CATALOG && !discovering() && !people_ && job.query.find("://")==std::string::npos)
         showOrder(result.catalogOrder, result.recentSort, job.query.find_first_not_of(" \r\n\t")!=std::string::npos);
     else OrderBar().Visibility(Visibility::Collapsed);
     if (!demo_ && !offline_) {
@@ -1516,7 +1519,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
                     co_await ui;
                 }
             }
-            if (name==L"catalog") {
+            if (name==L"catalog" || name==L"discover") {
                 for (int i=0;i<18 && placeholders_.size()>=10 && std::any_of(placeholders_.begin(),placeholders_.begin()+10,
                          [](auto const& view){return view.Visibility()!=Visibility::Collapsed;});++i) {
                     co_await winrt::resume_after(std::chrono::milliseconds(80));
@@ -1769,6 +1772,7 @@ winrt::fire_and_forget MainWindow::snapshot(std::wstring name) {
         filterTools(true);
         requestPanel("tools.now",std::to_string(transportRate_.token),{},4);
     }
+    else if (name==L"discover") commitTab(1,1);
     else if (name==L"catalog") {
         Root().RequestedTheme(Microsoft::UI::Xaml::ElementTheme::Dark);
         snapshot(L"catalognight");

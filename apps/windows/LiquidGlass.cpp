@@ -1747,8 +1747,8 @@ void MainWindow::moveGlassSelection(bool animate) {
     }
     Button active{nullptr};
     int index=0;
-    for (auto const& button : {NavShelf(),NavListening(),NavCatalog(),NavDownloads(),NavHome()}) {
-        if (enabled && index==currentSection()) {
+    for (auto const& button : {NavShelf(),NavListening(),NavCatalog(),NavDownloads(),NavHome(),DiscoverButton()}) {
+        if (enabled && index==section_) {
             button.Background(desk::color(0,0));
             active=button;
         } else button.ClearValue(Control::BackgroundProperty());

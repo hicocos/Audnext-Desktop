@@ -9,6 +9,8 @@ use std::{
 
 const AGE: Duration = Duration::from_secs(30);
 const MAX_PAGES: usize = 8;
+const MIX: u32 = 4096;
+const UNHEARD: u32 = 8192;
 static NEXT_PAGE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(PartialEq, Eq)]
@@ -57,6 +59,7 @@ pub(super) struct Browse {
     pub recent: bool,
     pub remember_home: bool,
     pub token: u64,
+    mix: Uuid,
 }
 impl Browse {
     pub fn leave_page(&mut self, page: &mut Pages) {
@@ -244,7 +247,18 @@ impl Reader {
         options: u32,
         contributor: Option<Contributor>,
     ) -> Result<Books> {
-        let filter = if section == Section::Catalog {
+        let discovery = options & (MIX | UNHEARD);
+        let filter = if discovery != 0 {
+            if !matches!(discovery, MIX | UNHEARD)
+                || section != Section::Catalog
+                || !query.is_empty()
+                || contributor.is_some()
+                || options & search::PEOPLE != 0
+            {
+                return Err(INVALID_PAGE);
+            }
+            discovery
+        } else if section == Section::Catalog {
             if options & super::search::PEOPLE != 0 {
                 let mode = options & super::search::PEOPLE;
                 if mode == super::search::PEOPLE {
@@ -289,9 +303,16 @@ impl Reader {
             return Ok(books);
         }
         if fresh && index == 0 {
-            self.browse.pages.retain(|p| p.key.section != section);
+            self.browse.pages.retain(|p| {
+                p.key.section != section || p.key.options & (MIX | UNHEARD) != discovery
+            });
         }
-        let result = if section == Section::Home {
+        let result = if discovery != 0 {
+            if discovery == MIX && (self.browse.mix.is_nil() || (index == 0 && fresh)) {
+                self.browse.mix = Uuid::new_v4();
+            }
+            self.discover_books(discovery == MIX, key.cursor.as_deref())
+        } else if section == Section::Home {
             let cached = (!fresh)
                 .then(|| {
                     self.browse
@@ -409,6 +430,36 @@ impl Reader {
 }
 
 impl Reader {
+    // The native discovery page uses the same selection, cache, cover,
+    // paging and playback paths as other book grids. Only its source differs.
+    fn discover_books(&mut self, mix: bool, cursor: Option<&str>) -> Result<Books> {
+        let (kind, anchor) = match cursor {
+            None => ("new", ""),
+            Some(value) => value.split_once('/').ok_or(INVALID_PAGE)?,
+        };
+        if kind != "new" && !(mix && kind == "any") {
+            return Err(INVALID_PAGE);
+        }
+        let mut result = self.online(async |s| {
+            let mut source = kind;
+            let mut books = s.related(source, None, anchor).await?;
+            if mix && cursor.is_none() && books.items.is_empty() {
+                source = "any";
+                books = s.related(source, None, "").await?;
+            }
+            // Never send a fallback cursor to the unheard query, or vice versa.
+            books.next = books.next.map(|opaque| format!("{source}/{opaque}"));
+            Ok(books)
+        })?;
+        if mix {
+            let seed = self.browse.mix.to_string();
+            result
+                .items
+                .sort_by_cached_key(|book| device_key(&seed, &book.id.to_string()));
+        }
+        Ok(result)
+    }
+
     fn layout_section(&self) -> Result<usize> {
         let scope = self.pages.scope.as_ref().ok_or(INVALID_PAGE)?.0;
         Ok(match scope {
@@ -421,6 +472,9 @@ impl Reader {
     }
     fn layout_key(&self, section: usize) -> String {
         if section == 2 {
+            if self.browse.options & (MIX | UNHEARD) != 0 {
+                return "grid.discovery".into();
+            }
             let searching = self.pages.link.is_some()
                 || self
                     .pages
@@ -452,7 +506,13 @@ impl Reader {
             _ => None,
         };
         choice(&key)
-            .or_else(|| if section == 2 { choice("grid.2") } else { None })
+            .or_else(|| {
+                if section == 2 && key != "grid.discovery" {
+                    choice("grid.2")
+                } else {
+                    None
+                }
+            })
             .unwrap_or(true)
     }
     pub(super) fn set_layout(&mut self, key: &str, section: i64) -> Result<panels::Panel> {

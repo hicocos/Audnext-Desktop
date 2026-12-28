@@ -314,6 +314,10 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if state.exercise_conflict and path == "items" and query.get("listening") == ["not_started"] and "sort" not in query and "author_id" not in query:
+            if state.cover_gate is None:
+                state.cover_gate = threading.Barrier(4, timeout=4)
+            return catalog.respond(self,path,query,ITEM,OTHER,media,CURSOR)
         if (state.native_download or state.library_picker) and path in ("items","discovery/entities"):
             return catalog.respond(self,path,query,ITEM,OTHER,media,CURSOR)
         if path == "discovery/entities":
@@ -470,6 +474,45 @@ def smoke_library(library, origin):
         assert not portrait(reader)
         print("The account rail used the confirmed avatar, ignored a crop draft and cleared on removal")
 
+    def check_discovery(reader, browse):
+        grid = method("page_grid",num,ptr)
+        count = method("page_len",num,ptr)
+        start = method("reader_request_thumbnail", c.c_uint64, ptr, text)
+        poll = method("reader_poll_thumbnail", ptr, ptr, c.c_uint64, c.POINTER(num))
+        pending = num()
+        picks = browse(reader,2,b"",0,4096)
+        assert picks and grid(picks) and count(picks) > 5
+        ids = [item(picks,i) for i in range(count(picks))]
+        free_page(picks)
+        tickets = []
+        for book in ids:
+            if t := start(reader,book):
+                tickets.append((book,t))
+            if len(tickets) == 4:
+                break
+        assert len(tickets) == 4
+        for book, ticket in tickets:
+            for _ in range(400):
+                image = poll(reader,ticket,c.byref(pending))
+                if not pending.value:
+                    break
+                time.sleep(.01)
+            assert image, error(reader).decode()
+            free_image(image)
+            # A second realization on this page should be ready on first poll.
+            image = poll(reader,start(reader,book),c.byref(pending))
+            assert image and not pending.value
+            free_image(image)
+        old = start(reader,tickets[0][0])
+        new = browse(reader,2,b"",0,8192)
+        assert new and grid(new) and count(new) == len(ids)
+        assert set(ids) == {item(new,i) for i in range(count(new))}
+        free_page(new)
+        assert not poll(reader,old,c.byref(pending)) and not pending.value
+        assert not browse(reader,2,b"invalid",0,4096)
+        assert not browse(reader,2,b"",0,4096|8192)
+        print("Parallel cover loading, immediate same-page reuse, discovery isolation and stale-ticket rejection passed")
+
     # Two separate client lifetimes verify persistent device reuse without a password store.
     for attempt in range(2):
         reader = new()
@@ -498,6 +541,8 @@ def smoke_library(library, origin):
             assert load(1)[2] == -1
             panel = method("reader_panel", text, ptr, text, text, text, c.c_int64)
             browse = method("reader_browse", ptr, ptr, num, text, num, num)
+            if attempt == 0 and os.environ.get("AUDNEXT_FORMAT_TEST") != "1":
+                check_discovery(reader,browse)
             scoped = method("page_library", text, ptr)
             recent = method("page_recent_sort", num, ptr)
             def shortcuts():
@@ -732,6 +777,8 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     reading.setup(server, ITEM, media)
     server.keys, server.images, server.revalidated = set(), set(), set()
     server.conditional = 0
+    server.cover_gate = None
+    server.parallel_covers = 0
     server.retry, server.retried, server.failed_starts = {}, set(), 0
     server.details = server.ranges = server.starts = server.seeks = server.closes = 0
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -763,6 +810,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
         if program.endswith(".so"):
             assert server.conditional and 240 in server.images and 240 in server.revalidated
             if server.exercise_conflict:
+                assert server.parallel_covers == 4
                 assert len(server.retried) == 4 and not server.retry
                 print("Playback recovered from interrupted create, renewal, ready, select and truncated byte ranges")
         sync.verify(server)

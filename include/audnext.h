@@ -139,6 +139,10 @@ int32_t aud_reader_download(AudReader *reader, int32_t action);
 // AUD_RETURN_PAGE asks to restore an prior shelf, directory or active contributor cursor on
 // Back. A changed sort, missing trail or invalid anchor restarts at page 0.
 #define AUD_RETURN_PAGE 2048u
+// Catalog only, empty query. Standard book rows, scope, cursor and selection
+// semantics. Discovery has its own layout, independent of search and catalog.
+#define AUD_DISCOVER_MIX 4096u
+#define AUD_DISCOVER_NEW 8192u
 // Downloads only: low 3 bits = all, ready, tasks, issues, expires in 3 days,
 // resumable, unstarted, played to the end. The last three use local positions.
 // On page zero, 64 saves (options >> 4) & 3 as the local order returned by

@@ -180,7 +180,7 @@ void MainWindow::prioritizeCovers() {
 MainWindow::SearchOrigin MainWindow::originHere() {
     auto selected=selectedBook();
     auto id=selected>=0 && static_cast<size_t>(selected)<rows_.size() ? rows_[selected].id:std::string{};
-    SearchOrigin origin{currentSection(),index_,searchMode_,filters_,localFilter_,std::move(id),
+    SearchOrigin origin{section_,index_,searchMode_,filters_,localFilter_,std::move(id),
                         featured_ ? featured_->id:std::string{},seriesPage_,{},0.};
     auto list=grid_ ? BookGrid().as<ListViewBase>():BookList().as<ListViewBase>();
     if (!list.IsLoaded()) return origin;

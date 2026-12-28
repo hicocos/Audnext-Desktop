@@ -410,7 +410,12 @@ private:
     uint32_t people_{};
     uint64_t pageToken_{};
     int section_{AUD_HOME};
-    int currentSection() const { return section_; }
+    // Discovery is a native sidebar destination backed by catalog pages.
+    static constexpr int discoverSection=5;
+    int discoverTab_{};
+    bool discoverLabels_{};
+    bool discovering() const { return section_==discoverSection && !contributor_; }
+    int currentSection() const { return section_==discoverSection ? static_cast<int>(AUD_CATALOG):section_; }
     void selectSection(int section);
     uint32_t filters_{};
     uint32_t localFilter_{};
@@ -531,7 +536,7 @@ private:
     void display(Request const& job, Result const& result);
     void checkOnline();
     void previewCatalog();
-    unsigned catalogStep_{};
+    unsigned catalogStep_{}, discoveryStep_{};
     winrt::fire_and_forget snapshot(std::wstring name);
     void setupPlayback();
     void toggleAlbumAudio();

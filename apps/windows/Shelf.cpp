@@ -275,7 +275,7 @@ void MainWindow::editSearch() {
     if (contributor_) { refineWorks(true); return; }
     if (SearchBox().Text().empty() && searchOrigin_) { endSearch(); return; }
     if (!SearchBox().Text().empty()) rememberSearch();
-    if (!demo_ && currentSection()!=AUD_CATALOG && currentSection()!=AUD_DOWNLOADS) {
+    if (!demo_ && (discovering() || (currentSection()!=AUD_CATALOG && currentSection()!=AUD_DOWNLOADS))) {
         if (SearchBox().Text().empty()) return;
         switching_=true;
         selectSection(AUD_CATALOG);
@@ -468,9 +468,25 @@ void MainWindow::searchControls() {
     if (contributor_) desk::label(PersonBack(),hstring(contributor_->mode==256 ? L"返回作者列表 · ":L"返回演播者列表 · ")+PersonName().Text());
     else desk::label(PersonBack(),L"返回人物列表");
     LocalOptions().Visibility(!demo_ && local ? Visibility::Visible : Visibility::Collapsed);
-    selectTab(1,local ? 3:searchMode_==256 ? 1:searchMode_==512 ? 2:0);
+    const bool discover=discovering();
+    if (discover!=discoverLabels_) {
+        discoverLabels_=discover;
+        const wchar_t* labels[]{L"书目",L"作者",L"演播者",L"本机"};
+        const wchar_t* categories[]{L"随心听",L"还没听过",L"作者",L"演播者"};
+        size_t i=0;
+        for (auto const& button:{FindBooks(),FindAuthors(),FindNarrators(),FindLocal()}) {
+            const hstring name(discover ? categories[i]:labels[i]);
+            button.Content(box_value(name));
+            desk::label(button,name);
+            Microsoft::UI::Xaml::Automation::AutomationProperties::SetHelpText(button,L"");
+            ++i;
+        }
+        desk::label(SearchModes(),discover ? L"发现分类":L"搜索范围");
+    }
+    ShuffleDiscovery().Visibility(discover && discoverTab_==0 ? Visibility::Visible:Visibility::Collapsed);
+    selectTab(1,discover ? discoverTab_:local ? 3:searchMode_==256 ? 1:searchMode_==512 ? 2:0);
     const bool persons=catalog && searchMode_!=0;
-    if (!catalog || persons || link) OrderBar().Visibility(Visibility::Collapsed);
+    if (!catalog || persons || link || discover) OrderBar().Visibility(Visibility::Collapsed);
     if (local!=localProgress_) {
         localProgress_=local;
         NotStarted().Content(box_value(hstring(local ? L"可离线":L"未开始")));
@@ -483,7 +499,7 @@ void MainWindow::searchControls() {
         Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(ProgressModes(),
             local ? L"下载状态筛选":L"收听进度筛选");
     }
-    ProgressModes().Visibility(demo_ || (!local && (!catalog || persons || link)) ? Visibility::Collapsed : Visibility::Visible);
+    ProgressModes().Visibility(demo_ || discover || (!local && (!catalog || persons || link)) ? Visibility::Collapsed : Visibility::Visible);
     if (local) displayLocalMenus();
     selectTab(5,local ? (localFilter_<4 ? static_cast<int>(localFilter_):-1):static_cast<int>(filters_ & 3));
     LayoutButton().Visibility(demo_ || persons ? Visibility::Collapsed : Visibility::Visible);

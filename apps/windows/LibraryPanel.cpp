@@ -296,6 +296,12 @@ void MainWindow::setupLibrary() {
         requestPanel(currentSection()==AUD_LISTENING ? "recent" : "transfers");
     });
     DiscoverButton().Click([this](auto&&,auto&&) { requestPanel("discover"); });
+    ShuffleDiscovery().Click([this](auto&&,auto&&) {
+        if (discovering() && !busy_ && ReloadButton().IsEnabled() && discoverTab_==0) {
+            if (Next().IsEnabled()) request(index_+1);
+            else request(0,false,true);
+        }
+    });
     ReadingTools().Click([this](auto&&,auto&&) { requestPanel("tools"); });
     Bookmarks().Click([this](auto&&,auto&&) { requestPanel("marks"); });
     MoreTools().Click([this](auto&&,auto&&) { requestPanel("album.tools"); });

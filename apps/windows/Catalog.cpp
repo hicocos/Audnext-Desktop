@@ -586,6 +586,39 @@ void MainWindow::revealResults(int direction) {
 // Isolated --download-smoke journey. All calls use the real selection,
 // query, cursor and contributor handlers. No desktop input is injected.
 void MainWindow::previewCatalog() {
+    if (section_==discoverSection) {
+        if (LibraryOverlay().Visibility()==Visibility::Visible || BrowserView().Visibility()!=Visibility::Visible)
+            ExitProcess(232);
+        switch (discoveryStep_++) {
+        case 0:
+            if (!grid_ || rows_.empty() || ShuffleDiscovery().Visibility()!=Visibility::Visible ||
+                Heading().Text()!=L"发现") ExitProcess(233);
+            snapshot(L"discover");
+            break;
+        case 1:
+            if (!grid_ || discoverTab_!=1 || rows_.empty()) ExitProcess(234);
+            commitTab(1,2);
+            break;
+        case 2:
+            if (people_!=256 || grid_ || rows_.size()!=6) ExitProcess(235);
+            openContributor(0);
+            break;
+        case 3:
+            if (!contributor_ || !grid_ || rows_.size()!=4) ExitProcess(236);
+            returnToPeople();
+            break;
+        case 4:
+            if (contributor_ || people_!=256 || selectedBook()!=0) ExitProcess(237);
+            commitTab(1,3);
+            break;
+        case 5:
+            if (people_!=512 || grid_ || rows_.size()!=5) ExitProcess(238);
+            selectSection(AUD_CATALOG);
+            break;
+        default: ExitProcess(239);
+        }
+        return;
+    }
     switch (catalogStep_++) {
     case 0:
         if (rows_.size()!=24 || !grid_ || !Next().IsEnabled()) ExitProcess(187);

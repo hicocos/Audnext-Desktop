@@ -426,6 +426,14 @@
                             <ToggleButton x:Name="CompletedBooks" Height="30" MinHeight="0" Padding="10,1" Style="{StaticResource ShelfChoice}" Content="已听完"/>
                         </StackPanel>
                     </Grid>
+                    <Button x:Name="ShuffleDiscovery" Grid.Column="2" Style="{StaticResource GlassChoice}"
+                            HorizontalAlignment="Right" Padding="13,4" MinHeight="34" Visibility="Collapsed"
+                            AutomationProperties.Name="换一批推荐">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <BitmapIcon UriSource="ms-appx:///Controls/rotate-cw.png" Width="15" Height="15"/>
+                            <TextBlock Text="换一批"/>
+                        </StackPanel>
+                    </Button>
                     <StackPanel x:Name="LocalOptions" Grid.Column="2" HorizontalAlignment="Right" Visibility="Collapsed" Orientation="Horizontal" Spacing="7">
                         <Button x:Name="LocalFilter" Style="{StaticResource SoftAction}" Padding="11,4" Height="34"
                                 AutomationProperties.Name="下载状态筛选">

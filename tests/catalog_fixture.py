@@ -67,7 +67,10 @@ def respond(h, path, query, first, avatar, media, cursor):
             rows.append(person)
         return h.reply(200, page(rows, query, cursor))
     assert path == "items" and query["cards"] == query["has_audio"] == ["true"]
-    order = query["sort"][0]
+    if "sort" not in query:
+        assert not keyword and query["availability"] == ["available"]
+        assert query.get("listening") in (None, ["not_started"])
+    order = query.get("sort",["title"])[0]
     assert order in ("title", "recent", "relevance")
     results = []
     authors = query.get("author_id")

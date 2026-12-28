@@ -226,7 +226,11 @@ void MainWindow::commitTab(size_t group,int index) {
         followRoom();
     } else if (group==3) albumPage(index==1);
     else if (group==0) switchFeed(index==1,true);
-    else if (group==1) {
+    else if (group==1 && discovering()) {
+        discoverTab_=index;
+        searchMode_=index==2 ? 256u:index==3 ? 512u:0u;
+        request(0);
+    } else if (group==1) {
         constexpr uint32_t scopes[]{0,256,512,3};
         changeSearch(scopes[index],SearchBox().Text(),false);
     } else if (currentSection()==AUD_CATALOG) {

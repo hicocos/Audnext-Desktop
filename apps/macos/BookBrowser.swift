@@ -29,6 +29,9 @@ final class SectionPicker: NSControl {
         addSubview(list)
         for i in [0, 3, 2, 1, 4] {
             if i == 2 {
+                explore.tag = 5
+                explore.selectionBehind = true
+                entries.append(explore)
                 list.addArrangedSubview(explore)
                 list.setCustomSpacing(15, after: explore)
                 caption.font = .systemFont(ofSize: 12, weight: .medium)
@@ -189,7 +192,7 @@ final class ShelfChoices: NSControl {
     required init?(coder: NSCoder) { return nil }
 
     func shortcuts(_ keys: [String]) {
-        for (button,key) in zip(buttons,keys) { button.toolTip = "搜索" + button.title + " (" + key + ")" }
+        for (button,key) in zip(buttons,keys) { button.setAccessibilityHelp("搜索" + button.title + " (" + key + ")") }
     }
     func setLabels(_ labels: [String]) {
         if buttons.map({ $0.title }) == labels { return }

@@ -91,6 +91,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let clearedTest = CommandLine.arguments.contains("--cleared-smoke")
     private var checkStep = 0
     private var catalogStep = 0
+    private var discoveryStep = 0
 
     private var panel: AlbumPanel? { didSet { updatePlayerTheme() } }
     private lazy var syncButton = SyncButton(shelf, global: true)
@@ -173,9 +174,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private let homeButtons = NSStackView()
     private var homeHeight: NSLayoutConstraint!
     private var homeLinks: [PanelCommand] = []
+    // Discovery has its own selection in the rail. Its items and actions
+    // live in the same browser as the rest of the catalog.
+    private var discoverTab = 0
+    private var discovering: Bool { sections.selectedSegment == 5 && contributor == nil }
+    private lazy var shuffleDiscovery = DeskButton(title: "换一批", target:self, action:#selector(shufflePicks),
+        kind:.soft, glyph:"rotate-cw", height:34, size:13)
     private var currentSection: Int {
-        get { (sections.selectedSegment + 4) % 5 }
-        set { sections.selectedSegment = (newValue + 1) % 5 }
+        get { sections.selectedSegment == 5 ? 2 : (sections.selectedSegment + 4) % 5 }
+        set { sections.selectedSegment = newValue == 5 ? 5 : (newValue + 1) % 5 }
     }
     private var catalogOptions: UInt32 = 0
     private var localFilter: UInt32 = 0
@@ -787,6 +794,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 panel.shortcut(action)
             } else { dock.shortcut(action) }
         }
+        libraryTools.discovery = { [weak self] in self?.openDiscover() }
         libraryTools.profileChanged = { [weak self] name, picture in
             guard let self else { return }
             accountRead?.cancel()
@@ -972,6 +980,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         shelfMaterial.toolTip = "外观与阅读 (⌘,)"
         let controls = NSStackView(views: [recentSearches,syncButton,transferButton,viewChoice,shelfMaterial,bell])
         controls.spacing = 5
+        shuffleDiscovery.isHidden = true
         sortControl.target = self
         sortControl.action = #selector(orderBooks)
         sortControl.setAccessibilityLabel("书目排序")
@@ -984,7 +993,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         localOptions.isHidden = true
         let pageTitle = NSStackView(views: [returnSearch,heading])
         pageTitle.spacing = 5
-        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, progressModes, personBack, sortControl, localOptions, scroll, coverScroll, empty, selectionBar]
+        let views: [NSView] = [pageTitle, finder, controls, sidebar, border, featuredCard, homeButtons, feedHeading, searchModes, progressModes, personBack, sortControl, shuffleDiscovery, localOptions, scroll, coverScroll, empty, selectionBar]
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             browser.addSubview(view)
@@ -1094,6 +1103,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             personBack.centerYAnchor.constraint(equalTo:searchModes.centerYAnchor),
             personBack.widthAnchor.constraint(lessThanOrEqualToConstant:220),
             progressLeft, progressTop,
+            shuffleDiscovery.trailingAnchor.constraint(equalTo:controls.trailingAnchor),
+            shuffleDiscovery.centerYAnchor.constraint(equalTo:searchModes.centerYAnchor),
             sortControl.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             sortControl.centerYAnchor.constraint(equalTo: searchModes.centerYAnchor),
             localOptions.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
@@ -1290,7 +1301,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     @objc private func followShortcut(_ sender: NSButton) {
         guard !transitioning, !demo, !offline, currentSection == 4, homeLinks.indices.contains(sender.tag) else { return }
         let link = homeLinks[sender.tag]
-        if link.action == "section" {
+        if link.action == "discover" { openDiscover() }
+        else if link.action == "section" {
             currentSection = Int(link.arg)
             changeSection()
         } else {
@@ -1842,11 +1854,16 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     @objc private func selectScope() {
         guard searchOptions.indices.contains(searchModes.selectedSegment) else { return }
-        chooseScope(searchOptions[searchModes.selectedSegment])
+        if discovering {
+            guard !transitioning, !search.isComposing else { return }
+            discoverTab = searchModes.selectedSegment
+            searchMode = discoverTab == 2 ? 256 : discoverTab == 3 ? 512 : 0
+            load(0)
+        } else { chooseScope(searchOptions[searchModes.selectedSegment]) }
     }
     private func originHere(selected: String? = nil) -> SearchOrigin {
         let id = selected ?? (books.indices.contains(selectedBook) ? books[selectedBook].id : nil)
-        return SearchOrigin(section:currentSection,page:pageIndex,book:id,feature:featured?.id,
+        return SearchOrigin(section:sections.selectedSegment == 5 ? 5 : currentSection,page:pageIndex,book:id,feature:featured?.id,
                             series:seriesPage,mode:searchMode,progress:catalogOptions,local:localFilter,
                             viewport:(grid ? coverScroll : shelfScroll).anchor(in:books))
     }
@@ -1981,10 +1998,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             personBack.setAccessibilityLabel(nil)
         }
         searchModes.isHidden = demo || offline || link || contributor != nil || !(catalog || (local && !query.isEmpty))
-        searchModes.selectedSegment = local ? 3 : (searchOptions.firstIndex(of: searchMode) ?? 0)
+        searchModes.setLabels(discovering ? ["随心听","还没听过","作者","演播者"] : ["书目","作者","演播者","本机"])
+        searchModes.setAccessibilityLabel(discovering ? "发现分类":"搜索范围")
+        searchModes.selectedSegment = discovering ? discoverTab : local ? 3 : (searchOptions.firstIndex(of: searchMode) ?? 0)
+        shuffleDiscovery.isHidden = !discovering || discoverTab != 0
         searchModes.isEnabled = !transitioning
-        if !catalog || searchMode != 0 || link { sortControl.isHidden = true }
-        progressModes.isHidden = demo || (!local && (!catalog || searchMode != 0 || link))
+        if discovering || !catalog || searchMode != 0 || link { sortControl.isHidden = true }
+        progressModes.isHidden = demo || discovering || (!local && (!catalog || searchMode != 0 || link))
         progressModes.setLabels(local ? ["全部","可离线","任务","需处理"] : ["全部","未开始","在听","已听完"])
         progressModes.setAccessibilityLabel(local ? "下载状态筛选" : "收听进度筛选")
         progressModes.selectedSegment = local ? (localFilter < 4 ? Int(localFilter):-1) : Int(catalogOptions & 3)
@@ -2393,15 +2413,20 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             favorite.isHidden = true
         }
         configureSearch(query)
-        let applied: UInt32 = section == 2 ? catalogOptions | order | searchMode :
-            (section == 3 ? localFilter | order : order & 1024)
+        let applied: UInt32
+        if discovering && searchMode == 0 {
+            applied = discoverTab == 1 ? UInt32(AUD_DISCOVER_NEW) : UInt32(AUD_DISCOVER_MIX)
+        } else {
+            applied = section == 2 ? catalogOptions | order | searchMode :
+                (section == 3 ? localFilter | order : order & 1024)
+        }
         let restoreTrail = origin != nil && index > 0 && section != 3
         let filters: UInt32 = applied | (fresh ? 8 : 0) | (restoreTrail ? UInt32(AUD_RETURN_PAGE):0)
         let person = contributor
         transferButton.isHidden = demo || (currentSection != 3 && currentSection != 1)
         transferButton.title = currentSection == 1 ? "管理记录" : "下载管理"
         transferButton.toolTip = currentSection == 1 ? "管理在听和已听完的书目" : "暂停、续传、优先下载和更新离线许可"
-        if !demo && !offline { heading.stringValue = ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
+        if !demo && !offline { heading.stringValue = discovering ? "发现" : ["专辑收藏", "在听", "书库", "本机下载", "首页"][currentSection] }
         if contributor != nil { heading.stringValue = "作品" }
         else if !returnSearch.isHidden { heading.stringValue = currentSection == 3 ? "本机搜索" : "搜索" }
         else if offline { heading.stringValue = "离线书架" }
@@ -2464,7 +2489,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     scopes.title = page.scope
                     scopes.setAccessibilityLabel("选择书库范围 · " + page.scope)
                     favoriteTracks.isHidden = !page.supportsTracks
-                    if section == 2 && peopleMode == 0 && !query.contains("://") { showOrder(page, searching: !query.isEmpty) }
+                    if section == 2 && !discovering && peopleMode == 0 && !query.contains("://") { showOrder(page, searching: !query.isEmpty) }
                 }
                 if retained {
                     if let feature = featured, featuredCard.artwork.image == nil { showFeatured(feature) }
@@ -2619,8 +2644,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                         await withCheckedContinuation { done in snapshot(window, "night") { done.resume() } }
                         _ = try await shelf.panel("appearance.reset")
                         applyDisplay(await shelf.displayStyle(), refresh: true)
-                        currentSection = 2
-                        changeSection()
+                        openDiscover()
                     } else {
                         guard books.count == (verifyOffline && query.isEmpty ? 4 : 1), books[0].id == "10000000-0000-4000-8000-000000000043",
                               !verifyOffline || (section == 3 && books[0].subtitle.contains("已下载"))
@@ -3109,6 +3133,42 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         func capture(_ name: String) async {
             await withCheckedContinuation { done in snapshot(window,name) { done.resume() } }
         }
+        if sections.selectedSegment == 5 {
+            guard window.attachedSheet == nil, !browser.isHidden else { exit(232) }
+            let stage = discoveryStep
+            discoveryStep += 1
+            switch stage {
+            case 0:
+                guard grid, !books.isEmpty, !shuffleDiscovery.isHidden, heading.stringValue == "发现" else { exit(233) }
+                window.contentView?.layoutSubtreeIfNeeded()
+                for _ in 0..<32 where books.prefix(8).filter({ thumbnails[$0.id] != nil }).count < 6 {
+                    try? await Task.sleep(nanoseconds:25_000_000)
+                }
+                await capture("discover")
+                searchModes.selectedSegment = 1
+                selectScope()
+            case 1:
+                guard grid, discoverTab == 1, !books.isEmpty else { exit(234) }
+                searchModes.selectedSegment = 2
+                selectScope()
+            case 2:
+                guard peopleMode == 256, !grid, books.count == 6 else { exit(235) }
+                openContributor(0)
+            case 3:
+                guard contributor != nil, grid, books.count == 4 else { exit(236) }
+                returnToPeople()
+            case 4:
+                guard contributor == nil, peopleMode == 256, selectedBook == 0 else { exit(237) }
+                searchModes.selectedSegment = 3
+                selectScope()
+            case 5:
+                guard peopleMode == 512, !grid, books.count == 5 else { exit(238) }
+                currentSection = 2
+                changeSection()
+            default: exit(239)
+            }
+            return
+        }
         let step = catalogStep
         catalogStep += 1
         switch step {
@@ -3289,7 +3349,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 func snapshot(_ window: NSWindow?, _ name: String, then: @escaping () -> Void) {
     guard (name == "update" && CommandLine.arguments.contains("--update-smoke")) ||
           CommandLine.arguments.contains("--offline-smoke") ||
-          (["lists", "listdetail", "listmove", "listadd", "home", "browse", "turn", "series", "narrow", "classic", "opaque", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
+          (["lists", "listdetail", "listmove", "listadd", "home", "browse", "turn", "series", "narrow", "classic", "opaque", "discover", "catalog", "catalognight", "bindings", "voices", "tolist", "togrid", "compactcovers", "matches", "filtered", "findcompact", "authors", "works", "suggest", "nomatches", "tools", "toolslide", "toolstyle", "toolsearch", "toolempty", "account", "points", "storage", "listen", "sound", "sounddetail", "inbox", "download", "access", "transfers", "playback", "playbackchoices", "appearance", "materialsample", "readingscale", "miniprefs", "night", "compact", "recent", "shortcuts", "sync"].contains(name) && CommandLine.arguments.contains("--download-smoke")),
           let folder = ProcessInfo.processInfo.environment["AUDNEXT_TEST_RENDER"],
           let window, let view = window.contentView else { then(); return }
     view.layoutSubtreeIfNeeded()
@@ -3398,7 +3458,17 @@ extension ShelfWindow {
         libraryTools.show(window, action: demo || !loginView.isHidden ? "about.start" : "about.help")
     }
     @objc private func checkUpdates() { updates.show() }
-    @objc private func openDiscover() { libraryTools.show(window, action: "discover") }
+    @objc private func openDiscover() {
+        guard !demo, !offline, loginView.isHidden, !transitioning || panel != nil else { return }
+        if panel != nil { returnToShelf(nil) }
+        discoverTab = 0
+        currentSection = 5
+        changeSection()
+    }
+    @objc private func shufflePicks() {
+        guard discovering, discoverTab == 0, !transitioning, retry.isEnabled else { return }
+        if forward.isEnabled { next() } else { load(0, fresh:true) }
+    }
     @objc private func openLibrary() {
         libraryTools.show(window, action: "tools")
     }

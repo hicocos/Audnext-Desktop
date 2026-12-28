@@ -203,6 +203,9 @@ def respond(h, path, query, body, item, device):
         size = int(path.split("/")[-1])
         assert size in (120, 240, 480)
         state.images.add(size)
+        if state.cover_gate is not None and state.parallel_covers < 4:
+            state.parallel_covers += 1
+            state.cover_gate.wait()
         if state.exercise_conflict and state.details and size == 240:
             time.sleep(.40)  # A slow cover must not block the transport controls.
         tag = f'"art-{variant}-{size}"'

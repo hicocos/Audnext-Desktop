@@ -189,6 +189,7 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
     var listeningChanged: (Shelf.ToolState) -> Void = { _ in }
     var styleChanged: (AudDisplay, AudTimerOptions) -> Void = { _,_ in }
     var miniChanged: (UInt32,AudTimerOptions) -> Void = { _,_ in }
+    var discovery: () -> Void = {}
     var profileChanged: (String,Data?) -> Void = { _,_ in }
     var navigate: (PanelData) -> Void = { _ in }
     var playerTool: (PanelData?,Bool) -> Void = { _,_ in }
@@ -898,6 +899,11 @@ final class LibraryPanel: NSObject, NSWindowDelegate, NSSearchFieldDelegate {
 
     private func request(_ action: String, key: String, value: String, arg: Int64, image: URL? = nil) {
         guard !running else { return }
+        if action == "discover" {
+            dismiss()
+            discovery()
+            return
+        }
         let position = rootRequest ? Int64(-1) : Int64(max(0,scroll.contentView.bounds.origin.y))
         editingPreference = action == "mini.line" || action == "appearance.material" || materialSwitches[action] != nil ||
             preferences[action] != nil || (soundControls != nil && action.hasPrefix("sound.")) ||

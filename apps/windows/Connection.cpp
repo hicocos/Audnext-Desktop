@@ -124,6 +124,17 @@ winrt::fire_and_forget MainWindow::confirmLAN(bool reconnect, bool accountAccess
 void MainWindow::requestPanel(std::string operation, std::string key, std::string value, int64_t arg) {
     if (operation == "about.check") { showUpdates(true); return; }
     if (busy_) return;
+    if (operation=="discover" && !offline_ && !demo_) {
+        if (LibraryOverlay().Visibility()==Visibility::Visible) closeLibrary();
+        if (AlbumView().Visibility()==Visibility::Visible) {
+            resetAlbum();
+            unlinkShelfCover();
+            BrowserView().Visibility(Visibility::Visible);
+            renderTransport();
+        }
+        selectSection(discoverSection);
+        return;
+    }
     hideHistory();
     Request job;
     job.action = Action::Panel;
@@ -668,7 +679,7 @@ void MainWindow::displayPanel(Request const& job, Result const& result) {
             }
             if (job.operation == "appearance.reset") {
                 closeLibrary();
-                selectSection(AUD_CATALOG);
+                requestPanel("discover");
                 return;
             }
             if (job.operation=="lists") {
