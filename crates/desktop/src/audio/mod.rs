@@ -4,6 +4,7 @@ pub(crate) mod assist;
 mod decode;
 mod delivery;
 pub(crate) use delivery::{Delivery, Route};
+mod mp3;
 pub(crate) mod output;
 pub(crate) mod repeat;
 pub(crate) mod sound;
@@ -788,7 +789,13 @@ impl Engine {
         let file = copy.open(n, || self.c.state.check())?;
         let mime = copy.manifest.files[n].content_type.clone();
         self.c.state.flow.lock().unwrap().enter(at, Route::Local);
-        self.decode_source(Box::new(file), Some(&mime), false, offset, at, end)?;
+        self.decode_source(
+            Box::new(file),
+            Some(&mime),
+            decode::Start::Track(offset),
+            at,
+            end,
+        )?;
         if end == self.edition.layout.duration_ms
             || self.c.state.flow.lock().unwrap().timed_boundary(end)
         {

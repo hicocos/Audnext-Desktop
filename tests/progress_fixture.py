@@ -63,8 +63,9 @@ def respond(h, path, body, device, item, media):
         assert event["client_at"].endswith("Z")
         p = event["position"]
         assert p["media_version_id"] == media.V
-        assert p["track_id"] == (media.TRACK2 if p["book_ms"] >= 8000 else media.TRACK)
-        assert p["track_ms"] == p["book_ms"] - (8000 if p["track_id"] == media.TRACK2 else 0)
+        track_ms = getattr(state, "track_ms", 8000)
+        assert p["track_id"] == (media.TRACK2 if p["book_ms"] >= track_ms else media.TRACK)
+        assert p["track_ms"] == p["book_ms"] - (track_ms if p["track_id"] == media.TRACK2 else 0)
         if event["action"] == "listen":
             start = state.synchronized[-1]["position"] if len(state.synchronized) > offset else state.start_position
             assert event["interval_start"] == start and start["book_ms"] < p["book_ms"]

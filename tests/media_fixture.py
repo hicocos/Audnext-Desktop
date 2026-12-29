@@ -112,15 +112,22 @@ def wav():
 
 
 AUDIO = wav()
-LAYOUT = {"media_version_id": V, "duration_ms": 16000,
-          "tracks": [{"track_id": t, "offset_ms": i * 8000, "duration_ms": 8000,
-                      "label": "第%d集" % (i + 1)} for i, t in enumerate([TRACK, TRACK2])],
-          "chapters": [{"start_ms": 0, "end_ms": 8000, "title": "初遇"},
-                       {"start_ms": 8000, "end_ms": 16000, "title": "归来"}]}
+
+
+def layout(track_ms):
+    return {"media_version_id": V, "duration_ms": 2 * track_ms,
+            "tracks": [{"track_id": t, "offset_ms": i * track_ms, "duration_ms": track_ms,
+                        "label": "第%d集" % (i + 1)} for i, t in enumerate([TRACK, TRACK2])],
+            "chapters": [{"start_ms": 0, "end_ms": track_ms, "title": "初遇"},
+                         {"start_ms": track_ms, "end_ms": 2 * track_ms, "title": "归来"}]}
+
+
+LAYOUT = layout(8000)
 
 
 def respond(h, path, query, body, item, device):
     state = h.server
+    track_ms = getattr(state, "track_ms", 8000)
     audio = state.codec["data"] if state.codec else AUDIO
     mime = state.codec["mime"] if state.codec else "audio/wav"
 
@@ -197,19 +204,19 @@ def respond(h, path, query, body, item, device):
 
     def receipt(status, pos, *, same_target=False):
         track = pos["track_id"]
-        assert 0 <= pos["track_ms"] < 8000 and pos["book_ms"] == pos["track_ms"] + (8000 if track == TRACK2 else 0)
+        assert 0 <= pos["track_ms"] < track_ms and pos["book_ms"] == pos["track_ms"] + (track_ms if track == TRACK2 else 0)
         resource = {"track_id": track, "kind": "tracks", "resource_id": track, "url": MEDIA + "tracks/" + track,
                     "time_origin_ms": pos["book_ms"] - pos["track_ms"], "content_type": mime,
                     "length_bytes": len(audio), "etag": '"sample"'}
         if state.codec and "manifest" in state.codec:
             resource.update({"kind": "manifests", "track_id": None, "length_bytes": None, "etag": None,
                              "resource_id": SESSION, "url": MEDIA + "manifests/" + SESSION,
-                             "window_end_ms": resource["time_origin_ms"] + 8000})
+                             "window_end_ms": resource["time_origin_ms"] + track_ms})
         elif mime == "audio/mp4":
             resource.update({"kind": "artifacts", "url": MEDIA + "artifacts/" + track})
         if not same_target:
             state.target = str(uuid.uuid4())
-        return h.reply(status, {"target_id": state.target, "session": lease(), "timeline": LAYOUT,
+        return h.reply(status, {"target_id": state.target, "session": lease(), "timeline": layout(track_ms),
                                 "position": pos, "state": "ready", "mode": "direct", "resources": [resource]})
 
     if path == "items/" + item:
@@ -223,8 +230,8 @@ def respond(h, path, query, body, item, device):
                              "narrators": [{"name": "闻溪"}], "series": [], "cover": COVER_INFO,
                              "description": DESCRIPTION, "availability": "available",
                              "permissions": {"play": state.downloads or state.details != 2,
-                                             "download": state.downloads and state.fault != "grant"}, "duration_ms": 16000,
-                             "media_version_id": V, "timeline": LAYOUT})
+                                             "download": state.downloads and state.fault != "grant"}, "duration_ms": 2 * track_ms,
+                             "media_version_id": V, "timeline": layout(track_ms)})
     if path.startswith("media/" + V + "/covers/"):
         resources = [COVER] + [artwork(i)["resource_id"] for i in range(1, 14)]
         assert h.command == "GET" and path.split("/")[-2] in resources
@@ -396,7 +403,7 @@ def respond(h, path, query, body, item, device):
         state.renewed = False
         short = lease()
         short["active_until"] = (datetime.now(timezone.utc) + timedelta(seconds=2.8)).isoformat().replace("+00:00", "Z")
-        return h.reply(201, {"target_id": state.target, "session": short, "timeline": LAYOUT,
+        return h.reply(201, {"target_id": state.target, "session": short, "timeline": layout(track_ms),
                              "position": pos, "state": "preparing", "retry_after_seconds": 2})
     if path == "playback/sessions/" + SESSION + "/playback":
         if key():

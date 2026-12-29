@@ -58,6 +58,7 @@ pub(super) struct Ranges {
     version: Uuid,
     media: Media,
     pos: u64,
+    origin: u64,
     size: u64,
     first: u64,
     lead: u64,
@@ -96,6 +97,7 @@ impl Ranges {
             version,
             media: m.clone(),
             pos: 0,
+            origin: 0,
             size,
             first,
             lead,
@@ -105,7 +107,51 @@ impl Ranges {
         })
     }
 
-    fn fetch(&mut self) -> io::Result<()> {
+    pub fn seek_start(&mut self, offset: i64) -> Result<super::decode::Start> {
+        use super::decode::Start;
+        if offset < 10_000
+            || self.size <= CHUNK
+            || self.media.kind != "tracks"
+            || !self.media.has_strong_etag()
+            || !matches!(
+                self.media.content_type.as_deref(),
+                Some("audio/mpeg" | "audio/mp3")
+            )
+        {
+            return Ok(Start::Track(offset));
+        }
+        self.fetch()?;
+        // Embedded cover art can make the leading ID3 tag much larger than
+        // the probe. Fetch the audio header directly at its declared end.
+        let plan = if let Some(tag) = super::mp3::tag_len(&self.data)
+            && tag > self.data.len().saturating_sub(26 * 1024)
+            && tag as u64 + CHUNK < self.size
+        {
+            self.pos = tag as u64;
+            self.fetch()?;
+            super::mp3::Plan::after_tag(&self.data, self.pos, self.size, offset)
+        } else {
+            super::mp3::Plan::from_header(&self.data, self.size, offset)
+        };
+        let Some(plan) = plan else {
+            self.pos = 0;
+            return Ok(Start::Track(offset));
+        };
+        self.pos = plan.at;
+        self.fetch()?;
+        if let Some((origin, samples)) = plan.locate(&self.data) {
+            self.pos = origin;
+            self.origin = origin;
+            self.header = Vec::new();
+            Ok(Start::Mp3 { offset, samples })
+        } else {
+            // Keep the verified header and resume the original precise scan.
+            self.pos = 0;
+            Ok(Start::Track(offset))
+        }
+    }
+
+    fn fetch(&mut self) -> Result<()> {
         let amount = if self.pos == 0 {
             self.first
         } else if self.pos != self.start + self.data.len() as u64 {
@@ -118,8 +164,7 @@ impl Ranges {
         let started = Instant::now();
         let chunk = self
             .c
-            .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)
-            .map_err(|e| self.c.state.media_error(e))?;
+            .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)?;
         if chunk.len() >= MIN_START as usize {
             let millis = started.elapsed().as_millis().clamp(1, 60_000) as u64;
             self.c.state.flow.lock().unwrap().range_bps = chunk.len() as u64 * 1000 / millis;
@@ -137,20 +182,20 @@ impl MediaSource for Ranges {
         true
     }
     fn byte_len(&self) -> Option<u64> {
-        Some(self.size)
+        Some(self.size - self.origin)
     }
 }
 impl Seek for Ranges {
     fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
         let next = match from {
-            SeekFrom::Start(at) => Some(at),
+            SeekFrom::Start(at) => self.origin.checked_add(at),
             SeekFrom::Current(delta) => self.pos.checked_add_signed(delta),
             SeekFrom::End(delta) => self.size.checked_add_signed(delta),
         };
         self.pos = next
-            .filter(|v| *v <= self.size)
+            .filter(|v| (self.origin..=self.size).contains(v))
             .ok_or_else(|| io::Error::other(BAD))?;
-        Ok(self.pos)
+        Ok(self.pos - self.origin)
     }
 }
 impl Read for Ranges {
@@ -163,7 +208,7 @@ impl Read for Ranges {
             (&self.header[self.pos as usize..]).read(buf)?
         } else {
             if self.pos < self.start || self.pos >= self.start + self.data.len() as u64 {
-                self.fetch()?;
+                self.fetch().map_err(|e| self.c.state.media_error(e))?;
             }
             (&self.data[(self.pos - self.start) as usize..]).read(buf)?
         };

@@ -6,6 +6,7 @@ import ssl
 from pathlib import Path
 from statistics import median
 import tempfile
+import subprocess
 import time
 import threading
 from urllib.parse import urlsplit
@@ -85,6 +86,7 @@ def measure(lib, root, options, codec):
     server.home_error, server.replaced = None, False
     server.delay, server.audio_rate = options.delay_ms / 1000, options.kib_s * 1024
     server.log, server.ranges_seen = [], []
+    server.track_ms = 600000 if options.long_mp3 else 8000
     os.environ.update(env)
     os.environ.pop("SSL_CERT_DIR", None)
 
@@ -162,10 +164,16 @@ def measure(lib, root, options, codec):
                 time.sleep(.01)
             results["output lag"] = elapsed(heard) - options.listen * 1000
         before = status(reader).audible
+        target = 480123 if options.long_mp3 else 4200
+        first_request = len(server.ranges_seen)
         start = time.perf_counter()
-        assert control(reader, 3, 4200), error(reader)
-        first_output(before, 4200)
+        assert control(reader, 3, target), error(reader)
+        first_output(before, target)
         results["seek to PCM"] = elapsed(start)
+        if options.long_mp3:
+            requests = server.ranges_seen[first_request:]
+            print(f"seek requested {sum(b + 1 - a for a, b in requests)} bytes in {len(requests)} range(s)")
+            assert target <= status(reader).position < target + 500
         assert control(reader, 0, 0), error(reader)
         assert server.listening == 3
         if options.verify:
@@ -200,6 +208,7 @@ if __name__ == "__main__":
     parser.add_argument("--kib-s", type=int, default=0, help="simulate transfer time per audio range")
     parser.add_argument("--format", choices=["wav", "mp3", "m4a", "flac", "ogg", "hls"], default="wav")
     parser.add_argument("--listen", type=int, choices=range(8), default=0, help="listen for N seconds before seeking")
+    parser.add_argument("--long-mp3", action="store_true", help="seek 8 minutes into a synthetic 10-minute CBR track")
     parser.add_argument("--trace", action="store_true")
     parser.add_argument("--verify", action="store_true", help="exercise overlap, rotation, replacement and denial")
     args = parser.parse_args()
@@ -207,7 +216,15 @@ if __name__ == "__main__":
     media.png()
     library = c.CDLL(str(args.library.resolve()))
     codec = None
-    if args.format != "wav":
+    if args.long_mp3:
+        args.format = "mp3"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "long.mp3"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=290:sample_rate=44100:duration=600", "-ac", "2",
+                            "-codec:a", "libmp3lame", "-b:a", "128k", path], check=True)
+            codec = {"data": path.read_bytes(), "mime": "audio/mpeg"}
+    elif args.format != "wav":
         import media_formats
         with tempfile.TemporaryDirectory() as tmp:
             codec = media_formats.build(Path(tmp), *next(c for c in media_formats.CODECS if c[0] == args.format))

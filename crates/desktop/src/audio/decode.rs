@@ -4,13 +4,19 @@ use super::{
 };
 use symphonia::core::{
     audio::SampleBuffer,
-    codecs::CODEC_TYPE_NULL,
+    codecs::{CODEC_TYPE_MP3, CODEC_TYPE_NULL},
     errors::Error,
     formats::{SeekMode, SeekTo},
     io::{MediaSource, MediaSourceStream},
     probe::Hint,
     units::Time,
 };
+
+pub(super) enum Start {
+    Track(i64),
+    Fragment(i64),
+    Mp3 { offset: i64, samples: u64 },
+}
 
 const BLOCK: usize = 2048;
 const MAX_FRAMES: usize = 12 * 1024 * 1024 / size_of::<Frame>();
@@ -57,38 +63,35 @@ impl Engine {
         let offset = at - media.time_origin_ms;
         let hls = media.kind == "manifests";
         let mut complete = None;
-        let (src, discard): (Box<dyn MediaSource>, i64) = if hls {
+        let (src, start): (Box<dyn MediaSource>, Start) = if hls {
             let (source, skip) = Hls::new(self.c.clone(), version, media, offset)?;
             complete = Some(source.complete.clone());
-            (Box::new(source), skip)
+            (Box::new(source), Start::Fragment(skip))
         } else {
-            (
-                Box::new(Ranges::new(
-                    self.c.clone(),
-                    version,
-                    media,
-                    offset,
-                    end - media.time_origin_ms,
-                )?),
+            let mut source = Ranges::new(
+                self.c.clone(),
+                version,
+                media,
                 offset,
-            )
+                end - media.time_origin_ms,
+            )?;
+            let start = source.seek_start(offset)?;
+            (Box::new(source), start)
         };
-        self.decode_source(src, media.content_type.as_deref(), hls, discard, at, end)?;
+        self.decode_source(src, media.content_type.as_deref(), start, at, end)?;
         Ok(complete.is_none_or(|v| v.load(std::sync::atomic::Ordering::Acquire)))
     }
     pub(super) fn decode_source(
         &mut self,
         src: Box<dyn MediaSource>,
         mime: Option<&str>,
-        hls: bool,
-        mut discard: i64,
+        start: Start,
         at: i64,
         end: i64,
     ) -> Result<()> {
-        let offset = discard;
         let stream = MediaSourceStream::new(src, Default::default());
         let mut hint = Hint::new();
-        if hls {
+        if matches!(start, Start::Fragment(_)) {
             hint.with_extension("mp4");
         } else if let Some(kind) = mime {
             hint.mime_type(kind);
@@ -107,15 +110,33 @@ impl Engine {
         let mut decoder = symphonia::default::get_codecs()
             .make(&track.codec_params, &Default::default())
             .map_err(|_| DECODE)?;
-        if !hls && offset > 0 {
+        let mut discard = 0;
+        let seek_to = match start {
+            Start::Fragment(ms) => {
+                discard = ms;
+                None
+            }
+            Start::Track(0) => None,
+            Start::Track(ms) => Some(SeekTo::Time {
+                time: Time::from(ms as f64 / 1000.0),
+                track_id: Some(id),
+            }),
+            Start::Mp3 { offset, samples } => {
+                if track.codec_params.codec != CODEC_TYPE_MP3 {
+                    return Err(DECODE);
+                }
+                let desired = tb
+                    .ok_or(DECODE)?
+                    .calc_timestamp(Time::from(offset as f64 / 1000.0));
+                Some(SeekTo::TimeStamp {
+                    ts: desired.checked_sub(samples).ok_or(DECODE)?,
+                    track_id: id,
+                })
+            }
+        };
+        if let Some(target) = seek_to {
             let seek = format
-                .seek(
-                    SeekMode::Accurate,
-                    SeekTo::Time {
-                        time: Time::from(offset as f64 / 1000.0),
-                        track_id: Some(id),
-                    },
-                )
+                .seek(SeekMode::Accurate, target)
                 .map_err(|_| DECODE)?;
             let delta = tb
                 .ok_or(DECODE)?

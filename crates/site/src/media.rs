@@ -180,6 +180,10 @@ pub struct Media {
 }
 
 impl Media {
+    pub fn has_strong_etag(&self) -> bool {
+        self.etag.as_deref().is_some_and(validator)
+    }
+
     pub fn checked_path(&self, version: Uuid) -> Result<String> {
         match self.kind.as_str() {
             "tracks" if self.track_id == Some(self.resource_id) => (),
