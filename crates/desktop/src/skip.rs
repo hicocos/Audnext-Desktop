@@ -138,9 +138,21 @@ impl Store {
                 }
                 Err(e) => return Err(e),
             };
-            self.0.lock().unwrap().execute(
+            let db = self.0.lock().unwrap();
+            let changed=db.execute(
                 "UPDATE skip_rules SET revision=?,intro=?,outro=?,state=?,request=NULL WHERE item=? AND request=?",
                 params![rule.revision,rule.intro_seconds,rule.outro_seconds,state,id.to_string(),key]).map_err(|_|DISK)?;
+            // A second edit may have replaced the first while its PUT was in
+            // flight. Only an acknowledged write by this worker can advance
+            // that unsent edit's base. A real conflict still needs review.
+            if changed == 0 && state == 0 {
+                db.execute(
+                    "UPDATE skip_rules SET revision=? WHERE item=? AND state=1
+                            AND revision=? AND request<>?",
+                    params![rule.revision, id.to_string(), value.revision, key],
+                )
+                .map_err(|_| DISK)?;
+            }
         }
         Ok(())
     }

@@ -898,7 +898,9 @@ impl Reader {
     }
 
     pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
-        self.open_detail(item, false)
+        let result = self.open_detail(item, false);
+        self.thumbnails.reset();
+        result
     }
 
     /// Start a visible row without navigating away. Do not interrupt the
@@ -950,7 +952,9 @@ impl Reader {
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
         if !stay {
-            self.thumbnails.reset();
+            // Retain the displayed rendering only until the detail confirms
+            // or replaces the exact cover. Release all old request slots now.
+            self.thumbnails.cancel_pending();
         }
         let panel_selection = !stay && self.discovery.next.take() == Some(id);
         if !panel_selection && !self.pages.items.iter().any(|(v, _)| *v == id) {
@@ -1195,21 +1199,6 @@ impl Reader {
     fn skip_store(&self) -> Result<skip::Store> {
         Ok(skip::Store(self.sync.as_ref().ok_or(SIGN_IN)?.database()))
     }
-    fn refresh_skip(&mut self, id: Uuid) -> Result<()> {
-        let store = self.skip_store()?;
-        if let Some(session) = self.session.as_ref() {
-            if !store.can_read(id) {
-                self.sync.as_ref().ok_or(SIGN_IN)?.sync_skip(id);
-            } else if let Ok(rule) = self.rt.block_on(MediaReader::new(session).skip_rule(id)) {
-                store.accept(id, rule)?;
-            }
-            self.discard_expired();
-            if !self.active() {
-                return Err(SIGN_IN);
-            }
-        }
-        self.apply_playing_rule(id, &store)
-    }
     fn apply_playing_rule(&self, id: Uuid, store: &skip::Store) -> Result<()> {
         if self.playing.as_ref().is_some_and(|p| p.album.item_id == id)
             && let Some(player) = &self.player
@@ -1251,7 +1240,16 @@ impl Reader {
         {
             player.set_rule(rule);
         }
-        self.refresh_skip(id)?;
+        if let Some(service) = &self.sync
+            && !self.offline
+        {
+            service.sync_skip(id);
+            self.discard_expired();
+            if !self.active() {
+                return Err(SIGN_IN);
+            }
+            self.apply_playing_rule(id, &self.skip_store()?)?;
+        }
         if self.skip_store()?.get(id)?.state == 2 {
             return Err(skip::CONFLICT);
         }
@@ -1474,7 +1472,6 @@ impl Reader {
         self.record_bedtime();
         self.browse.clear_cache();
         self.playing = None;
-        self.retain_extras();
         self.pins = None;
         self.captions = None;
         self.sequence.clear();
@@ -1486,6 +1483,7 @@ impl Reader {
             // worker before joining. A stop never waits for its HTTP receipt.
             player.stop(&mut self.sessions)?;
         }
+        self.retain_extras();
         self.sessions.collect(false)
     }
 

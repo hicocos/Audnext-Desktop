@@ -483,6 +483,38 @@ mod tests {
     const V: &str = "10000000-0000-4000-8000-000000000001";
     const SEG: &str = "10000000-0000-4000-8000-000000000002";
     #[test]
+    fn checkpoint_cache_is_bounded_and_requires_the_exact_authorized_resource() {
+        let version = V.parse().unwrap();
+        let media = |tag: &str, len: u64| {
+            serde_json::from_value::<Media>(serde_json::json!({
+                "kind":"tracks","track_id":SEG,"resource_id":SEG,"time_origin_ms":0,
+                "content_type":"audio/mpeg","length_bytes":len,"etag":format!("\"{tag}\""),
+                "url":format!("/api/v1/media/{V}/tracks/{SEG}")
+            }))
+            .unwrap()
+        };
+        let cache = Indexes::default();
+        let entry = media("one", 4_000_000);
+        let first = cache.open(version, &entry);
+        assert!(Arc::ptr_eq(&first, &cache.open(version, &entry)));
+        assert!(!Arc::ptr_eq(
+            &first,
+            &Indexes::default().open(version, &entry)
+        ));
+        assert!(!Arc::ptr_eq(&first, &cache.open(Uuid::new_v4(), &entry)));
+        assert!(!Arc::ptr_eq(
+            &first,
+            &cache.open(version, &media("two", 4_000_000))
+        ));
+        assert!(!Arc::ptr_eq(
+            &first,
+            &cache.open(version, &media("one", 4_000_001))
+        ));
+        cache.open(version, &media("three", 4_000_000));
+        assert!(!Arc::ptr_eq(&first, &cache.open(version, &entry)));
+    }
+
+    #[test]
     fn range_budget_accounts_for_speed_network_and_nearby_seeks() {
         let size = 48_000 * 60;
         assert_eq!(first_range(size, 0, 60_000, 100, 0), 72 * 1024);

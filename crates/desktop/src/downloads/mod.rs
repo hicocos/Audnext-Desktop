@@ -106,7 +106,7 @@ impl SiteLink {
         let reader = MediaReader::interruptible(&self.account, check);
         self.rt.block_on(async {
             let book = reader.album(id).await?;
-            if !reader.wait_allowed(&book).await? {
+            if !reader.download_allowed(&book).await? {
                 return Err(download::DENIED);
             }
             if expected.is_some() && book.media_version_id != expected {

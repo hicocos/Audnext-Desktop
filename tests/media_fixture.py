@@ -347,9 +347,9 @@ def respond(h, path, query, body, item, device):
             assert state.resume_seek.wait(4), "stale range blocked the new target"
             h.close_connection = True
             return
-        if state.details == 4:
+        if not state.downloads and state.details == 4:
             return h.reply(403, {"code": "FORBIDDEN", "message": "do not display"})
-        etag = '"changed"' if state.details == 3 else '"sample"'
+        etag = '"changed"' if not state.downloads and state.details == 3 else '"sample"'
         return binary(audio[a:b+1], mime, 206, {
             "Content-Range": f"bytes {a}-{b}/{len(audio)}", "ETag": etag})
     if path == "playback/sessions/" + SESSION + "/playback" and h.command == "GET":
@@ -433,6 +433,21 @@ class Progress(c.Structure):
                 ("remote", c.c_int64), ("token", c.c_uint64)]
 
 
+def wait_for_jacket(method, reader, album):
+    """Keep the real-cover assertion when the directory wins the race."""
+    ptr, num = c.c_void_p, c.c_int32
+    cover = method("album_cover", ptr, ptr)
+    deadline = time.monotonic() + 5
+    while not cover(album):
+        method("album_free", None, ptr)(album)
+        poll = method("reader_poll_album", ptr, ptr, c.POINTER(num))
+        pending = num()
+        while not (album := poll(reader, c.byref(pending))):
+            assert pending.value and time.monotonic() < deadline, "album jacket was not delivered"
+            time.sleep(.01)
+    return album
+
+
 def check(method, reader, item, negative):
     ptr, text, num, ms = c.c_void_p, c.c_char_p, c.c_int32, c.c_int64
 
@@ -448,6 +463,7 @@ def check(method, reader, item, negative):
     method("image_free", None, ptr)(image)
     album = method("reader_album", ptr, ptr, text)(reader, item)
     assert album
+    album = wait_for_jacket(method, reader, album)
     try:
         assert method("album_count", num, ptr)(album) == 2
         assert method("album_offset", ms, ptr, num)(album, 1) == 8000

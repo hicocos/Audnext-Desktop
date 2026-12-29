@@ -222,8 +222,10 @@ def measure(lib, root, options, codec):
         home()
         start = time.perf_counter()
         album = api("reader_album", ptr, ptr, txt)(reader, item)
-        assert album and api("album_cover", ptr, ptr)(album), error(reader)
+        assert album, error(reader)
         results["album"] = elapsed(start)
+        album = media.wait_for_jacket(api, reader, album)
+        assert api("album_cover", ptr, ptr)(album), error(reader)
         if options.verify:
             assert server.rotations == 1
             assert any(media.artwork(1)["resource_id"] in path for _, path in server.log)

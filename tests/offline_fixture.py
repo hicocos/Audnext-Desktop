@@ -246,6 +246,7 @@ def check_api(lib, folder, server, item, media):
         assert read(3 if local else 2) == item
         a = method("reader_album", ptr, ptr, text)(client, item)
         assert a and method("album_count", num, ptr)(a) == 2
+        a = media.wait_for_jacket(method, client, a)
         assert method("album_cover", ptr, ptr)(a)
         context = method("album_text", text, ptr, num)(a, 4)
         method("album_free", None, ptr)(a)

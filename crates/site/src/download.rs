@@ -153,7 +153,7 @@ impl Session {
     }
 }
 impl super::media::MediaReader<'_> {
-    pub async fn wait_allowed(&self, book: &Album) -> Result<bool> {
+    pub async fn download_allowed(&self, book: &Album) -> Result<bool> {
         self.wait(async { Ok(self.account.lock().await.download_allowed(book)) })
             .await
     }

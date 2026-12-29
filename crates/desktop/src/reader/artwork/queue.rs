@@ -56,9 +56,12 @@ pub(in crate::reader) struct Thumbnails {
 }
 
 impl Thumbnails {
-    pub(in crate::reader) fn reset(&mut self) {
+    pub(in crate::reader) fn cancel_pending(&mut self) {
         self.pending.clear();
         self.books.clear();
+    }
+    pub(in crate::reader) fn reset(&mut self) {
+        self.cancel_pending();
         self.rendered.clear();
     }
 
