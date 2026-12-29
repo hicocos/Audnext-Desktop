@@ -169,6 +169,13 @@ def measure(lib, root, options, codec):
         if options.verify:
             assert badge()["value"] == -1 and server.badge_started.wait(3)
             assert badge()["value"] == -1
+            identity = api("reader_poll_identity", txt, ptr, c.POINTER(num))
+            pending = num()
+            until = time.monotonic() + 3
+            while not (name := identity(reader, c.byref(pending))):
+                assert pending.value and time.monotonic() < until, error(reader)
+                time.sleep(.01)
+            assert name.decode() == "示例读者"
         home()
         start = time.perf_counter()
         album = api("reader_album", ptr, ptr, txt)(reader, item)
@@ -219,6 +226,8 @@ def measure(lib, root, options, codec):
         assert server.listening == 3
         if options.verify:
             assert server.favorites_started.wait(1)
+            assert sum(path == "me" for _, path in server.log) == 1
+            assert any(path == "sync/batches" for _, path in server.log)
             server.home_error = 404
             fallback = browse(reader, 4, b"", 0, 8)
             assert fallback and server.shelves == 1 and api("page_len", num, ptr)(fallback) == 1

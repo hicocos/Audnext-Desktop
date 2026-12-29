@@ -50,6 +50,7 @@ struct Tokens {
 pub struct Session {
     pub(super) library: Option<Uuid>,
     pub(super) no_totals: bool,
+    pub(super) sync_hint: Option<usize>,
     pub(super) site: Site,
     tokens: Tokens,
     live: bool,
@@ -170,6 +171,7 @@ impl Site {
             live: true,
             library: None,
             no_totals: false,
+            sync_hint: None,
             store: None,
         })
     }
@@ -325,6 +327,7 @@ impl Session {
             live: true,
             library: None,
             no_totals: false,
+            sync_hint: None,
             store: None,
         };
         if let Err(e) = session.write_credential(store.as_ref()) {

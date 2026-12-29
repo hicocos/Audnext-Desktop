@@ -50,7 +50,7 @@ impl Conflict {
             && self.current.position.is_none_or(point)
     }
 }
-fn batch_limit(me: &Value) -> Result<usize> {
+pub(super) fn batch_limit(me: &Value) -> Result<usize> {
     let limit = me["limits"]["sync_batch"]
         .as_u64()
         .filter(|n| *n > 0)
@@ -60,6 +60,14 @@ fn batch_limit(me: &Value) -> Result<usize> {
 
 impl media::MediaReader<'_> {
     pub async fn sync_limit(&self) -> Result<usize> {
+        // A validated limit from the sidebar belongs to this login only.
+        // Older sites and early sync work still use the normal request.
+        if let Some(limit) = self
+            .wait(async { Ok(self.account.lock().await.sync_hint.take()) })
+            .await?
+        {
+            return Ok(limit);
+        }
         let response = self
             .media_get("me", StatusCode::OK, false, |r| {
                 r.timeout(Duration::from_secs(4))

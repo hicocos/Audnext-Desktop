@@ -374,9 +374,17 @@ impl media::MediaReader<'_> {
                 r.timeout(Duration::from_secs(4))
             })
             .await?;
-        let identity: Identity = self.wait(read(response)).await?;
+        let data: Value = self.wait(read(response)).await?;
+        let hint = sync::batch_limit(&data).ok();
+        let identity: Identity = serde_json::from_value(data).map_err(|_| INVALID_RESPONSE)?;
         if !valid_name(&identity.username) || identity.avatar_id.is_some_and(|id| id.is_nil()) {
             return Err(INVALID_RESPONSE);
+        }
+        if hint.is_some()
+            && let Ok(mut s) = self.account.try_lock()
+            && s.is_active()
+        {
+            s.sync_hint = hint;
         }
         Ok(identity)
     }
