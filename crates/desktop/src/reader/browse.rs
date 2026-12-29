@@ -320,34 +320,18 @@ impl Reader {
                         .map(|p| p.books.clone())
                 })
                 .flatten();
-            let ((home, counts), continue_page) = self.online(async |s| {
-                // Early installations without the public site description only
-                // expose the original reader endpoints.
-                if s.rules().name.is_none() {
-                    return Ok((
-                        (
-                            s.books(Section::Shelf, "", None, PAGE_SIZE).await?,
-                            String::new(),
-                        ),
-                        None,
-                    ));
-                }
-                let fetched = cached.is_none();
-                let recent = if let Some(page) = cached {
-                    page
-                } else {
-                    s.books(Section::Listening, "", None, PAGE_SIZE).await?
-                };
-                let data = match s.home(&recent).await {
-                    Ok(v) => v,
-                    Err(audnext_site::sync::MISSING) => (
-                        s.books(Section::Shelf, "", None, PAGE_SIZE).await?,
-                        String::new(),
-                    ),
-                    Err(e) => return Err(e),
-                };
-                Ok((data, fetched.then_some(recent)))
-            })?;
+            let session = self.session.as_ref().ok_or(SIGN_IN)?;
+            let result = self
+                .rt
+                .block_on(MediaReader::new(session).home_page(cached, PAGE_SIZE));
+            self.discard_expired();
+            if !self.active() {
+                return Err(SIGN_IN);
+            }
+            if let Err(e) = &result {
+                self.invalidate_denied(e);
+            }
+            let ((home, counts), continue_page) = result?;
             if self.browse.remember_home
                 && let Some(c) = &self.artwork
             {

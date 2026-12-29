@@ -50,6 +50,25 @@ impl Conflict {
             && self.current.position.is_none_or(point)
     }
 }
+fn batch_limit(me: &Value) -> Result<usize> {
+    let limit = me["limits"]["sync_batch"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or(INVALID_RESPONSE)?;
+    Ok(limit.min(24) as usize)
+}
+
+impl media::MediaReader<'_> {
+    pub async fn sync_limit(&self) -> Result<usize> {
+        let response = self
+            .media_get("me", StatusCode::OK, false, |r| {
+                r.timeout(Duration::from_secs(4))
+            })
+            .await?;
+        batch_limit(&self.wait(read(response)).await?)
+    }
+}
+
 impl Session {
     pub async fn pending_conflicts(&mut self, cursor: &str) -> Result<Page<Conflict>> {
         if cursor.len() > 2048 || cursor.contains('\0') {
@@ -134,12 +153,7 @@ impl Session {
     }
 
     pub async fn sync_limit(&mut self) -> Result<usize> {
-        let me = self.sync_request("me", None, None).await?;
-        let limit = me["limits"]["sync_batch"]
-            .as_u64()
-            .filter(|n| *n > 0)
-            .ok_or(INVALID_RESPONSE)?;
-        Ok(limit.min(24) as usize)
+        batch_limit(&self.sync_request("me", None, None).await?)
     }
 
     async fn sync_request(

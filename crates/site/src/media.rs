@@ -9,7 +9,7 @@ use reqwest::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Cover {
     pub media_version_id: Uuid,
     pub resource_id: Uuid,
@@ -193,17 +193,32 @@ impl Media {
 
 impl Session {
     pub async fn album(&mut self, id: Uuid) -> Result<Album> {
-        let detail: Album = self.get(&format!("items/{id}"), &[]).await?;
-        if detail.item_id != id
-            || detail.title.trim().is_empty()
-            || detail.timeline.as_ref().is_some_and(|t| {
-                Some(t.media_version_id) != detail.media_version_id
-                    || Some(t.duration_ms) != detail.duration_ms
+        self.get::<Album>(&format!("items/{id}"), &[])
+            .await?
+            .checked(id)
+    }
+}
+
+impl MediaReader<'_> {
+    pub async fn album(&self, id: Uuid) -> Result<Album> {
+        self.get::<Album>(&format!("items/{id}"), &[])
+            .await?
+            .checked(id)
+    }
+}
+
+impl Album {
+    fn checked(self, id: Uuid) -> Result<Self> {
+        if self.item_id != id
+            || self.title.trim().is_empty()
+            || self.timeline.as_ref().is_some_and(|t| {
+                Some(t.media_version_id) != self.media_version_id
+                    || Some(t.duration_ms) != self.duration_ms
             })
         {
             return Err(INVALID_RESPONSE);
         }
-        Ok(detail)
+        Ok(self)
     }
 }
 

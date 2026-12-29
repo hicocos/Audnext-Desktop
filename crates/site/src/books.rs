@@ -512,6 +512,90 @@ impl Session {
         Ok(next.filter(|_| matches.next().is_none()))
     }
     pub async fn home(&mut self, listening: &Books) -> Result<(Books, String)> {
+        let scope = self.library.map(|id| id.to_string());
+        let home: Home = self
+            .get("me/library-home", &home_args(scope.as_deref()))
+            .await?;
+        home.compose(self.library, listening)
+    }
+}
+
+fn home_args(scope: Option<&str>) -> Vec<(&str, &str)> {
+    let mut args = vec![("recent_limit", "12")];
+    if let Some(library) = scope {
+        args.push(("library_id", library));
+    }
+    args
+}
+
+impl media::MediaReader<'_> {
+    /// Load both halves of the home page at the same library scope. The
+    /// full listening page is also used by the separate "在听" tab.
+    pub async fn home_page(
+        &self,
+        cached: Option<Books>,
+        limit: usize,
+    ) -> Result<((Books, String), Option<Books>)> {
+        if !(1..=100).contains(&limit) {
+            return Err(BAD_QUERY);
+        }
+        let (library, modern) = {
+            let s = self.account.lock().await;
+            (s.library, s.rules().name.is_some())
+        };
+        // Old sites without a public name support only the original shelf.
+        if !modern {
+            let mut s = self.account.lock().await;
+            return Ok((
+                (
+                    s.books(Section::Shelf, "", None, limit).await?,
+                    String::new(),
+                ),
+                None,
+            ));
+        }
+        let size = limit.to_string();
+        let scope = library.map(|id| id.to_string());
+        let args = home_args(scope.as_deref());
+        let fetch = cached.is_none();
+        // Dropping a losing future could discard a one-use refresh credential.
+        // Always finish both reads, including on rejection.
+        let (recent, overview) = tokio::join!(
+            async {
+                if let Some(page) = cached {
+                    return Ok(page);
+                }
+                let mut q = vec![("limit", size.as_str()), ("preview", "true")];
+                if let Some(id) = scope.as_deref() {
+                    q.push(("library_id", id));
+                }
+                self.get::<Entries<Recent>>("me/continue", &q)
+                    .await?
+                    .books(None, limit)
+            },
+            self.get::<Home>("me/library-home", &args)
+        );
+        let recent = recent?;
+        let home = match overview {
+            Ok(home) => home.compose(library, &recent)?,
+            Err(sync::MISSING) => {
+                let mut s = self.account.lock().await;
+                (
+                    s.books(Section::Shelf, "", None, limit).await?,
+                    String::new(),
+                )
+            }
+            Err(e) => return Err(e),
+        };
+        Ok((home, fetch.then_some(recent)))
+    }
+}
+
+impl Home {
+    fn compose(self, library: Option<Uuid>, listening: &Books) -> Result<(Books, String)> {
+        if self.library_id != library {
+            return Err(INVALID_RESPONSE);
+        }
         let mut items: Vec<_> = listening
             .items
             .iter()
@@ -541,16 +625,7 @@ impl Session {
                 item
             })
             .collect();
-        let mut args = vec![("recent_limit", "12")];
-        let selected = self.library.map(|id| id.to_string());
-        if let Some(v) = selected.as_deref() {
-            args.push(("library_id", v));
-        }
-        let home: Home = self.get("me/library-home", &args).await?;
-        if home.library_id != self.library {
-            return Err(INVALID_RESPONSE);
-        }
-        let counts = home
+        let counts = self
             .counts
             .map(|v| {
                 format!(
@@ -560,8 +635,8 @@ impl Session {
             })
             .unwrap_or_default();
         for (group, list) in [
-            (HomeGroup::Series, home.continue_series),
-            (HomeGroup::New, home.recently_added),
+            (HomeGroup::Series, self.continue_series),
+            (HomeGroup::New, self.recently_added),
         ] {
             for entry in list {
                 if items.len() >= 50 {

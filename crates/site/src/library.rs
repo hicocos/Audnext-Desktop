@@ -1,7 +1,7 @@
 //! Personal library features, all relative to the authenticated reader origin.
 use super::{
     INVALID_RESPONSE, Result, Session,
-    media::{Point, Track},
+    media::{MediaReader, Point, Track},
     read,
 };
 use reqwest::{Method, StatusCode};
@@ -81,6 +81,12 @@ pub struct Activity {
     pub item_id: Option<Uuid>,
     #[serde(default)]
     pub title: String,
+}
+
+impl MediaReader<'_> {
+    pub async fn favorite_tracks(&self, id: Uuid) -> Result<Favorites> {
+        self.get(&format!("me/track-favorites/{id}"), &[]).await
+    }
 }
 
 impl Session {

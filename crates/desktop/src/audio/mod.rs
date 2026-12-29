@@ -51,6 +51,8 @@ struct Frame {
 #[derive(Default)]
 struct Flow {
     buffer: delivery::Buffer,
+    // Per-player throughput estimate, never media data or a playback grant.
+    range_bps: u64,
     substituted: bool,
     schedule: assist::Schedule,
     sound: sound::Sound,
@@ -338,6 +340,9 @@ impl Connection {
     /// Retry only immutable media GETs. Keep decoded audio flowing, release
     /// the session between attempts, and abandon the old range on seek/stop.
     fn media_get<T>(&self, fetch: impl AsyncFn(MediaReader<'_>) -> Result<T>) -> Result<T> {
+        self.rt.block_on(self.read_media(fetch))
+    }
+    async fn read_media<T>(&self, fetch: impl AsyncFn(MediaReader<'_>) -> Result<T>) -> Result<T> {
         let media = self.session.as_ref().ok_or("当前为离线模式")?;
         let started = Instant::now();
         let mut delays = [8, 26, 64].into_iter();
@@ -352,7 +357,7 @@ impl Connection {
                 reader = reader.with_idle_timeout(Duration::from_secs(3));
                 first = false;
             }
-            let result = self.rt.block_on(fetch(reader));
+            let result = fetch(reader).await;
             let Err(error) = result else {
                 return result;
             };
@@ -366,7 +371,7 @@ impl Connection {
             };
             for _ in 0..steps {
                 self.state.check()?;
-                thread::sleep(Duration::from_millis(25));
+                tokio::time::sleep(Duration::from_millis(25)).await;
             }
         }
     }

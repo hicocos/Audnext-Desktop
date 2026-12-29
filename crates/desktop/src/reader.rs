@@ -10,6 +10,7 @@ mod batch;
 mod bookmarks;
 mod browse;
 mod collections;
+mod detail;
 mod discovery;
 mod export;
 mod feedback;
@@ -930,114 +931,6 @@ impl Reader {
         self.label_bookmarks();
         Ok((detail, cover))
     }
-    fn online_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
-        let session = self.session.as_ref().ok_or(SIGN_IN)?;
-        let result = self.rt.block_on(async {
-            let mut s = session.lock().await;
-            let album = s.album(id).await?;
-            let download = s.download_allowed(&album);
-            let allowed = s.web_playback();
-            Result::Ok((album, allowed, download))
-        });
-        if (result
-            .as_ref()
-            .is_err_and(|e| audnext_site::download::denied(e))
-            || result
-                .as_ref()
-                .is_ok_and(|(a, _, _)| !a.permissions.download || !a.permissions.play))
-            && let Some(d) = &self.downloads
-        {
-            let _ = d
-                .catalog
-                .step(id, downloads::READY, downloads::DENIED, "请联网重新验证");
-        }
-        if let Some(now) = &self.playing
-            && now.album.item_id == id
-            && match &result {
-                Ok((album, allowed, download)) => {
-                    !allowed || !album.permissions.play || (now.local && !download)
-                }
-                Err(e) => audnext_site::download::denied(e),
-            }
-        {
-            let _ = self.stop();
-        }
-        self.discard_expired();
-        if let Err(error) = &result
-            && audnext_site::download::denied(error)
-        {
-            self.remove_artwork(id);
-            self.invalidate_denied(error);
-        }
-        let (album, allowed, download) = result?;
-        let (detail, edition) = album::detail(album.clone(), allowed);
-        let request = album
-            .cover
-            .as_ref()
-            .filter(|c| Some(c.media_version_id) == album.media_version_id)
-            .map(|cover| self.cover_request(id, cover, 480));
-        let rules = edition.as_ref().map(|_| self.skip_store()).transpose()?;
-        let session = self.session.as_ref().ok_or(SIGN_IN)?;
-        let (artwork, ()) = self.rt.block_on(async {
-            // The artwork GET releases its session lock before waiting for
-            // headers. Hide one round-trip without racing a pending rule edit.
-            tokio::join!(biased;
-                async {
-                    let request = request?;
-                    let result = request.fetch(session).await;
-                    Some((request, result))
-                },
-                async {
-                    if let Some(store) = &rules {
-                        let mut s = session.lock().await;
-                        let _ = store.reconcile(&mut s, id, true).await;
-                    }
-                }
-            )
-        });
-        self.discard_expired();
-        if !self.active() {
-            return Err(SIGN_IN);
-        }
-        let cover = if let Some((request, response)) = artwork {
-            self.finish_cover(request, response).ok()
-        } else {
-            self.remove_artwork(id);
-            None
-        };
-        if let Some(store) = rules {
-            self.apply_playing_rule(id, &store)?;
-        }
-        let mut selected = Selected {
-            album,
-            cover: cover.clone(),
-            allowed: download && edition.is_some(),
-            online_detail: true,
-            local: false,
-        };
-        // A fresh detail should follow an already active player, even if the
-        // default source has since changed. Manual choices only affect this view.
-        let active = self.playing.as_ref().filter(|now| {
-            now.album.item_id == id
-                && now.album.media_version_id == selected.album.media_version_id
-                && self
-                    .player
-                    .as_ref()
-                    .is_some_and(|v| v.status().is_ok_and(|s| (1..=3).contains(&s.state)))
-        });
-        let prefer_local =
-            active.map_or(self.prefs.prefer_local, |p| p.local || self.substituted());
-        selected.local = prefer_local
-            && selected.allowed
-            && self.downloads.as_ref().is_some_and(|d| {
-                d.status(Some(&selected))
-                    .is_ok_and(|v| v.status.allowed != 0 && v.status.state == downloads::READY)
-            });
-        self.selected = Some(selected);
-        self.edition = edition;
-        self.label_bookmarks();
-        Ok((detail, cover))
-    }
 
     pub fn current_selected(&self) -> bool {
         self.playing
@@ -1477,6 +1370,9 @@ impl Reader {
         self.captions = None;
         self.sequence.clear();
         if let Some(player) = self.player.take() {
+            if let Some(service) = &self.sync {
+                service.forget_tracks();
+            }
             let result = player.stop();
             if let Some(service) = &self.sync {
                 service.flush();

@@ -281,8 +281,15 @@ class Fixture(BaseHTTPRequestHandler):
                 {"notification_id": OTHER, "feedback_id": DEVICE, "status": "resolved",
                  "created_at": "2026-12-25T10:20:00Z", "read_at": "2026-12-25T11:15:00Z"}]
             return self.reply(200, {"items": entries, "unread": 1} if path.endswith("summary") else entries)
+        if path == "items/" + OTHER + "/skip-settings":
+            # The shelf card still advertises audio. The new detail denies it.
+            assert self.command == "GET"
+            return self.reply(403, {"code": "FORBIDDEN"})
+        if state.native_download and path == "me/track-favorites/" + ITEM:
+            assert self.command == "GET"
+            return self.reply(200, {"media_version_id": media.V, "track_ids": []})
         if path == "items/" + ITEM + "/skip-settings":
-            if state.exercise_conflict and state.details == 1 and "skip" not in state.album_requests:
+            if state.exercise_conflict and "skip" not in state.album_requests:
                 state.album_requests.add("skip")
                 state.album_gate.wait()
             from assist_fixture import settings
@@ -826,9 +833,9 @@ def smoke_library(library, origin):
         free(reader)
 
 
-def main(folder, program, codec=None, downloads=False, assist=False):
+def start_site(folder, program, codec=None, downloads=False, assist=False, handler=Fixture):
     tls = certificate(folder)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     server.origin = "https://127.0.0.1:" + str(server.server_port)
     server.logins = server.rotations = server.logouts = 0
@@ -853,7 +860,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
     server.test_root = folder
     server.held_covers = 0
     server.cover_release = threading.Event()
-    server.album_gate = threading.Barrier(2,timeout=4)
+    server.album_gate = threading.Barrier(3, timeout=4)
     server.album_requests = set()
     server.cover_gate = None
     server.parallel_covers = server.cover_refreshes = 0
@@ -869,6 +876,11 @@ def main(folder, program, codec=None, downloads=False, assist=False):
                NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", XDG_DATA_HOME=str(folder))
     env.pop("SSL_CERT_DIR", None)
     env["AUDNEXT_FORMAT_TEST"] = "1" if codec else "0"
+    return server, thread, env
+
+
+def main(folder, program, codec=None, downloads=False, assist=False):
+    server, thread, env = start_site(folder, program, codec, downloads, assist)
     try:
         if downloads:
             return offline.run(program, folder, server, env, ITEM, media)
@@ -895,8 +907,8 @@ def main(folder, program, codec=None, downloads=False, assist=False):
                 assert server.badge_retries == {"me", "me/avatar/" + OTHER}
                 assert server.parallel_covers == 4 and server.cover_refreshes == 1
                 assert server.held_covers == 4 and server.cover_release.is_set()
-                assert server.album_requests == {"skip", "cover"}
-                print("Old page downloads released all slots, forbidden art was evicted, and album artwork overlapped skip settings")
+                assert server.album_requests == {"detail", "skip", "cover"}
+                print("Old page downloads released all slots, forbidden art was evicted, and album detail, artwork and skip settings overlapped")
                 print("Four concurrent 401 responses rotated the single-use credential exactly once")
                 assert server.media_stall.exists() and server.resume_seek.is_set()
                 assert server.trickled and len(server.stalled) == 2

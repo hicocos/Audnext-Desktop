@@ -12,6 +12,44 @@ use symphonia::core::io::MediaSource;
 
 const BAD: &str = "音频清单格式无效";
 const CHUNK: u64 = 256 * 1024;
+const MIN_START: u64 = 32 * 1024;
+const MAX_START: u64 = 96 * 1024;
+
+// A short verified first range lets playback start without downloading a
+// full steady-state chunk. Bitrate is only a sizing hint, never a seek map.
+fn first_range(size: u64, offset: i64, duration: i64, speed: u32, bps: u64) -> u64 {
+    if duration <= 0 || offset < 0 {
+        return CHUNK;
+    }
+    let bytes_at = |ms: u64| {
+        ((u128::from(size) * u128::from(ms)) / duration as u128).min(u128::from(CHUNK)) as u64
+    };
+    let lead = bytes_at(u64::from(speed.clamp(50, 300)) * 15).clamp(MIN_START, MAX_START);
+    let position = bytes_at(offset as u64);
+    // Include a nearby destination. On a slow connection let the demuxer
+    // seek directly to distant data after reading just the header.
+    if position >= CHUNK || (bps > 0 && position > bps / 2 && position > lead) {
+        return MIN_START;
+    }
+    (position + lead).next_multiple_of(4096).min(CHUNK)
+}
+
+// Keep about a quarter of the buffered audio in reserve for jitter. Count
+// request latency in the throughput measurement. Larger ranges resume as the
+// queue fills. A seek scanning for frames has no audio buffered yet.
+fn next_range(bps: u64, buffered: i64, speed: u32) -> u64 {
+    if bps == 0 {
+        return CHUNK;
+    }
+    let budget_ms = if buffered > 0 {
+        (buffered.min(30_000) as u64 * 75 / u64::from(speed.clamp(50, 300))).min(2400)
+    } else {
+        2400
+    };
+    (bps.saturating_mul(budget_ms) / 1000)
+        .clamp(MIN_START, CHUNK)
+        .next_multiple_of(4096)
+}
 
 // Seekable originals and remuxed artifacts. Never download an entire book
 // just to probe its format or seek to the tail of an MP4 file.
@@ -21,24 +59,77 @@ pub(super) struct Ranges {
     media: Media,
     pos: u64,
     size: u64,
+    first: u64,
+    lead: u64,
+    // MP4 and Ogg can jump to the tail and immediately return to the
+    // header. Keep that range only for this authenticated decoder target.
+    header: Vec<u8>,
     start: u64,
     data: Vec<u8>,
 }
 impl Ranges {
-    pub fn new(c: Connection, version: Uuid, m: &Media) -> Result<Self> {
+    pub fn new(
+        c: Connection,
+        version: Uuid,
+        m: &Media,
+        offset: i64,
+        duration: i64,
+    ) -> Result<Self> {
         let size = m
             .length_bytes
             .filter(|n| *n > 0 && *n <= 9_007_199_254_740_991)
             .ok_or(BAD)?;
+        let (speed, bps) = {
+            let flow = c.state.flow.lock().unwrap();
+            (flow.percent, flow.range_bps)
+        };
+        let lead = first_range(size, 0, duration, speed, bps);
+        // Small MP4s often have a trailing sample table. Avoid a second
+        // round trip for it when it already fits in a single normal range.
+        let first = if size <= CHUNK && m.content_type.as_deref() == Some("audio/mp4") {
+            size
+        } else {
+            first_range(size, offset, duration, speed, bps)
+        };
         Ok(Self {
             c,
             version,
             media: m.clone(),
             pos: 0,
             size,
+            first,
+            lead,
+            header: Vec::new(),
             start: 0,
             data: Vec::new(),
         })
+    }
+
+    fn fetch(&mut self) -> io::Result<()> {
+        let amount = if self.pos == 0 {
+            self.first
+        } else if self.pos != self.start + self.data.len() as u64 {
+            self.lead
+        } else {
+            let f = self.c.state.flow.lock().unwrap();
+            next_range(f.range_bps, f.buffer.until - f.position, f.percent)
+        };
+        let end = (self.pos + amount).min(self.size) - 1;
+        let started = Instant::now();
+        let chunk = self
+            .c
+            .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)
+            .map_err(|e| self.c.state.media_error(e))?;
+        if chunk.len() >= MIN_START as usize {
+            let millis = started.elapsed().as_millis().clamp(1, 60_000) as u64;
+            self.c.state.flow.lock().unwrap().range_bps = chunk.len() as u64 * 1000 / millis;
+        }
+        if self.start == 0 {
+            self.header = std::mem::take(&mut self.data);
+        }
+        self.start = self.pos;
+        self.data = chunk;
+        Ok(())
     }
 }
 impl MediaSource for Ranges {
@@ -68,16 +159,14 @@ impl Read for Ranges {
             return Ok(0);
         }
         self.c.state.check().map_err(io::Error::other)?;
-        if self.pos < self.start || self.pos >= self.start + self.data.len() as u64 {
-            let end = (self.pos + CHUNK).min(self.size) - 1;
-            let chunk = self
-                .c
-                .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)
-                .map_err(|e| self.c.state.media_error(e))?;
-            self.start = self.pos;
-            self.data = chunk;
-        }
-        let n = (&self.data[(self.pos - self.start) as usize..]).read(buf)?;
+        let n = if self.pos < self.header.len() as u64 {
+            (&self.header[self.pos as usize..]).read(buf)?
+        } else {
+            if self.pos < self.start || self.pos >= self.start + self.data.len() as u64 {
+                self.fetch()?;
+            }
+            (&self.data[(self.pos - self.start) as usize..]).read(buf)?
+        };
         self.pos += n as u64;
         Ok(n)
     }
@@ -156,6 +245,7 @@ pub(super) struct Hls {
     list: Playlist,
     pub(super) complete: Arc<AtomicBool>,
     index: usize,
+    first: Option<Vec<u8>>,
     data: io::Cursor<Vec<u8>>,
 }
 impl Hls {
@@ -164,7 +254,6 @@ impl Hls {
             version,
             &c.media_get(async |s| s.manifest(version, m).await)?,
         )?;
-        let init = c.media_get(async |s| s.segment(version, list.init).await)?;
         let mut index = 0;
         let mut skip = 0;
         for &(_, duration) in &list.parts {
@@ -174,12 +263,29 @@ impl Hls {
             skip += duration;
             index += 1;
         }
+        // Both URLs came from the same validated manifest. Fetch only the
+        // init and the fragment containing the requested position. Each GET
+        // has its own retry budget. Deliver init to the demuxer first.
+        let (init, first) = c.rt.block_on(async {
+            tokio::join!(
+                c.read_media(async |s| s.segment(version, list.init).await),
+                async {
+                    let (id, _) = *list.parts.get(index)?;
+                    Some(c.read_media(async |s| s.segment(version, id).await).await)
+                }
+            )
+        });
+        let init = init?;
+        if init.is_empty() {
+            return Err(BAD);
+        }
         Ok((
             Self {
                 c,
                 version,
                 media: m.clone(),
                 list,
+                first: first.transpose()?,
                 complete: Arc::default(),
                 index,
                 data: io::Cursor::new(init),
@@ -213,9 +319,12 @@ impl Hls {
             self.list = next;
         }
         let id = self.list.parts[self.index].0;
-        let bytes = self
-            .c
-            .media_get(async |s| s.segment(self.version, id).await)?;
+        let bytes = match self.first.take() {
+            Some(bytes) => bytes,
+            None => self
+                .c
+                .media_get(async |s| s.segment(self.version, id).await)?,
+        };
         if bytes.is_empty() {
             return Err(BAD);
         }
@@ -262,6 +371,26 @@ mod tests {
     use super::*;
     const V: &str = "10000000-0000-4000-8000-000000000001";
     const SEG: &str = "10000000-0000-4000-8000-000000000002";
+    #[test]
+    fn range_budget_accounts_for_speed_network_and_nearby_seeks() {
+        let size = 48_000 * 60;
+        assert_eq!(first_range(size, 0, 60_000, 100, 0), 72 * 1024);
+        assert_eq!(first_range(size, 0, 60_000, 200, 0), MAX_START);
+        assert!(first_range(size, 4200, 60_000, 100, 0) > 201_600);
+        assert_eq!(first_range(size, 4200, 60_000, 100, 65_536), MIN_START);
+        assert_eq!(first_range(size, 45_000, 60_000, 100, 0), MIN_START);
+        assert_eq!(next_range(65_536, 1500, 100), 72 * 1024);
+        assert_eq!(next_range(65_536, 1500, 200), 36 * 1024);
+        assert_eq!(next_range(4_000_000, 5000, 100), CHUNK);
+        for speed in [50, 100, 300] {
+            for buffered in [-1, 0, 100, 5000, i64::MAX] {
+                for rate in [0, 1, 16_384, 262_144, u64::MAX] {
+                    assert!((MIN_START..=CHUNK).contains(&next_range(rate, buffered, speed)));
+                }
+            }
+        }
+    }
+
     #[test]
     fn manifests_must_stay_on_the_current_media_version() {
         let version = V.parse().unwrap();

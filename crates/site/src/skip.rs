@@ -1,5 +1,5 @@
 //! Per-account, per-item rules. These revisions are independent of progress.
-use super::{INVALID_RESPONSE, Result, Session, read};
+use super::{INVALID_RESPONSE, Result, Session, media::MediaReader, read};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -61,10 +61,29 @@ impl Session {
             })
             .await?;
         let reply: Reply = read(reply).await?;
-        if reply.item_id != id
+        reply.checked(id, edit)
+    }
+}
+
+impl MediaReader<'_> {
+    pub async fn skip_rule(&self, id: Uuid) -> Result<Rule> {
+        let path = format!("items/{id}/skip-settings");
+        let response = self
+            .media_get(&path, StatusCode::OK, false, |r| {
+                r.timeout(Duration::from_secs(4))
+            })
+            .await?;
+        let reply: Reply = self.wait(read(response)).await?;
+        reply.checked(id, None)
+    }
+}
+
+impl Reply {
+    fn checked(self, id: Uuid, edit: Option<(Rule, Uuid)>) -> Result<Rule> {
+        if self.item_id != id
             || id.is_nil()
             || edit.is_some_and(|(r, _)| {
-                reply.rule
+                self.rule
                     != (Rule {
                         revision: r.revision + 1,
                         ..r
@@ -73,6 +92,6 @@ impl Session {
         {
             return Err(INVALID_RESPONSE);
         }
-        reply.rule.validate().map_err(|_| INVALID_RESPONSE)
+        self.rule.validate().map_err(|_| INVALID_RESPONSE)
     }
 }

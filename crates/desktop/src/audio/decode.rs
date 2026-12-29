@@ -63,7 +63,13 @@ impl Engine {
             (Box::new(source), skip)
         } else {
             (
-                Box::new(Ranges::new(self.c.clone(), version, media)?),
+                Box::new(Ranges::new(
+                    self.c.clone(),
+                    version,
+                    media,
+                    offset,
+                    end - media.time_origin_ms,
+                )?),
                 offset,
             )
         };
@@ -123,6 +129,7 @@ impl Engine {
         let mut phase = 0.0;
         let mut bad = 0;
         let mut prior = None;
+        let mut scratch: Option<SampleBuffer<f32>> = None;
         let mut rate = 0;
         let mut time = at;
         loop {
@@ -155,7 +162,12 @@ impl Engine {
             }
             rate = spec.rate;
             let drop = skip.get_or_insert((discard * rate as i64 / 1000) as usize);
-            let mut samples = SampleBuffer::<f32>::new(audio.capacity() as u64, spec);
+            let capacity = audio.capacity() * channels;
+            let samples =
+                scratch.get_or_insert_with(|| SampleBuffer::new(audio.capacity() as u64, spec));
+            if samples.capacity() < capacity {
+                *samples = SampleBuffer::new(audio.capacity() as u64, spec);
+            }
             samples.copy_interleaved_ref(audio);
             let step = rate as f64 / self.rate as f64;
             for sample in samples.samples().chunks_exact(channels) {

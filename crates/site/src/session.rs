@@ -497,6 +497,21 @@ impl Session {
 }
 
 impl media::MediaReader<'_> {
+    // Interactive reads can overlap media transfers. Only authentication,
+    // including persistence of a replacement cookie, needs the session lock.
+    pub(super) async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T> {
+        let response = self
+            .media_get(path, StatusCode::OK, false, |r| {
+                if query.is_empty() { r } else { r.query(query) }
+            })
+            .await?;
+        self.wait(read(response)).await
+    }
+
     // Keep the refresh credential and login store behind the session mutex.
     // A slow thumbnail or audio body should never serialize other requests.
     pub(super) async fn media_get(

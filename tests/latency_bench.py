@@ -1,0 +1,223 @@
+"""Measure real reader calls with a synthetic account, HTTPS and a silent PCM sink."""
+import argparse
+import ctypes as c
+import os
+import ssl
+from pathlib import Path
+from statistics import median
+import tempfile
+import time
+import threading
+from urllib.parse import urlsplit
+
+import media_fixture as media
+import site_smoke as site
+
+
+class TimedSite(site.Fixture):
+    def auth(self, rotated):
+        # These measurements start with a fresh, working access cookie.
+        self.server.expired = True
+        super().auth(rotated)
+
+    def serve(self):
+        state = self.server
+        path = urlsplit(self.path).path.removeprefix("/api/v1/")
+        start = time.perf_counter()
+        if span := self.headers.get("Range"):
+            a, b = map(int, span.removeprefix("bytes=").split("-"))
+            state.ranges_seen.append((a, b))
+        state.log.append((start, path))
+        time.sleep(state.delay)
+        try:
+            super().serve()
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+            # Seeking or stopping deliberately interrupts any outstanding read-ahead.
+            if not span and "/segments/" not in path and "/covers/" not in path:
+                raise
+            self.close_connection = True
+
+
+class CheckingSite(TimedSite):
+    """Check overlap by ordering events instead of relying on wall-clock cutoffs."""
+
+    def serve(self):
+        path = urlsplit(self.path).path.removeprefix("/api/v1/")
+        state = self.server
+        if path in ("me/continue", "me/library-home"):
+            if self.headers["Cookie"] == site.ACCESS + "a" * 43:
+                # Both requests reached the server with the original cookie.
+                # Late rejection of either one must share the same refresh.
+                state.home_pair.wait()
+                return self.reply(401, {"code": "UNAUTHORIZED"})
+            if state.home_error and path == "me/library-home":
+                assert self.headers["Cookie"] == state.current_access
+                return self.reply(state.home_error, {"code": "NOT_FOUND" if state.home_error == 404 else "FORBIDDEN"})
+        if path == "me/track-favorites/" + site.ITEM:
+            state.favorites_started.set()
+            assert state.audio_started.wait(5), "waiting for a heart icon blocked playback"
+        if "/tracks/" in path or "/manifests/" in path or "/artifacts/" in path:
+            state.audio_started.set()
+        if path.endswith("/covers/" + media.COVER + "/480") and state.replaced:
+            # The stale card's representation must not have been committed.
+            assert "If-None-Match" not in self.headers
+        super().serve()
+
+    def reply(self, status, data=None, cookies=()):
+        if self.path == "/api/v1/items/" + site.ITEM and status == 200 and self.server.details == 1:
+            # The card and the detail describe different images.
+            data["cover"] = media.artwork(1)
+        super().reply(status, data, cookies)
+
+
+ptr, txt, num, ms = c.c_void_p, c.c_char_p, c.c_int32, c.c_int64
+
+
+class Status(c.Structure):
+    _fields_ = [("state", num), ("position", ms), ("duration", ms), ("audible", c.c_uint64)]
+
+
+def measure(lib, root, options, codec):
+    handler = CheckingSite if options.verify else TimedSite
+    server, worker, env = site.start_site(root, "bench", codec, downloads=True, handler=handler)
+    server.home_pair = threading.Barrier(2, timeout=5)
+    server.audio_started, server.favorites_started = threading.Event(), threading.Event()
+    server.home_error, server.replaced = None, False
+    server.delay, server.audio_rate = options.delay_ms / 1000, options.kib_s * 1024
+    server.log, server.ranges_seen = [], []
+    os.environ.update(env)
+    os.environ.pop("SSL_CERT_DIR", None)
+
+    def api(name, result, *args):
+        f = getattr(lib, "aud_" + name)
+        f.restype, f.argtypes = result, args
+        return f
+
+    reader = api("reader_new", ptr)()
+    error = api("reader_error", txt, ptr)
+    browse = api("reader_browse", ptr, ptr, num, txt, num, num)
+    free = api("page_free", None, ptr)
+    release = api("album_free", None, ptr)
+    status = api("reader_status", Status, ptr)
+    control = api("reader_control", num, ptr, num, ms)
+    item = site.ITEM.encode()
+    results = {}
+
+    def elapsed(start):
+        return (time.perf_counter() - start) * 1000
+
+    def home():
+        page = browse(reader, 4, b"", 0, 8)
+        assert page, error(reader)
+        try:
+            book = api("page_item_id", txt, ptr, num)
+            assert book(page, 0) == site.OTHER.encode()
+            assert item in [book(page, i) for i in range(api("page_len", num, ptr)(page))]
+        finally:
+            free(page)
+
+    def first_output(before, position):
+        while True:
+            current = status(reader)
+            assert current.state in (1, 2), error(reader)
+            if current.state == 2 and current.audible > before and current.position >= position:
+                return
+            assert time.perf_counter() - start < 20, "no PCM output"
+            time.sleep(.002)
+
+    try:
+        begin = time.perf_counter()
+        assert reader and api("reader_login", num, ptr, txt, txt, txt)(
+            reader, server.origin.encode(), b"fixture-reader", b"fixture-password"), error(reader)
+        start = time.perf_counter()
+        home()
+        results["home"] = elapsed(start)
+        results["login + home"] = elapsed(begin)
+        page = browse(reader, 1, b"", 0, 0)
+        assert page and server.listening == 1
+        free(page)
+        home()
+        start = time.perf_counter()
+        album = api("reader_album", ptr, ptr, txt)(reader, item)
+        assert album and api("album_cover", ptr, ptr)(album), error(reader)
+        results["album"] = elapsed(start)
+        if options.verify:
+            assert server.rotations == 1
+            assert any(media.artwork(1)["resource_id"] in path for _, path in server.log)
+            server.replaced = True
+        release(album)
+
+        home()
+        start = time.perf_counter()
+        playing = api("reader_play_shelf", ptr, ptr, txt, num)(reader, item, 1)
+        assert playing, error(reader)
+        results["quick play call"] = elapsed(start)
+        release(playing)
+        first_output(0, 0)
+        results["quick play to PCM"] = elapsed(start)
+        if options.listen:
+            heard = time.perf_counter()
+            while (s := status(reader)).position < options.listen * 1000:
+                assert s.state in (1, 2) and elapsed(heard) < 30000, error(reader)
+                time.sleep(.01)
+            results["output lag"] = elapsed(heard) - options.listen * 1000
+        before = status(reader).audible
+        start = time.perf_counter()
+        assert control(reader, 3, 4200), error(reader)
+        first_output(before, 4200)
+        results["seek to PCM"] = elapsed(start)
+        assert control(reader, 0, 0), error(reader)
+        assert server.listening == 3
+        if options.verify:
+            assert server.favorites_started.wait(1)
+            server.home_error = 404
+            fallback = browse(reader, 4, b"", 0, 8)
+            assert fallback and server.shelves == 1 and api("page_len", num, ptr)(fallback) == 1
+            free(fallback)
+            server.home_error = 403
+            assert not browse(reader, 4, b"", 0, 8) and server.shelves == 1
+            assert error(reader).decode() == "站点拒绝访问"
+        assert api("reader_logout", num, ptr)(reader), error(reader)
+        assert not server.failed and server.starts == server.closes == 1
+        assert server.logouts == server.logins == 1
+        if options.trace:
+            for t, path in sorted(server.log):
+                print(f"{(t - begin) * 1000:8.2f} {path}")
+            print("ranges", server.ranges_seen)
+        return results
+    finally:
+        api("reader_free", None, ptr)(reader)
+        server.shutdown()
+        server.server_close()
+        worker.join()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("library", type=Path)
+    parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--delay-ms", type=int, default=100)
+    parser.add_argument("--kib-s", type=int, default=0, help="simulate transfer time per audio range")
+    parser.add_argument("--format", choices=["wav", "mp3", "m4a", "flac", "ogg", "hls"], default="wav")
+    parser.add_argument("--listen", type=int, choices=range(8), default=0, help="listen for N seconds before seeking")
+    parser.add_argument("--trace", action="store_true")
+    parser.add_argument("--verify", action="store_true", help="exercise overlap, rotation, replacement and denial")
+    args = parser.parse_args()
+    assert args.runs > 0 and min(args.delay_ms, args.kib_s) >= 0
+    media.png()
+    library = c.CDLL(str(args.library.resolve()))
+    codec = None
+    if args.format != "wav":
+        import media_formats
+        with tempfile.TemporaryDirectory() as tmp:
+            codec = media_formats.build(Path(tmp), *next(c for c in media_formats.CODECS if c[0] == args.format))
+    samples = []
+    for _ in range(args.runs):
+        with tempfile.TemporaryDirectory() as tmp:
+            samples.append(measure(library, Path(tmp), args, codec))
+    if args.verify:
+        print("Parallel home authentication, old-site fallback, access denial, changed cover and playback priority passed")
+        raise SystemExit(0)
+    print(f"{args.runs} runs, {args.format}, {args.delay_ms} ms/response, audio transfer cost at {args.kib_s or 'unlimited'} KiB/s")
+    for name in samples[0]:
+        print(f"{name:20} {median(row[name] for row in samples):8.2f} ms")

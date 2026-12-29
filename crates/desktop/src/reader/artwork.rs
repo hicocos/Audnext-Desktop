@@ -33,11 +33,9 @@ pub(super) struct CoverRequest<'a> {
 }
 
 impl CoverRequest<'_> {
-    pub(super) async fn fetch(&self, session: &Mutex<Session>) -> Result<Artwork> {
+    pub(super) async fn fetch(&self, reader: &MediaReader<'_>) -> Result<Artwork> {
         let tag = self.cached.as_ref().map(|hit| hit.tag.as_str());
-        MediaReader::new(session)
-            .artwork(self.cover, self.side, tag)
-            .await
+        reader.artwork(self.cover, self.side, tag).await
     }
 }
 impl Cache {
@@ -257,7 +255,7 @@ impl Reader {
     pub(super) fn online_cover(&mut self, id: Uuid, cover: &Cover, side: u32) -> Result<Vec<u8>> {
         let request = self.cover_request(id, cover, side);
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
-        let response = self.rt.block_on(request.fetch(session));
+        let response = self.rt.block_on(request.fetch(&MediaReader::new(session)));
         self.finish_cover(request, response)
     }
     pub(super) fn finish_cover(

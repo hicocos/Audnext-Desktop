@@ -8,7 +8,11 @@ mod store;
 mod summary;
 #[cfg(test)]
 mod tests;
-use audnext_site::{Result, Session, media::Lease, sync};
+use audnext_site::{
+    Result, Session,
+    media::{Lease, MediaReader},
+    sync,
+};
 pub(crate) use journal::{Action, Journal, Mark};
 use serde_json::{Value, json};
 use std::{
@@ -80,17 +84,28 @@ struct Worker {
 
 impl Worker {
     fn run(mut self, rx: mpsc::Receiver<Signal>) {
+        let mut favorites = None;
         self.pump();
         while !self.closing.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::from_secs(15)) {
-                Ok(Signal::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                Ok(Signal::Tracks(item, version, nonce)) => self.fetch_tracks(item, version, nonce),
+                Ok(Signal::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Ok(Signal::Tracks(item, version, nonce)) => {
+                    // The previous book has been invalidated by follow_tracks.
+                    if let Some(task) = favorites.take() {
+                        let _ = self.rt.block_on(task);
+                    }
+                    favorites = Some(self.fetch_tracks(item, version, nonce));
+                }
                 Ok(Signal::Flush(done)) => {
                     self.pump();
                     let _ = done.send(());
                 }
                 Ok(Signal::Wake) | Err(mpsc::RecvTimeoutError::Timeout) => self.pump(),
             }
+        }
+        // Finish any ongoing credential exchange before releasing the account.
+        if let Some(task) = favorites {
+            let _ = self.rt.block_on(task);
         }
     }
 
@@ -157,7 +172,9 @@ impl Worker {
             let limit = if let Some(n) = self.limit {
                 n
             } else {
-                let n = self.call(async |s| s.sync_limit().await)?;
+                let n = self
+                    .rt
+                    .block_on(MediaReader::new(&self.session).sync_limit())?;
                 self.limit = Some(n);
                 n
             };

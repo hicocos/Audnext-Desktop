@@ -89,8 +89,25 @@ impl Store {
         ids.map(|r| r.map_err(|_| DISK)?.parse().map_err(|_| DISK))
             .collect()
     }
-    // All HTTP requests share the same account mutex. Read the pending row
-    // after acquiring it, and compare its key again when publishing the reply.
+    pub fn can_read(&self, id: Uuid) -> bool {
+        self.get(id).is_ok_and(|v| v.state != PENDING)
+    }
+
+    // A concurrent read can never replace a local edit or roll back a newer
+    // revision. A conflict stays visible until the user reviews it.
+    pub fn accept(&self, id: Uuid, rule: Rule) -> Result<()> {
+        rule.validate()?;
+        self.0.lock().unwrap().execute(
+            "INSERT INTO skip_rules(item,revision,intro,outro,state) VALUES(?,?,?,?,0)
+             ON CONFLICT(item) DO UPDATE SET revision=excluded.revision,intro=excluded.intro,outro=excluded.outro,
+             state=CASE WHEN skip_rules.state=2 THEN 2 ELSE 0 END
+             WHERE skip_rules.state<>1 AND excluded.revision>=skip_rules.revision",
+            params![id.to_string(),rule.revision,rule.intro_seconds,rule.outro_seconds]).map_err(|_|DISK)?;
+        Ok(())
+    }
+
+    // Serialize pending writes under the account lock, then compare the
+    // request key again before publishing the reply.
     pub async fn reconcile(&self, s: &mut Session, id: Uuid, read_remote: bool) -> Result<()> {
         let pending = self
             .0
@@ -133,12 +150,7 @@ impl Store {
                 Err(e) if e == sync::MISSING || download::unavailable(e) => return Ok(()),
                 Err(e) => return Err(e),
             };
-            self.0.lock().unwrap().execute(
-                "INSERT INTO skip_rules(item,revision,intro,outro,state) VALUES(?,?,?,?,0)
-                 ON CONFLICT(item) DO UPDATE SET revision=excluded.revision,intro=excluded.intro,outro=excluded.outro,
-                 state=CASE WHEN skip_rules.state=2 THEN 2 ELSE 0 END
-                 WHERE skip_rules.state<>1 AND excluded.revision>=skip_rules.revision",
-                params![id.to_string(),rule.revision,rule.intro_seconds,rule.outro_seconds]).map_err(|_|DISK)?;
+            self.accept(id, rule)?;
         }
         Ok(())
     }

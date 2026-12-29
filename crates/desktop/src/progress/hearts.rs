@@ -34,6 +34,9 @@ impl Service {
         };
         let _ = self.log.tx.send(Signal::Tracks(item, version, id));
     }
+    pub fn forget_tracks(&self) {
+        *self.hearts.0.lock().unwrap() = Data::default();
+    }
     pub fn track_status(&self, item: Uuid, version: Uuid, track: Uuid) -> Heart {
         let data = self.hearts.0.lock().unwrap();
         if let Some((book, media, nonce)) = data.current
@@ -53,9 +56,14 @@ impl Service {
     }
     pub fn set_like(&self, item: Uuid, track: Uuid, save: bool) {
         let mut data = self.hearts.0.lock().unwrap();
-        if data.current.is_some_and(|v| v.0 == item)
-            && let Some(tracks) = &mut data.tracks
-        {
+        if data.current.is_some_and(|v| v.0 == item) {
+            let Some(tracks) = &mut data.tracks else {
+                // An edit in the favorites panel supersedes a pending read.
+                if let Some(current) = &mut data.current {
+                    current.2 = Uuid::new_v4();
+                }
+                return;
+            };
             if save {
                 tracks.insert(track);
             } else {
@@ -71,18 +79,38 @@ impl Service {
     }
 }
 impl Worker {
-    pub(super) fn fetch_tracks(&self, item: Uuid, version: Uuid, nonce: Uuid) {
+    // Never put loading a heart icon on the critical path of creating a
+    // playback session, uploading progress or switching to a different book.
+    pub(super) fn fetch_tracks(
+        &self,
+        item: Uuid,
+        version: Uuid,
+        nonce: Uuid,
+    ) -> tokio::task::JoinHandle<()> {
         let expected = Some((item, version, nonce));
-        if self.hearts.0.lock().unwrap().current != expected {
-            return;
-        }
-        let _ = self.call(async |s| {
-            let result = s.favorite_tracks(item).await?;
-            let mut shared = self.hearts.0.lock().unwrap();
-            if shared.current == expected && result.media_version_id == Some(version) {
-                shared.tracks = Some(result.track_ids.into_iter().collect());
+        let session = self.session.clone();
+        let closing = self.closing.clone();
+        let hearts = self.hearts.clone();
+        self.rt.spawn(async move {
+            let check = || {
+                let state = hearts.0.lock().unwrap();
+                if closing.load(Ordering::Acquire)
+                    || state.current != expected
+                    || state.tracks.is_some()
+                {
+                    return Err(BAD);
+                }
+                Ok(())
+            };
+            let reader = MediaReader::interruptible(&session, &check);
+            if let Ok(result) = reader.favorite_tracks(item).await
+                && result.media_version_id == Some(version)
+            {
+                let mut shared = hearts.0.lock().unwrap();
+                if shared.current == expected && shared.tracks.is_none() {
+                    shared.tracks = Some(result.track_ids.into_iter().collect());
+                }
             }
-            Ok(())
-        });
+        })
     }
 }

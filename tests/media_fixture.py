@@ -132,7 +132,14 @@ def respond(h, path, query, body, item, device):
             for k, v in (headers or {}).items():
                 h.send_header(k, v)
             h.end_headers()
-            h.wfile.write(content)
+            if status == 206 and (rate := getattr(state, "audio_rate", 0)):
+                # Pace actual bytes so a slow, healthy stream still makes progress.
+                for offset in range(0, len(content), 8192):
+                    part = content[offset:offset + 8192]
+                    time.sleep(len(part) / rate)
+                    h.wfile.write(part)
+            else:
+                h.wfile.write(content)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
             # The native fixture navigates before all off-screen covers
             # arrive. Abandoning those GETs is intentional. Album artwork,
@@ -207,6 +214,9 @@ def respond(h, path, query, body, item, device):
 
     if path == "items/" + item:
         assert h.command == "GET"
+        if state.exercise_conflict and "detail" not in state.album_requests:
+            state.album_requests.add("detail")
+            state.album_gate.wait()
         if not state.conflict or state.resolved:
             state.details += 1
         return h.reply(200, {"item_id": item, "title": "森林来信", "authors": [{"name": "林舟"}],
@@ -222,7 +232,7 @@ def respond(h, path, query, body, item, device):
         size = int(path.split("/")[-1])
         assert size in (120, 240, 480)
         state.images.add(size)
-        if state.exercise_conflict and size == 480 and state.details == 1 and "cover" not in state.album_requests:
+        if state.exercise_conflict and size == 480 and "cover" not in state.album_requests:
             state.album_requests.add("cover")
             state.album_gate.wait()
         if state.exercise_conflict and (state.test_root / "hold-covers").exists():
