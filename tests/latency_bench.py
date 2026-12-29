@@ -73,15 +73,35 @@ class CheckingSite(TimedSite):
             assert state.audio_started.wait(5), "waiting for a heart icon blocked playback"
         if "/tracks/" in path or "/manifests/" in path or "/artifacts/" in path:
             state.audio_started.set()
+        if state.deny_cover and path == "items/" + site.ITEM:
+            assert self.headers["Cookie"] == state.current_access
+            return self.reply(200, state.confirmed_item)
         if path.endswith("/covers/" + media.COVER + "/480") and state.replaced:
             # The stale card's representation must not have been committed.
             assert "If-None-Match" not in self.headers
+            assert self.headers["Cookie"] == state.current_access
+            if state.deny_cover:
+                # A stall after 403 headers must never look like a slow image.
+                self.send_response(403)
+                self.send_header("Content-Length", "200")
+                self.end_headers()
+                self.wfile.write(b'{"code":')
+                assert state.logging_out.wait(5)
+                self.close_connection = True
+                return
+            state.large_cover.set()
+            assert state.audio_started.wait(3), "large artwork blocked the first audio request"
+            self.close_connection = True
+            return
         super().serve()
 
     def reply(self, status, data=None, cookies=()):
-        if self.path == "/api/v1/items/" + site.ITEM and status == 200 and self.server.details == 1:
-            # The card and the detail describe different images.
-            data["cover"] = media.artwork(1)
+        if self.path == "/api/v1/items/" + site.ITEM and status == 200:
+            if self.server.details == 1:
+                # The card and the detail describe different images.
+                data["cover"] = media.artwork(1)
+            else:
+                self.server.confirmed_item = data
         super().reply(status, data, cookies)
 
 
@@ -99,7 +119,8 @@ def measure(lib, root, options, codec):
     server.audio_started, server.favorites_started = threading.Event(), threading.Event()
     server.output_started, server.badge_started = threading.Event(), threading.Event()
     server.logging_out, server.block_until_logout, server.no_inbox = threading.Event(), False, False
-    server.home_error, server.replaced = None, False
+    server.home_error, server.replaced, server.large_cover = None, False, threading.Event()
+    server.deny_cover = False
     server.delay, server.audio_rate = options.delay_ms / 1000, options.kib_s * 1024
     server.log, server.ranges_seen = [], []
     server.track_ms = 600000 if options.long_mp3 else 8000
@@ -188,10 +209,27 @@ def measure(lib, root, options, codec):
         release(album)
 
         home()
+        if options.verify:
+            # A slow 480 px request must not hold back a book that is
+            # already visible and has a matching, authorized cover.
+            ticket = api("reader_request_thumbnail", c.c_uint64, ptr, txt)(reader, item)
+            poll = api("reader_poll_thumbnail", ptr, ptr, c.c_uint64, c.POINTER(num))
+            until = time.monotonic() + 3
+            while not (image := poll(reader, ticket, c.byref(pending))):
+                assert pending.value and time.monotonic() < until, error(reader)
+                time.sleep(.01)
+            image_data = api("image_bytes", ptr, ptr)
+            image_size = api("image_size", c.c_uint32, ptr)
+            displayed = c.string_at(image_data(image), image_size(image))
+            api("image_free", None, ptr)(image)
         start = time.perf_counter()
         playing = api("reader_play_shelf", ptr, ptr, txt, num)(reader, item, 1)
         assert playing, error(reader)
         results["quick play call"] = elapsed(start)
+        if options.verify:
+            picture = api("album_cover", ptr, ptr)(playing)
+            assert server.large_cover.is_set() and picture
+            assert c.string_at(image_data(picture), image_size(picture)) == displayed
         release(playing)
         first_output(0, 0)
         results["quick play to PCM"] = elapsed(start)
@@ -222,6 +260,16 @@ def measure(lib, root, options, codec):
             requests = server.ranges_seen[first_request:]
             print(f"seek requested {sum(b + 1 - a for a, b in requests)} bytes in {len(requests)} range(s)")
             assert target <= status(reader).position < target + 500
+        if options.verify:
+            # Same book, but an explicit denial must never reuse either
+            # the visible thumbnail or the current player's snapshot.
+            server.deny_cover = True
+            denied = api("reader_play_shelf", ptr, ptr, txt, num)(reader, item, 1)
+            assert denied and not api("album_cover", ptr, ptr)(denied), error(reader)
+            release(denied)
+            again = api("reader_reopen", ptr, ptr)(reader)
+            assert again and not api("album_cover", ptr, ptr)(again), error(reader)
+            release(again)
         assert control(reader, 0, 0), error(reader)
         assert server.listening == 3
         if options.verify:

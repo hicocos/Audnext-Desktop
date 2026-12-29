@@ -942,7 +942,7 @@ impl Reader {
             return self.local_album(id);
         }
         let link = self.pages.link.filter(|v| !panel_selection && v.item == id);
-        let (mut detail, art) = self.online_album(id)?;
+        let (mut detail, art) = self.load_album(id, stay)?;
         if let Some(link) = link {
             let version = self
                 .selected

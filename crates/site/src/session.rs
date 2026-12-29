@@ -549,6 +549,15 @@ impl media::MediaReader<'_> {
                 rejected = Some(access);
                 continue;
             }
+            // A cover denial takes effect at the headers. A stalled error
+            // body must not turn it into a timeout with a visible fallback.
+            if path.starts_with("media/") && path.contains("/covers/") {
+                match response.status() {
+                    StatusCode::FORBIDDEN => return Err("站点拒绝访问"),
+                    StatusCode::NOT_FOUND => return Err(sync::MISSING),
+                    _ => (),
+                }
+            }
             // Only an If-Range download may return a full representation.
             // Its caller still verifies offset, complete size and ETag.
             if (download && response.status() == StatusCode::OK)

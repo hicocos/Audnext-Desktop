@@ -62,7 +62,16 @@ impl Thumbnails {
         self.rendered.clear();
     }
 
-    pub(super) fn forget(&mut self, id: Uuid) {
+    pub(in crate::reader) fn displayed(&self, item: Uuid, cover: &Cover) -> Option<&[u8]> {
+        let resource = format!("{}/{}", cover.media_version_id, cover.resource_id);
+        self.rendered
+            .iter()
+            .filter(|v| v.item == item && v.resource == resource)
+            .max_by_key(|v| v.side)
+            .map(|v| v.png.as_slice())
+    }
+
+    pub(in crate::reader) fn forget(&mut self, id: Uuid) {
         self.rendered.retain(|v| v.item != id);
         self.pending.retain(|_, v| v.item != id);
     }

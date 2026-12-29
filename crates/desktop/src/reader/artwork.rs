@@ -229,6 +229,14 @@ impl Reader {
     }
     pub(super) fn remove_artwork(&mut self, id: Uuid) {
         self.thumbnails.forget(id);
+        for book in [&mut self.playing, &mut self.selected]
+            .into_iter()
+            .flatten()
+        {
+            if book.online_detail && book.album.item_id == id {
+                book.cover = None;
+            }
+        }
         if let Some(c) = self.artwork.as_ref() {
             c.remove(&id.to_string());
         }

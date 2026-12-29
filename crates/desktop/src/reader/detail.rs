@@ -1,9 +1,21 @@
 //! Overlap independent album reads. Commit only verified, current results.
 use super::*;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+const USE_VISIBLE: &str = "沿用当前书架封面";
 
 impl Reader {
     pub(super) fn online_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.load_album(id, false)
+    }
+
+    pub(super) fn load_album(
+        &mut self,
+        id: Uuid,
+        quick: bool,
+    ) -> Result<(Detail, Option<Vec<u8>>)> {
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
         let store = self.skip_store()?;
         // A card is only a hint. The detail GET is still mandatory, and
@@ -17,9 +29,14 @@ impl Reader {
                 _ => None,
             });
         let anticipated = hint.as_ref().map(|c| self.cover_request(id, c, 480));
+        let visible = quick
+            && hint
+                .as_ref()
+                .is_some_and(|c| self.thumbnails.displayed(id, c).is_some());
         let read_rule =
             self.web_playback && self.pages.playable.contains(&id) && store.can_read(id);
         let (result, early_art, early_rule) = self.rt.block_on(async {
+            let confirmed_at = OnceLock::new();
             let cancel_art = AtomicBool::new(false);
             let cancel_rule = AtomicBool::new(false);
             let check = |flag: &AtomicBool| {
@@ -39,13 +56,24 @@ impl Reader {
                         cancel_rule.store(true, Ordering::Relaxed);
                     }
                     let album = result?;
+                    if visible && album.permissions.play && album.timeline.is_some() {
+                        let _ = confirmed_at.set(Instant::now());
+                    }
                     let s = session.lock().await;
                     let download = s.download_allowed(&album);
                     Result::Ok((album, s.web_playback(), download))
                 },
                 async {
                     let request = anticipated.as_ref()?;
-                    let live = || check(&cancel_art);
+                    // For quick play only, allow the larger image two more
+                    // 40 ms cancellation ticks after the detail is confirmed.
+                    let live = || {
+                        check(&cancel_art)?;
+                        if confirmed_at.get().is_some_and(|at| at.elapsed() >= Duration::from_millis(80)) {
+                            return Err(USE_VISIBLE);
+                        }
+                        Ok(())
+                    };
                     Some(request.fetch(&MediaReader::interruptible(session, &live)).await)
                 },
                 async {
@@ -91,6 +119,10 @@ impl Reader {
             .cover
             .as_ref()
             .filter(|c| Some(c.media_version_id) == album.media_version_id);
+        if confirmed != hint.as_ref() {
+            // Also cancel stale thumbnails still in flight for this card.
+            self.thumbnails.forget(id);
+        }
         let (request, ready) = if confirmed == hint.as_ref() {
             (anticipated, early_art)
         } else {
@@ -122,7 +154,15 @@ impl Reader {
             return Err(SIGN_IN);
         }
         let cover = if let Some((request, response)) = artwork {
-            self.finish_cover(request, response).ok()
+            match response {
+                // Only the matching on-screen rendering qualifies. A real
+                // refusal or replacement never takes this path. Do not save
+                // the small picture under the large one's cache key.
+                Err(USE_VISIBLE) => confirmed
+                    .and_then(|c| self.thumbnails.displayed(id, c))
+                    .map(<[u8]>::to_vec),
+                other => self.finish_cover(request, other).ok(),
+            }
         } else {
             self.remove_artwork(id);
             None
@@ -132,6 +172,15 @@ impl Reader {
                 let _ = store.accept(id, rule);
             }
             self.apply_playing_rule(id, &store)?;
+        }
+        if let Some(now) = self.playing.as_mut()
+            && now.online_detail
+            && now.album.item_id == id
+            && now.album.media_version_id == album.media_version_id
+            && now.album.cover != album.cover
+        {
+            now.album.cover.clone_from(&album.cover);
+            now.cover.clone_from(&cover);
         }
         let mut selected = Selected {
             album,
