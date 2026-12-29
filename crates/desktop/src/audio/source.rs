@@ -51,10 +51,33 @@ fn next_range(bps: u64, buffered: i64, speed: u32) -> u64 {
         .next_multiple_of(4096)
 }
 
-pub(super) struct TrackIndex {
+type Frames = Arc<std::sync::Mutex<super::mp3::Index>>;
+struct TrackIndex {
     version: Uuid,
     media: Media,
-    frames: super::mp3::Index,
+    frames: Frames,
+}
+// Only after a new authorized session has returned an identical resource,
+// including the strong ETag and length. At most four sparse tables (~1 MiB).
+#[derive(Clone, Default)]
+pub(super) struct Indexes(Arc<std::sync::Mutex<std::collections::VecDeque<TrackIndex>>>);
+impl Indexes {
+    fn open(&self, version: Uuid, media: &Media) -> Frames {
+        let mut entries = self.0.lock().unwrap();
+        let entry = entries
+            .iter()
+            .position(|e| e.version == version && e.media == *media)
+            .and_then(|i| entries.remove(i))
+            .unwrap_or_else(|| TrackIndex {
+                version,
+                media: media.clone(),
+                frames: Default::default(),
+            });
+        let frames = entry.frames.clone();
+        entries.push_front(entry);
+        entries.truncate(4);
+        frames
+    }
 }
 
 // Seekable originals and remuxed artifacts. Never download an entire book
@@ -68,7 +91,7 @@ pub(super) struct Ranges {
     size: u64,
     first: u64,
     lead: u64,
-    indexed: bool,
+    index: Option<Frames>,
     scan_until: u64,
     // MP4 and Ogg can jump to the tail and immediately return to the
     // header. Keep that range only for this authenticated decoder target.
@@ -97,21 +120,7 @@ impl Ranges {
             && m.kind == "tracks"
             && m.has_strong_etag()
             && matches!(m.content_type.as_deref(), Some("audio/mpeg" | "audio/mp3"));
-        {
-            let mut slot = c.state.mp3.lock().unwrap();
-            if !indexed {
-                *slot = None;
-            } else if !slot
-                .as_ref()
-                .is_some_and(|v| v.version == version && v.media == *m)
-            {
-                *slot = Some(TrackIndex {
-                    version,
-                    media: m.clone(),
-                    frames: Default::default(),
-                });
-            }
-        }
+        let index = indexed.then(|| c.state.indexes.open(version, m));
         // A transfer-size hint only. The demuxer or verified frames always
         // determine the actual timestamp and byte position.
         let scan_until = if indexed && offset >= 10_000 && duration > offset {
@@ -135,7 +144,7 @@ impl Ranges {
             size,
             first,
             lead,
-            indexed,
+            index,
             scan_until,
             header: Vec::new(),
             start: 0,
@@ -145,17 +154,10 @@ impl Ranges {
 
     pub fn seek_start(&mut self, offset: i64) -> Result<super::decode::Start> {
         use super::decode::Start;
-        if offset < 10_000 || !self.indexed {
+        let Some(index) = self.index.as_ref().filter(|_| offset >= 10_000) else {
             return Ok(Start::Track(offset));
-        }
-        let checkpoint = self
-            .c
-            .state
-            .mp3
-            .lock()
-            .unwrap()
-            .as_ref()
-            .and_then(|entry| entry.frames.checkpoint(offset, self.size));
+        };
+        let checkpoint = index.lock().unwrap().checkpoint(offset, self.size);
         if let Some(point) = checkpoint {
             self.pos = point.at;
             self.fetch()?;
@@ -168,7 +170,7 @@ impl Ranges {
             }
             // Never resynchronize at an unverified header. Start over with
             // the normal resource path, including its original file header.
-            self.c.state.mp3.lock().unwrap().take();
+            *self.index.as_ref().unwrap().lock().unwrap() = Default::default();
             self.pos = 0;
             return Ok(Start::Track(offset));
         }
@@ -226,10 +228,8 @@ impl Ranges {
         let chunk = self
             .c
             .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)?;
-        if self.indexed
-            && let Some(index) = self.c.state.mp3.lock().unwrap().as_mut()
-        {
-            index.frames.observe(self.pos, &chunk);
+        if let Some(index) = &self.index {
+            index.lock().unwrap().observe(self.pos, &chunk);
         }
         if chunk.len() >= MIN_START as usize {
             let millis = started.elapsed().as_millis().clamp(1, 60_000) as u64;

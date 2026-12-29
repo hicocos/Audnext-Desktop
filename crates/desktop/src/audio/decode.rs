@@ -68,7 +68,6 @@ impl Engine {
         let hls = media.kind == "manifests";
         let mut complete = None;
         let (src, start): (Box<dyn MediaSource>, Start) = if hls {
-            self.c.state.mp3.lock().unwrap().take();
             let (source, skip) = Hls::new(self.c.clone(), version, media, offset)?;
             complete = Some(source.complete.clone());
             (Box::new(source), Start::Fragment(skip))

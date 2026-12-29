@@ -110,9 +110,8 @@ impl Flow {
 #[derive(Default)]
 struct Control {
     flow: Mutex<Flow>,
-    // Separate from the callback's mutex. Only the current decoder can
-    // read or extend the index and stopping the player drops it.
-    mp3: Mutex<Option<source::TrackIndex>>,
+    // No audio or access grants are kept in this account-local cache.
+    indexes: source::Indexes,
     decoder_ready: Condvar,
     tempo_ready: Condvar,
     device: String,
@@ -153,13 +152,81 @@ pub(crate) enum Input {
     Local(Box<crate::downloads::Copy>),
 }
 
+// Release a playback slot in the background. The following decoder waits
+// here (not on the serial reader queue), including for single-slot sites.
+// A queued decoder can itself be stopped without creating another session.
+#[derive(Default)]
+struct Lane {
+    occupied: Mutex<bool>,
+    changed: Condvar,
+}
+struct Slot<'a>(&'a Lane);
+impl Lane {
+    fn enter(&self, state: &Control) -> Result<Slot<'_>> {
+        let mut occupied = self.occupied.lock().unwrap();
+        while *occupied && !state.flow.lock().unwrap().stop {
+            occupied = self.changed.wait(occupied).unwrap();
+        }
+        if state.flow.lock().unwrap().stop {
+            return Err(INTERRUPTED);
+        }
+        *occupied = true;
+        Ok(Slot(self))
+    }
+}
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        *self.0.occupied.lock().unwrap() = false;
+        self.0.changed.notify_all();
+    }
+}
+type Decoder = thread::JoinHandle<Result<()>>;
+fn join(task: Decoder) -> Result<()> {
+    match task.join() {
+        Ok(Err(e @ (CLOSE_FAILED | crate::progress::DISK))) => Err(e),
+        Err(_) => Err("播放线程异常退出，未能确认进度"),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Sessions {
+    lane: Arc<Lane>,
+    indexes: source::Indexes,
+    finishing: Vec<Decoder>,
+}
+impl Sessions {
+    pub fn collect(&mut self, wait: bool) -> Result<()> {
+        let mut result = Ok(());
+        for task in self
+            .finishing
+            .extract_if(.., |task| wait || task.is_finished())
+        {
+            result = result.and(join(task));
+        }
+        result
+    }
+}
+impl Drop for Sessions {
+    fn drop(&mut self) {
+        let _ = self.collect(true);
+    }
+}
+
+struct Running {
+    task: Decoder,
+    lane: Arc<Lane>,
+    done: std::sync::mpsc::Receiver<()>,
+    online: bool,
+}
+
 pub(crate) struct Player {
     control: Arc<Control>,
-    task: Option<thread::JoinHandle<Result<()>>>,
+    task: Option<Running>,
     duration: i64,
     probe: bool,
 }
-pub(crate) struct Settings {
+pub(crate) struct Settings<'a> {
     pub mode: PlaybackMode,
     pub auto_finish: bool,
     pub speed: u32,
@@ -170,6 +237,7 @@ pub(crate) struct Settings {
     pub rule: audnext_site::skip::Rule,
     pub timer: assist::Timer,
     pub selection: Option<(i64, i64)>,
+    pub sessions: &'a Sessions,
 }
 
 impl Player {
@@ -180,7 +248,7 @@ impl Player {
         at: i64,
         probe: bool,
         log: Log,
-        settings: Settings,
+        settings: Settings<'_>,
     ) -> Result<Self> {
         let duration = edition.layout.duration_ms;
         if at < -1 || at >= duration {
@@ -188,6 +256,7 @@ impl Player {
         }
         let control = Arc::new(Control {
             device: settings.device,
+            indexes: settings.sessions.indexes.clone(),
             ..Control::default()
         });
         let state = control.clone();
@@ -205,9 +274,15 @@ impl Player {
             flow.schedule.focus(settings.selection);
             flow.marks.reserve(64);
         }
+        let online = matches!(&input, Input::Online(..));
+        let lane = settings.sessions.lane.clone();
+        let next = lane.clone();
+        let (finished, done) = std::sync::mpsc::channel();
         let task = thread::Builder::new()
             .name("audnext-decoder".into())
             .spawn(move || {
+                let _finished = finished;
+                let _slot = next.enter(&state)?;
                 let (session, local) = match input {
                     Input::Online(session, standby) => (Some(session), standby),
                     Input::Local(copy) => (None, Some(copy)),
@@ -237,7 +312,12 @@ impl Player {
             .map_err(|_| "无法创建音频线程")?;
         Ok(Self {
             control,
-            task: Some(task),
+            task: Some(Running {
+                task,
+                done,
+                lane,
+                online,
+            }),
             duration,
             probe,
         })
@@ -320,29 +400,46 @@ impl Player {
             levels,
         ))
     }
-    fn shutdown(&mut self) -> Result<()> {
-        if let Some(task) = self.task.take() {
+    fn shutdown(&mut self, sessions: Option<&mut Sessions>) -> Result<()> {
+        if let Some(Running {
+            task,
+            lane,
+            online,
+            done,
+        }) = self.task.take()
+        {
             {
+                // Use the same order as Lane::enter to avoid a missed wake.
+                let _occupied = lane.occupied.lock().unwrap();
                 let mut f = self.control.flow.lock().unwrap();
                 f.stop = true;
                 f.clear_pcm();
                 self.control.wake();
+                lane.changed.notify_all();
             }
-            match task.join() {
-                Ok(Err(e @ (CLOSE_FAILED | crate::progress::DISK))) => return Err(e),
-                Err(_) => return Err("播放线程异常退出，未能确认进度"),
-                _ => {}
+            // Local files must be closed before a removal on Windows. A
+            // normal online shutdown usually finishes within this budget.
+            if online
+                && !self.substituted()
+                && let Some(sessions) = sessions
+                && done
+                    .recv_timeout(Duration::from_millis(75))
+                    .is_err_and(|e| e == std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                sessions.finishing.push(task);
+                return Ok(());
             }
+            join(task)?;
         }
         Ok(())
     }
-    pub fn stop(mut self) -> Result<()> {
-        self.shutdown()
+    pub fn stop(mut self, sessions: &mut Sessions) -> Result<()> {
+        self.shutdown(Some(sessions))
     }
 }
 impl Drop for Player {
     fn drop(&mut self) {
-        let _ = self.shutdown();
+        let _ = self.shutdown(None);
     }
 }
 
@@ -391,6 +488,10 @@ impl Connection {
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
         }
+    }
+    fn command<T>(&self, f: impl AsyncFnOnce(MediaReader<'_>) -> Result<T>) -> Result<T> {
+        let session = self.session.as_ref().ok_or(INVALID)?;
+        self.rt.block_on(f(MediaReader::new(session)))
     }
     fn call<T>(&self, f: impl AsyncFnOnce(&mut Session) -> Result<T>) -> Result<T> {
         self.rt.block_on(async {
@@ -446,7 +547,7 @@ fn play(
             })
         };
         let device = c.call(async |s| Ok(s.device_id()))?;
-        let result = c.call(async |s| {
+        let result = c.command(async |s| {
             s.create_playback_as(edition.item, edition.layout.media_version_id, start, c.mode)
                 .await
         });
@@ -523,7 +624,7 @@ fn play(
     let journal = match open() {
         Ok(j) => j,
         Err(e) => {
-            let _ = c.call(async |s| s.close_playback(id).await);
+            let _ = c.command(async |s| s.close_playback(id).await);
             return Err(e);
         }
     };
@@ -545,7 +646,7 @@ fn play(
         .unwrap_or(Err(DECODE));
     drop(output);
     let recorded = engine.finish(result.is_ok());
-    c.call(async |s| s.close_playback(id).await)
+    c.command(async |s| s.close_playback(id).await)
         .map_err(|_| CLOSE_FAILED)?;
     recorded?;
     result
@@ -684,7 +785,7 @@ impl Engine {
             return copy.check();
         }
         if Instant::now() >= self.renew {
-            let lease = self.c.call(async |s| s.renew(self.id).await)?;
+            let lease = self.c.command(async |s| s.renew(self.id).await)?;
             self.bind(&lease)?;
         }
         Ok(())
@@ -887,7 +988,7 @@ impl Engine {
             if recovery != Some(position.track_id) || !receipt.session.track_selection {
                 recovery = None;
             }
-            let selected = self.c.call(async |s| {
+            let selected = self.c.command(async |s| {
                 s.select(self.id, position, recovery.is_some(), previous)
                     .await
             });
@@ -959,7 +1060,7 @@ impl Engine {
                 let p = point(self.timeline.position(start));
                 *receipt = self
                     .c
-                    .call(async |s| s.select(self.id, p, true, None).await)?;
+                    .command(async |s| s.select(self.id, p, true, None).await)?;
                 if receipt.position.book_ms != start || receipt.position.track_id != p.track_id {
                     return Err(INVALID);
                 }

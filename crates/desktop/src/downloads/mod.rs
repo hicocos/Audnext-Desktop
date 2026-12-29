@@ -157,10 +157,12 @@ impl SiteLink {
         Ok(manifest)
     }
     fn prepare(&self, id: Uuid, version: Uuid) -> Result<Lease> {
-        let receipt = self.call(async |s| s.create_playback(id, version, None).await)?;
-        let lease = receipt.session;
-        self.call(async |s| s.close_playback(lease.session_id).await)?;
-        Ok(lease)
+        let reader = MediaReader::new(&self.account);
+        self.rt.block_on(async {
+            let lease = reader.create_playback(id, version, None).await?.session;
+            reader.close_playback(lease.session_id).await?;
+            Ok(lease)
+        })
     }
 }
 

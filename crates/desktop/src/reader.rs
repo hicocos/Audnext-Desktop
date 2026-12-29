@@ -286,6 +286,7 @@ pub(crate) struct Reader {
     session: Option<Arc<Mutex<Session>>>,
     edition: Option<Edition>,
     player: Option<Player>,
+    sessions: crate::audio::Sessions,
     pages: Pages,
     browse: browse::Browse,
     artwork: Option<artwork::Cache>,
@@ -343,6 +344,7 @@ impl Reader {
             session: None,
             edition: None,
             player: None,
+            sessions: Default::default(),
             pages: Pages::default(),
             browse: browse::Browse::default(),
             artwork: None,
@@ -1149,6 +1151,7 @@ impl Reader {
             probe,
             log,
             crate::audio::Settings {
+                sessions: &self.sessions,
                 mode: self.prefs.mode,
                 auto_finish: self.prefs.auto_finish,
                 speed,
@@ -1464,15 +1467,14 @@ impl Reader {
             }
             // The decoder persists its final mark and wakes the journal
             // worker before joining. A stop never waits for its HTTP receipt.
-            player.stop()
-        } else {
-            Ok(())
+            player.stop(&mut self.sessions)?;
         }
+        self.sessions.collect(false)
     }
 
     fn stop_and_flush(&mut self) -> Result<()> {
         self.browse.cancel_feed();
-        let result = self.stop();
+        let result = self.stop().and(self.sessions.collect(true));
         if let Some(service) = &self.sync {
             service.flush();
         }
@@ -1484,6 +1486,7 @@ impl Reader {
             self.extras = Default::default();
             self.jacket_revision = 0;
             self.player.take();
+            self.sessions = Default::default();
             self.playing = None;
             self.pins = None;
             if let Some(d) = self.downloads.take() {
@@ -1526,6 +1529,7 @@ impl Reader {
         self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
         let stopped = self.stop_and_flush();
+        self.sessions = Default::default();
         let mut cleared = Ok(());
         if let Some(d) = self.downloads.take()
             && !self.offline

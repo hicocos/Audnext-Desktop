@@ -375,18 +375,21 @@ pub fn retryable(error: &str) -> bool {
     )
 }
 
-impl Session {
+// Run each player's commands in order on its decoder, sharing the account
+// only for authorization. An outstanding close must not block browsing.
+impl MediaReader<'_> {
     async fn command(
-        &mut self,
+        &self,
         path: &str,
         key: Option<Uuid>,
         body: Option<&Value>,
         expected: StatusCode,
     ) -> Result<Response> {
-        self.authorized(
+        self.shared_request(
             Method::POST,
             &format!("playback/sessions{path}"),
             expected,
+            false,
             |mut r| {
                 if let Some(key) = key {
                     r = r.header("Idempotency-Key", key.to_string());
@@ -404,7 +407,7 @@ impl Session {
     // Use the original UUID and JSON even if the connection failed *after*
     // the server allocated a session, switched tracks or renewed a lease.
     async fn playback_command<T: DeserializeOwned>(
-        &mut self,
+        &self,
         path: &str,
         key: Uuid,
         body: Option<&Value>,
@@ -418,7 +421,7 @@ impl Session {
                 Err(error) => Err(error),
             };
             let Err(error) = result else { return result };
-            if !self.is_active()
+            if !self.account.lock().await.is_active()
                 || !retryable(error)
                 || started.elapsed() >= Duration::from_secs(18)
             {
@@ -432,7 +435,7 @@ impl Session {
     }
 
     pub async fn create_playback(
-        &mut self,
+        &self,
         item: Uuid,
         version: Uuid,
         start: Option<Point>,
@@ -442,17 +445,21 @@ impl Session {
     }
 
     pub async fn create_playback_as(
-        &mut self,
+        &self,
         item: Uuid,
         version: Uuid,
         start: Option<Point>,
         mode: PlaybackMode,
     ) -> Result<Playback> {
-        if !self.web_playback() {
-            return Err("站点未开放同源播放");
-        }
+        let device = {
+            let session = self.account.lock().await;
+            if !session.web_playback() {
+                return Err("站点未开放同源播放");
+            }
+            session.device_id()
+        };
         let mut body = json!({
-            "device_id":self.device_id(), "item_id":item, "media_version_id":version,
+            "device_id":device, "item_id":item, "media_version_id":version,
             "preference":"auto",
             "capabilities":{"formats":[
                 {"container":"mp3","codec":"mp3"}, {"container":"mp4","codec":"aac"},
@@ -486,7 +493,7 @@ impl Session {
         }
         let result = result.and_then(|p| {
             if p.session.session_id.is_nil()
-                || p.session.device_id != self.device_id()
+                || p.session.device_id != device
                 || p.session.item_id != item
                 || p.session.media_version_id != version
             {
@@ -509,7 +516,7 @@ impl Session {
     }
 
     pub async fn select(
-        &mut self,
+        &self,
         id: Uuid,
         position: Point,
         transcode: bool,
@@ -531,7 +538,7 @@ impl Session {
         .await
     }
 
-    pub async fn renew(&mut self, id: Uuid) -> Result<Lease> {
+    pub async fn renew(&self, id: Uuid) -> Result<Lease> {
         self.playback_command(
             &format!("/{id}/renew"),
             Uuid::new_v4(),
@@ -541,13 +548,15 @@ impl Session {
         .await
     }
 
-    pub async fn close_playback(&mut self, id: Uuid) -> Result<()> {
+    pub async fn close_playback(&self, id: Uuid) -> Result<()> {
         let lease: Lease = read(
             self.command(&format!("/{id}/close"), None, None, StatusCode::OK)
                 .await?,
         )
         .await?;
-        if lease.session_id != id || lease.device_id != self.device_id() || lease.state != "closed"
+        if lease.session_id != id
+            || lease.device_id != self.account.lock().await.device_id()
+            || lease.state != "closed"
         {
             return Err(INVALID_RESPONSE);
         }
