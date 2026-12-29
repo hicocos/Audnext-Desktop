@@ -35,6 +35,7 @@ final class PlaybackController {
     private(set) var volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
     private(set) var segment = AudRepeat()
     private(set) var queue = AudQueue()
+    private(set) var queueHasMore = false
     private(set) var jump: UInt32 = 15
     private(set) var heart = AudHeart(token: 0, state: -2)
     private var savingHeart: UInt64?
@@ -119,6 +120,7 @@ final class PlaybackController {
         volume = AudVolume(percent: 100, muted: 0, disconnected: 0)
         segment = AudRepeat()
         queue = AudQueue()
+        queueHasMore = false
         jump = 15
         heart = AudHeart(token: 0, state: -2)
         savingHeart = nil
@@ -245,6 +247,7 @@ final class PlaybackController {
                     volume = controls.volume
                     segment = controls.segment
                     queue = controls.queue
+                    queueHasMore = controls.queueHasMore
                     jump = controls.jump
                     substituted = controls.substituted
                     delivery = controls.delivery
@@ -806,7 +809,7 @@ final class TransportView: NSView, GlassSource {
         next.toolTip = episode ? "队列下一项" : "下一章"
         previous.setAccessibilityLabel(previous.toolTip)
         next.setAccessibilityLabel(next.toolTip)
-        next.isEnabled = episode ? player.queue.number < player.queue.total :
+        next.isEnabled = episode ? (player.queueHasMore || player.queue.number < player.queue.total) :
             (row ?? -1) + 1 < album.chapters.count
         if lastKey != album.key || cover.image !== player.artwork {
             discardField()
@@ -830,7 +833,7 @@ final class TransportView: NSView, GlassSource {
         timer.refresh()
         level.refresh()
         let timerText = compact && !singleLine ? "" : sleepLabel(player.sleep, track: player.queue.track != 0)
-        let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" : ""
+        let order = player.queue.total > 0 ? "队列 \(player.queue.number)/\(player.queue.total)" + (player.queueHasMore ? "+" : "") : ""
         let device = player.volume.disconnected != 0 ? "设备已断开" : ""
         let output = player.substituted ? "已转本机" : ""
         let mute = singleLine && (player.volume.muted != 0 || player.volume.percent == 0) ? "已静音" : ""

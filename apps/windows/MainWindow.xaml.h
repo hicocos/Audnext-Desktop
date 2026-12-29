@@ -172,6 +172,7 @@ private:
         AudRate selectionRate{}, transportRate{};
         AudRepeat repeat{};
         AudQueue queue{};
+        bool queueHasMore{};
         uint32_t jumpSeconds{15};
         AudProgress progress{};
         AudDownload download{};
@@ -575,6 +576,7 @@ private:
     AudVolume volume_{100,0,0};
     AudRepeat repeat_{};
     AudQueue queue_{};
+    bool queueHasMore_{};
     uint32_t jumpSeconds_{15};
     bool settingTimer_{};
     Microsoft::UI::Dispatching::DispatcherQueueTimer volumeTask_{nullptr};

@@ -1560,11 +1560,11 @@ void MainWindow::renderStatus(AudStatus status) {
             (percent > 0 && percent < 0.01 ? L"<0.01%" : ratio));
     }
     PreviousChapter().IsEnabled(active);
-    NextChapter().IsEnabled(active && (queue_.track ? queue_.number < queue_.total :
+    NextChapter().IsEnabled(active && (queue_.track ? (queueHasMore_ || queue_.number < queue_.total) :
                                         static_cast<size_t>(row+1)<album_.chapters.size()));
     ViewQueue().Visibility(active && queue_.total ? Visibility::Visible : Visibility::Collapsed);
     if (active && queue_.total)
-        ViewQueue().Content(winrt::box_value(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total))));
+        ViewQueue().Content(winrt::box_value(hstring(L"队列 " + std::to_wstring(queue_.number) + L"/" + std::to_wstring(queue_.total) + (queueHasMore_ ? L"+" : L""))));
     auto sound = active ? row : -1;
     if (sound != sounding_) {
         markChapter(sounding_,false);

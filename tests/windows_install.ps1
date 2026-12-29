@@ -73,6 +73,7 @@ try {
         '0.8' = '4dc0d7ae8aca6ee284fb81c8c60ff1dbaf60f76eceed6176844d6bc29e8340e8'
         '0.9' = '15894f6978808e7764b12030b8b59916d1f8a5ef2952c94e9b859d67b743ac13'
         '0.9.1' = 'f6676039669c82ea7d969ddd4eaaba4bfd5469e4f760b959b3b73280b2cb39b2'
+        '0.9.2' = '80e5caa02e0fde6f8a9b6f6cc85c64fa9a2e4a438311fb00d3e5e1821e18d147'
     }
     foreach ($version in $versions.Keys) {
         $previous = Join-Path $folder "v$version"
@@ -96,7 +97,7 @@ try {
         python tests/session_smoke.py "$bin\Audnext.exe" --upgrade-from "$previous\Audnext.exe"
         if ($LASTEXITCODE) { throw "Installed $version session migration failed" }
         Write-Host "Upgraded a verified $version installation and restored its protected login."
-        if ($version -ne '0.9.1') {
+        if ($version -ne '0.9.2') {
             Invoke-AudnextFixture "$bin\unins000.exe" $quiet
         }
     }

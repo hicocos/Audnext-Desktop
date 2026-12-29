@@ -659,13 +659,15 @@ impl Reader {
             let order = Order {
                 targets: page.items.iter().filter_map(from_favorite).collect(),
                 origin: Origin::Favorites(filter),
-                paged: page.next_cursor.is_some() || !cursor.is_empty(),
+                previous: !cursor.is_empty(),
+                next: page.next_cursor.clone(),
+                visited: std::collections::HashSet::from([cursor.to_string()]),
             };
             let valid = !order.targets.is_empty();
             let ticket = self.sequence.prepare(order);
             if valid {
                 p.actions
-                    .push(Cmd::new("全部连播", "order.start").key(ticket));
+                    .push(Cmd::new("全部连播", "order.start").key(ticket).arg(-1));
             }
             if let Some(next) = page.next_cursor {
                 let mut c = Cmd::new(

@@ -34,6 +34,7 @@ def setup(server, first, media):
     server.list_entries = {b["item_id"]: b for b in map(book, range(len(catalog.BOOKS)))}
     server.list_entries.update({media.TRACK: track(0), ORIGINAL: track(0), media.TRACK2: track(1), MISSING: track(0, False)})
     server.list_calls = []
+    server.list_edits = []
     server.legacy_list = dict(collection_id=catalog.identity(747), name="旧站书单",revision=1,items=[])
     server.library_picker = False
     server.bookmark = dict(item_id=first, bookmark_id=catalog.identity(781), revision=1,
@@ -96,7 +97,6 @@ def respond(h, path, query, raw):
         return h.reply(204)
     assert op == "PUT" and UUID(h.headers["Idempotency-Key"]).int
     body = json.loads(raw)
-    assert set(body) == {"name", "base_entries", "entries", "expected_revision"}
     assert body["expected_revision"] == (existing["revision"] if existing else 0)
     old = [] if existing is None else existing["items"]
 
@@ -106,14 +106,35 @@ def respond(h, path, query, raw):
     def ref(e):
         return e.get("track_id", e["item_id"])
 
-    base = [ref(e) for e in body["base_entries"]]
-    assert [original(e) for e in old if original(e) in base] == base
-    items = [state.list_entries[ref(e)] for e in body["entries"]]
-    if base:
-        lo = next(i for i, e in enumerate(old) if original(e) == base[0])
-        items = old[:lo] + items + old[lo+len(base):]
+    # The server edits selected slots, which need not be contiguous. It
+    # regroups episodes by first appearance and sorts them by album ordinal.
+    def groups(entries):
+        by_album = {}
+        for entry in entries:
+            group = (entry["item_id"], "source_track_id" in entry)
+            by_album.setdefault(group, []).append(entry)
+        return [sorted(g, key=lambda e: e.get("track", {}).get("ordinal", 0))
+                for g in by_album.values()]
+
+    if "group_moves" in body:
+        assert existing and set(body) == {"name", "group_moves", "expected_revision"}
+        ordered = groups(old)
+        for move in body["group_moves"]:
+            assert set(move) == {"entry", "anchor", "after"}
+            moving = ordered.pop([original(g[0]) for g in ordered].index(ref(move["entry"])))
+            at = [original(g[0]) for g in ordered].index(ref(move["anchor"]))
+            ordered.insert(at + int(move["after"]), moving)
     else:
-        items = old + items
+        assert set(body) == {"name", "base_entries", "entries", "expected_revision"}
+        base = [ref(e) for e in body["base_entries"]]
+        assert [original(e) for e in old if original(e) in base] == base
+        touched = set(base) | {ref(e) for e in body["entries"]}
+        replacements = iter(state.list_entries[ref(e)] for e in body["entries"])
+        slots = [next(replacements, None) if original(e) in touched else e for e in old]
+        ordered = groups([e for e in slots if e is not None] + list(replacements))
+    items = [entry for group in ordered for entry in group]
+    assert len({original(e) for e in items}) == len(items)
+    state.list_edits.append(body)
     data[key] = dict(collection_id=key, revision=body["expected_revision"]+1, name=body["name"], items=items)
     return h.reply(200, data[key])
 
@@ -145,12 +166,17 @@ def check(panel, send, reader, state, album):
     assert state.list_calls.count("PUT") == before
     state.reading_lists[MIX]["items"].insert(0, hidden)
     end = act(detail, "list.last", 2)
+    move, = state.list_edits[-1]["group_moves"]
+    assert move["entry"]["track_id"] == ORIGINAL and move["after"]
     assert [r["info"].split()[0] for r in end["rows"][-2:]] == ["初遇", "归来"]
     assert not send(reader, b"list.remove", old["key"].encode(), b"", old["arg"])
     first = act(end, "list.first", 4)
     assert first["rows"][0]["title"] == "森林来信"
     moved = act(first, "list.down", 0)
+    left, right = state.list_edits[-1]["base_entries"]
+    assert left["track_id"] == ORIGINAL and state.list_edits[-1]["entries"] == [right, left]
     assert moved["rows"][0]["title"] == "北岸灯塔"
+    assert [r["info"].split()[0] for r in moved["rows"][1:3]] == ["初遇", "归来"]
     moved = act(moved, "list.move", 0, "3")
     assert moved["rows"][2]["title"] == "北岸灯塔"
     moved = act(moved, "list.move", 2, "2")

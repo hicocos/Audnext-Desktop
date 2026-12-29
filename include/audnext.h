@@ -239,6 +239,8 @@ typedef struct AudQueue {
     int32_t track, can_extend;
 } AudQueue;
 AudQueue aud_reader_queue(const AudReader *reader);
+/* total counts loaded entries. The queue can fetch more on demand. */
+int32_t aud_reader_queue_has_more(const AudReader *reader);
 // After a natural end, open the next valid entry of an explicit collection.
 // Also consume a pending previous/next selection; copy aud_reader_playing on change.
 // Returns -1 on failure, 0 when finished, 1 when a new item has started.

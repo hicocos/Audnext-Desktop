@@ -36,7 +36,25 @@ pub(super) enum Origin {
 pub(super) struct Order {
     pub targets: Vec<Target>,
     pub origin: Origin,
-    pub paged: bool,
+    pub previous: bool,
+    pub next: Option<String>,
+    pub visited: HashSet<String>,
+}
+
+impl Order {
+    fn start(&self, requested: i64) -> Result<(usize, i8)> {
+        // Only "play all" may skip a favorite that disappeared since the
+        // list was displayed. Selecting a specific row must stay exact.
+        let favorites = matches!(self.origin, Origin::Favorites(_));
+        let all = favorites && requested == -1;
+        let first = if all {
+            0
+        } else {
+            usize::try_from(requested).map_err(|_| INVALID_PAGE)?
+        };
+        self.targets.get(first).ok_or(INVALID_PAGE)?;
+        Ok((first, i8::from(!favorites || all)))
+    }
 }
 #[derive(Clone)]
 struct Run {
@@ -49,6 +67,9 @@ struct Run {
 }
 impl Run {
     fn last_track(&self) -> usize {
+        if self.order.next.is_some() {
+            return usize::MAX;
+        }
         let group = &self.order.targets[self.index..];
         self.index
             + group
@@ -104,6 +125,13 @@ impl Sequence {
 }
 
 impl Reader {
+    pub fn queue_has_more(&self) -> bool {
+        self.sequence
+            .run
+            .as_ref()
+            .is_some_and(|run| run.order.next.is_some())
+    }
+
     pub fn queue(&self) -> Queue {
         let Some(run) = &self.sequence.run else {
             return Queue::default();
@@ -115,10 +143,12 @@ impl Reader {
             can_extend: run
                 .stop
                 .is_some_and(|i| {
-                    run.order
-                        .targets
-                        .get(i + 1)
-                        .is_some_and(|t| t.track.is_some())
+                    run.order.next.is_some()
+                        || run
+                            .order
+                            .targets
+                            .get(i + 1)
+                            .is_some_and(|t| t.track.is_some())
                 })
                 .into(),
         }
@@ -130,7 +160,7 @@ impl Reader {
     }
     pub(super) fn queue_panel(&mut self, op: &str, key: &str, arg: i64) -> Result<Panel> {
         self.discard_expired();
-        let run = self
+        let mut run = self
             .sequence
             .run
             .as_ref()
@@ -139,9 +169,23 @@ impl Reader {
         if op != "order.current" && run.ticket.to_string() != key {
             return Err("播放队列已变化，请重新打开");
         }
+        let mut index = if op == "order.page" && arg == -1 && run.order.previous {
+            let count = self.previous_favorites(&mut run)?;
+            self.sequence.run = Some(run.clone());
+            count.saturating_sub(PAGE)
+        } else {
+            usize::try_from(arg).map_err(|_| INVALID_PAGE)?
+        };
+        if op == "order.page" && index == run.order.targets.len() && run.order.next.is_some() {
+            self.more_favorites(&mut run)?;
+            if index == run.order.targets.len() {
+                // All remaining rows were unavailable or duplicates.
+                index = index.saturating_sub(1) / PAGE * PAGE;
+            }
+            self.sequence.run = Some(run.clone());
+        }
         let order = &run.order;
         let len = order.targets.len();
-        let index = usize::try_from(arg).map_err(|_| INVALID_PAGE)?;
         if op == "order.select" {
             if index >= len {
                 return Err(INVALID_PAGE);
@@ -163,13 +207,14 @@ impl Reader {
         let mut p = Panel {
             title: "播放队列".into(),
             note: format!(
-                "{}  ·  第 {} / {} 项  ·  切换时会跳过失效内容",
+                "{}  ·  第 {} / {}{} 项  ·  切换时会跳过失效内容",
                 match order.origin {
                     Origin::Favorites(_) => "收藏音频",
                     Origin::List(_) => "书单连播",
                 },
                 run.index + 1,
-                len
+                len,
+                if order.next.is_some() { "+" } else { "" }
             ),
             actions: vec![Cmd::new("定位当前", "order.current")],
             ..Default::default()
@@ -181,11 +226,25 @@ impl Reader {
                     .arg(start.saturating_sub(PAGE) as i64),
             );
         }
+        if start == 0 && order.previous {
+            p.actions.push(
+                Cmd::new("载入之前的收藏", "order.page")
+                    .key(run.ticket)
+                    .arg(-1),
+            );
+        }
         if start + PAGE < len {
             p.actions.push(
                 Cmd::new("下一页", "order.page")
                     .key(run.ticket)
                     .arg((start + PAGE) as i64),
+            );
+        }
+        if start + PAGE >= len && order.next.is_some() {
+            p.actions.push(
+                Cmd::new("继续加载", "order.page")
+                    .key(run.ticket)
+                    .arg(len as i64),
             );
         }
         for (i, target) in order.targets.iter().enumerate().skip(start).take(PAGE) {
@@ -226,54 +285,96 @@ impl Reader {
         Ok(p)
     }
 
-    // Restore both directions even when playback was started from a later
-    // page. Never use a page-relative index after a refresh.
-    fn full_favorites(&mut self, album: Option<Uuid>) -> Result<Vec<Target>> {
-        let mut targets = Vec::new();
-        let mut seen = HashSet::new();
-        let mut visited = HashSet::new();
-        let mut cursor = String::new();
-        loop {
-            if !visited.insert(cursor.clone()) || visited.len() > 512 {
-                return Err("收藏分页异常，请按专辑播放");
+    // A failed page must leave the previous run and cursor retryable. Only
+    // re-open the prefix when the reader actually goes back past this page.
+    fn more_favorites(&mut self, run: &mut Run) -> Result<()> {
+        let Origin::Favorites(album) = run.order.origin else {
+            return Err(EMPTY);
+        };
+        let order = Arc::make_mut(&mut run.order);
+        let mut seen: HashSet<_> = order.targets.iter().map(Target::member).collect();
+        let count = order.targets.len();
+        while order.targets.len() == count {
+            let Some(cursor) = order.next.take() else {
+                break;
+            };
+            if !order.visited.insert(cursor.clone()) {
+                return Err(CHANGED);
             }
             let page = self.online(async |s| s.favorites(album, &cursor).await)?;
-            for target in page.items.iter().filter_map(from_favorite) {
-                if seen.insert(target.member()) {
-                    targets.push(target);
+            if page
+                .next_cursor
+                .as_ref()
+                .is_some_and(|next| order.visited.contains(next))
+            {
+                return Err(CHANGED);
+            }
+            order.targets.extend(
+                page.items
+                    .iter()
+                    .filter_map(from_favorite)
+                    .filter(|t| seen.insert(t.member())),
+            );
+            order.next = page.next_cursor;
+        }
+        if order.next.is_none() {
+            run.stop = run
+                .stop
+                .map(|i| i.min(order.targets.len().saturating_sub(1)));
+        }
+        Ok(())
+    }
+
+    fn previous_favorites(&mut self, run: &mut Run) -> Result<usize> {
+        let Origin::Favorites(album) = run.order.origin else {
+            return Err(EMPTY);
+        };
+        let order = Arc::make_mut(&mut run.order);
+        let boundary = order.targets.first().ok_or(EMPTY)?.member();
+        let mut seen: HashSet<_> = order.targets.iter().map(Target::member).collect();
+        let mut before = Vec::new();
+        let mut visited = HashSet::new();
+        let mut cursor = String::new();
+        'pages: loop {
+            if !visited.insert(cursor.clone()) {
+                return Err(CHANGED);
+            }
+            let page = self.online(async |s| s.favorites(album, &cursor).await)?;
+            for t in page.items.iter().filter_map(from_favorite) {
+                if t.member() == boundary {
+                    break 'pages;
+                }
+                if seen.insert(t.member()) {
+                    before.push(t);
                 }
             }
-            let Some(next) = page.next_cursor else { break };
-            cursor = next;
+            cursor = page.next_cursor.ok_or(CHANGED)?;
         }
-        Ok(targets)
+        let count = before.len();
+        before.append(&mut order.targets);
+        order.targets = before;
+        order.previous = false;
+        run.ticket = Uuid::new_v4();
+        run.index += count;
+        run.stop = run.stop.map(|i| i + count);
+        Ok(count)
     }
+
     pub(super) fn start_order(&mut self, key: &str, index: i64) -> Result<Panel> {
         self.discard_expired();
         let (ticket, order) = self.sequence.draft.as_ref().ok_or(INVALID_PAGE)?;
         if ticket.to_string() != key {
             return Err(INVALID_PAGE);
         }
-        let mut order = order.clone();
-        let mut first = usize::try_from(index).map_err(|_| INVALID_PAGE)?;
-        let picked = order.targets.get(first).ok_or(INVALID_PAGE)?.member();
-        if order.paged
-            && let Origin::Favorites(album) = order.origin
-        {
-            order.targets = self.full_favorites(album)?;
-            first = order
-                .targets
-                .iter()
-                .position(|v| v.member() == picked)
-                .ok_or(CHANGED)?;
-        }
+        let order = order.clone();
+        let (first, direction) = order.start(index)?;
         let run = Run {
             order: Arc::new(order),
             ticket: Uuid::new_v4(),
             index: first,
             stop: None,
         };
-        self.play_order(run, first, 1, true)?;
+        self.play_order(run, first, direction, true)?;
         Ok(Panel {
             navigate: "playing".into(),
             ..Default::default()
@@ -286,7 +387,7 @@ impl Reader {
         direction: i8,
         select: bool,
     ) -> Result<()> {
-        if index >= run.order.targets.len() {
+        if index > run.order.targets.len() {
             return Err(EMPTY);
         }
         let entries = match run.order.origin {
@@ -302,7 +403,13 @@ impl Reader {
         let mut saved: HashMap<Uuid, Option<audnext_site::library::Favorites>> = HashMap::new();
         let previous = (self.selected.take(), self.edition.take());
         let result = (|| {
-            while let Some(target) = run.order.targets.get(index) {
+            loop {
+                if direction > 0 && index == run.order.targets.len() && run.order.next.is_some() {
+                    self.more_favorites(&mut run)?;
+                }
+                let Some(target) = run.order.targets.get(index) else {
+                    break;
+                };
                 let member = if let Some(entries) = &entries {
                     entries.contains(&target.member())
                 } else {
@@ -416,6 +523,9 @@ impl Reader {
         if self.player.as_ref().is_some_and(|p| p.timer().mode == 3) {
             run.stop = None;
         }
+        if !next && run.index == 0 && run.order.previous {
+            self.previous_favorites(&mut run)?;
+        }
         let index = if next {
             run.index + 1
         } else {
@@ -526,7 +636,7 @@ impl Reader {
             return self.advance_series();
         };
         let next = run.index + 1;
-        if next >= run.order.targets.len() {
+        if next >= run.order.targets.len() && run.order.next.is_none() {
             return Ok(false);
         }
         match self.play_order(run, next, 1, self.current_selected()) {
@@ -581,5 +691,63 @@ impl Reader {
         }
         run.stop = Some(stop);
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn favorites() -> Order {
+        Order {
+            origin: Origin::Favorites(None),
+            previous: false,
+            next: Some("later".into()),
+            visited: HashSet::new(),
+            targets: (0..2)
+                .map(|i| Target {
+                    item: Uuid::new_v4(),
+                    title: "Testing".into(),
+                    version: Some(Uuid::new_v4()),
+                    track: Some(Track {
+                        track_id: Uuid::new_v4(),
+                        offset_ms: i * 1000,
+                        duration_ms: 1000,
+                        label: None,
+                    }),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn explicit_favorites_do_not_advance_if_the_selection_is_stale() {
+        let mut order = favorites();
+        assert_eq!(order.start(-1), Ok((0, 1)));
+        assert_eq!(order.start(0), Ok((0, 0)));
+        assert_eq!(order.start(1), Ok((1, 0)));
+        assert!(order.start(2).is_err());
+        order.origin = Origin::List(Uuid::new_v4());
+        assert!(order.start(-1).is_err());
+        assert_eq!(order.start(0), Ok((0, 1)));
+    }
+
+    #[test]
+    fn a_sleep_timer_can_extend_across_a_favorites_page_boundary() {
+        let mut run = Run {
+            order: Arc::new(favorites()),
+            ticket: Uuid::new_v4(),
+            index: 1,
+            stop: Some(2),
+        };
+        assert!(run.last_track() > run.index);
+        Arc::make_mut(&mut run.order).next = None;
+        assert_eq!(run.last_track(), run.index);
+        let order = Arc::make_mut(&mut run.order);
+        order.targets.extend(favorites().targets);
+        run.step(2);
+        assert_eq!(run.stop, Some(2));
+        run.step(3);
+        assert_eq!(run.stop, None);
     }
 }

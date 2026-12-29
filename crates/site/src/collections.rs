@@ -36,6 +36,13 @@ pub struct Member {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track_id: Option<Uuid>,
 }
+#[derive(Serialize, Clone, Copy)]
+pub struct GroupMove {
+    pub entry: Member,
+    pub anchor: Member,
+    pub after: bool,
+}
+
 impl Entry {
     /// The server keeps source_track_id stable across media revisions.
     /// Playback and duplicate detection must use the resolved current track.
@@ -128,6 +135,34 @@ impl Session {
         base: &[Member],
         new: &[Member],
     ) -> Result<()> {
+        self.save_collection(id, expected, name, base, new, None)
+            .await
+    }
+
+    pub async fn move_collection_group(
+        &mut self,
+        id: Uuid,
+        expected: i64,
+        name: &str,
+        movement: GroupMove,
+    ) -> Result<()> {
+        if !self.rules().collection_group_moves || expected < 1 || movement.entry == movement.anchor
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        self.save_collection(id, expected, name, &[], &[], Some(movement))
+            .await
+    }
+
+    async fn save_collection(
+        &mut self,
+        id: Uuid,
+        expected: i64,
+        name: &str,
+        base: &[Member],
+        new: &[Member],
+        movement: Option<GroupMove>,
+    ) -> Result<()> {
         #[derive(Deserialize)]
         struct Saved {
             collection_id: Uuid,
@@ -141,7 +176,9 @@ impl Session {
             return Err(INVALID_RESPONSE);
         }
         let mut body = json!({"name":name,"expected_revision":expected});
-        if self.rules().collection_tracks {
+        if let Some(move_group) = movement {
+            body["group_moves"] = json!([move_group]);
+        } else if self.rules().collection_tracks {
             body["entries"] = json!(new);
             body["base_entries"] = json!(base);
         } else {

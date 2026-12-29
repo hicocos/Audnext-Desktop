@@ -818,6 +818,7 @@ void MainWindow::clearTransport() {
     levels_ = 0;
     showLevels(true,0);
     queue_ = {};
+    queueHasMore_ = false;
     sleep_ = {};
     heart_ = {};
     updateHeart();
@@ -940,7 +941,7 @@ void MainWindow::renderTransport() {
     hstring caption=chapter.empty() ? (label.empty() ? hstring(L"正在播放"):label) :
         (label.empty() ? label:label+L"  ·  ")+chapter;
     if (queue_.total) caption=hstring(L"队列 "+std::to_wstring(queue_.number)+L"/"+
-        std::to_wstring(queue_.total))+L"  ·  "+caption;
+        std::to_wstring(queue_.total)+(queueHasMore_ ? L"+" : L""))+L"  ·  "+caption;
     for (auto const& info:{timer,loop,output})
         if (!info.empty()) caption=info+L"  ·  "+caption;
     auto tip=caption;
@@ -960,7 +961,7 @@ void MainWindow::renderTransport() {
     if (Microsoft::UI::Xaml::Automation::AutomationProperties::GetName(NowChapter())!=tip)
         desk::label(NowChapter(),tip);
     const bool single = queue_.track != 0;
-    NowNext().IsEnabled(single ? queue_.number < queue_.total : next != playing_.chapters.end());
+    NowNext().IsEnabled(single ? (queueHasMore_ || queue_.number < queue_.total) : next != playing_.chapters.end());
     if (trackButtons_!=single) {
         trackButtons_=single;
         const hstring before(single ? L"队列上一项" : L"上一章"), after(single ? L"队列下一项" : L"下一章");

@@ -204,6 +204,7 @@ MainWindow::MainWindow() {
                 result.transportRate=aud_reader_rate(reader.get(),1);
                 result.repeat = aud_reader_repeat(reader.get());
                 result.queue = aud_reader_queue(reader.get());
+                result.queueHasMore = aud_reader_queue_has_more(reader.get()) != 0;
                 result.jumpSeconds = aud_reader_jump_seconds(reader.get());
                 result.heart = aud_reader_heart(reader.get());
                 result.substituted = aud_reader_substituted(reader.get()) != 0;
@@ -1032,6 +1033,7 @@ void MainWindow::display(Request const& job, Result const& result) {
     if (!result.progressText.empty()) displayProgress(result);
     if (job.action > Action::Offline && job.action != Action::Logout) {
         queue_ = result.queue;
+        queueHasMore_ = result.queueHasMore;
         if (jumpSeconds_ != result.jumpSeconds) {
             jumpSeconds_ = result.jumpSeconds;
             auto step = std::to_wstring(jumpSeconds_) + L" 秒";

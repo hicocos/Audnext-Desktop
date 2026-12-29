@@ -8,7 +8,7 @@ use super::{
     sequence::{Order, Origin, Target},
     *,
 };
-use audnext_site::collections::{Collection, Member};
+use audnext_site::collections::{Collection, GroupMove, Member};
 pub(super) use board::ListView;
 use board::{Filter, existing_members, keyword};
 use std::collections::BTreeSet;
@@ -489,7 +489,7 @@ impl Reader {
         } else {
             None
         };
-        let (before, after) = match op {
+        let edit = match op {
             "list.append" => {
                 let mut add = self.add_members(ticket)?;
                 let existing = existing_members(&c);
@@ -497,15 +497,18 @@ impl Reader {
                 if add.is_empty() {
                     return Err("所选内容已在这份书单中");
                 }
-                (vec![], add)
+                ListEdit::Replace(vec![], add)
             }
-            "list.rename" => (vec![], vec![]),
-            "list.remove" => (vec![*members.get(arg as usize).ok_or(EDIT)?], vec![]),
+            "list.rename" => ListEdit::Replace(vec![], vec![]),
+            "list.remove" => {
+                ListEdit::Replace(vec![*members.get(arg as usize).ok_or(EDIT)?], vec![])
+            }
             "list.up" | "list.down" | "list.first" | "list.last" | "list.move" => move_group(
                 &members,
                 op,
                 usize::try_from(arg).map_err(|_| EDIT)?,
                 target,
+                self.online(async |s| Ok(s.rules().collection_group_moves))?,
             )?,
             _ => return Err(INVALID_PAGE),
         };
@@ -514,8 +517,13 @@ impl Reader {
         } else {
             title(&c)
         };
-        self.online(async |s| s.edit_collection(i, rev, name, &before, &after).await)
-            .map_err(revision)?;
+        self.online(async |s| match &edit {
+            ListEdit::Replace(before, after) => {
+                s.edit_collection(i, rev, name, before, after).await
+            }
+            ListEdit::Move(movement) => s.move_collection_group(i, rev, name, *movement).await,
+        })
+        .map_err(revision)?;
         self.picker = None;
         if op == "list.rename" && self.list_view.index.is_some() {
             let mut p = self.list_index(false, self.list_view.filter.clone())?;
@@ -544,12 +552,18 @@ impl Reader {
     }
 }
 
+enum ListEdit {
+    Replace(Vec<Member>, Vec<Member>),
+    Move(GroupMove),
+}
+
 fn move_group(
     members: &[Member],
     op: &str,
     index: usize,
     destination: Option<usize>,
-) -> Result<(Vec<Member>, Vec<Member>)> {
+    anchored: bool,
+) -> Result<ListEdit> {
     let groups = groups(members);
     let position = groups.iter().position(|r| r.start == index).ok_or(EDIT)?;
     let target = match op {
@@ -573,6 +587,23 @@ fn move_group(
     if target >= groups.len() || target == position {
         return Err(EDIT);
     }
+    let from = members[groups[position].start];
+    let anchor = members[groups[target].start];
+    if position.abs_diff(target) == 1 {
+        let base = if target < position {
+            vec![anchor, from]
+        } else {
+            vec![from, anchor]
+        };
+        return Ok(ListEdit::Replace(base.clone(), vec![base[1], base[0]]));
+    }
+    if anchored {
+        return Ok(ListEdit::Move(GroupMove {
+            entry: from,
+            anchor,
+            after: target > position,
+        }));
+    }
     let lo = groups[target.min(position)].start;
     let hi = groups[target.max(position)].end;
     let old = members[lo..hi].to_vec();
@@ -582,5 +613,43 @@ fn move_group(
     } else {
         new.rotate_left(groups[position].len())
     }
-    Ok((old, new))
+    Ok(ListEdit::Replace(old, new))
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+    fn member(item: u128, track: Option<u128>) -> Member {
+        Member {
+            item_id: Uuid::from_u128(item),
+            track_id: track.map(Uuid::from_u128),
+        }
+    }
+    #[test]
+    fn compact_album_edits_preserve_whole_books_and_original_track_ids() {
+        let mut items = vec![member(1, None)];
+        items.extend((1..=8234).map(|n| member(1, Some(n))));
+        items.push(member(3, None));
+        let ListEdit::Replace(before, after) =
+            move_group(&items, "list.down", 0, None, false).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(before.len(), 2);
+        assert!(after[0] == items[1] && after[1] == items[0]);
+        let ListEdit::Move(m) = move_group(&items, "list.last", 0, None, true).unwrap() else {
+            panic!()
+        };
+        assert!(m.after && m.entry == items[0] && m.anchor == items[8235]);
+        let ListEdit::Move(m) = move_group(&items, "list.first", 8235, None, true).unwrap() else {
+            panic!()
+        };
+        assert!(!m.after && m.anchor == items[0]);
+        let ListEdit::Replace(_, legacy) =
+            move_group(&items, "list.first", 8235, None, false).unwrap()
+        else {
+            panic!()
+        };
+        assert!(legacy[0] == items[8235] && legacy[1] == items[0]);
+    }
 }

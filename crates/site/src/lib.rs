@@ -95,6 +95,8 @@ pub struct Rules {
     #[serde(default)]
     pub collection_tracks: bool,
     #[serde(default)]
+    pub collection_group_moves: bool,
+    #[serde(default)]
     pub book_requests: bool,
     pub setup_required: bool,
     pub maintenance: bool,
@@ -327,7 +329,9 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
             sync::CHANGED
         }
         _ if status == StatusCode::NOT_FOUND => sync::MISSING,
-        Some("DOWNLOAD_NOT_READY") => "下载资源尚未就绪，请稍后重试",
+        Some("DOWNLOAD_NOT_READY") => {
+            "整本下载尚未就绪，可在网页下载已就绪的单集，或联系书库管理员"
+        }
         Some("MEDIA_GONE") => "下载文件已失效",
         Some("QUOTA_EXCEEDED") if reason == Some("export_queue") => "站点导出队列已满，请稍后再试",
         Some("QUOTA_EXCEEDED") if reason == Some("active_downloads") => "下载名额已满，请稍后重试",
@@ -345,7 +349,7 @@ async fn checked(response: Response, expected: StatusCode) -> Result<Response> {
         Some("MEMBERSHIP_PERMANENT") => membership::PERMANENT,
         Some("MEMBERSHIP_EXPIRED") => "账号服务期已满",
         Some("QUOTA_EXCEEDED") if reason == Some("devices") => {
-            "设备名额已满，请在站点管理已登记的设备"
+            "设备名额已满，请在网页登录页替换已退出的设备，或联系管理员"
         }
         Some("STATE_CONFLICT") if status == StatusCode::CONFLICT => DEVICE_CONFLICT,
         _ if status == StatusCode::UNAUTHORIZED => NEED_LOGIN,

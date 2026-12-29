@@ -579,6 +579,7 @@ extension Shelf {
         let volume: AudVolume
         let segment: AudRepeat
         let queue: AudQueue
+        let queueHasMore: Bool
         let jump: UInt32
         let substituted: Bool
         let delivery: AudDelivery
@@ -586,7 +587,7 @@ extension Shelf {
     }
     func playerControls() -> Controls {
         Controls(pins: playingBookmarks(), listening: listeningTools(), timer: sleepInfo(), heart: heart(), mediaPublic: mediaPublic(), volume: volume(),
-                 segment: segment(), queue: aud_reader_queue(reader), jump: aud_reader_jump_seconds(reader),
+                 segment: segment(), queue: aud_reader_queue(reader), queueHasMore: aud_reader_queue_has_more(reader) != 0, jump: aud_reader_jump_seconds(reader),
                  substituted: aud_reader_substituted(reader) == 1, delivery: aud_reader_delivery(reader),
                  transportRate: aud_reader_rate(reader, 1), selectionRate: aud_reader_rate(reader, 0))
     }

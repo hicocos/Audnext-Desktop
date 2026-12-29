@@ -183,7 +183,9 @@ fn order(c: &Collection, offline: bool, editions: &Editions) -> (Order, Vec<Opti
         Order {
             origin: Origin::List(c.collection_id),
             targets,
-            paged: false,
+            previous: false,
+            next: None,
+            visited: Default::default(),
         },
         rows,
     )

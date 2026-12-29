@@ -1218,6 +1218,11 @@ extern "C" fn aud_reader_queue(client: Option<&Client>) -> crate::reader::sequen
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_queue_has_more(client: Option<&Client>) -> i32 {
+    i32::from(client.is_some_and(|c| c.reader.queue_has_more()))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_advance(client: Option<&mut Client>) -> i32 {
     client
         .and_then(|c| c.call(Reader::advance))
