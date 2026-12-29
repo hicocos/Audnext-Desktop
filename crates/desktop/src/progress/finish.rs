@@ -110,7 +110,9 @@ impl Worker {
         }
     }
     fn finish_one(&self, p: &Pending) -> Result<()> {
-        let progress = self.call(async |s| s.download_bookmark(p.item).await)?;
+        let progress = self
+            .rt
+            .block_on(MediaReader::new(&self.session).download_bookmark(p.item))?;
         if progress.position != Some(p.position) || progress.revision != p.base {
             return self.store.forget_finish(p.request);
         }

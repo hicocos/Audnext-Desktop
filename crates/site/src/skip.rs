@@ -1,5 +1,5 @@
 //! Per-account, per-item rules. These revisions are independent of progress.
-use super::{INVALID_RESPONSE, Result, Session, media::MediaReader, read};
+use super::{INVALID_RESPONSE, Result, media::MediaReader, read};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -31,33 +31,23 @@ struct Reply {
     #[serde(flatten)]
     rule: Rule,
 }
-impl Session {
-    pub async fn skip_rule(&mut self, id: Uuid, edit: Option<(Rule, Uuid)>) -> Result<Rule> {
+impl MediaReader<'_> {
+    pub async fn save_skip(&self, id: Uuid, rule: Rule, key: Uuid) -> Result<Rule> {
+        let edit = Some((rule, key));
         let path = format!("items/{id}/skip-settings");
-        if let Some((rule, key)) = edit {
-            rule.validate()?;
-            if key.is_nil() || rule.revision == MAX_REVISION {
-                return Err(INVALID_RESPONSE);
-            }
+        rule.validate()?;
+        if key.is_nil() || rule.revision == MAX_REVISION {
+            return Err(INVALID_RESPONSE);
         }
-        let method = if edit.is_some() {
-            Method::PUT
-        } else {
-            Method::GET
-        };
         let reply = self
-            .authorized(method, &path, StatusCode::OK, |r| {
-                let r = r.timeout(Duration::from_secs(4));
-                if let Some((rule, key)) = edit {
-                    r.header("Idempotency-Key", key.to_string())
-                        .json(&serde_json::json!({
-                            "expected_revision":rule.revision,
-                            "intro_seconds":rule.intro_seconds,
-                            "outro_seconds":rule.outro_seconds,
-                        }))
-                } else {
-                    r
-                }
+            .shared_request(Method::PUT, &path, StatusCode::OK, false, |r| {
+                r.timeout(Duration::from_secs(4))
+                    .header("Idempotency-Key", key.to_string())
+                    .json(&serde_json::json!({
+                        "expected_revision":rule.revision,
+                        "intro_seconds":rule.intro_seconds,
+                        "outro_seconds":rule.outro_seconds,
+                    }))
             })
             .await?;
         let reply: Reply = read(reply).await?;

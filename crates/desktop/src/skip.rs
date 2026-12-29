@@ -1,7 +1,7 @@
 //! Guard the optimistic revision and the exact pending write in the profile's
 //! SQLite database. Never hold its lock across a network operation.
 use crate::progress::DISK;
-use audnext_site::{Result, Session, download, skip::Rule, sync};
+use audnext_site::{Result, media::MediaReader, skip::Rule, sync};
 use rusqlite::{OptionalExtension, params};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -106,9 +106,9 @@ impl Store {
         Ok(())
     }
 
-    // Serialize pending writes under the account lock, then compare the
+    // Serialize pending writes on the journal worker, then compare the
     // request key again before publishing the reply.
-    pub async fn reconcile(&self, s: &mut Session, id: Uuid, read_remote: bool) -> Result<()> {
+    pub async fn reconcile(&self, s: &MediaReader<'_>, id: Uuid) -> Result<()> {
         let pending = self
             .0
             .lock()
@@ -130,12 +130,9 @@ impl Store {
             .optional()
             .map_err(|_| DISK)?;
         if let Some((value, key)) = pending {
-            let (rule, state) = match s
-                .skip_rule(id, Some((value, key.parse().map_err(|_| DISK)?)))
-                .await
-            {
+            let (rule, state) = match s.save_skip(id, value, key.parse().map_err(|_| DISK)?).await {
                 Ok(rule) => (rule, 0),
-                Err(sync::CHANGED) => (s.skip_rule(id, None).await?, CHANGED),
+                Err(sync::CHANGED) => (s.skip_rule(id).await?, CHANGED),
                 Err(sync::MISSING | "站点拒绝访问" | "站点请求未成功，请核对站点和设备信息") => {
                     (value, LOCAL)
                 }
@@ -144,13 +141,6 @@ impl Store {
             self.0.lock().unwrap().execute(
                 "UPDATE skip_rules SET revision=?,intro=?,outro=?,state=?,request=NULL WHERE item=? AND request=?",
                 params![rule.revision,rule.intro_seconds,rule.outro_seconds,state,id.to_string(),key]).map_err(|_|DISK)?;
-        } else if read_remote {
-            let rule = match s.skip_rule(id, None).await {
-                Ok(value) => value,
-                Err(e) if e == sync::MISSING || download::unavailable(e) => return Ok(()),
-                Err(e) => return Err(e),
-            };
-            self.accept(id, rule)?;
         }
         Ok(())
     }

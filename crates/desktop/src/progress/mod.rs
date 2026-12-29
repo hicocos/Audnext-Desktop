@@ -57,6 +57,7 @@ impl Log {
 enum Signal {
     Wake,
     Tracks(Uuid, Uuid, Uuid),
+    Skip(Uuid, mpsc::SyncSender<()>),
     Flush(mpsc::SyncSender<()>),
     Quit,
 }
@@ -109,6 +110,10 @@ impl Worker {
                     }
                     favorites = Some(self.fetch_tracks(item, version, nonce));
                 }
+                Ok(Signal::Skip(item, done)) => {
+                    let _ = self.send_skip(item);
+                    let _ = done.send(());
+                }
                 Ok(Signal::Flush(done)) => {
                     self.pump();
                     let _ = done.send(());
@@ -129,6 +134,14 @@ impl Worker {
         })
     }
 
+    fn send_skip(&self, item: Uuid) -> Result<()> {
+        let skips = crate::skip::Store(self.store.0.clone());
+        self.rt
+            .block_on(skips.reconcile(&MediaReader::new(&self.session), item))?;
+        self.skip_updated.store(true, Ordering::Release);
+        Ok(())
+    }
+
     fn pump(&mut self) {
         let skips = crate::skip::Store(self.store.0.clone());
         if let Ok(items) = skips.pending() {
@@ -136,8 +149,8 @@ impl Worker {
                 if self.closing.load(Ordering::Acquire) {
                     return;
                 }
-                match self.call(async |s| skips.reconcile(s, item, false).await) {
-                    Ok(()) => self.skip_updated.store(true, Ordering::Release),
+                match self.send_skip(item) {
+                    Ok(()) => (),
                     Err(e) if audnext_site::download::unavailable(e) => break,
                     // A malformed response for one album must not starve the
                     // remaining edits or keep progress from going out.
@@ -364,6 +377,15 @@ impl Service {
     }
     pub fn set_speed(&self, speed: u32) -> Result<()> {
         self.log.store.set_speed(speed)
+    }
+
+    // Keep fast confirmations and revision conflicts visible to the editor.
+    // A slow PUT continues with its saved request key on the same worker.
+    pub fn sync_skip(&self, item: Uuid) {
+        let (tx, rx) = mpsc::sync_channel(1);
+        if self.worker.is_some() && self.log.tx.send(Signal::Skip(item, tx)).is_ok() {
+            let _ = rx.recv_timeout(Duration::from_millis(100));
+        }
     }
 
     pub fn flush(&self) {

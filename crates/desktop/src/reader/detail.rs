@@ -185,11 +185,7 @@ impl Reader {
                     let _ = service.action(0, 0);
                 }
             } else {
-                let session = self.session.as_ref().ok_or(SIGN_IN)?;
-                self.rt.block_on(async {
-                    let mut s = session.lock().await;
-                    let _ = store.reconcile(&mut s, id, true).await;
-                });
+                self.refresh_skip(id)?;
             }
         }
         let cover = match Pending::collect(&mut picture, deadline) {

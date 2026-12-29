@@ -272,17 +272,10 @@ impl Manager {
     fn refresh_license(&self, id: Uuid, version: Uuid) -> Result<()> {
         let link = self.link.as_ref().ok_or(download::DENIED)?;
         let current = self.catalog.manifest(id)?.ok_or(CORRUPT)?;
-        let book = link.call(async |s| {
-            let book = s.album(id).await?;
-            if !s.download_allowed(&book) {
-                return Err(download::DENIED);
-            }
-            if book.media_version_id != Some(version) {
-                return Err(download::CHANGED);
-            }
-            Ok(book)
-        })?;
-        let fresh = link.refresh(&book)?;
+        let book = link.album(id, Some(version), &|| Ok(()))?;
+        let fresh = link
+            .rt
+            .block_on(SiteLink::manifest(&MediaReader::new(&link.account), &book))?;
         if !fresh.compatible(&current) {
             return Err(download::CHANGED);
         }

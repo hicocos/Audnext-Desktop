@@ -128,11 +128,31 @@ impl SiteLink {
             action(&mut session).await
         })
     }
-    fn refresh(&self, book: &Album) -> Result<Manifest> {
+    fn album(
+        &self,
+        id: Uuid,
+        expected: Option<Uuid>,
+        check: &(dyn Fn() -> Result<()> + Sync),
+    ) -> Result<Album> {
+        let reader = MediaReader::interruptible(&self.account, check);
+        self.rt.block_on(async {
+            let book = reader.album(id).await?;
+            if !reader.wait_allowed(&book).await? {
+                return Err(download::DENIED);
+            }
+            if expected.is_some() && book.media_version_id != expected {
+                return Err(download::CHANGED);
+            }
+            Ok(book)
+        })
+    }
+    async fn manifest(reader: &MediaReader<'_>, book: &Album) -> Result<Manifest> {
         let version = book.media_version_id.ok_or(download::DENIED)?;
-        let manifest = self.call(async |s| s.download_manifest(book.item_id, version).await)?;
-        let timeline = book.timeline.as_ref().ok_or(download::INVALID)?;
-        manifest.validate(book.item_id, timeline)?;
+        let manifest = reader.download_manifest(book.item_id, version).await?;
+        manifest.validate(
+            book.item_id,
+            book.timeline.as_ref().ok_or(download::INVALID)?,
+        )?;
         manifest.expires(now())?;
         Ok(manifest)
     }
@@ -248,17 +268,13 @@ impl Transfer {
     fn transfer(&self, id: Uuid) -> Result<()> {
         let expected = self.catalog.version(id)?;
         let planned = self.catalog.planned(id)?;
-        let book = self.link.call(async |s| {
-            self.network.check()?;
-            let fresh = s.album(id).await?;
-            if !s.download_allowed(&fresh) {
-                return Err(download::DENIED);
-            }
-            if (!planned || !expected.is_nil()) && fresh.media_version_id != Some(expected) {
-                return Err(download::CHANGED);
-            }
-            Ok(fresh)
-        })?;
+        let live = || self.check(id);
+        let reader = MediaReader::interruptible(&self.link.account, &live);
+        let book = self.link.album(
+            id,
+            (!planned || !expected.is_nil()).then_some(expected),
+            &live,
+        )?;
         self.check(id)?;
         let version = book
             .media_version_id
@@ -271,17 +287,15 @@ impl Transfer {
                 .filter(|c| c.media_version_id == version)
                 .and_then(|c| {
                     self.network.check().ok()?;
-                    self.link
-                        .rt
-                        .block_on(MediaReader::new(&self.link.account).cover(c, true))
-                        .ok()
+                    self.link.rt.block_on(reader.cover(c, true)).ok()
                 })
                 .and_then(|bytes| crate::album::png(bytes, 480).ok());
             self.check(id)?;
             self.catalog.resolve(&book, version, art.as_deref())?;
         }
         self.check(id)?;
-        let manifest = self.link.refresh(&book)?;
+        let manifest = self.link.rt.block_on(SiteLink::manifest(&reader, &book))?;
+        self.check(id)?;
         let layout = book.timeline.as_ref().ok_or(download::INVALID)?;
         crate::album::timeline(layout)?;
         let total = manifest.validate(id, layout)?;
@@ -683,15 +697,32 @@ impl Manager {
         let mut manifest = self.catalog.manifest(id)?.ok_or(CORRUPT)?;
         let layout = book.timeline.as_ref().ok_or(CORRUPT)?;
         manifest.validate(id, layout)?;
-        let mut confirmed = false;
+        let mut bookmark_result = None;
         if refresh && let Some(link) = &self.link {
-            match link.refresh(book) {
+            let reader = MediaReader::new(&link.account);
+            let query_position = !self.catalog.has_unconfirmed(id)?;
+            let (grant, position) = link.rt.block_on(async {
+                tokio::join!(SiteLink::manifest(&reader, book), async {
+                    if query_position {
+                        Some(reader.download_bookmark(id).await)
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some(Err(e)) = position
+                && download::denied(e)
+            {
+                let _ = self.catalog.step(id, READY, DENIED, e);
+                return Err(e);
+            }
+            match grant {
                 Ok(fresh) if fresh.compatible(&manifest) => {
                     manifest = fresh;
                     let bytes = manifest.validate(id, layout)?;
                     self.catalog.save_manifest(id, &manifest, bytes, now())?;
                     status = self.catalog.get(id)?.0;
-                    confirmed = true;
+                    bookmark_result = position;
                 }
                 Err(e)
                     if (download::unavailable(e) || e == audnext_site::lan::PAUSED)
@@ -732,17 +763,10 @@ impl Manager {
         }
         // Pending local events must keep their original branch and position.
         // A phone or browser may have moved the bookmark since this download.
-        if confirmed
+        if let Some(current) = bookmark_result
             && let Some(link) = &self.link
             && !self.catalog.has_unconfirmed(id)?
         {
-            let current = link.call(async |s| s.download_bookmark(id).await);
-            if let Err(e) = current
-                && download::denied(e)
-            {
-                let _ = self.catalog.step(id, READY, DENIED, e);
-                return Err(e);
-            }
             if let Ok(bookmark) = current {
                 if Some(bookmark.revision) != base {
                     lease = None;

@@ -143,21 +143,6 @@ impl Manifest {
 }
 
 impl Session {
-    /// An online check for an already authorized local copy. This does not
-    /// create or alter a playback branch.
-    pub async fn download_bookmark(&mut self, item: Uuid) -> Result<Bookmark> {
-        let path = format!("items/{item}/progress");
-        let response = self
-            .authorized(Method::GET, &path, StatusCode::OK, |r| {
-                r.timeout(Duration::from_secs(2))
-            })
-            .await?;
-        let result: Bookmark = super::read(response).await?;
-        if result.item_id != item || !(0..=9_007_199_254_740_991).contains(&result.revision) {
-            return Err(INVALID_RESPONSE);
-        }
-        Ok(result)
-    }
     pub fn download_allowed(&self, book: &Album) -> bool {
         self.download_channel()
             && book.permissions.play
@@ -166,18 +151,45 @@ impl Session {
             && book.media_version_id.is_some()
             && book.timeline.is_some()
     }
-    pub async fn download_manifest(&mut self, item: Uuid, version: Uuid) -> Result<Manifest> {
-        if !self.download_channel() {
+}
+impl super::media::MediaReader<'_> {
+    pub async fn wait_allowed(&self, book: &Album) -> Result<bool> {
+        self.wait(async { Ok(self.account.lock().await.download_allowed(book)) })
+            .await
+    }
+
+    /// An online check for an already authorized local copy. This does not
+    /// create or alter a playback branch.
+    pub async fn download_bookmark(&self, item: Uuid) -> Result<Bookmark> {
+        let path = format!("items/{item}/progress");
+        let response = self
+            .media_get(&path, StatusCode::OK, false, |r| {
+                r.timeout(Duration::from_secs(2))
+            })
+            .await?;
+        let result: Bookmark = self.wait(super::read(response)).await?;
+        if result.item_id != item || !(0..=9_007_199_254_740_991).contains(&result.revision) {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(result)
+    }
+    pub async fn download_manifest(&self, item: Uuid, version: Uuid) -> Result<Manifest> {
+        if !self
+            .wait(async { Ok(self.account.lock().await.download_channel()) })
+            .await?
+        {
             return Err(DENIED);
         }
         let path = format!("items/{item}/media-versions/{version}/download");
         let response = self
-            .authorized(Method::GET, &path, StatusCode::OK, |r| {
+            .media_get(&path, StatusCode::OK, false, |r| {
                 r.timeout(Duration::from_secs(8))
             })
             .await?;
-        super::read(response).await
+        self.wait(super::read(response)).await
     }
+}
+impl Session {
     pub async fn release_download(&mut self, version: Uuid) -> Result<()> {
         self.authorized(
             Method::DELETE,

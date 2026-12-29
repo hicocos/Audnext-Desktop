@@ -1178,10 +1178,11 @@ impl Reader {
     fn refresh_skip(&mut self, id: Uuid) -> Result<()> {
         let store = self.skip_store()?;
         if let Some(session) = self.session.as_ref() {
-            self.rt.block_on(async {
-                let mut s = session.lock().await;
-                let _ = store.reconcile(&mut s, id, true).await;
-            });
+            if !store.can_read(id) {
+                self.sync.as_ref().ok_or(SIGN_IN)?.sync_skip(id);
+            } else if let Ok(rule) = self.rt.block_on(MediaReader::new(session).skip_rule(id)) {
+                store.accept(id, rule)?;
+            }
             self.discard_expired();
             if !self.active() {
                 return Err(SIGN_IN);
