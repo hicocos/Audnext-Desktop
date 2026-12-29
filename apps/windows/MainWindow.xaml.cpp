@@ -51,11 +51,28 @@ MainWindow::MainWindow() {
         std::unique_ptr<AudReader, decltype(&aud_reader_free)> reader{nullptr, aud_reader_free};
         constexpr size_t maxCovers = 4;
         size_t polls = 0;
+        std::optional<uint64_t> homeTicket;
         while (!stop.stop_requested()) {
+            if (homeTicket) {
+                const auto state = aud_reader_home_status(reader.get());
+                if (state == 2) {
+                    ui.TryEnqueue([weak, serial = *homeTicket] {
+                        if (auto w = weak.get(); w && w->serial_ == serial && !w->busy_ &&
+                            !w->backgroundHidden() && w->currentSection() == AUD_HOME && w->ReloadButton().IsEnabled() &&
+                            w->BrowserView().Visibility() == Visibility::Visible && w->LibraryOverlay().Visibility() != Visibility::Visible)
+                            w->request(0, false, false, 32, true);
+                    });
+                }
+                if (state != 1) homeTicket.reset();
+            }
             std::unique_lock lock{mutex_};
-            if (!changed_.wait(lock, stop, [this] {
+            auto ready = [this] {
                 return !transportPending_.empty() || pending_.has_value() || !coversPending_.empty();
-            })) break;
+            };
+            // Only wake early while a second home section is in flight.
+            if (homeTicket) {
+                if (!changed_.wait_for(lock, stop, std::chrono::milliseconds(100), ready)) continue;
+            } else if (!changed_.wait(lock, stop, ready)) break;
             // Keep the debounced search visible to both timers. A playback
             // control can run ahead of it, but only a new query replaces it.
             if (transportPending_.empty() && pending_ && pending_->editing && !pending_->demo) {
@@ -109,6 +126,10 @@ MainWindow::MainWindow() {
             if (reader && job.action == Action::Thumbnail && !job.proof)
                 job.proof = job.operation=="identity" ? 1 : aud_reader_request_thumbnail(reader.get(),job.item.c_str());
             auto result = execute(reader.get(), shelf.get(), job);
+            if (job.action == Action::Page && job.section == AUD_HOME && !job.demo && result.error.empty())
+                homeTicket = job.serial;
+            else if (job.action == Action::Page || job.action == Action::Logout)
+                homeTicket.reset();
             if (job.action == Action::Panel && job.operation == "access.cancel") continue;
             if (job.action==Action::Panel && result.panel.navigate=="layout") {
                 // The new grid density invalidates the reader's thumbnail
@@ -646,8 +667,7 @@ void MainWindow::request(uint32_t index, bool editing, bool fresh, uint32_t orde
         int selected=selectedBook();
         if (selected>=0 && static_cast<size_t>(selected)<rows_.size()) job.item=rows_[selected].id;
         if (!job.returning && currentSection()==AUD_HOME)
-            job.returning=SearchOrigin{AUD_HOME,index_,searchMode_,filters_,localFilter_,job.item,
-                                       featured_ ? featured_->id : std::string{},seriesPage_};
+            job.returning=originHere();
         BookList().IsHitTestVisible(false);
         BookGrid().IsHitTestVisible(false);
         DetailButton().Visibility(Visibility::Collapsed);
@@ -879,6 +899,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
                                aud_page_quick_play(page.get(),i) != 0,aud_page_home_group(page.get(),i),
                                aud_page_duration(page.get(),i),aud_page_portrait(page.get(),i)!=0,{},{},{},{}});
         auto& row=result.rows.back();
+        if (job.preserve && job.section == AUD_HOME && aud_reader_home_cover_retained(reader, i))
+            result.retainedCovers.push_back(row.id);
         if (const auto byline=aud_page_byline(page.get(),i)) row.byline=byline;
         row.completed=aud_page_completed(page.get(),i)!=0;
         row.local=aud_page_local(page.get(),i);
@@ -1396,7 +1418,27 @@ void MainWindow::display(Request const& job, Result const& result) {
     readingShelf_.Stop();
     ShelfProgress().IsActive(false);
     const bool retained=job.preserve && result.pageToken && result.pageToken==pageToken_ && grid_==result.grid;
-    if (job.preserve && !retained) clearPage();
+    if (job.preserve && !retained) {
+        // Only carry over native image objects the core verified for this
+        // exact merge. Never use row numbers as keys after the feed changes.
+        std::deque<FeatureCover> kept;
+        for (auto const& id : result.retainedCovers) {
+            const auto cached=std::find_if(featureImages_.begin(),featureImages_.end(),
+                [&](auto const& entry){ return entry.id == id; });
+            if (cached != featureImages_.end()) {
+                kept.push_back(*cached);
+                continue;
+            }
+            for (size_t i=0; i<rows_.size() && i<actions_.size() && i<covers_.size(); ++i) {
+                if (rows_[i].id == id && actions_[i].png && covers_[i].Source()) {
+                    kept.push_back({id,*actions_[i].png,covers_[i].Source()});
+                    break;
+                }
+            }
+        }
+        clearPage();
+        featureImages_=std::move(kept);
+    }
     BookList().IsHitTestVisible(true);
     BookGrid().IsHitTestVisible(true);
     ReloadButton().IsEnabled(true);

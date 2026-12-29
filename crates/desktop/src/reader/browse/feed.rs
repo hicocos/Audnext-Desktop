@@ -80,6 +80,7 @@ impl Reader {
             overview_get: None,
         });
         if !continuing {
+            self.thumbnails.reset();
             feed.start_missing(self)?;
         }
 
@@ -123,6 +124,7 @@ impl Reader {
             return Err(SIGN_IN);
         }
         if old_site {
+            self.thumbnails.reset();
             self.browse.counts.clear();
             return self.read_page(request, async |r| r.shelf(PAGE_SIZE).await);
         }

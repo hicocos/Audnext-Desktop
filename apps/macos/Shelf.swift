@@ -66,6 +66,7 @@ struct BookPage: Sendable {
     let miniOptions: UInt32
     let timerOptions: AudTimerOptions
     let books: [Book]
+    let retainedCovers: Set<String>
     let hasNext: Bool
     let scope, counts: String
     let recentSort, supportsTracks, grid: Bool
@@ -321,7 +322,13 @@ actor Shelf {
                         byline: aud_page_byline(page,row).map { String(cString:$0) }, local:aud_page_local(page,row))
         }
         let more = section == nil ? count > Self.pageSize : aud_page_has_next(page) == 1
-        return BookPage(style: aud_reader_display(reader), miniOptions: aud_reader_mini_options(reader), timerOptions: aud_reader_timer_options(reader), books: books, hasNext: more, scope: String(cString: aud_page_library(page)),
+        var retainedCovers = Set<String>()
+        if section == 4 {
+            for (index, book) in books.enumerated() where aud_reader_home_cover_retained(reader, UInt32(index)) == 1 {
+                retainedCovers.insert(book.id)
+            }
+        }
+        return BookPage(style: aud_reader_display(reader), miniOptions: aud_reader_mini_options(reader), timerOptions: aud_reader_timer_options(reader), books: books, retainedCovers: retainedCovers, hasNext: more, scope: String(cString: aud_page_library(page)),
                         counts: String(cString: aud_page_counts(page)), recentSort: aud_page_recent_sort(page) != 0,
                         supportsTracks: section != nil && aud_reader_track_support(reader) == 1,
                         grid: aud_page_grid(page) != 0, index: section == nil ? index : aud_page_index(page),

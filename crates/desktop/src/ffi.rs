@@ -732,6 +732,11 @@ extern "C" fn aud_album_jacket(a: Option<&Album>) -> *const Image {
         .map_or(null(), std::ptr::from_ref)
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_home_cover_retained(client: Option<&Client>, index: u32) -> i32 {
+    i32::from(client.is_some_and(|c| c.reader.home_cover_retained(index as usize)))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_home_status(client: Option<&Client>) -> i32 {
     client.map_or(0, |c| c.reader.home_status())
 }

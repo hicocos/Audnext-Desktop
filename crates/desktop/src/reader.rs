@@ -703,7 +703,12 @@ impl Reader {
         self.selected = None;
         self.retain_extras();
         self.detail_dirty = false;
-        self.thumbnails.reset();
+        // Only the second half of this very same home request is eligible.
+        let merging =
+            section == Section::Home && index == 0 && options & 8 == 0 && self.home_status() == 2;
+        if !merging {
+            self.thumbnails.reset();
+        }
         self.pages.items.clear();
         self.pages.playable.clear();
         self.pages.local.clear();
@@ -794,6 +799,9 @@ impl Reader {
             return Ok(books);
         }
         let page = self.fetch(section, query, index, options, contributor, request);
+        if page.is_err() {
+            self.thumbnails.reset();
+        }
         if (section == Section::Catalog || options & search::RETURN != 0)
             && index > 0
             && (matches!(page, Err(audnext_site::BAD_QUERY))
@@ -835,6 +843,10 @@ impl Reader {
         };
         request.check()?;
         self.pages.loaded(section, query, index, &books)?;
+        if merging {
+            // grid_layout is scoped to the installed page.
+            self.thumbnails.merge_home(&books, self.grid_layout());
+        }
         if options & search::SUBMIT != 0 {
             self.remember_query();
         }

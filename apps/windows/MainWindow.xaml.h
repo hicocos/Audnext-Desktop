@@ -193,6 +193,7 @@ private:
         bool current{};
         bool advanced{};
         bool homeReady{};
+        std::vector<std::string> retainedCovers;
         uint64_t jacketRevision{};
         bool publicMetadata{};
         bool imagePending{};

@@ -175,6 +175,9 @@ const char *aud_page_counts(const AudPage *page);
 // On the reader queue only. 0 idle, 1 waiting for a home section, 2 ready.
 // At 2 reload home page zero without the refresh bit to merge the result.
 int32_t aud_reader_home_status(const AudReader *reader);
+// Query directly after the home merge, before requesting new thumbnails.
+// True only for a cacheable, same-size cover retained from this load.
+int32_t aud_reader_home_cover_retained(const AudReader *reader, uint32_t index);
 int32_t aud_reader_track_support(const AudReader *reader);
 int32_t aud_page_recent_sort(const AudPage *page);
 uint32_t aud_page_index(const AudPage *page); // actual zero-based cursor index

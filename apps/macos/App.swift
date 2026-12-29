@@ -2542,8 +2542,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         let section = demo ? nil : UInt32(max(0, currentSection))
         let id = preserve && books.indices.contains(selectedBook) ? books[selectedBook].id : origin?.book
         let homeOrigin = origin ?? (preserve && section == 4
-            ? SearchOrigin(section: 4, page: pageIndex, book: id, feature: featured?.id, series: seriesPage,
-                           mode: searchMode, progress: catalogOptions, local: localFilter) : nil)
+            ? originHere(selected: id) : nil)
         if !preserve {
             lockPage()
         } else {
@@ -2613,7 +2612,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 if section == 3 && page.books.isEmpty && index > 0 { load(index - 1); return }
                 let retained = preserve && page.token != 0 && page.token == pageToken && page.grid == grid
                 if preserve && !retained {
+                    let kept = thumbnails.filter { page.retainedCovers.contains($0.key) }
                     lockPage()
+                    thumbnails = kept
                     configureSearch(query)
                 }
                 let previousIndex = pageIndex
@@ -2648,7 +2649,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     if section == 3 { populateDownloads(preferred:origin?.feature) }
                     let restore = id.flatMap { chosen in books.firstIndex(where: { $0.id == chosen }) }
                     displayBooks(asGrid: page.grid, selected: restore ?? -1)
-                    if let origin, origin.page == pageIndex, let spot = origin.viewport {
+                    if let anchor = homeOrigin, anchor.page == pageIndex, let spot = anchor.viewport {
                         window.contentView?.layoutSubtreeIfNeeded()
                         (grid ? coverScroll : shelfScroll).restore(spot,in:books)
                     }

@@ -62,6 +62,30 @@ impl Thumbnails {
         self.rendered.clear();
     }
 
+    pub(in crate::reader) fn merge_home(&mut self, books: &Books, grid: bool) {
+        let side = if grid { 240 } else { 120 };
+        let resources: HashMap<_, _> = books
+            .items
+            .iter()
+            .filter_map(|b| {
+                let c = b.cover.as_ref()?;
+                Some((b.id, format!("{}/{}", c.media_version_id, c.resource_id)))
+            })
+            .collect();
+        self.books.clear();
+        self.rendered
+            .retain(|v| v.side == side && resources.get(&v.item) == Some(&v.resource));
+        // In-flight work can be adopted, but old UI tickets must go stale.
+        let old = std::mem::take(&mut self.pending);
+        for job in old
+            .into_values()
+            .filter(|v| !v.panel && v.side == side && resources.get(&v.item) == Some(&v.resource))
+        {
+            self.pending
+                .insert((Uuid::new_v4().as_u128() as u64).max(1), job);
+        }
+    }
+
     pub(in crate::reader) fn displayed(&self, item: Uuid, cover: &Cover) -> Option<&[u8]> {
         let resource = format!("{}/{}", cover.media_version_id, cover.resource_id);
         self.rendered
@@ -209,6 +233,15 @@ impl Work {
 }
 
 impl Reader {
+    pub fn home_cover_retained(&self, index: usize) -> bool {
+        self.active()
+            && matches!(self.pages.scope, Some((Section::Home, _)))
+            && self
+                .pages
+                .items
+                .get(index)
+                .is_some_and(|(item, _)| self.thumbnails.rendered.iter().any(|v| v.item == *item))
+    }
     pub fn warm_home(&mut self) {
         if !matches!(self.pages.scope, Some((Section::Home, _)))
             || self.pages.index != 0
