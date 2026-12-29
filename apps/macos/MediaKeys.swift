@@ -9,6 +9,7 @@ final class MediaKeys {
     private var previousSecond: Int64 = -1
     private var previousVisible = false
     private var previousToken: UUID?
+    private var previousJacket: UInt64 = 0
     private var artwork: MPMediaItemArtwork?
     private var seekHandler: Any?
     private var seekStart: Int64 = -1
@@ -82,8 +83,9 @@ final class MediaKeys {
         let seekChanged = seekHandler == nil || previousToken != player.album?.token || seekStart != start || seekEnd != end
         if seekChanged { bindSeek(player, start: start, end: end) }
         if !seekChanged && previousSecond == at / 1000 && previousState == s.state && previousSpeed == player.speed &&
-            previousVisible == player.mediaPublic && previousToken == player.album?.token { return }
-        if previousToken != player.album?.token || previousVisible != player.mediaPublic {
+            previousVisible == player.mediaPublic && previousToken == player.album?.token && previousJacket == player.jacketRevision { return }
+        if previousToken != player.album?.token || previousVisible != player.mediaPublic || previousJacket != player.jacketRevision {
+            previousJacket = player.jacketRevision
             previousVisible = player.mediaPublic
             previousToken = player.album?.token
             artwork = nil

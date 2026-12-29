@@ -148,6 +148,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var searchOrigin: SearchOrigin?
     private var focusResults = false
     private var loadingNotice: Task<Void, Never>?
+    private var homeRefresh: Task<Void, Never>?
     private lazy var returnSearch = DeskButton(title: "", target: self, action: #selector(endSearch), kind: .round, glyph: "arrow-left")
     private lazy var sections = SectionPicker(explore: explore)
     private lazy var railToggle = DeskButton(title: "", target: self, action: #selector(toggleRail),
@@ -1544,6 +1545,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func showLogin(_ message: String = "") {
+        homeRefresh?.cancel()
         browser.isHidden = true
         toolSheet?.dismiss()
         if browserReady { resetBrowser() }
@@ -2512,8 +2514,25 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
     }
 
+    private func finishHome() {
+        homeRefresh?.cancel()
+        homeRefresh = Task { [weak self, shelf] in
+            while !Task.isCancelled {
+                let state = await shelf.homeStatus()
+                guard state != 0, !Task.isCancelled, let self, self.currentSection == 4,
+                      !self.browser.isHidden else { return }
+                if state == 2 && self.retry.isEnabled && !self.transitioning {
+                    self.load(0, preserve: true)
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+        }
+    }
+
     private func load(_ index: UInt32, editing: Bool = false, fresh: Bool = false, order: UInt32 = 32,
                       preserve: Bool = false, returning origin: SearchOrigin? = nil) {
+        homeRefresh?.cancel()
         request?.cancel()
         transfers?.cancel()
         loadingNotice?.cancel()
@@ -2681,6 +2700,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                     launchTime = nil
                 }
                 readIdentity()
+                if section == 4 && index == 0 { finishHome() }
                 if verifyUI { checkDemo(query) }
                 if backgroundTest { checkBackground(); return }
                 if rememberTest || restoreTest {

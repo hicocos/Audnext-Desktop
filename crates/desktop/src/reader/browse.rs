@@ -1,5 +1,6 @@
 //! A short-lived catalog cache belongs to one signed-in reader and library.
 //! Cursors stay opaque. Only an identical page can reuse the native view.
+mod feed;
 use super::*;
 use std::{
     collections::VecDeque,
@@ -50,6 +51,8 @@ struct Trail {
 }
 #[derive(Default)]
 pub(super) struct Browse {
+    pub modern: bool,
+    feed: Option<feed::Feed>,
     pages: VecDeque<Cached>,
     trails: VecDeque<Trail>,
     pub contributor: Option<Contributor>,
@@ -136,7 +139,14 @@ impl Browse {
             .filter_map(|b| b.completion_revision)
             .max()
     }
+    pub fn cancel_feed(&mut self) {
+        self.feed = None;
+    }
     pub fn clear_pages(&mut self) {
+        self.cancel_feed();
+        self.clear_cache();
+    }
+    pub fn clear_cache(&mut self) {
         self.pages.clear();
         self.token = 0;
     }
@@ -314,40 +324,12 @@ impl Reader {
             }
             self.discover_books(discovery == MIX, key.cursor.as_deref(), request)
         } else if section == Section::Home {
-            let cached = (!fresh)
-                .then(|| {
-                    self.browse
-                        .get(&Key::first(Section::Listening))
-                        .map(|p| p.books.clone())
-                })
-                .flatten();
-            let ((home, counts), continue_page) = self.read_page(request, async |reader| {
-                reader.home_page(cached, PAGE_SIZE).await
-            })?;
-            if self.browse.remember_home
-                && let Some(c) = &self.artwork
-            {
-                let titles = home
-                    .items
-                    .iter()
-                    .filter(|book| book.home_group == audnext_site::HomeGroup::New)
-                    .take(5)
-                    .map(|book| {
-                        book.title
-                            .chars()
-                            .filter(|c| !c.is_control())
-                            .take(22)
-                            .collect::<String>()
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let _ = c.save_home(&self.home_scope(), &counts, &titles);
+            let loaded = self.home_books(fresh, request);
+            self.discard_expired();
+            if let Err(e) = &loaded {
+                self.invalidate_denied(e);
             }
-            self.browse.counts = counts;
-            if let Some(recent) = continue_page {
-                self.browse.set(Key::first(Section::Listening), &recent);
-            }
-            Ok(home)
+            loaded
         } else if let Some(kind) = super::search::people_kind(filter) {
             self.read_page(request, async |s| {
                 let page = s
@@ -399,7 +381,9 @@ impl Reader {
                     .await
             })
         };
-        if let Ok(books) = &result {
+        if let Ok(books) = &result
+            && self.browse.feed.is_none()
+        {
             self.browse.token = self.browse.set(key, books);
         }
         result

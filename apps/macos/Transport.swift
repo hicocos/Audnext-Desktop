@@ -25,6 +25,7 @@ final class PlaybackController {
     private let mediaKeys = MediaKeys()
     private var activity: NSObjectProtocol?
     private(set) var album: Album?
+    private(set) var jacketRevision: UInt64 = 0
     private(set) var status = AudStatus()
     private(set) var levels: UInt64 = 0
     func audibleLevels(_ state: Int32) -> UInt64 {
@@ -190,6 +191,7 @@ final class PlaybackController {
             substituted = false
             delivery = AudDelivery()
             album = start
+            jacketRevision = 0
             pins = []
             artwork = start.artwork.flatMap { NSImage(data: $0) }
             levels = 0
@@ -224,6 +226,11 @@ final class PlaybackController {
                         newAlbum = next
                         snapshot = try await shelf.playbackSnapshot()
                     }
+                    var jacket: Album?
+                    if newAlbum == nil, (1...3).contains(snapshot.status.state),
+                       snapshot.jacket != 0, snapshot.jacket != self?.jacketRevision {
+                        jacket = try await shelf.nextAlbum(false)
+                    }
                     let controls = await shelf.playerControls()
                     try Task.checkCancellation()
                     guard let self else { return }
@@ -245,9 +252,17 @@ final class PlaybackController {
                     selectionRate = controls.selectionRate
                     if let current = newAlbum {
                         album = current
+                        jacketRevision = 0
                         artwork = current.artwork.flatMap { NSImage(data: $0) }
                         newAlbum = nil
                         changed(action == -3 && current.current)
+                    } else if let jacket, jacket.key == album?.key {
+                        // Preserve the selection and all transport command tokens.
+                        album?.artwork = jacket.artwork
+                        album?.backdrop = jacket.backdrop
+                        album?.tint = jacket.tint
+                        artwork = jacket.artwork.flatMap { NSImage(data: $0) }
+                        jacketRevision = snapshot.jacket
                     }
                     setActivity(value.state == 1 || value.state == 2)
                     mediaKeys.update(self)

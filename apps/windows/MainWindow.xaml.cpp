@@ -155,7 +155,7 @@ MainWindow::MainWindow() {
             // Poll for queue transitions and system media keys while hidden.
             // End, error and automatic advancement still use the full update.
             job.backgroundPoll = job.backgroundPoll && result.error.empty() && !result.signedOut &&
-                !result.advanced && result.audio.state>=1 && result.audio.state<=3;
+                !result.advanced && !result.jacketRevision && result.audio.state>=1 && result.audio.state<=3;
             if (reader && !job.backgroundPoll && !job.demo && !result.signedOut && job.action>Action::Offline &&
                 job.action!=Action::Thumbnail && job.action!=Action::Display && job.action!=Action::Logout) {
                 const auto tools=aud_reader_listening_tools(reader.get());
@@ -196,6 +196,8 @@ MainWindow::MainWindow() {
                     }
                 }
             }
+            if (reader && job.action == Action::Progress)
+                result.homeReady = aud_reader_home_status(reader.get()) == 2;
             if (reader && job.action == Action::Progress && !aud_reader_active(reader.get())) {
                 result.signedOut = true;
                 result.error = "会话已失效，请重新登录";
@@ -1034,6 +1036,11 @@ void MainWindow::display(Request const& job, Result const& result) {
             AlbumView().Visibility() == Visibility::Visible && !SkipOptions().IsOpen())
             showRule(result.rule);
         displayDownload(result);
+        if (result.homeReady && !busy_ && currentSection() == AUD_HOME && ReloadButton().IsEnabled() &&
+            BrowserView().Visibility() == Visibility::Visible && LibraryOverlay().Visibility() != Visibility::Visible) {
+            request(0, false, false, 32, true);
+            return;
+        }
         if (job.section == AUD_DOWNLOADS && !busy_ && result.error.empty() &&
             currentSection() == AUD_DOWNLOADS && BrowserView().Visibility() == Visibility::Visible &&
             LibraryOverlay().Visibility() != Visibility::Visible) {
@@ -1299,6 +1306,7 @@ void MainWindow::display(Request const& job, Result const& result) {
         if (job.action == Action::Detail && job.command == 2) {
             audio_ = result.audio;
             levels_ = result.levels;
+            jacketRevision_ = 0;
             playing_ = result.album;
             mediaChapter_ = -2;
             follows_ = false;
@@ -1312,6 +1320,7 @@ void MainWindow::display(Request const& job, Result const& result) {
             audio_ = result.audio;
             levels_ = result.levels;
             mediaChapter_ = -2;
+            jacketRevision_ = 0;
             playing_ = result.album;
             showPlayingArtwork();
         }
@@ -1342,8 +1351,18 @@ void MainWindow::display(Request const& job, Result const& result) {
                 displayAlbum(result);
             }
             mediaChapter_ = -2;
+            jacketRevision_ = 0;
             playing_ = result.advanced ? result.album : album_;
             if (!result.advanced) follows_ = true;
+            showPlayingArtwork();
+        } else if (result.jacketRevision && result.album.key == playing_.key) {
+            // Keep the open directory, selection, scrub and media clock intact.
+            jacketRevision_ = result.jacketRevision;
+            playing_.artwork = result.album.artwork;
+            playing_.backdrop = result.album.backdrop;
+            playing_.tint = result.album.tint;
+            tintedKey_.clear();
+            mediaAlbum_.clear();
             showPlayingArtwork();
         }
         audio_ = result.audio;

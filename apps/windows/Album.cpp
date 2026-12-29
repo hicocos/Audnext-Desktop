@@ -921,12 +921,15 @@ MainWindow::Result MainWindow::media(AudReader* reader, Request const& job) {
         if (result.audio.state < 0 || !aud_reader_active(reader)) fail();
         else if (result.audio.state == 4 || job.action == Action::Control || job.action == Action::Poll) {
             int changed = aud_reader_advance(reader);
+            const auto revision = aud_reader_jacket_revision(reader);
             if (changed < 0) fail();
-            else if (changed > 0) {
+            else if (changed > 0 || (job.action == Action::Poll && result.audio.state >= 1 &&
+                     result.audio.state <= 3 && revision && revision != job.jacketRevision)) {
                 std::unique_ptr<AudAlbum, decltype(&aud_album_free)> a{aud_reader_playing(reader), aud_album_free};
                 if (!a) { fail(); return result; }
                 copyAlbum(result, reader, a.get());
-                result.advanced = true;
+                result.advanced = changed > 0;
+                if (!result.advanced) result.jacketRevision = revision;
                 result.rule = aud_reader_skip(reader);
                 result.audio = aud_reader_status_levels(reader,&result.levels);
             }
@@ -1431,6 +1434,7 @@ void MainWindow::audio(Action action, int32_t command, int64_t at, int skipDirec
     job.probe = siteSmoke_ || offlineSmoke_;
     if (action == Action::Poll) {
         job.backgroundPoll = backgroundHidden();
+        job.jacketRevision = jacketRevision_;
         // Monitoring must never supersede navigation, search or artwork.
         std::lock_guard lock{mutex_};
         if (pending_ || !transportPending_.empty() || polling_) return;

@@ -600,7 +600,7 @@ impl Session {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct HomeItem {
     item_id: Uuid,
     availability: Option<String>,
@@ -613,8 +613,8 @@ struct HomeItem {
     cover: Option<Cover>,
     authors: Vec<media::Person>,
 }
-#[derive(Deserialize)]
-struct Home {
+#[derive(Clone, Deserialize)]
+pub struct Home {
     library_id: Option<Uuid>,
     counts: Option<Counts>,
     recently_added: Vec<HomeItem>,
@@ -674,64 +674,51 @@ fn home_args(scope: Option<&str>) -> Vec<(&str, &str)> {
 }
 
 impl media::MediaReader<'_> {
-    async fn shelf(&self, limit: usize) -> Result<Books> {
+    pub async fn shelf(&self, limit: usize) -> Result<Books> {
         self.catalog()
             .await?
             .filtered_by(Section::Shelf, "", None, limit, 0, None)
             .await
     }
 
-    /// Load both halves of the home page at the same library scope. The
-    /// full listening page is also used by the separate "在听" tab.
-    pub async fn home_page(
-        &self,
-        cached: Option<Books>,
-        limit: usize,
-    ) -> Result<((Books, String), Option<Books>)> {
+    pub async fn home_listening(&self, library: Option<Uuid>, limit: usize) -> Result<Books> {
         if !(1..=100).contains(&limit) {
             return Err(BAD_QUERY);
         }
-        let (library, modern) = {
-            let s = self.wait(async { Ok(self.account.lock().await) }).await?;
-            (s.library, s.rules().name.is_some())
-        };
-        // Old sites without a public name support only the original shelf.
-        if !modern {
-            return Ok(((self.shelf(limit).await?, String::new()), None));
-        }
         let size = limit.to_string();
         let scope = library.map(|id| id.to_string());
-        let args = home_args(scope.as_deref());
-        let fetch = cached.is_none();
-        // Dropping a losing future could discard a one-use refresh credential.
-        // Always finish both reads, including on rejection.
-        let (recent, overview) = tokio::join!(
-            async {
-                if let Some(page) = cached {
-                    return Ok(page);
-                }
-                let mut q = vec![("limit", size.as_str()), ("preview", "true")];
-                if let Some(id) = scope.as_deref() {
-                    q.push(("library_id", id));
-                }
-                self.get::<Entries<Recent>>("me/continue", &q)
-                    .await?
-                    .books(None, limit)
-            },
-            self.get::<Home>("me/library-home", &args)
-        );
-        let recent = recent?;
-        let home = match overview {
-            Ok(home) => home.compose(library, &recent)?,
-            Err(sync::MISSING) => (self.shelf(limit).await?, String::new()),
-            Err(e) => return Err(e),
-        };
-        Ok((home, fetch.then_some(recent)))
+        let mut q = vec![("limit", size.as_str()), ("preview", "true")];
+        if let Some(id) = scope.as_deref() {
+            q.push(("library_id", id));
+        }
+        self.get::<Entries<Recent>>("me/continue", &q)
+            .await?
+            .books(None, limit)
+    }
+
+    pub async fn home_overview(&self, library: Option<Uuid>) -> Result<Home> {
+        let scope = library.map(|id| id.to_string());
+        let value: Home = self
+            .get("me/library-home", &home_args(scope.as_deref()))
+            .await?;
+        if value.library_id != library {
+            return Err(INVALID_RESPONSE);
+        }
+        Ok(value)
     }
 }
 
 impl Home {
-    fn compose(self, library: Option<Uuid>, listening: &Books) -> Result<(Books, String)> {
+    pub fn partial(library: Option<Uuid>) -> Self {
+        Self {
+            library_id: library,
+            counts: None,
+            recently_added: Vec::new(),
+            continue_series: Vec::new(),
+        }
+    }
+
+    pub fn compose(self, library: Option<Uuid>, listening: &Books) -> Result<(Books, String)> {
         if self.library_id != library {
             return Err(INVALID_RESPONSE);
         }
@@ -865,7 +852,7 @@ fn portrait<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Optio
         .filter(|id| !id.is_nil()))
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Counts {
     readable_items: u64,
     completed_items: u64,

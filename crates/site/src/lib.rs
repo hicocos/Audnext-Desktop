@@ -18,7 +18,7 @@ pub mod share;
 pub mod skip;
 pub mod sync;
 pub mod verification;
-pub use books::{Book, Books, Contributor, Entity, HomeGroup, Library, Section};
+pub use books::{Book, Books, Contributor, Entity, Home, HomeGroup, Library, Section};
 use cookie::{Cookie, time::OffsetDateTime};
 use reqwest::{
     Client, Response, StatusCode, Url,

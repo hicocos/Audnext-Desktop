@@ -24,18 +24,18 @@ struct Hit {
 
 // The cache read and commit stay on the reader queue. Only the network
 // operation runs alongside the album's optional skip-settings request.
-pub(super) struct CoverRequest<'a> {
+pub(super) struct CoverRequest {
     id: Uuid,
-    cover: &'a Cover,
+    cover: Cover,
     side: u32,
     resource: String,
     cached: Option<Hit>,
 }
 
-impl CoverRequest<'_> {
+impl CoverRequest {
     pub(super) async fn fetch(&self, reader: &MediaReader<'_>) -> Result<Artwork> {
         let tag = self.cached.as_ref().map(|hit| hit.tag.as_str());
-        reader.artwork(self.cover, self.side, tag).await
+        reader.artwork(&self.cover, self.side, tag).await
     }
 }
 impl Cache {
@@ -229,6 +229,14 @@ impl Reader {
     }
     pub(super) fn remove_artwork(&mut self, id: Uuid) {
         self.thumbnails.forget(id);
+        self.extras.forget_art(id);
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|b| b.online_detail && b.album.item_id == id && b.cover.is_some())
+        {
+            self.jacket_revision = self.jacket_revision.wrapping_add(1).max(1);
+        }
         for book in [&mut self.playing, &mut self.selected]
             .into_iter()
             .flatten()
@@ -241,12 +249,7 @@ impl Reader {
             c.remove(&id.to_string());
         }
     }
-    pub(super) fn cover_request<'a>(
-        &self,
-        id: Uuid,
-        cover: &'a Cover,
-        side: u32,
-    ) -> CoverRequest<'a> {
+    pub(super) fn cover_request(&self, id: Uuid, cover: &Cover, side: u32) -> CoverRequest {
         let resource = format!("{}/{}", cover.media_version_id, cover.resource_id);
         let cached = self
             .artwork
@@ -254,7 +257,7 @@ impl Reader {
             .and_then(|v| v.lookup(&id.to_string(), side, &resource));
         CoverRequest {
             id,
-            cover,
+            cover: cover.clone(),
             side,
             resource,
             cached,
@@ -268,7 +271,7 @@ impl Reader {
     }
     pub(super) fn finish_cover(
         &mut self,
-        request: CoverRequest<'_>,
+        request: CoverRequest,
         response: Result<Artwork>,
     ) -> Result<Vec<u8>> {
         let CoverRequest {

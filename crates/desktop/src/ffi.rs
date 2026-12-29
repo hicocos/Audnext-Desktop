@@ -720,6 +720,11 @@ extern "C" fn aud_album_jacket(a: Option<&Album>) -> *const Image {
         .map_or(null(), std::ptr::from_ref)
 }
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_home_status(client: Option<&Client>) -> i32 {
+    client.map_or(0, |c| c.reader.home_status())
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_warm_home(client: Option<&mut Client>) {
     if let Some(c) = client {
         c.reader.warm_home();
@@ -1201,6 +1206,11 @@ extern "C" fn aud_reader_advance(client: Option<&mut Client>) -> i32 {
         .and_then(|c| c.call(Reader::advance))
         .map_or(-1, i32::from)
 }
+#[unsafe(no_mangle)]
+extern "C" fn aud_reader_jacket_revision(client: Option<&Client>) -> u64 {
+    client.map_or(0, |c| c.reader.jacket_revision)
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn aud_reader_playing(client: Option<&mut Client>) -> *mut Album {
     client

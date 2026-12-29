@@ -172,6 +172,9 @@ AudPage *aud_reader_query(AudReader *reader, uint32_t section, const char *query
 // Snapshot metadata remains valid until this page is freed.
 const char *aud_page_library(const AudPage *page);
 const char *aud_page_counts(const AudPage *page);
+// On the reader queue only. 0 idle, 1 waiting for a home section, 2 ready.
+// At 2 reload home page zero without the refresh bit to merge the result.
+int32_t aud_reader_home_status(const AudReader *reader);
 int32_t aud_reader_track_support(const AudReader *reader);
 int32_t aud_page_recent_sort(const AudPage *page);
 uint32_t aud_page_index(const AudPage *page); // actual zero-based cursor index
@@ -233,6 +236,10 @@ AudQueue aud_reader_queue(const AudReader *reader);
 // Also consume a pending previous/next selection; copy aud_reader_playing on change.
 // Returns -1 on failure, 0 when finished, 1 when a new item has started.
 int32_t aud_reader_advance(AudReader *reader);
+// Nonzero when the current player's jacket arrived or was withdrawn after
+// the initial snapshot. Check after status and copy aud_reader_playing on
+// change. Reset the native revision to zero on a new playback snapshot.
+uint64_t aud_reader_jacket_revision(const AudReader *reader);
 AudAlbum *aud_reader_playing(AudReader *reader); // copy without changing the browsing selection
 AudAlbum *aud_reader_reopen(AudReader *reader);
 int32_t aud_reader_is_current(const AudReader *reader);

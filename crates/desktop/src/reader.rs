@@ -24,6 +24,7 @@ mod navigation;
 mod notebook;
 mod now_tools;
 mod panels;
+mod pending;
 mod preferences;
 pub(crate) mod rates;
 mod records;
@@ -275,6 +276,8 @@ pub(crate) struct Reader {
     downloads: Option<Manager>,
     selected: Option<Selected>,
     playing: Option<Selected>,
+    extras: detail::Extras,
+    pub jacket_revision: u64,
     pins: Option<(u64, Vec<i64>)>,
     offline: bool,
     loopback: bool,
@@ -326,6 +329,8 @@ impl Reader {
             downloads: None,
             selected: None,
             playing: None,
+            extras: Default::default(),
+            jacket_revision: 0,
             pins: None,
             offline: false,
             loopback: false,
@@ -492,6 +497,7 @@ impl Reader {
         self.loopback = session.identity().0.starts_with("https://127.0.0.1:");
         self.supports_tracks = session.rules().track_favorites;
         self.web_playback = session.web_playback();
+        self.browse.modern = session.rules().name.is_some();
         self.browse.recent = session.rules().recent_item_sort;
         self.browse.remember_home = session.remembered();
         let account = Arc::new(Mutex::new(session));
@@ -686,6 +692,9 @@ impl Reader {
     ) -> Result<Books> {
         self.discard_expired();
         request.check()?;
+        if section != Section::Home || index != 0 {
+            self.browse.cancel_feed();
+        }
         self.edition = None;
         self.selected = None;
         self.thumbnails.reset();
@@ -871,7 +880,7 @@ impl Reader {
     }
 
     pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
-        self.open_detail(item, false)
+        self.open_detail(item, None)
     }
 
     /// Start a visible row without navigating away. Do not interrupt the
@@ -886,7 +895,12 @@ impl Reader {
         {
             return Err(INVALID_PAGE);
         }
-        let result = self.start_row(item, probe);
+        let mut extras = detail::Extras::default();
+        let result = self.start_row(item, probe, &mut extras);
+        if result.is_ok() {
+            self.extras = extras;
+            self.jacket_revision = 0;
+        }
         // Return to the same browsing context as Reader::page. The transport
         // owns a separate snapshot and can reopen it at any time.
         self.edition = None;
@@ -894,8 +908,13 @@ impl Reader {
         result
     }
 
-    fn start_row(&mut self, item: &str, probe: bool) -> Result<(Detail, Option<Vec<u8>>)> {
-        let album = self.open_detail(item, true)?;
+    fn start_row(
+        &mut self,
+        item: &str,
+        probe: bool,
+        extras: &mut detail::Extras,
+    ) -> Result<(Detail, Option<Vec<u8>>)> {
+        let album = self.open_detail(item, Some(extras))?;
         if !album.0.unavailable.is_empty() {
             return Err(album.0.unavailable);
         }
@@ -913,10 +932,15 @@ impl Reader {
         Ok(album)
     }
 
-    fn open_detail(&mut self, item: &str, stay: bool) -> Result<(Detail, Option<Vec<u8>>)> {
+    fn open_detail(
+        &mut self,
+        item: &str,
+        quick: Option<&mut detail::Extras>,
+    ) -> Result<(Detail, Option<Vec<u8>>)> {
         self.discard_expired();
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
+        let stay = quick.is_some();
         if !stay {
             self.thumbnails.reset();
         }
@@ -942,7 +966,7 @@ impl Reader {
             return self.local_album(id);
         }
         let link = self.pages.link.filter(|v| !panel_selection && v.item == id);
-        let (mut detail, art) = self.load_album(id, stay)?;
+        let (mut detail, art) = self.load_album(id, quick)?;
         if let Some(link) = link {
             let version = self
                 .selected
@@ -996,6 +1020,7 @@ impl Reader {
     }
 
     pub fn reopen(&mut self) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.poll_extras();
         self.discard_expired();
         self.thumbnails.reset();
         let now = self.playing.as_ref().ok_or("当前没有播放任务")?;
@@ -1068,13 +1093,12 @@ impl Reader {
         let timer = scheduled
             .unwrap_or_else(|| self.player.as_ref().map(Player::clock).unwrap_or_default());
         // A rejected detail never interrupts the current book. Once the user
-        // actually switches, close it and flush its bookmark before consulting
-        // the new source (possibly the same book's downloaded edition).
+        // actually switches, save the old position and release the session
+        // slot. A different book need not wait for the old book's upload.
         self.record_bedtime();
         if scheduled.is_none() && self.sleep().mode != 1 {
             self.prefs.cancel_pending();
         }
-        let replacing = self.player.is_some();
         self.stop()?;
         let selected = self.selected.as_ref().ok_or(SIGN_IN)?;
         let service = self.sync.as_ref().ok_or(SIGN_IN)?;
@@ -1085,8 +1109,17 @@ impl Reader {
         if probe && !self.loopback {
             log.enabled = false;
         }
-        // stop() already flushed the preceding player's journal.
-        if log.enabled && !replacing {
+        // A restart of the same book may rely on its server position or
+        // switch to a downloaded copy. Preserve the receipt barrier there.
+        if log.enabled
+            && !self.offline
+            && self
+                .downloads
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .catalog
+                .has_unconfirmed(edition.item)?
+        {
             service.flush();
         }
         let source = if selected.local {
@@ -1128,7 +1161,7 @@ impl Reader {
                 selection,
             },
         )?);
-        self.browse.clear_pages();
+        self.browse.clear_cache();
         if self.supports_tracks
             && !self.offline
             && let Some(version) = selected.album.media_version_id
@@ -1385,6 +1418,7 @@ impl Reader {
         self.playback_snapshot().map(|(status, _)| status)
     }
     pub fn playback_snapshot(&mut self) -> Result<(Status, u64)> {
+        self.poll_extras();
         self.discard_expired();
         if !self.active() {
             return Err(SIGN_IN);
@@ -1415,8 +1449,10 @@ impl Reader {
             .map_or(Ok((Status::default(), 0)), Player::snapshot)
     }
     fn stop(&mut self) -> Result<()> {
+        self.extras = Default::default();
+        self.jacket_revision = 0;
         self.record_bedtime();
-        self.browse.clear_pages();
+        self.browse.clear_cache();
         self.playing = None;
         self.pins = None;
         self.captions = None;
@@ -1425,18 +1461,27 @@ impl Reader {
             if let Some(service) = &self.sync {
                 service.forget_tracks();
             }
-            let result = player.stop();
-            if let Some(service) = &self.sync {
-                service.flush();
-            }
-            result
+            // The decoder persists its final mark and wakes the journal
+            // worker before joining. A stop never waits for its HTTP receipt.
+            player.stop()
         } else {
             Ok(())
         }
     }
 
+    fn stop_and_flush(&mut self) -> Result<()> {
+        self.browse.cancel_feed();
+        let result = self.stop();
+        if let Some(service) = &self.sync {
+            service.flush();
+        }
+        result
+    }
+
     fn discard_expired(&mut self) {
         if !self.active() {
+            self.extras = Default::default();
+            self.jacket_revision = 0;
             self.player.take();
             self.playing = None;
             self.pins = None;
@@ -1479,7 +1524,7 @@ impl Reader {
         self.stop_badge();
         self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
-        let stopped = self.stop();
+        let stopped = self.stop_and_flush();
         let mut cleared = Ok(());
         if let Some(d) = self.downloads.take()
             && !self.offline
@@ -1527,7 +1572,7 @@ impl Reader {
 impl Drop for Reader {
     fn drop(&mut self) {
         self.thumbnails.reset();
-        let _ = self.stop();
+        let _ = self.stop_and_flush();
         self.stop_badge();
         self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);

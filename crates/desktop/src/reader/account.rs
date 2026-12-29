@@ -53,7 +53,7 @@ impl Reader {
                 if self.offline {
                     return Err("请联网登录站点后再修改密码");
                 }
-                self.stop()?;
+                self.stop_and_flush()?;
                 self.online(async |s| s.change_password(&request).await)?;
                 Ok(Panel {
                     navigate: "reauth".into(),

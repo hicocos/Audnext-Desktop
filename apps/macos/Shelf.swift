@@ -382,9 +382,9 @@ struct Album: Sendable {
     let restriction: String
     let chapters: [Chapter]
     let duration: Int64
-    let artwork: Data?
-    let backdrop: Data?
-    let tint: UInt32
+    var artwork: Data?
+    var backdrop: Data?
+    var tint: UInt32
     let download: DownloadSnapshot
     let current: Bool
     let rule: AudSkip
@@ -420,6 +420,8 @@ extension Shelf {
     func rememberDisplay(_ kind: Int32, _ value: UInt32) throws {
         guard aud_reader_remember_display(reader, kind, value) == 1 else { throw failure() }
     }
+
+    func homeStatus() -> Int32 { aud_reader_home_status(reader) }
 
     func warmHome() {
         if !Task.isCancelled { aud_reader_warm_home(reader) }
@@ -616,11 +618,11 @@ extension Shelf {
 
     func playback() throws -> AudStatus { try playbackSnapshot().status }
 
-    func playbackSnapshot() throws -> (status: AudStatus, levels: UInt64) {
+    func playbackSnapshot() throws -> (status: AudStatus, levels: UInt64, jacket: UInt64) {
         var levels: UInt64 = 0
         let status = aud_reader_status_levels(reader,&levels)
         guard status.state >= 0, aud_reader_active(reader) == 1 else { throw failure() }
-        return (status,levels)
+        return (status, levels, aud_reader_jacket_revision(reader))
     }
 }
 

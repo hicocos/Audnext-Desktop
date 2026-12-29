@@ -43,6 +43,7 @@ private:
         std::optional<SearchOrigin> works;
     };
     struct Request {
+        uint64_t jacketRevision{};
         std::string person, priorStatus;
         std::vector<std::string> transferCovers;
         uint32_t personMode{};
@@ -191,6 +192,8 @@ private:
         bool signedOut{};
         bool current{};
         bool advanced{};
+        bool homeReady{};
+        uint64_t jacketRevision{};
         bool publicMetadata{};
         bool imagePending{};
         bool substituted{};
@@ -870,6 +873,7 @@ private:
     void lightMiniRim();
     Album album_;
     Album playing_;
+    uint64_t jacketRevision_{};
     bool follows_{};
     unsigned timeMode_{};
     bool compact_{};
