@@ -213,6 +213,17 @@ MainWindow::MainWindow() {
         winrt::uninit_apartment();
     });
 
+    // Restore on the reader's existing worker while WinUI wires up the
+    // controls. The dispatcher applies the reply after window construction.
+    const bool backgroundSmoke = command.ends_with(L" --background-smoke");
+    if (!backgroundSmoke && !updateSmoke_ && !smoke_ && !offlineSmoke_ &&
+        !siteSmoke_ && !downloadSmoke_ && !rememberTest_) {
+        busy_ = true;
+        Request job;
+        job.action = Action::Restore;
+        enqueue(std::move(job));
+    }
+
     Closed([this](auto&&, auto&&) {
         closeBackground();
         if (update_.timer) update_.timer.Stop();
@@ -289,7 +300,7 @@ MainWindow::MainWindow() {
     Previous().Click([this](auto&&, auto&&) { if (index_ > 0) request(index_ - 1); });
     Next().Click([this](auto&&, auto&&) { request(index_ + 1); });
     ReloadButton().Click([this](auto&&, auto&&) { request(0, false, true); });
-    if (command.ends_with(L" --background-smoke")) {
+    if (backgroundSmoke) {
         showLogin(L"");
     } else if (updateSmoke_) {
         if (!GetEnvironmentVariableW(L"AUDNEXT_TEST_RENDER", nullptr, 0)) ExitProcess(233);
@@ -313,12 +324,8 @@ MainWindow::MainWindow() {
         if (downloadSmoke_) openAccess();
         else login();
     } else {
-        busy_ = true;
         showLogin(L"正在检查自动登录…");
         if (!restoreTest_ && !clearedTest_) setupUpdates();
-        Request job;
-        job.action = Action::Restore;
-        enqueue(std::move(job));
     }
 }
 

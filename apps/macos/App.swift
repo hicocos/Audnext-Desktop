@@ -19,7 +19,8 @@ enum Audnext {
         }
         let app = NSApplication.shared
         let delegate = ShelfWindow()
-        if CommandLine.arguments.contains("--measure-startup") || CommandLine.arguments.contains("--ui-smoke") {
+        if CommandLine.arguments.contains("--measure-startup") || CommandLine.arguments.contains("--ui-smoke")
+            || CommandLine.arguments.contains("--background-smoke") {
             delegate.launchTime = started
         }
         app.setActivationPolicy(.regular)
@@ -34,10 +35,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     var launchTime: DispatchTime?
     private let shelf = Shelf()
     private let body = NSView()
-    private let returnFlight = CoverTransition(frame: .zero)
+    private lazy var returnFlight = CoverTransition(frame: .zero)
     private weak var shelfCover: NSView?
     private weak var shelfPicture: NSImage?
-    private lazy var libraryTools = LibraryPanel(shelf)
+    private var toolSheet: LibraryPanel?
+    private var libraryTools: LibraryPanel {
+        if let toolSheet { return toolSheet }
+        let tools = LibraryPanel(shelf)
+        connectTools(tools)
+        toolSheet = tools
+        return tools
+    }
     private let updates = DesktopUpdates()
     private lazy var loginUpdate = DeskButton(title: "检查更新", target: self, action: #selector(checkUpdates),
                                                kind: .plain, height: 27, size: 13)
@@ -55,7 +63,17 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var backgroundTest = false
     private var checkedEmptySearch = false
     private var lastFrames: UInt64 = 0
-    private lazy var mini: NSWindow = {
+    private var miniWindow: NSWindow?
+    private var pendingMiniOptions: UInt32?
+    private func configureMini(_ options: UInt32, initial: Bool = false) {
+        if miniWindow != nil {
+            small.configureMini(options, initial: initial)
+        } else if !initial || pendingMiniOptions == nil {
+            pendingMiniOptions = options
+        }
+    }
+    private var mini: NSWindow {
+        if let miniWindow { return miniWindow }
         let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MiniPlayer.width, height: MiniPlayer.fullHeight),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         value.title = "Audnext · 迷你播放器"
@@ -68,8 +86,12 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         value.delegate = self
         value.center()
         value.setFrameAutosaveName("AudnextMini")
+        miniWindow = value
+        value.appearance = player.timerOptions.night == 1 ? NSAppearance(named: .darkAqua) : nil
+        if let pendingMiniOptions { small.configureMini(pendingMiniOptions) }
+        pendingMiniOptions = nil
         return value
-    }()
+    }
     private let verifyUI = CommandLine.arguments.contains("--ui-smoke")
     private var request: Task<Void, Never>?
     private var books: [Book] = []
@@ -103,6 +125,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var details = DeskButton(title: "专辑详情", target: self, action: #selector(openAlbum), kind: .soft, glyph: nil, height: 34, size: 13)
     private let loginView = LibraryBackground()
     private let browser = NSView()
+    private var browserReady = false
     private let site = NSTextField()
     private let user = NSTextField()
     private let password = NSSecureTextField()
@@ -119,9 +142,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var local = DeskButton(title: "离线书架", target: self, action: #selector(openOffline), kind: .soft, glyph: "download", height: 36, size: 13)
     private lazy var accountAccess = DeskButton(title: "注册·续期·找回", target: self, action: #selector(recoverAccount), kind: .link, glyph: nil, height: 27, size: 13)
     private lazy var startHelp = DeskButton(title: "使用帮助", target: self, action: #selector(openGuide), kind: .plain, glyph: nil, height: 27, size: 13)
-    private let heading = NSTextField(labelWithString: "")
-    private let identity = NSTextField(labelWithString: "")
-    private let empty = ShelfMessage(frame: .zero)
+    private lazy var heading = NSTextField(labelWithString: "")
+    private lazy var identity = NSTextField(labelWithString: "")
+    private lazy var empty = ShelfMessage(frame: .zero)
     private var searchOrigin: SearchOrigin?
     private var focusResults = false
     private var loadingNotice: Task<Void, Never>?
@@ -140,38 +163,38 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private var seriesBooks: [Book] = []
     private var featureIndex = 0
     private var seriesPage = false
-    private let feedHeading = NSStackView()
-    private let feedTitle = NSTextField(labelWithString: "最近上架")
-    private let feedTabs = ShelfChoices(["最近上架","系列续听"],size:14)
+    private lazy var feedHeading = NSStackView()
+    private lazy var feedTitle = NSTextField(labelWithString: "最近上架")
+    private lazy var feedTabs = ShelfChoices(["最近上架","系列续听"],size:14)
     private lazy var browseAll = DeskButton(title: "全部书库", target: self, action: #selector(allBooks), height: 31, size: 13)
     private var feedHeight: NSLayoutConstraint!
     private lazy var scopes = DeskButton(title: "全部书库", target: self, action: #selector(scopePicker), kind: .soft, glyph: "library", height: 35, size: 13)
     private lazy var lists = DeskButton(title: "书单", target: self, action: #selector(openLists), kind: .rail, glyph: "playlist", height: 37, size: 14)
     private lazy var favoriteTracks = DeskButton(title: "收藏音频", target: self, action: #selector(openTracks), kind: .rail, glyph: "audio-lines", height: 37, size: 14)
-    private let sortControl = ShelfChoices([])
-    private let progressModes = ShelfChoices(["全部","未开始","在听","已听完"])
+    private lazy var sortControl = ShelfChoices([])
+    private lazy var progressModes = ShelfChoices(["全部","未开始","在听","已听完"])
     private var progressLeft: NSLayoutConstraint!
     private var progressTop: NSLayoutConstraint!
     private lazy var personBack = DeskButton(title:"返回",target:self,action:#selector(returnToPeople),
                                               kind:.soft,glyph:"chevron-left",height:34,size:13)
     private var contributor: CatalogContributor?
     private lazy var finder = CatalogField(search)
-    private let history = SearchPalette(frame:.zero)
-    private let searchModes = ShelfChoices(["书目","作者","演播者","本机"])
+    private lazy var history = SearchPalette(frame:.zero)
+    private lazy var searchModes = ShelfChoices(["书目","作者","演播者","本机"])
     private let materials = MaterialButton()
-    private let shelfMaterial = MaterialButton()
+    private lazy var shelfMaterial = MaterialButton()
     private lazy var recentSearches = DeskButton(title: "", target: self, action: #selector(openHistory), kind: .round, glyph: "history", height: 34, size: 13)
     private var searchMode: UInt32 = 0
     private var peopleMode: UInt32 = 0
     private var pageToken: UInt64 = 0
     private var sortKeys: [UInt32] = []
-    private let featuredCard = ContinueCard(frame: .zero)
+    private lazy var featuredCard = ContinueCard(frame: .zero)
     private var featureLoad: Task<Void,Never>?
     private var featureImages: [(id: String, png: Data)] = []
     private var featuredHeight: NSLayoutConstraint!
     private var featuredTop: NSLayoutConstraint!
     private var featured: Book?
-    private let homeButtons = NSStackView()
+    private lazy var homeButtons = NSStackView()
     private var homeHeight: NSLayoutConstraint!
     private var homeLinks: [PanelCommand] = []
     // Discovery has its own selection in the rail. Its items and actions
@@ -186,9 +209,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
     private var catalogOptions: UInt32 = 0
     private var localFilter: UInt32 = 0
-    private let localStatus = CatalogMenu(sorting:false)
-    private let localOrder = CatalogMenu(sorting:true)
-    private let localOptions = NSStackView()
+    private lazy var localStatus = CatalogMenu(sorting:false)
+    private lazy var localOrder = CatalogMenu(sorting:true)
+    private lazy var localOptions = NSStackView()
     private lazy var transferButton = DeskButton(title: "下载管理", target: self, action: #selector(showTransfers), kind: .soft, glyph: nil, height: 34, size: 13)
     private lazy var exitButton = DeskButton(title: "退出登录", target: self, action: #selector(logout), kind: .plain, glyph: nil, height: 27, size: 12)
     private lazy var favorite = DeskButton(title: "加入收藏", target: self, action: #selector(setFavorite), kind: .soft, glyph: "heart", height: 34, size: 13)
@@ -199,18 +222,18 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         contentRect: NSRect(x: 0, y: 0, width: 1080, height: 752),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
         backing: .buffered, defer: false)
-    private let search = NSSearchField()
-    private let table = ListeningTable()
-    private let shelfScroll = ListeningScroll()
-    private let coverScroll = ListeningScroll()
-    private let wall = CoverGrid()
+    private lazy var search = NSSearchField()
+    private lazy var table = ListeningTable()
+    private lazy var shelfScroll = ListeningScroll()
+    private lazy var coverScroll = ListeningScroll()
+    private lazy var wall = CoverGrid()
     private var grid = false
     private var layoutTask: Task<Void, Never>?
     private lazy var layoutButton = DeskButton(title: "", target: self, action: #selector(toggleLayout), kind: .round, glyph: "grid", height: 34, size: 13)
     private var selectedBook: Int { grid ? wall.selectedBook : table.selectedRow }
     private lazy var viewChoice = CatalogLayoutButton(toggle:layoutButton)
-    private let selectionBar = CatalogFooter(frame:.zero)
-    private let status = NSTextField(labelWithString: "")
+    private lazy var selectionBar = CatalogFooter(frame:.zero)
+    private lazy var status = NSTextField(labelWithString: "")
     private lazy var back = DeskButton(title: "上一页", target: self, action: #selector(previous), kind: .round, glyph: "chevron-left", height: 34, size: 13)
     private lazy var forward = DeskButton(title: "下一页", target: self, action: #selector(next), kind: .round, glyph: "chevron-right", height: 34, size: 13)
     private lazy var retry = DeskButton(title: "刷新", target: self, action: #selector(reload), kind: .round, glyph: "rotate-cw", height: 34, size: 13)
@@ -254,21 +277,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         root.signInOverlay = loginView
         window.contentView = root
         let content = body
-        for view in [content, dock] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(view)
-        }
+        content.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(content)
         bottom = body.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         NSLayoutConstraint.activate([
             body.topAnchor.constraint(equalTo: root.topAnchor),
             body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: root.trailingAnchor), bottom,
-            dock.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            dock.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            dock.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            dock.heightAnchor.constraint(equalToConstant: TransportView.height)
+            body.trailingAnchor.constraint(equalTo: root.trailingAnchor), bottom
         ])
-        dock.isHidden = true
         player.display = { [weak self] value in
             guard let self else { return }
             // The player owns the queue, media keys and journal independently
@@ -279,7 +295,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         player.jumped = { [weak self] direction,moved in
             guard let self else { return }
-            if mini.isVisible { small.acknowledgeSkip(direction, moved: moved) }
+            if miniWindow?.isVisible == true { small.acknowledgeSkip(direction, moved: moved) }
             else if !dock.isHidden { dock.acknowledgeSkip(direction, moved: moved) }
             else { panel?.acknowledgeSkip(direction, moved: moved) }
         }
@@ -292,13 +308,13 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         player.tools = { [weak self] action in
             guard let self else { return }
             guard self.window.attachedSheet == nil else { return }
-            let small = self.mini.isVisible
+            let small = self.miniWindow?.isVisible == true
             if small { self.showMain() }
             self.libraryTools.show(self.window, action: action, fromMini: small)
         }
         player.detailTools = { [weak self] action,key,at in
             guard let self else { return }
-            if self.mini.isVisible { self.showMain() }
+            if self.miniWindow?.isVisible == true { self.showMain() }
             self.libraryTools.show(self.window, action: action, key: key, arg: at)
         }
         player.changed = { [weak self] fromTools in
@@ -319,6 +335,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         player.playerThemeChanged = { [weak self] in self?.updatePlayerTheme() }
         player.showMini = { [weak self] in self?.openMini() }
         player.showFull = { [weak self] in self?.expandPlayer() }
+        browser.isHidden = true
         for view in [loginView, browser] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
@@ -330,7 +347,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             ])
         }
         layoutLogin()
-        layoutBrowser()
         showLogin()
         if verifyUI || CommandLine.arguments.contains("--measure-startup") { openDemo() }
         window.makeKeyAndOrderFront(nil)
@@ -407,7 +423,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func hideToMenuBar(_ sender: NSWindow) {
         guard backgroundItem == nil else { return }
-        backgroundMini = sender === mini
+        backgroundMini = sender === miniWindow
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let icon = NSApp.applicationIconImage?.copy() as? NSImage {
             icon.size = NSSize(width:18,height:18)
@@ -424,10 +440,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         menu.addItem(withTitle:"退出 Audnext",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").target = NSApp
         item.menu = menu
         backgroundItem = item
-        history.dismiss()
+        if browserReady { history.dismiss() }
         if !loginView.isHidden { password.stringValue = "" }
         window.orderOut(nil)
-        mini.orderOut(nil)
+        miniWindow?.orderOut(nil)
     }
 
     private func checkWindowClose() async {
@@ -444,7 +460,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     func windowDidResize(_ notification: Notification) {
-        guard let resized = notification.object as? NSWindow, resized === window else { return }
+        guard browserReady, let resized = notification.object as? NSWindow, resized === window else { return }
         history.dismiss()
         adjustRail()
         sizeCatalog()
@@ -481,9 +497,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private func updatePlayerTheme() {
         let tone = player.timerOptions.night == 1 ? NSAppearance(named: .darkAqua) : nil
         window.appearance = panel == nil ? nil : tone
-        mini.appearance = tone
         Glass.titlebar(window)
-        Glass.titlebar(mini)
+        if let miniWindow {
+            miniWindow.appearance = tone
+            Glass.titlebar(miniWindow)
+        }
     }
 
     private func openMini() {
@@ -491,6 +509,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         returnFlight.stop()
         player.sound.dismiss()
         dock.dismissTools()
+        let mini = self.mini
         mini.level = small.pinned ? .floating : .normal
         MiniPlayer.resize(mini, singleLine: small.singleLine)
         small.render()
@@ -501,14 +520,14 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func showMain() {
         guard backgroundItem == nil else { return }
-        player.sound.dismiss()
-        small.dismissTools()
+        if browserReady { player.sound.dismiss() }
+        if miniWindow != nil { small.dismissTools() }
         window.makeKeyAndOrderFront(nil)
-        mini.orderOut(nil)
+        miniWindow?.orderOut(nil)
     }
 
     private func expandPlayer() {
-        if mini.isVisible || mini.isMiniaturized { showMain() }
+        if miniWindow?.isVisible == true || miniWindow?.isMiniaturized == true { showMain() }
         guard player.active, panel?.follows != true, !transitioning || panel != nil else { return }
         panel?.cancelTasks()
         panel?.removeFromSuperview()
@@ -517,7 +536,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func updateTransport() {
-        libraryTools.refreshPlaying()
+        guard browserReady else { return }
+        toolSheet?.refreshPlaying()
         let show = player.active && panel?.follows != true
         if show { dock.render() }
         let key = player.active ? player.album?.key : nil
@@ -543,7 +563,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             bottom.constant = show ? -TransportView.height : 0
             if !browser.isHidden { adjustRail(); sizeHome() }
         }
-        if mini.isVisible || mini.isMiniaturized {
+        if miniWindow?.isVisible == true || miniWindow?.isMiniaturized == true {
             if player.active { small.render() }
             else { showMain() }
         }
@@ -579,7 +599,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         // the session. A nested AppKit termination loop can block that same queue.
         disconnecting = true
         window.orderOut(nil)
-        mini.orderOut(nil)
+        miniWindow?.orderOut(nil)
         Task {
             await shelf.disconnect()
             disconnected = true
@@ -639,7 +659,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func appearanceOptions() {
-        if mini.isKeyWindow && player.active { player.tools("appearance"); return }
+        if miniWindow?.isKeyWindow == true && player.active { player.tools("appearance"); return }
         guard window.isKeyWindow, window.attachedSheet == nil, !search.isComposing else { return }
         if !loginView.isHidden { materials.openOptions() }
         else if demo { shelfMaterial.openOptions() }
@@ -771,6 +791,125 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         else { login() }
     }
 
+    // The login screen can open help, updates and account recovery before
+    // there is a library. Keep these callbacks independent of shelf layout.
+    private func connectTools(_ tools: LibraryPanel) {
+        tools.playback = player
+        tools.playerTool = { [weak self] route, returnToMini in
+            guard let self, player.active, loginView.isHidden, window.attachedSheet == nil else { return }
+            if let route, route.next != String(player.transportRate.token) { return }
+            if returnToMini || route?.value == 4 { openMini() }
+            guard let route else { return }
+            let action: String
+            switch route.value {
+            case 1: action = "speed"
+            case 2: action = "skip"
+            case 3: action = "timer"
+            case 5: action = "sound"
+            case 6: action = "volume"
+            default: return
+            }
+            if miniWindow?.isVisible == true { small.shortcut(action) }
+            else if let panel, panel.follows {
+                guard route.value >= 3 || player.selectionRate.token == player.transportRate.token else { return }
+                panel.shortcut(action)
+            } else { dock.shortcut(action) }
+        }
+        tools.discovery = { [weak self] in self?.openDiscover() }
+        tools.profileChanged = { [weak self] name, picture in
+            guard let self else { return }
+            accountRead?.cancel()
+            accountRead = nil
+            showIdentity(name,picture)
+        }
+        tools.navigate = { [weak self] data in
+            guard let self else { return }
+            if data.navigate == "reauth" {
+                self.remember.state = .off
+                self.showLogin(data.note)
+                return
+            }
+            if data.navigate == "updates" { self.checkUpdates() }
+            if data.navigate == "releases", let url = URL(string: "https://github.com/hicocos/Audnext-Desktop/releases") {
+                NSWorkspace.shared.open(url)
+            }
+            if data.navigate == "playing" { self.player.command(-3) }
+            if data.navigate == "captions.cleared" { self.panel?.clearCaptions() }
+            if data.navigate == "search" {
+                self.search.stringValue = data.note
+                self.chooseScope(UInt32(clamping: data.value), submit: true)
+                return
+            }
+            if data.navigate == "library" {
+                self.history.dismiss()
+                self.searchOrigin = nil
+                self.contributor = nil
+                self.scopes.title = data.title
+                if self.currentSection == 0 || self.currentSection == 3 {
+                    self.currentSection = 4
+                    self.search.stringValue = ""
+                    self.search.entryHint = "搜书名、作者或粘贴书籍链接"
+                }
+                self.load(0, fresh: true)
+            }
+            if data.navigate == "detail" {
+                self.panel?.cancelTasks()
+                self.panel?.removeFromSuperview()
+                self.panel = nil
+                self.loadAlbum(data.next)
+            }
+        }
+        tools.playbackStopped = { [weak self] in
+            guard let self else { return }
+            self.player.reset(keepPreferences: true)
+            self.panel?.report(AudStatus())
+            self.updateTransport()
+        }
+        tools.shortcutsChanged = { [weak self] links in
+            guard let self, !self.demo, !self.offline, self.currentSection == 4,
+                  !self.browser.isHidden else { return }
+            self.showHomeLinks(links)
+        }
+        tools.listeningChanged = { [weak self] in self?.player.listening = $0 }
+        tools.miniChanged = { [weak self] options, timer in
+            self?.player.timerOptions = timer
+            self?.configureMini(options)
+        }
+        tools.styleChanged = { [weak self] data, options in
+            self?.player.timerOptions = options
+            self?.applyDisplay(data, refresh: true)
+        }
+        tools.failed = { [weak self] error in self?.handleError(error) }
+        tools.dismissed = { [weak self] in
+            guard let self else { return }
+            self.monitorBadge()
+            if self.libraryTools.recordsEdited && [1,4].contains(self.currentSection) && !self.browser.isHidden {
+                self.load(0, fresh:true)
+            } else if self.libraryTools.downloadsEdited, let panel = self.panel {
+                panel.transfersDidChange()
+            } else if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
+                self.load(self.pageIndex, preserve: true)
+            }
+        }
+    }
+
+    // Avoid building two transports, a mini window, table/grid and library
+    // constraints just to display the login form. Reuse them across logins.
+    private func prepareBrowser() {
+        guard !browserReady, let root = body.superview else { return }
+        dock.isHidden = true
+        dock.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(dock)
+        NSLayoutConstraint.activate([
+            dock.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            dock.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            dock.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            dock.heightAnchor.constraint(equalToConstant: TransportView.height)
+        ])
+        layoutBrowser()
+        browserReady = true
+    }
+
     private func layoutBrowser() {
         heading.font = .systemFont(ofSize: 25, weight: .bold)
         heading.textColor = Palette.ink
@@ -845,103 +984,6 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard let self, !self.transitioning, self.retry.isEnabled, !self.search.isComposing,
                   self.currentSection == 2, index != self.pageIndex else { return }
             self.load(index)
-        }
-        libraryTools.playback = player
-        libraryTools.playerTool = { [weak self] route, returnToMini in
-            guard let self, player.active, loginView.isHidden, window.attachedSheet == nil else { return }
-            if let route, route.next != String(player.transportRate.token) { return }
-            if returnToMini || route?.value == 4 { openMini() }
-            guard let route else { return }
-            let action: String
-            switch route.value {
-            case 1: action = "speed"
-            case 2: action = "skip"
-            case 3: action = "timer"
-            case 5: action = "sound"
-            case 6: action = "volume"
-            default: return
-            }
-            if mini.isVisible { small.shortcut(action) }
-            else if let panel, panel.follows {
-                guard route.value >= 3 || player.selectionRate.token == player.transportRate.token else { return }
-                panel.shortcut(action)
-            } else { dock.shortcut(action) }
-        }
-        libraryTools.discovery = { [weak self] in self?.openDiscover() }
-        libraryTools.profileChanged = { [weak self] name, picture in
-            guard let self else { return }
-            accountRead?.cancel()
-            accountRead = nil
-            showIdentity(name,picture)
-        }
-        libraryTools.navigate = { [weak self] data in
-            guard let self else { return }
-            if data.navigate == "reauth" {
-                self.remember.state = .off
-                self.showLogin(data.note)
-                return
-            }
-            if data.navigate == "updates" { self.checkUpdates() }
-            if data.navigate == "releases", let url = URL(string: "https://github.com/hicocos/Audnext-Desktop/releases") {
-                NSWorkspace.shared.open(url)
-            }
-            if data.navigate == "playing" { self.player.command(-3) }
-            if data.navigate == "captions.cleared" { self.panel?.clearCaptions() }
-            if data.navigate == "search" {
-                self.search.stringValue = data.note
-                self.chooseScope(UInt32(clamping: data.value), submit: true)
-                return
-            }
-            if data.navigate == "library" {
-                self.history.dismiss()
-                self.searchOrigin = nil
-                self.contributor = nil
-                self.scopes.title = data.title
-                if self.currentSection == 0 || self.currentSection == 3 {
-                    self.currentSection = 4
-                    self.search.stringValue = ""
-                    self.search.entryHint = "搜书名、作者或粘贴书籍链接"
-                }
-                self.load(0, fresh: true)
-            }
-            if data.navigate == "detail" {
-                self.panel?.cancelTasks()
-                self.panel?.removeFromSuperview()
-                self.panel = nil
-                self.loadAlbum(data.next)
-            }
-        }
-        libraryTools.playbackStopped = { [weak self] in
-            guard let self else { return }
-            self.player.reset(keepPreferences: true)
-            self.panel?.report(AudStatus())
-            self.updateTransport()
-        }
-        libraryTools.shortcutsChanged = { [weak self] links in
-            guard let self, !self.demo, !self.offline, self.currentSection == 4,
-                  !self.browser.isHidden else { return }
-            self.showHomeLinks(links)
-        }
-        libraryTools.listeningChanged = { [weak self] in self?.player.listening = $0 }
-        libraryTools.miniChanged = { [weak self] options, timer in
-            self?.player.timerOptions = timer
-            self?.small.configureMini(options)
-        }
-        libraryTools.styleChanged = { [weak self] data, options in
-            self?.player.timerOptions = options
-            self?.applyDisplay(data, refresh: true)
-        }
-        libraryTools.failed = { [weak self] error in self?.handleError(error) }
-        libraryTools.dismissed = { [weak self] in
-            guard let self else { return }
-            self.monitorBadge()
-            if self.libraryTools.recordsEdited && [1,4].contains(self.currentSection) && !self.browser.isHidden {
-                self.load(0, fresh:true)
-            } else if self.libraryTools.downloadsEdited, let panel = self.panel {
-                panel.transfersDidChange()
-            } else if self.libraryTools.downloadsEdited && self.currentSection == 3 && !self.browser.isHidden {
-                self.load(self.pageIndex, preserve: true)
-            }
         }
         bell.imagePosition = .imageLeading
         bell.inset = 8
@@ -1455,7 +1497,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         for control: NSControl in [signIn, local, accountAccess, startHelp, site, user, password, remember, saveAccount, recentButton, forget] { control.isEnabled = !value }
     }
 
-    private func showLogin(_ message: String = "") {
+    private func resetBrowser() {
         selectionBar.reset()
         clearCoverSource()
         loadingNotice?.cancel()
@@ -1467,11 +1509,11 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         focusResults = false
         empty.clear()
         applyDisplay(ReadingStyle.standard)
-        libraryTools.dismiss()
         notifications?.cancel()
         player.reset()
         dock.clear()
-        small.clear()
+        pendingMiniOptions = nil
+        if miniWindow != nil { small.clear() }
         updateTransport()
         transfers?.cancel()
         syncButton.reset()
@@ -1479,15 +1521,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         panel?.cancelTasks()
         panel?.removeFromSuperview()
         panel = nil
-        busyLogin(false)
-        browser.isHidden = true
-        loginView.isHidden = false
-        Glass.titlebar(window)
         books.removeAll()
         layoutTask?.cancel()
         wall.reloadData()
         table.reloadData()
-        password.stringValue = ""
         identity.stringValue = ""
         identity.toolTip = nil
         accountRead?.cancel()
@@ -1501,10 +1538,20 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         scopes.toolTip = nil
         scopes.setAccessibilityLabel("选择书库范围")
         sections.setLabel("本机下载", forSegment: 4)
-        forget.isHidden = true
         search.stringValue = ""
         status.stringValue = ""
         status.toolTip = nil
+    }
+
+    private func showLogin(_ message: String = "") {
+        browser.isHidden = true
+        toolSheet?.dismiss()
+        if browserReady { resetBrowser() }
+        password.stringValue = ""
+        forget.isHidden = true
+        busyLogin(false)
+        loginView.isHidden = false
+        Glass.titlebar(window)
         notice.textColor = message.isEmpty ? .secondaryLabelColor : .systemRed
         notice.stringValue = message.isEmpty ? "密码不会保存。自动登录凭据由系统钥匙串保护。" : message
         window.makeFirstResponder(site.stringValue.isEmpty ? site : user)
@@ -1599,7 +1646,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         notice.stringValue = "正在连接站点…"
         request = Task {
             do {
-                var check = try await shelf.login(address, username, secret, remember: remember.state == .on, recent: saveAccount.state == .on, network: network)
+                let saved = remember.state == .on, recent = saveAccount.state == .on, grant = network
+                async let response = self.shelf.login(address, username, secret, remember: saved, recent: recent, network: grant)
+                prepareBrowser()
+                var check = try await response
                 while let pending = check {
                     try Task.checkCancellation()
                     notice.stringValue = pending.step == 2 ? "等待 Telegram 绑定…" : "等待人机验证…"
@@ -1642,6 +1692,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     private func openBrowser(demo: Bool, label: String, offline: Bool = false) {
+        prepareBrowser()
         history.dismiss()
         contributor = nil
         searchOrigin = nil
@@ -1730,7 +1781,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     }
 
     @objc private func find() {
-        if libraryTools.focusDownloads() { return }
+        if toolSheet?.focusDownloads() == true { return }
         guard window.isKeyWindow, window.attachedSheet == nil, !transitioning || panel != nil else { return }
         if let panel { panel.shortcut("find") }
         else if !browser.isHidden {
@@ -1754,8 +1805,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         finder.sweep()
     }
     @objc private func playbackShortcut(_ item: NSMenuItem) {
-        if item.tag == 14 && libraryTools.focusTools() { return }
-        guard !transitioning || panel != nil, window.attachedSheet == nil, window.isKeyWindow || mini.isKeyWindow else { return }
+        if item.tag == 14 && toolSheet?.focusTools() == true { return }
+        guard !transitioning || panel != nil, window.attachedSheet == nil, window.isKeyWindow || miniWindow?.isKeyWindow == true else { return }
         switch item.tag {
         case 15 where window.isKeyWindow: panel?.shortcut("focus")
         case 16 where window.isKeyWindow:
@@ -1767,8 +1818,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else if player.active { player.toggle() }
             else { panel?.shortcut("play") }
         case 1 where window.isKeyWindow: panel?.shortcut("time")
-        case 21 where mini.isKeyWindow: small.toggleLine()
-        case 2 where mini.isKeyWindow: small.openChapters()
+        case 21 where miniWindow?.isKeyWindow == true: small.toggleLine()
+        case 2 where miniWindow?.isKeyWindow == true: small.openChapters()
         case 2 where window.isKeyWindow:
             if let panel { panel.shortcut("locate") }
             else { dock.openChapters() }
@@ -1777,7 +1828,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             else { libraryTools.show(window, action: "notebook") }
         case 17...20 where !demo && loginView.isHidden:
             let action = ["speed","skip","sound","timer"][item.tag-17]
-            if mini.isKeyWindow { small.shortcut(action) }
+            if miniWindow?.isKeyWindow == true { small.shortcut(action) }
             else if let panel, action != "timer" || panel.follows { panel.shortcut(action) }
             else if player.active { dock.shortcut(action) }
         case 13: player.addInstant()
@@ -1786,15 +1837,15 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         case 6: player.command(4)
         case 7: player.command(5)
         case 8:
-            if mini.isKeyWindow { small.volumePopup() }
+            if miniWindow?.isKeyWindow == true { small.volumePopup() }
             else if let panel { panel.shortcut("volume") }
             else if player.active { dock.volumePopup() }
         case 9 where window.isKeyWindow: panel?.shortcut("repeat")
         case 10 where player.active:
-            if mini.isKeyWindow { showMain() } else { openMini() }
+            if miniWindow?.isKeyWindow == true { showMain() } else { openMini() }
         case 11,12:
             let delta = item.tag == 11 ? -5:5
-            if mini.isKeyWindow { small.stepRate(delta) }
+            if miniWindow?.isKeyWindow == true { small.stepRate(delta) }
             else if let panel { panel.stepRate(delta) }
             else { dock.stepRate(delta) }
         default: break
@@ -2533,7 +2584,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 loadingNotice?.cancel()
                 empty.clear()
                 player.timerOptions = page.timerOptions
-                if !demo { small.configureMini(page.miniOptions,initial:true) }
+                if !demo { configureMini(page.miniOptions, initial: true) }
                 applyDisplay(page.style)
                 if section == 3 {
                     localStatus.selectItem(at: Int(localFilter))
@@ -3545,7 +3596,7 @@ extension ShelfWindow {
 extension ShelfWindow {
     @objc private func openGuide() {
         guard !transitioning, window.attachedSheet == nil, loginView.isHidden || signIn.isEnabled else { return }
-        if mini.isKeyWindow { showMain() }
+        if miniWindow?.isKeyWindow == true { showMain() }
         libraryTools.show(window, action: demo || !loginView.isHidden ? "about.start" : "about.help")
     }
     @objc private func checkUpdates() { updates.show() }

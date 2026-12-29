@@ -21,6 +21,7 @@ def windows(binary, env, enabled):
     user.PostMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
     user.GetPropW.argtypes = (w.HWND, w.LPCWSTR)
     user.GetPropW.restype = w.HANDLE
+    started = time.perf_counter()
     proc = subprocess.Popen([binary, "--background-smoke"], env=env)
     main = None
 
@@ -53,6 +54,7 @@ def windows(binary, env, enabled):
 
     try:
         wait(lambda: (user.EnumWindows(find, 0), main)[1], "missing window")
+        print(f"process_to_visible_window_ms={(time.perf_counter() - started) * 1000:.1f}", flush=True)
         post(0x0112, 0xF060)  # WM_SYSCOMMAND / SC_CLOSE
         if enabled:
             wait(hidden, "X did not hide the window")
