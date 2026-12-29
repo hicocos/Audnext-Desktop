@@ -302,7 +302,8 @@ class Fixture(BaseHTTPRequestHandler):
             return offline.respond(self, path, ITEM, media)
         if path == f"items/{ITEM}/completion":
             if self.command == "PUT":
-                assert state.synchronized and state.synchronized[-1]["position"]["book_ms"] == 16000
+                end = 2 * getattr(state, "track_ms", 8000)
+                assert state.synchronized and state.synchronized[-1]["position"]["book_ms"] == end
                 assert json.loads(body) == {"expected_revision": 0, "completed": True}
                 assert not state.completed and self.headers.get("Idempotency-Key")
                 state.completed = True

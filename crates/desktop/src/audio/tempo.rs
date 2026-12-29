@@ -83,10 +83,18 @@ impl Stretch {
         if drain {
             self.processor.set_draining();
         }
-        while let Ok(n) = self.processor.pull(&mut self.buffer) {
+        // WSOLA can produce a hop before all the source time it spans
+        // has arrived. Leave that hop in the processor for the next block.
+        // Only the actual end of a stream should trim the final samples.
+        let hop = self.buffer.len() as u64 / 2 * u64::from(percent);
+        let position = |ticks: u64| start + (ticks * 10 / u64::from(self.rate)) as i64;
+        while drain || position(self.ticks + hop) <= self.last {
+            let Ok(n) = self.processor.pull(&mut self.buffer) else {
+                break;
+            };
             for sample in self.buffer[..n].chunks_exact(2) {
-                self.ticks += percent as u64;
-                let at = start + (self.ticks * 10 / u64::from(self.rate)) as i64;
+                self.ticks += u64::from(percent);
+                let at = position(self.ticks);
                 if at > self.last {
                     continue;
                 }
@@ -183,6 +191,47 @@ impl Drop for Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn high_speed_keeps_the_same_frames_across_decoder_blocks() {
+        // At 3x, a 15 ms synthesis hop spans 45 ms of source. WSOLA may
+        // supply it after seeing only 36 ms beyond its current position.
+        let rate = 48_000;
+        let render = |block: usize, percent: u32| {
+            let mut stretch = Stretch::new(rate).unwrap();
+            let mut input = Vec::new();
+            let mut output = Vec::new();
+            for i in 1..=3 * rate {
+                let sample = (i as f32 * std::f32::consts::TAU * 290. / rate as f32).sin();
+                input.push(Frame {
+                    after_silence: false,
+                    samples: [sample, sample],
+                    at: i64::from(i * 1000 / rate),
+                    percent: 100,
+                });
+                if input.len() == block {
+                    stretch.process(&mut input, percent, false, &mut output);
+                    assert!(output.last().is_none_or(|frame| frame.at <= stretch.last));
+                }
+            }
+            stretch.process(&mut input, percent, false, &mut output);
+            stretch.process(&mut input, percent, true, &mut output);
+            output
+        };
+        for percent in [300, 275] {
+            let expected = render(usize::MAX, percent);
+            let actual = render(1024, percent);
+            assert_eq!(actual.len(), expected.len(), "speed {percent}%");
+            assert!(
+                actual
+                    .iter()
+                    .zip(&expected)
+                    .all(|(a, b)| a.at == b.at && a.samples == b.samples)
+            );
+            let ms = actual.len() as i64 * 1000 / i64::from(rate);
+            assert!((ms - 300_000 / i64::from(percent)).abs() < 16);
+            assert_eq!(actual.last().unwrap().at, 3000);
+        }
+    }
     #[test]
     fn speed_changes_duration_without_transposing_speech() {
         let rate = 24000;
