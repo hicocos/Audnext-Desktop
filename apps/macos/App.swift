@@ -72,7 +72,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             pendingMiniOptions = options
         }
     }
-    private var mini: NSWindow {
+    private func prepareMiniWindow() -> NSWindow {
         if let miniWindow { return miniWindow }
         let value = NSWindow(contentRect: NSRect(x: 0, y: 0, width: MiniPlayer.width, height: MiniPlayer.fullHeight),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -509,7 +509,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         returnFlight.stop()
         player.sound.dismiss()
         dock.dismissTools()
-        let mini = self.mini
+        let mini = prepareMiniWindow()
         mini.level = small.pinned ? .floating : .normal
         MiniPlayer.resize(mini, singleLine: small.singleLine)
         small.render()
@@ -2378,7 +2378,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
                 }
                 if verifyOffline, id != nil { snapshot(window,"arrival") {} }
                 if backgroundTest && id == nil {
-                    guard view.follows, player.status.state == 2, !mini.isVisible else { exit(EXIT_FAILURE) }
+                    guard view.follows, player.status.state == 2, miniWindow?.isVisible != true else { exit(EXIT_FAILURE) }
                     print("AppKit background, floating controls and return to full player passed")
                     if verifySite { returnToShelf(nil) } else { NSApp.terminate(nil) }
                     return
@@ -3176,6 +3176,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             guard player.status.state == 3, panel == nil, selectedBook == 0 else { exit(120) }
             let playing = player.transportRate.token
             openMini()
+            guard let mini = miniWindow else { exit(171) }
             try? await player.setNight(true)
             guard mini.appearance?.name == .darkAqua else { exit(192) }
             await withCheckedContinuation { done in snapshot(mini, "mininight") { done.resume() } }
@@ -3193,8 +3194,8 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
 
     private func checkBackground() {
         guard !dock.isHidden, !browser.isHidden, !books.isEmpty else { exit(EXIT_FAILURE) }
-        Task {
-            func until(_ condition: () -> Bool) async {
+        Task { @MainActor in
+            @MainActor func until(_ condition: @MainActor () -> Bool) async {
                 for _ in 0..<150 {
                     if condition() { return }
                     try? await Task.sleep(nanoseconds: 25_000_000)
@@ -3206,7 +3207,10 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             let playing = player.transportRate.token
             lastFrames = player.status.audible
             window.performClose(nil)
-            await until { !window.isVisible && !mini.isVisible && backgroundItem != nil && player.status.audible > lastFrames }
+            await until {
+                !window.isVisible && miniWindow?.isVisible != true &&
+                    backgroundItem != nil && player.status.audible > lastFrames
+            }
             restoreBackground()
             guard window.isVisible, backgroundItem == nil, player.transportRate.token == playing else { exit(245) }
             dock.toggle()
@@ -3216,6 +3220,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
             }
             await until { player.status.state == 3 }
             openMini()
+            guard let mini = miniWindow else { exit(171) }
             await until { mini.isVisible && !window.isVisible }
             mini.performClose(nil)
             await until { !mini.isVisible && !window.isVisible && backgroundItem != nil }
