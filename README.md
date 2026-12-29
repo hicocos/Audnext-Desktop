@@ -2,11 +2,11 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.8](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.8)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/SHA256SUMS.txt)
+**[下载 0.9](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/SHA256SUMS.txt)
 
 Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.8**　「发现」已融入主窗口。书目默认按封面网格显示，封面优先加载可见区域。自动登录后，侧栏显示站点用户名和头像。播放器会根据倍速提前缓冲，短时断流可自动重试。
+**0.9 重点提升响应速度。** 打开首页和专辑更快，连续搜索会取消上一条查询。书架直接播放时优先取音频，慢速网络下按缓冲情况调整每次读取量。通过校验的长篇恒定码率 MP3 可从目标附近定位。另修复了高倍速播放时偶尔丢失音频样本的问题。[查看与 0.8 的速度对比](docs/phase-one.md#浏览与播放速度对比)
 
 **关闭窗口后默认继续播放和下载。** 点系统托盘图标或 Mac 菜单栏里的 Audnext 恢复。按 `Ctrl+Q` 或 `⌘Q` 完全退出。想让关闭按钮直接退出，请在[外观与阅读](#后台播放和迷你播放器)里关掉「关闭窗口后在后台运行」。
 
@@ -40,17 +40,17 @@ Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证�
 
 ## 安装与更新
 
-**从 0.7 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
+**从 0.7 或 0.8 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
 
-**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.8 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
+**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
 
 | 下载 | 安装方法 |
 | --- | --- |
-| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
-| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
-| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/Audnext-Desktop-0.8-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
+| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
+| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
+| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
 
-Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.8/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
+Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
 
 ### 以后如何更新
 
@@ -71,12 +71,12 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.8-Windows-x64-Setup.exe
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.8-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9-Windows-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.8-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.9-macOS-arm64.zip
 ```
 
 ## 液态玻璃
@@ -431,7 +431,7 @@ shasum -a 256 Audnext-Desktop-0.8-macOS-arm64.zip
 
 ## 倍速与收听进度
 
-在线播放会按倍速调整预读量。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
+在线播放会按倍速、已缓冲时长和实际传输速度调整预读量。HLS 同时加载初始化数据和起播片段。长篇恒定码率 MP3 在文件信息完整、目标附近的音频帧通过校验时能更快跳转，其他文件继续使用原有的精确定位方式。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
 
 - 在专辑页、底栏或小窗点倍速按钮，可选 0.5× 至 3×，每档间隔 0.05×，默认 1×。播放中也可切换。可设置账号默认速度，或单独记住本书的速度，以后再改回跟随默认值。偏好在本机按站点、账号和设备隔离。
 - 在线播放时，每累计 10 秒实际输出就保存一段收听，暂停、变速、跳转和停止也会分段结算。比如用 2× 听 10 秒，书中位置约前进 20 秒，实际听时只增加 10 秒。缓冲和跳过的部分不计入听时。
@@ -495,6 +495,8 @@ open build/macos/Audnext.app
 ```sh
 cargo build --locked -p audnext-desktop
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
+python3 tests/query_smoke.py target/debug/libaudnext_desktop.so
+python3 tests/latency_bench.py target/debug/libaudnext_desktop.so --verify --runs 1 --delay-ms 20
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --assist
 python3 tests/session_smoke.py --protocol
@@ -502,9 +504,28 @@ python3 tests/session_smoke.py --protocol
 
 `tests/session_smoke.py` 使用合成凭据。原生测试启动三个独立进程，依次检查勾选登录、轮换后重启恢复、主动退出后不再联网。macOS 测试需要当前用户可访问的已解锁钥匙串。CI 单独创建临时钥匙串。协议测试覆盖过期、损坏、站点暂不可用、身份不匹配、错误延期、撤销和请求中断。
 
-Linux 下可用 `cargo build --release --locked -p audnext-desktop` 和 `python3 tests/cover_bench.py target/release/libaudnext_desktop.so` 复测封面获取耗时。默认每次请求增加 100 毫秒延迟，分别测量首次加载、同一页再次显示和翻页返回。[测试条件与结果](docs/phase-one.md#封面加载对比)
+### 复测响应速度
 
-Linux 安装 FFmpeg 后可运行 `python3 tests/media_formats.py target/debug/libaudnext_desktop.so`，额外验证 MP3、M4A/AAC、FLAC、Ogg Vorbis 的在线与离线播放，以及分片 MP4 HLS 在线播放。FFmpeg 仅用于生成测试数据，客户端运行时无需安装。原生平台用 `cargo test --release --locked -p audnext-desktop --lib audio::output::tests -- --nocapture` 检查音频回调。没有默认输出设备时会报告跳过设备测试。
+在 Linux 上构建优化版共享核心。以下命令使用合成账号、图片和音频，后两项需要 FFmpeg。播放耗时计到静音输出端收到解码样本为止。
+
+```sh
+cargo build --release --locked -p audnext-desktop
+library=target/release/libaudnext_desktop.so
+python3 tests/latency_bench.py "$library"
+python3 tests/latency_bench.py "$library" --kib-s 64 --listen 6
+python3 tests/cover_bench.py "$library"
+python3 tests/glass_bench.py "$library" --runs 15
+python3 tests/latency_bench.py "$library" --format hls
+python3 tests/latency_bench.py "$library" --long-mp3
+```
+
+[浏览与播放速度对比](docs/phase-one.md#浏览与播放速度对比) · [封面加载对比](docs/phase-one.md#封面加载对比) · [玻璃绘制对比](docs/phase-one.md#玻璃绘制对比)
+
+### 验证音频格式
+
+安装 FFmpeg 后可运行 `python3 tests/stream_smoke.py "$library" --speed 3` 验证高倍速播放。默认测试两段各 60 秒的音频。加 `--seconds 600` 可测试连续播放 20 分钟的内容。`--speed 2` 用于复测 2 倍速。测试期间会刷新书架、加载封面、限速并中断部分请求，最后核对跳轨、听时、完播位置和会话关闭。
+
+Linux 下还可运行 `python3 tests/media_formats.py target/debug/libaudnext_desktop.so`，验证 MP3、M4A/AAC、FLAC、Ogg Vorbis 的在线与离线播放，以及分片 MP4 HLS 在线播放。FFmpeg 仅用于生成测试数据，客户端运行时无需安装。原生平台用 `cargo test --release --locked -p audnext-desktop --lib audio::output::tests -- --nocapture` 检查音频回调。没有默认输出设备时会报告跳过设备测试。
 
 ### 命令行探测
 
@@ -519,7 +540,7 @@ cargo run --locked -p audnext-site -- https://books.example.org
 | 位置 | 作用 |
 | --- | --- |
 | [crates/site](crates/site/src/session.rs) | 同源 HTTPS 登录、续期和退出。访问与续期 Cookie 按路径严格区分 |
-| [在线书架](crates/desktop/src/reader.rs) | 串行访问站点、设备登记、服务器分页游标和当前页可操作的 UUID |
+| [在线书架](crates/desktop/src/reader.rs) | 串行管理阅读器状态、设备登记、服务器游标和当前页可操作的 UUID，独立的只读请求可以并行 |
 | [辅助面板](crates/desktop/src/reader) | 账号、书单、收藏、足迹、播放设置、下载、字幕和导出的操作与快照 |
 | [本机字幕](crates/desktop/src/captions) | 字幕格式解析、时间同步和本机副本管理 |
 | [开发测试用书架](crates/desktop/src/lib.rs) | 用 SQLite FTS5 检索连续中文字符，书名和作者独立索引。演示数据 ID 连续，空查询直接按主键跳页 |
