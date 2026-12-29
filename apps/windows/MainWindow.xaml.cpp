@@ -237,6 +237,9 @@ MainWindow::MainWindow() {
         progressTimer_.Stop();
         timer_.Stop();
         scrub_.Stop();
+        // An outstanding search must not keep Quit waiting for the site.
+        // Writes and any in-progress credential rotation still finish.
+        if (pageRequest_) aud_page_request_cancel(pageRequest_.get());
         worker_.request_stop();
         if (worker_.joinable()) worker_.join();
     });

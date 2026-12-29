@@ -69,8 +69,25 @@ class CheckingSite(TimedSite):
         if path == "auth/logout":
             state.logging_out.set()
         if path == "me/track-favorites/" + site.ITEM:
-            state.favorites_started.set()
-            assert state.audio_started.wait(5), "waiting for a heart icon blocked playback"
+            assert self.headers["Cookie"] == state.current_access and self.command == "GET"
+            if not state.favorites_started.is_set():
+                state.favorites_started.set()
+                assert state.audio_started.wait(5), "waiting for a heart icon blocked playback"
+                # A panel edit replaces this pending lookup. The original
+                # response must not become the current track's state.
+                assert state.favorites_reloaded.wait(6)
+                self.close_connection = True
+                return
+            assert state.removed and not state.favorites_reloaded.is_set()
+            state.favorites_reloaded.set()
+        if path == f"me/track-favorites/{site.ITEM}/{media.TRACK}":
+            assert self.command == "DELETE" and self.headers.get("Origin") == state.origin
+            assert self.headers["Cookie"] == state.current_access and not state.removed
+            state.removed = True
+            return self.reply(204)
+        if path == "me/track-favorites":
+            assert self.command == "GET" and self.headers["Cookie"] == state.current_access and state.removed
+            return self.reply(200, {"items": [], "next_cursor": None})
         if "/tracks/" in path or "/manifests/" in path or "/artifacts/" in path:
             state.audio_started.set()
         if state.deny_cover and path == "items/" + site.ITEM:
@@ -108,6 +125,10 @@ class CheckingSite(TimedSite):
 ptr, txt, num, ms = c.c_void_p, c.c_char_p, c.c_int32, c.c_int64
 
 
+class Heart(c.Structure):
+    _fields_ = [("token", c.c_uint64), ("state", num)]
+
+
 class Status(c.Structure):
     _fields_ = [("state", num), ("position", ms), ("duration", ms), ("audible", c.c_uint64)]
 
@@ -117,6 +138,7 @@ def measure(lib, root, options, codec):
     server, worker, env = site.start_site(root, "bench", codec, downloads=True, handler=handler)
     server.home_pair = threading.Barrier(2, timeout=5)
     server.audio_started, server.favorites_started = threading.Event(), threading.Event()
+    server.favorites_reloaded, server.removed = threading.Event(), False
     server.output_started, server.badge_started = threading.Event(), threading.Event()
     server.logging_out, server.block_until_logout, server.no_inbox = threading.Event(), False, False
     server.home_error, server.replaced, server.large_cover = None, False, threading.Event()
@@ -236,6 +258,19 @@ def measure(lib, root, options, codec):
         if options.verify:
             assert badge()["value"] == -1
             server.output_started.set()
+            assert server.favorites_started.wait(2)
+            heart = api("reader_heart", Heart, ptr)
+            previous = heart(reader)
+            assert previous.state == -1 and previous.token
+            removed = api("reader_panel", txt, ptr, txt, txt, txt, ms)(
+                reader, b"tracks.remove", item + b"/" + media.TRACK.encode(), b"", 0)
+            assert removed and server.favorites_reloaded.wait(3), error(reader)
+            until = time.monotonic() + 3
+            while (current := heart(reader)).state < 0:
+                assert time.monotonic() < until
+                time.sleep(.01)
+            assert current.state == 0 and current.token != previous.token
+            assert not api("reader_like", num, ptr, c.c_uint64, num)(reader, previous.token, 1)
             data = read_badge()
             assert data["value"] == data["flags"] == 1
             server.badge_started.clear()
@@ -273,7 +308,6 @@ def measure(lib, root, options, codec):
         assert control(reader, 0, 0), error(reader)
         assert server.listening == 3
         if options.verify:
-            assert server.favorites_started.wait(1)
             assert sum(path == "me" for _, path in server.log) == 1
             assert any(path == "sync/batches" for _, path in server.log)
             server.home_error = 404
@@ -335,7 +369,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             samples.append(measure(library, Path(tmp), args, codec))
     if args.verify:
-        print("Parallel home authentication, old-site fallback, access denial, changed cover, background notifications and playback priority passed")
+        print("Parallel home authentication, old-site fallback, access denial, cover fallback, notifications, track edits and playback priority passed")
         raise SystemExit(0)
     print(f"{args.runs} runs, {args.format}, {args.delay_ms} ms/response, audio transfer cost at {args.kib_s or 'unlimited'} KiB/s")
     for name in samples[0]:

@@ -58,9 +58,11 @@ impl Service {
         let mut data = self.hearts.0.lock().unwrap();
         if data.current.is_some_and(|v| v.0 == item) {
             let Some(tracks) = &mut data.tracks else {
-                // An edit in the favorites panel supersedes a pending read.
-                if let Some(current) = &mut data.current {
-                    current.2 = Uuid::new_v4();
+                // A panel edit supersedes the pending read, but we still
+                // need the other tracks in this version for the player.
+                if let Some((_, version, nonce)) = &mut data.current {
+                    *nonce = Uuid::new_v4();
+                    let _ = self.log.tx.send(Signal::Tracks(item, *version, *nonce));
                 }
                 return;
             };
