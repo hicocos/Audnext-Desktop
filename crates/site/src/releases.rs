@@ -403,6 +403,8 @@ mod tests {
 
     #[test]
     fn a_cached_minor_release_is_not_an_update_after_installation() {
+        assert_eq!(is_newer("v0.9.2", "0.9.1"), Some(true));
+        assert_eq!(is_newer("v0.9.2", "0.9.2"), Some(false));
         assert_eq!(is_newer("v0.2", "0.1.0"), Some(true));
         assert_eq!(is_newer("v0.2", "0.2.0"), Some(false));
         assert_eq!(is_newer("v0.1", "0.2"), Some(false));

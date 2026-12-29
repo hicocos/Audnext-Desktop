@@ -2,11 +2,11 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.9.1](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.1)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/SHA256SUMS.txt)
+**[下载 0.9.2](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.2)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/SHA256SUMS.txt)
 
 Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.9.1 改善了弱网收听和下载。** 进度上传慢时，播放器仍可继续取音频。书架直接播放不必一直等大图，首页先显示已加载的书目。下载会按实际网速调整分块，长篇 MP3 可复用已扫描过的位置。暂停时减少后台唤醒。[查看与 0.9 的测试对比](docs/phase-one.md#弱网与长音频复测)
+**0.9.2 改善了续听、停止和长音频跳转。** 同步暂时失败时保留本机续听位置。专辑可以先显示目录，首页补齐时复用已确认的封面。离线收听按块核验音频，重开长篇 MP3 时可以复用已验证的帧索引。[查看改动和复测结果](docs/phase-one.md#续听与跳转复测)
 
 **关闭窗口后默认继续播放和下载。** 点系统托盘图标或 Mac 菜单栏里的 Audnext 恢复。按 `Ctrl+Q` 或 `⌘Q` 完全退出。想让关闭按钮直接退出，请在[外观与阅读](#后台播放和迷你播放器)里关掉「关闭窗口后在后台运行」。
 
@@ -40,17 +40,17 @@ Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证�
 
 ## 安装与更新
 
-**从 0.7、0.8 或 0.9 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
+**从 0.7、0.8、0.9 或 0.9.1 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
 
-**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9.1 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
+**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9.2 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
 
 | 下载 | 安装方法 |
 | --- | --- |
-| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
-| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
-| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
+| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
+| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
+| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/Audnext-Desktop-0.9.2-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
 
-Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
+Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.2/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
 
 ### 以后如何更新
 
@@ -71,12 +71,12 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.1-Windows-x64-Setup.exe
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.1-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.2-Windows-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.2-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.9.1-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.9.2-macOS-arm64.zip
 ```
 
 ## 液态玻璃
@@ -137,7 +137,7 @@ shasum -a 256 Audnext-Desktop-0.9.1-macOS-arm64.zip
 选中书目或将鼠标移到封面上，点右下角的播放键即可在原页面收听。网格左下角可以打开专辑详情或更多操作。正在听的书会显示章名和实时进度。选中书目后也可以按 **Ctrl+Enter** 或 **⌘回车**。再次点击正在播放的书可暂停。右键点击书目可打开专辑或执行可用的收藏操作。
 
 1. 在「收藏」「在听」或「书库」双击书目，也可以选中书目后点「详情」或「专辑详情」。详情页展示封面、作者、演播者、系列、纯文字简介与目录。可展开完整简介。没有章节的专辑按音轨列出各集。长目录支持分组、倒序、按标题或序号范围搜索。
-2. 在「收藏」「在听」「书库」和「本机下载」中，选中可直接收听的书目后可点「播放」或「继续听」。起播前会核对详情和权限。在线起始位置由站点决定，通常从上次确认的进度继续。双击章节或选择「播放选中章节」可定位到对应章节。暂停时选章或拖动进度条会保持暂停，按「继续」即可从新位置播放。
+2. 在「收藏」「在听」「书库」和「本机下载」中，选中可直接收听的书目后可点「播放」或「继续听」。起播前会核对详情和权限。在线续播通常采用站点已确认的位置。如果同一本书还有未上传的进度，会先尝试补传，再核对本机位置和音频版本。遇到进度冲突，可到「我的收听 → 进度同步」选择位置。双击章节或选择「播放选中章节」可定位到对应章节。暂停时选章或拖动进度条会保持暂停，按「继续」即可从新位置播放。
 3. 开始收听后点击时间，可在全书、本章和预计剩余时间之间切换。单集连播时只在本集内定位。悬停或拖动可预览章名、时间和与当前位置的距离，松手才跳转。也可以输入精确的整书时间。停止、切换播放专辑或退出应用时会关闭播放会话。
 4. 站点须开放同源播放，账号须有该专辑的播放权限，且当前媒体版本和音轨可用。缺少封面时仍可浏览和播放。指向音量图标，滚动鼠标滚轮可调节应用音量，每格 5%。右键切换静音。在「音频输出」切换设备，耳机断开后重新选择输出，再点继续。下次启动使用系统默认设备。
 
@@ -403,6 +403,8 @@ shasum -a 256 Audnext-Desktop-0.9.1-macOS-arm64.zip
 
 在线时默认优先在线播放。想直接听本机副本，在专辑页点「本机播放」，或在「播放设置」改为优先使用同版本且许可有效的下载。开启自动换源后，仅在起播遇到网络故障时尝试本机副本。证书、权限或名额问题不会触发换源。
 
+旧版下载可以直接使用。升级后首次打开某条旧音轨时，会校验整个文件并保存分块校验记录。之后在这条音轨里跳转时，只需核对读到的音频块。
+
 ### 管理队列和空间
 
 从「本机下载」、专辑页或专注收听时的本机标识打开「下载管理」。也可以在本机书目菜单点「管理这本书」，直接搜索对应书名。同名书目可通过封面、集数和已保存大小区分。
@@ -433,7 +435,7 @@ shasum -a 256 Audnext-Desktop-0.9.1-macOS-arm64.zip
 
 ## 倍速与收听进度
 
-在线播放会按倍速、已缓冲时长和实际传输速度调整预读量。HLS 同时加载初始化数据和起播片段。长篇恒定码率 MP3 在文件信息完整、目标附近的音频帧通过校验时能更快跳转。对变码率或没有 Info 标记的长篇 MP3，同一播放会话中可以从已验证的位置继续定位。首次跳到较远处仍可能需要扫描，索引失效时自动重新核对。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
+在线播放会按倍速、已缓冲时长和实际传输速度调整预读量。HLS 同时加载初始化数据和起播片段。长篇恒定码率 MP3 在文件信息完整、目标附近的音频帧通过校验时能更快跳转。对变码率或没有 Info 标记的长篇 MP3，在同一账号本次登录期间，停止后重开同一音轨也可以从已验证的位置继续定位。首次跳到较远处仍可能需要扫描，索引失效时自动重新核对。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
 
 - 在专辑页、底栏或小窗点倍速按钮，可选 0.5× 至 3×，每档间隔 0.05×，默认 1×。播放中也可切换。可设置账号默认速度，或单独记住本书的速度，以后再改回跟随默认值。偏好在本机按站点、账号和设备隔离。
 - 在线播放时，每累计 10 秒实际输出就保存一段收听，暂停、变速、跳转和停止也会分段结算。比如用 2× 听 10 秒，书中位置约前进 20 秒，实际听时只增加 10 秒。缓冲和跳过的部分不计入听时。
