@@ -524,6 +524,20 @@ impl media::MediaReader<'_> {
         conditional: bool,
         configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     ) -> Result<Response> {
+        self.shared_request(Method::GET, path, expected, conditional, configure)
+            .await
+    }
+
+    // Background writes are serialized by their own journal. They need the
+    // account mutex for cookie rotation, never for a whole HTTP round trip.
+    pub(super) async fn shared_request(
+        &self,
+        method: Method,
+        path: &str,
+        expected: StatusCode,
+        conditional: bool,
+        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<Response> {
         let download = expected == StatusCode::PARTIAL_CONTENT
             && path.starts_with("media/")
             && path.contains("/downloads/");
@@ -540,10 +554,13 @@ impl media::MediaReader<'_> {
                 rotated = session.authorize(rejected.as_ref(), rotated).await?;
                 (session.site.clone(), session.tokens.access.clone())
             };
-            let request = site
+            let mut request = site
                 .http
-                .get(format!("{}/api/v1/{path}", site.origin))
+                .request(method.clone(), format!("{}/api/v1/{path}", site.origin))
                 .header(COOKIE, &access);
+            if method != Method::GET {
+                request = request.header(ORIGIN, &site.origin);
+            }
             let response = self.response(site.execute(configure(request))).await?;
             if response.status() == StatusCode::UNAUTHORIZED {
                 rejected = Some(access);

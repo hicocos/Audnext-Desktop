@@ -181,10 +181,11 @@ impl Worker {
             let Some(batch) = self.store.batch(b, limit)? else {
                 break;
             };
-            // Release the session between requests. In particular a slow
-            // reconnect must not queue three network waits ahead of audio.
+            // Authenticate each request under the account lock, then allow
+            // audio reads and seeks to run throughout the network wait.
+            let client = sync::BatchClient::new(&self.session);
             let saved = if batch.recovery {
-                self.call(async |s| s.receipt(batch.id).await)?
+                self.rt.block_on(client.receipt(batch.id))?
             } else {
                 None
             };
@@ -198,12 +199,12 @@ impl Worker {
                     return Err(sync::ARCHIVED);
                 }
                 if batch.recovery {
-                    self.call(async |s| s.verify_playable(batch.item).await)?;
+                    self.rt.block_on(client.verify_playable(batch.item))?;
                 }
                 if self.closing.load(Ordering::Acquire) {
                     return Ok(());
                 }
-                self.call(async |s| s.submit(&batch.body).await)?
+                self.rt.block_on(client.submit(&batch.body))?
             };
             self.store.accept(&batch, &receipt)?;
             if receipt["outcome"] == "conflict_pending" {
@@ -219,7 +220,8 @@ impl Worker {
     }
 
     fn conflict(&self, b: &Branch, id: Uuid) -> Result<bool> {
-        let candidate = self.call(async |s| s.conflict(id).await)?;
+        let client = sync::BatchClient::new(&self.session);
+        let candidate = self.rt.block_on(client.conflict(id))?;
         if candidate["conflict_id"] != id.to_string()
             || candidate["branch_id"] != b.key
             || candidate["item_id"] != b.item.to_string()
@@ -248,7 +250,7 @@ impl Worker {
                 self.store.candidate(&b.key, &candidate)?;
                 return Err(store::STALE);
             }
-            let result = self.call(async |s| s.resolve(id, &body.to_string(), key).await);
+            let result = self.rt.block_on(client.resolve(id, &body.to_string(), key));
             match result {
                 Ok(response)
                     if response["conflict_id"] == id.to_string()

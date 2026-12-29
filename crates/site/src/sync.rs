@@ -177,25 +177,76 @@ impl Session {
         };
         let response = self
             .authorized(method, path, StatusCode::OK, |r| {
-                let mut r = r.timeout(Duration::from_secs(4));
-                if let Some(body) = payload {
-                    r = r
-                        .header("Content-Type", "application/json")
-                        .body(body.to_owned());
-                }
-                if let Some(id) = key {
-                    r = r.header("Idempotency-Key", id.to_string());
-                }
-                r
+                sync_payload(r, payload, key)
             })
             .await?;
         read(response).await
     }
 
-    pub async fn submit(&mut self, body: &str) -> Result<Value> {
+    pub async fn conflict(&mut self, id: Uuid) -> Result<Value> {
+        self.sync_request(&format!("sync/conflicts/{id}"), None, None)
+            .await
+    }
+    pub async fn resolve(&mut self, id: Uuid, body: &str, key: Uuid) -> Result<Value> {
+        self.sync_request(
+            &format!("sync/conflicts/{id}/resolve"),
+            Some(body),
+            Some(key),
+        )
+        .await
+    }
+}
+
+fn sync_payload(
+    mut r: reqwest::RequestBuilder,
+    payload: Option<&str>,
+    key: Option<Uuid>,
+) -> reqwest::RequestBuilder {
+    if let Some(body) = payload {
+        r = r
+            .header("Content-Type", "application/json")
+            .body(body.to_owned());
+    }
+    if let Some(id) = key {
+        r = r.header("Idempotency-Key", id.to_string());
+    }
+    r.timeout(Duration::from_secs(4))
+}
+
+/// Only the journal worker submits stored batches. Unlike a disposable
+/// thumbnail or query, its writes have no cancellation flag. Lost receipts
+/// are recovered by id before replaying the original bytes.
+pub struct BatchClient<'a>(media::MediaReader<'a>);
+
+impl<'a> BatchClient<'a> {
+    pub fn new(account: &'a tokio::sync::Mutex<Session>) -> Self {
+        Self(media::MediaReader::new(account))
+    }
+
+    async fn sync_request(
+        &self,
+        path: &str,
+        payload: Option<&str>,
+        key: Option<Uuid>,
+    ) -> Result<Value> {
+        let method = if payload.is_some() {
+            Method::POST
+        } else {
+            Method::GET
+        };
+        let response = self
+            .0
+            .shared_request(method, path, StatusCode::OK, false, |r| {
+                sync_payload(r, payload, key)
+            })
+            .await?;
+        read(response).await
+    }
+
+    pub async fn submit(&self, body: &str) -> Result<Value> {
         self.sync_request("sync/batches", Some(body), None).await
     }
-    pub async fn receipt(&mut self, id: Uuid) -> Result<Option<Value>> {
+    pub async fn receipt(&self, id: Uuid) -> Result<Option<Value>> {
         match self
             .sync_request(&format!("sync/batches/{id}"), None, None)
             .await
@@ -205,18 +256,18 @@ impl Session {
             Err(e) => Err(e),
         }
     }
-    pub async fn verify_playable(&mut self, id: Uuid) -> Result<()> {
-        let detail: Detail = self.get(&format!("items/{id}"), &[]).await?;
+    pub async fn verify_playable(&self, id: Uuid) -> Result<()> {
+        let detail: Detail = self.0.get(&format!("items/{id}"), &[]).await?;
         if detail.item_id != id || !detail.permissions.play {
             return Err(MISSING);
         }
         Ok(())
     }
-    pub async fn conflict(&mut self, id: Uuid) -> Result<Value> {
+    pub async fn conflict(&self, id: Uuid) -> Result<Value> {
         self.sync_request(&format!("sync/conflicts/{id}"), None, None)
             .await
     }
-    pub async fn resolve(&mut self, id: Uuid, body: &str, key: Uuid) -> Result<Value> {
+    pub async fn resolve(&self, id: Uuid, body: &str, key: Uuid) -> Result<Value> {
         self.sync_request(
             &format!("sync/conflicts/{id}/resolve"),
             Some(body),
