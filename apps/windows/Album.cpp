@@ -945,6 +945,7 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
     job.command = choice;
     job.proof = conflictToken_;
     if (action == Action::Progress) {
+        if (AlbumView().Visibility() == Visibility::Visible) job.item = album_.key;
         if (BrowserView().Visibility() == Visibility::Visible &&
             currentSection() == AUD_DOWNLOADS && ReloadButton().IsEnabled() &&
             LibraryOverlay().Visibility() != Visibility::Visible &&
@@ -1320,6 +1321,32 @@ void MainWindow::sizeAlbum(double width, double height) {
     Credits().FontSize((std::min)(readingSize(13),17.0));
 }
 
+void MainWindow::displayAlbumArtwork() {
+    auto tint=album_.tint;
+    auto stop=[tint](double offset,uint8_t alpha){
+        Microsoft::UI::Xaml::Media::GradientStop point;
+        point.Offset(offset);
+        point.Color(Windows::UI::Color{alpha,static_cast<uint8_t>(tint>>16),
+            static_cast<uint8_t>(tint>>8),static_cast<uint8_t>(tint)});
+        return point;
+    };
+    Microsoft::UI::Xaml::Media::LinearGradientBrush shade;
+    shade.StartPoint({0,0});
+    shade.EndPoint({1,0.7f});
+    shade.GradientStops().Append(stop(0,53));
+    shade.GradientStops().Append(stop(1,10));
+    AlbumHeader().Background(shade);
+    CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
+    Artwork().Source(nullptr);
+    if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);
+    if (room_) {
+        RoomCover().Source(Artwork().Source());
+        RoomFallback().Visibility(CoverPlaceholder().Visibility());
+        RoomImage().Source(nullptr);
+        if (!album_.backdrop.empty()) showImage(RoomImage(), album_.backdrop);
+    }
+}
+
 void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     closeCaptions();
     discardAlbumGlass();
@@ -1335,20 +1362,6 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     prepareAlbumGlass();
     AlbumTitle().Text(winrt::to_hstring(album_.title));
     clearPreview();
-    auto tint=album_.tint;
-    auto stop=[tint](double offset,uint8_t alpha){
-        Microsoft::UI::Xaml::Media::GradientStop point;
-        point.Offset(offset);
-        point.Color(Windows::UI::Color{alpha,static_cast<uint8_t>(tint>>16),
-            static_cast<uint8_t>(tint>>8),static_cast<uint8_t>(tint)});
-        return point;
-    };
-    Microsoft::UI::Xaml::Media::LinearGradientBrush shade;
-    shade.StartPoint({0,0});
-    shade.EndPoint({1,0.7f});
-    shade.GradientStops().Append(stop(0,53));
-    shade.GradientStops().Append(stop(1,10));
-    AlbumHeader().Background(shade);
     SharedPoint().Visibility(album_.target == -1 ? Visibility::Collapsed : Visibility::Visible);
     SharedPoint().Content(winrt::box_value(album_.target < 0 ? hstring(L"分享位置已失效") :
         hstring(L"分享位置  ·  " + timestamp(album_.target))));
@@ -1372,9 +1385,7 @@ void MainWindow::displayAlbum(Result const& result, Request const* opening) {
     renderNotes(NotesBody(),album_.summary);
     NotesScroll().ChangeView(nullptr,box_value(0.).as<Windows::Foundation::IReference<double>>(),nullptr,true);
     albumPage(false,false);
-    CoverPlaceholder().Visibility(album_.artwork.empty() ? Visibility::Visible : Visibility::Collapsed);
-    Artwork().Source(nullptr);
-    if (!album_.artwork.empty()) showImage(Artwork(), album_.artwork);
+    displayAlbumArtwork();
     highlighted_ = sounding_ = -1;
     findChapters(true);
     displayDownload(result);

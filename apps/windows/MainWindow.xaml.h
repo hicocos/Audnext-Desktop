@@ -809,6 +809,7 @@ private:
     void albumPage(bool notes,bool animate=true);
     bool readingNotes_{};
     void displayAlbum(Result const& result, Request const* opening=nullptr);
+    void displayAlbumArtwork();
     void renderStatus(AudStatus status);
     void checkPlayer(AudStatus status);
     void resetAlbum();

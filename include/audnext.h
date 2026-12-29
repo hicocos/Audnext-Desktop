@@ -222,6 +222,10 @@ AudImage *aud_reader_account_picture(const AudReader *reader);
 const char *aud_reader_avatar_preview(AudReader *reader, const char *key, const uint8_t *bytes, uint32_t length);
 AudImage *aud_reader_avatar(const AudReader *reader); // owned PNG/JPEG copy, release with aud_image_free
 AudAlbum *aud_reader_album(AudReader *reader, const char *item_id);
+// Poll deferred art and skip settings on the same reader queue. Pending=1
+// requests another poll. Copy only matching artwork and the current skip rule.
+// Release a non-NULL snapshot with aud_album_free, even when still pending.
+AudAlbum *aud_reader_poll_album(AudReader *reader, int32_t *pending);
 // Play an eligible visible row, preserving the current page. Own and free
 // the returned playback snapshot with aud_album_free. Probe is for tests.
 AudAlbum *aud_reader_play_shelf(AudReader *reader, const char *item_id, int32_t probe);

@@ -164,6 +164,12 @@ MainWindow::MainWindow() {
                 result.pins.emplace();
                 if (pins.times && pins.count<=512) result.pins->assign(pins.times,pins.times+pins.count);
             }
+            if (reader && job.action == Action::Progress && !job.item.empty()) {
+                std::unique_ptr<AudAlbum, decltype(&aud_album_free)> update{
+                    aud_reader_poll_album(reader.get(), nullptr), aud_album_free};
+                if (update && job.item == aud_album_text(update.get(), 4))
+                    copyAlbum(result, reader.get(), update.get());
+            }
             if (reader && !job.backgroundPoll && aud_reader_active(reader.get()) && job.action != Action::Thumbnail &&
                 job.action != Action::Display && job.action != Action::Sound &&
                 job.action > Action::Offline) {
@@ -1032,9 +1038,22 @@ void MainWindow::display(Request const& job, Result const& result) {
                 LibraryNote().Text(L"自动更新已暂停。点刷新可重试。");
             }
         }
-        if (rule_.state == 1 && result.rule.state >= 0 && result.rule.state != 1 &&
-            AlbumView().Visibility() == Visibility::Visible && !SkipOptions().IsOpen())
-            showRule(result.rule);
+        if (AlbumView().Visibility() == Visibility::Visible && !job.item.empty() && job.item == album_.key) {
+            // Keep chapter selection, the current page, focus mode and the seek preview intact.
+            if (result.album.key == album_.key && result.album.artwork != album_.artwork) {
+                discardAlbumGlass();
+                album_.artwork = result.album.artwork;
+                album_.backdrop = result.album.backdrop;
+                album_.tint = result.album.tint;
+                displayAlbumArtwork();
+                prepareAlbumGlass();
+                queueGlass();
+            }
+            if (result.rule.state >= 0 && !SkipOptions().IsOpen() &&
+                (rule_.state != result.rule.state || rule_.revision != result.rule.revision ||
+                 rule_.intro != result.rule.intro || rule_.outro != result.rule.outro))
+                showRule(result.rule);
+        }
         displayDownload(result);
         if (result.homeReady && !busy_ && currentSection() == AUD_HOME && ReloadButton().IsEnabled() &&
             BrowserView().Visibility() == Visibility::Visible && LibraryOverlay().Visibility() != Visibility::Visible) {

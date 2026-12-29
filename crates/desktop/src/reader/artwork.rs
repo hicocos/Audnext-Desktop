@@ -229,7 +229,16 @@ impl Reader {
     }
     pub(super) fn remove_artwork(&mut self, id: Uuid) {
         self.thumbnails.forget(id);
-        self.extras.forget_art(id);
+        for job in &mut self.extras {
+            job.forget_art(id);
+        }
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|b| b.online_detail && b.album.item_id == id && b.cover.is_some())
+        {
+            self.detail_dirty = true;
+        }
         if self
             .playing
             .as_ref()

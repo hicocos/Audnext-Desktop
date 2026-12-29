@@ -15,6 +15,12 @@ pub(super) struct Extras {
     rule: Option<Pending<Rule>>,
 }
 impl Extras {
+    fn matches(&self, book: &Selected) -> bool {
+        self.id == book.album.item_id && self.version == book.album.media_version_id
+    }
+    fn pending(&self) -> bool {
+        self.picture.is_some() || self.rule.is_some()
+    }
     pub fn forget_art(&mut self, id: Uuid) {
         if self.id == id {
             self.picture = None;
@@ -40,64 +46,132 @@ impl Reader {
         })
     }
 
+    fn start_rule(&self, id: Uuid) -> Option<Pending<Rule>> {
+        let account = self.session.clone()?;
+        Some(Pending::start(&self.rt, |cancel| async move {
+            let live = || cancel.check();
+            MediaReader::interruptible(&account, &live)
+                .skip_rule(id)
+                .await
+        }))
+    }
+
+    // A playing book and an open directory may be different. Keep both
+    // requests alive, but cancel superseded selections before leaving the page.
+    pub(super) fn retain_extras(&mut self) {
+        self.extras.retain(|job| {
+            self.playing.as_ref().is_some_and(|v| job.matches(v))
+                || self.selected.as_ref().is_some_and(|v| job.matches(v))
+        });
+    }
+
     pub(super) fn poll_extras(&mut self) {
-        if self.extras.picture.is_none() && self.extras.rule.is_none() {
+        if self.extras.is_empty() {
             return;
         }
-        let id = self.extras.id;
-        let version = self.extras.version;
-        if !self.active()
-            || !self.playing.as_ref().is_some_and(|p| {
-                p.online_detail && p.album.item_id == id && p.album.media_version_id == version
-            })
-        {
-            self.extras = Extras::default();
-            return;
-        }
-        let now = Some(Instant::now());
-        if let Some(Ok(rule)) = Pending::collect(&mut self.extras.rule, now)
-            && let Ok(store) = self.skip_store()
-            && store.accept(id, rule).is_ok()
-        {
-            // set_rule only schedules future boundaries. Never seek over
-            // speech that started while the remote rule was in flight.
-            let _ = self.apply_playing_rule(id, &store);
-        }
-        if let Some(Ok((request, response))) = Pending::collect(&mut self.extras.picture, now)
-            && self
-                .playing
-                .as_ref()
-                .is_some_and(|p| p.album.cover == self.extras.cover)
-            && let Ok(png) = self.finish_cover(request, response)
-        {
-            for book in [&mut self.playing, &mut self.selected]
+        self.retain_extras();
+        let mut jobs = std::mem::take(&mut self.extras);
+        for job in &mut jobs {
+            if !self.active() {
+                return;
+            }
+            let id = job.id;
+            let now = Some(Instant::now());
+            let selected = self.selected.as_ref().is_some_and(|s| job.matches(s));
+            if let Some(Ok(rule)) = Pending::collect(&mut job.rule, now)
+                && let Ok(store) = self.skip_store()
+                && store.accept(id, rule).is_ok()
+            {
+                // Only future boundaries can move, never the current playhead.
+                let _ = self.apply_playing_rule(id, &store);
+                self.detail_dirty |= selected;
+            }
+            let Some(Ok((request, response))) = Pending::collect(&mut job.picture, now) else {
+                continue;
+            };
+            let current = |book: &Selected| {
+                book.online_detail && job.matches(book) && book.album.cover == job.cover
+            };
+            if ![&self.selected, &self.playing]
                 .into_iter()
                 .flatten()
+                .any(current)
             {
-                if book.online_detail
-                    && book.album.item_id == id
-                    && book.album.media_version_id == version
-                    && book.album.cover == self.extras.cover
-                {
-                    book.cover = Some(png.clone());
+                continue;
+            }
+            // finish_cover also clears revoked artwork, including fallback art.
+            let png = self.finish_cover(request, response);
+            if !self.active() {
+                return;
+            }
+            if let Ok(png) = png {
+                if let Some(now) = self.playing.as_mut().filter(|v| current(v)) {
+                    now.cover = Some(png.clone());
+                    self.jacket_revision = self.jacket_revision.wrapping_add(1).max(1);
+                }
+                if let Some(book) = self.selected.as_mut().filter(|v| current(v)) {
+                    book.cover = Some(png);
+                    self.detail_dirty = true;
                 }
             }
-            self.jacket_revision = self.jacket_revision.wrapping_add(1).max(1);
         }
+        jobs.retain(Extras::pending);
+        self.extras = jobs;
+    }
+
+    pub fn poll_album(&mut self, pending: &mut i32) -> Option<(Detail, Option<Vec<u8>>)> {
+        self.poll_extras();
+        self.discard_expired();
+        let book = self.selected.as_ref()?;
+        *pending = i32::from(self.extras.iter().any(|v| v.matches(book)));
+        if !std::mem::take(&mut self.detail_dirty) {
+            return None;
+        }
+        Some((
+            album::detail(book.album.clone(), self.web_playback || book.local).0,
+            book.cover.clone(),
+        ))
+    }
+
+    pub(super) fn local_rule(
+        &mut self,
+        id: Uuid,
+        version: Option<Uuid>,
+        quick: bool,
+    ) -> Result<()> {
+        self.begin_detail(id);
+        let store = self.skip_store()?;
+        if store.can_read(id) {
+            let mut rule = self.start_rule(id);
+            let until = Instant::now() + Duration::from_millis(if quick { 0 } else { 80 });
+            if let Some(Ok(value)) = Pending::collect(&mut rule, Some(until)) {
+                store.accept(id, value)?;
+            }
+            if rule.is_some() {
+                self.extras.push(Extras {
+                    id,
+                    version,
+                    rule,
+                    ..Default::default()
+                });
+            }
+        } else if let Some(service) = &self.sync {
+            service.sync_skip(id);
+        }
+        self.discard_expired();
+        if !self.active() {
+            return Err(SIGN_IN);
+        }
+        self.apply_playing_rule(id, &store)
+    }
+    fn begin_detail(&mut self, id: Uuid) {
+        self.retain_extras();
+        self.extras.retain(|v| v.id != id);
+        self.detail_dirty = false;
     }
 
     pub(super) fn online_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
-        self.load_album(id, None)
-    }
-
-    pub(super) fn load_album(
-        &mut self,
-        id: Uuid,
-        quick: Option<&mut Extras>,
-    ) -> Result<(Detail, Option<Vec<u8>>)> {
-        if self.extras.id == id {
-            self.extras = Extras::default();
-        }
+        self.begin_detail(id);
         let session = self.session.as_ref().ok_or(SIGN_IN)?;
         let store = self.skip_store()?;
         // A card is only a hint. The detail GET is still mandatory, and
@@ -113,18 +187,12 @@ impl Reader {
         let mut picture = hint
             .as_ref()
             .map(|cover| self.start_picture(session, id, cover));
-        let mut rule = (self.web_playback
-            && self.pages.playable.contains(&id)
-            && store.can_read(id))
-        .then(|| {
-            let account = session.clone();
-            Pending::start(&self.rt, |cancel| async move {
-                let live = || cancel.check();
-                MediaReader::interruptible(&account, &live)
-                    .skip_rule(id)
-                    .await
-            })
-        });
+        let mut rule =
+            if self.web_playback && self.pages.playable.contains(&id) && store.can_read(id) {
+                self.start_rule(id)
+            } else {
+                None
+            };
         let result = self.rt.block_on(async {
             let album = MediaReader::new(session).album(id).await?;
             let s = session.lock().await;
@@ -174,18 +242,14 @@ impl Reader {
         }
         // A single grace period for both optional GETs, including the first
         // click before any thumbnail is displayed. Keep the same GETs alive.
-        let deadline = (quick.is_some() && edition.is_some())
-            .then(|| Instant::now() + Duration::from_millis(80));
+        let deadline = Some(Instant::now() + Duration::from_millis(80));
         if edition.is_none() {
             rule = None;
         } else if rule.is_none() {
-            if quick.is_some() {
-                // A pending edit already supplies the authoritative local rule.
-                if let Some(service) = &self.sync {
-                    let _ = service.action(0, 0);
-                }
-            } else {
-                self.refresh_skip(id)?;
+            if store.can_read(id) {
+                rule = self.start_rule(id);
+            } else if let Some(service) = &self.sync {
+                let _ = service.action(0, 0);
             }
         }
         let cover = match Pending::collect(&mut picture, deadline) {
@@ -208,14 +272,14 @@ impl Reader {
         if edition.is_some() {
             self.apply_playing_rule(id, &store)?;
         }
-        if let Some(extras) = quick {
-            *extras = Extras {
+        if picture.is_some() || rule.is_some() {
+            self.extras.push(Extras {
                 id,
                 version: album.media_version_id,
                 cover: confirmed.cloned(),
                 picture,
                 rule,
-            };
+            });
         }
         if let Some(now) = self.playing.as_mut()
             && now.online_detail

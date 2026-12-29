@@ -588,6 +588,18 @@ unsafe extern "C" fn aud_reader_album(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_poll_album(
+    client: Option<&mut Client>,
+    pending: Option<&mut i32>,
+) -> *mut Album {
+    let mut unused = 0;
+    let pending = pending.unwrap_or(&mut unused);
+    *pending = 0;
+    client
+        .and_then(|c| c.reader.poll_album(pending))
+        .map_or(null_mut(), export_album)
+}
+#[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_play_shelf(
     client: Option<&mut Client>,
     id: *const c_char,

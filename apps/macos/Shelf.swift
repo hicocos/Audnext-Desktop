@@ -372,6 +372,13 @@ enum SkipTarget: Equatable, Sendable {
     case playing(UInt64)
 }
 
+struct AlbumUpdate: Sendable {
+    let artwork: Data?
+    let backdrop: Data?
+    let tint: UInt32
+    let rule: AudSkip
+}
+
 struct Album: Sendable {
     let token: UUID
     let key: String
@@ -475,6 +482,20 @@ extension Shelf {
                      restriction: String(cString: aud_album_text(a, 3)),
                      chapters: chapters, duration: aud_album_duration(a), artwork: copyImage(aud_album_jacket(a)),
                      backdrop: copyImage(aud_album_backdrop(a)), tint: aud_album_tint(a), download: try download(), current: aud_reader_is_current(reader) == 1, rule: aud_reader_skip(reader))
+    }
+
+    func pollAlbum(_ token: UUID, key: String) throws -> (AlbumUpdate?, Bool) {
+        guard selection == token, !Task.isCancelled else { return (nil, false) }
+        var pending: Int32 = 0
+        guard let a = aud_reader_poll_album(reader, &pending) else {
+            if aud_reader_active(reader) == 0 { throw failure() }
+            return (nil, pending != 0)
+        }
+        defer { aud_album_free(a) }
+        guard String(cString: aud_album_text(a, 4)) == key else { return (nil, false) }
+        return (AlbumUpdate(artwork: copyImage(aud_album_jacket(a)),
+                            backdrop: copyImage(aud_album_backdrop(a)),
+                            tint: aud_album_tint(a), rule: aud_reader_skip(reader)), pending != 0)
     }
 
     func play(_ at: Int64, probe: Bool) throws {

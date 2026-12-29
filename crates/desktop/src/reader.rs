@@ -276,7 +276,8 @@ pub(crate) struct Reader {
     downloads: Option<Manager>,
     selected: Option<Selected>,
     playing: Option<Selected>,
-    extras: detail::Extras,
+    extras: Vec<detail::Extras>,
+    detail_dirty: bool,
     pub jacket_revision: u64,
     pins: Option<(u64, Vec<i64>)>,
     offline: bool,
@@ -330,7 +331,8 @@ impl Reader {
             downloads: None,
             selected: None,
             playing: None,
-            extras: Default::default(),
+            extras: Vec::new(),
+            detail_dirty: false,
             jacket_revision: 0,
             pins: None,
             offline: false,
@@ -699,6 +701,8 @@ impl Reader {
         }
         self.edition = None;
         self.selected = None;
+        self.retain_extras();
+        self.detail_dirty = false;
         self.thumbnails.reset();
         self.pages.items.clear();
         self.pages.playable.clear();
@@ -882,7 +886,7 @@ impl Reader {
     }
 
     pub fn album(&mut self, item: &str) -> Result<(Detail, Option<Vec<u8>>)> {
-        self.open_detail(item, None)
+        self.open_detail(item, false)
     }
 
     /// Start a visible row without navigating away. Do not interrupt the
@@ -897,11 +901,11 @@ impl Reader {
         {
             return Err(INVALID_PAGE);
         }
-        let mut extras = detail::Extras::default();
-        let result = self.start_row(item, probe, &mut extras);
-        if result.is_ok() {
-            self.extras = extras;
-            self.jacket_revision = 0;
+        let mut result = self.start_row(item, probe);
+        if let Ok((_, art)) = &mut result
+            && let Some(current) = &self.selected
+        {
+            art.clone_from(&current.cover);
         }
         // Return to the same browsing context as Reader::page. The transport
         // owns a separate snapshot and can reopen it at any time.
@@ -910,13 +914,8 @@ impl Reader {
         result
     }
 
-    fn start_row(
-        &mut self,
-        item: &str,
-        probe: bool,
-        extras: &mut detail::Extras,
-    ) -> Result<(Detail, Option<Vec<u8>>)> {
-        let album = self.open_detail(item, Some(extras))?;
+    fn start_row(&mut self, item: &str, probe: bool) -> Result<(Detail, Option<Vec<u8>>)> {
+        let album = self.open_detail(item, true)?;
         if !album.0.unavailable.is_empty() {
             return Err(album.0.unavailable);
         }
@@ -934,15 +933,10 @@ impl Reader {
         Ok(album)
     }
 
-    fn open_detail(
-        &mut self,
-        item: &str,
-        quick: Option<&mut detail::Extras>,
-    ) -> Result<(Detail, Option<Vec<u8>>)> {
+    fn open_detail(&mut self, item: &str, stay: bool) -> Result<(Detail, Option<Vec<u8>>)> {
         self.discard_expired();
         self.edition = None;
         let id = Uuid::parse_str(item).map_err(|_| INVALID_PAGE)?;
-        let stay = quick.is_some();
         if !stay {
             self.thumbnails.reset();
         }
@@ -965,10 +959,10 @@ impl Reader {
                     .as_ref()
                     .is_some_and(|(s, _)| *s == Section::Downloads))
         {
-            return self.local_album(id);
+            return self.load_local_album(id, stay);
         }
         let link = self.pages.link.filter(|v| !panel_selection && v.item == id);
-        let (mut detail, art) = self.load_album(id, quick)?;
+        let (mut detail, art) = self.online_album(id)?;
         if let Some(link) = link {
             let version = self
                 .selected
@@ -981,6 +975,9 @@ impl Reader {
         Ok((detail, art))
     }
     fn local_album(&mut self, id: Uuid) -> Result<(Detail, Option<Vec<u8>>)> {
+        self.load_local_album(id, false)
+    }
+    fn load_local_album(&mut self, id: Uuid, quick: bool) -> Result<(Detail, Option<Vec<u8>>)> {
         let catalog = &self.downloads.as_ref().ok_or(SIGN_IN)?.catalog;
         let album = catalog.detail(id)?;
         let cover = catalog.artwork(id)?;
@@ -997,7 +994,7 @@ impl Reader {
         }
         self.edition = edition;
         if self.edition.is_some() && !self.offline {
-            self.refresh_skip(id)?;
+            self.local_rule(id, album.media_version_id, quick)?;
         }
         self.selected = Some(Selected {
             album,
@@ -1090,7 +1087,6 @@ impl Reader {
     ) -> Result<()> {
         self.discard_expired();
         let edition = self.edition.as_ref().ok_or("请先打开可播放的专辑")?.clone();
-        let rule = self.skip_info()?.rule();
         let completion_revision = self.browse.completion_revision(edition.item);
         let timer = scheduled
             .unwrap_or_else(|| self.player.as_ref().map(Player::clock).unwrap_or_default());
@@ -1141,7 +1137,13 @@ impl Reader {
             };
             Input::Online(self.session.as_ref().ok_or(SIGN_IN)?.clone(), backup)
         };
-        let selected = selected.clone();
+        // A local licence check can overlap a rule lookup. Accept an on-time
+        // reply before starting, then use the normal future-boundary policy.
+        if selected.local {
+            self.poll_extras();
+        }
+        let selected = self.selected.as_ref().ok_or(SIGN_IN)?.clone();
+        let rule = self.skip_info()?.rule();
         let speed = self.rates.speed(selected.album.item_id);
         self.player = Some(Player::start(
             self.rt.handle().clone(),
@@ -1169,7 +1171,10 @@ impl Reader {
             && !self.offline
             && let Some(version) = selected.album.media_version_id
         {
-            service.follow_tracks(selected.album.item_id, version);
+            self.sync
+                .as_ref()
+                .ok_or(SIGN_IN)?
+                .follow_tracks(selected.album.item_id, version);
         }
         self.playing = Some(selected);
         Ok(())
@@ -1453,11 +1458,11 @@ impl Reader {
             .map_or(Ok((Status::default(), 0)), Player::snapshot)
     }
     fn stop(&mut self) -> Result<()> {
-        self.extras = Default::default();
         self.jacket_revision = 0;
         self.record_bedtime();
         self.browse.clear_cache();
         self.playing = None;
+        self.retain_extras();
         self.pins = None;
         self.captions = None;
         self.sequence.clear();
@@ -1474,6 +1479,7 @@ impl Reader {
 
     fn stop_and_flush(&mut self) -> Result<()> {
         self.browse.cancel_feed();
+        self.extras.clear();
         let result = self.stop().and(self.sessions.collect(true));
         if let Some(service) = &self.sync {
             service.flush();
@@ -1483,7 +1489,8 @@ impl Reader {
 
     fn discard_expired(&mut self) {
         if !self.active() {
-            self.extras = Default::default();
+            self.extras.clear();
+            self.detail_dirty = false;
             self.jacket_revision = 0;
             self.player.take();
             self.sessions = Default::default();

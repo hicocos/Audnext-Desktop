@@ -24,7 +24,8 @@ private final class AlbumBackdrop: NSView {
 @MainActor
 final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewDelegate {
     private let shelf: Shelf
-    private let album: Album
+    private var album: Album
+    private var supplement: Task<Void, Never>?
     private let verify: Bool
     private let offline: Bool
     private var transfer: Task<Void, Never>?
@@ -227,6 +228,40 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
         self.leave = leave
         super.init(frame: .zero)
         install()
+        if !offline { loadSupplement() }
+    }
+
+    // Do not replace the panel or its token when a delayed image arrives.
+    private func loadSupplement() {
+        supplement = Task { [weak self, shelf, token = album.token, key = album.key] in
+            do {
+                while !Task.isCancelled {
+                    try await Task.sleep(nanoseconds: 120_000_000)
+                    let (update, pending) = try await shelf.pollAlbum(token, key: key)
+                    guard !Task.isCancelled, let self, !closing, self.album.token == token else { return }
+                    if let update {
+                        if update.rule.state >= 0 { skip.reflect(update.rule) }
+                        if album.artwork != update.artwork {
+                            discardColour()
+                            album.artwork = update.artwork
+                            album.tint = update.tint
+                            album.backdrop = update.backdrop
+                            backdrop.rgb = update.tint
+                            artwork.image = update.artwork.flatMap { NSImage(data: $0) }
+                            room.art.image = artwork.image
+                            roomArt = update.backdrop.flatMap { NSImage(data: $0) }
+                            roomGlass = GlassScene(album: update.backdrop)
+                            backdrop.needsDisplay = true
+                            needsDisplay = true
+                        }
+                    }
+                    if !pending { return }
+                }
+            } catch {
+                guard !Task.isCancelled, let self, !closing else { return }
+                leave(error)
+            }
+        }
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -1201,6 +1236,7 @@ final class AlbumPanel: NSView, GlassSource, NSTableViewDataSource, NSTableViewD
     }
 
     func cancelTasks() {
+        supplement?.cancel()
         locator?.dismiss()
         locator = nil
         travel.stop()
