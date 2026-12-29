@@ -261,7 +261,41 @@ impl<T: Into<Book>> Entries<T> {
     }
 }
 
-impl Session {
+// An interactive page holds the account lock only while authorizing the
+// request. Existing callers inside a serialized operation use the same query
+// builder and response checks with their existing session borrow.
+enum Source<'a> {
+    Exclusive(&'a mut Session),
+    Shared(&'a media::MediaReader<'a>),
+}
+
+pub struct Catalog<'a> {
+    source: Source<'a>,
+    library: Option<Uuid>,
+    recent_item_sort: bool,
+    no_totals: bool,
+}
+
+impl media::MediaReader<'_> {
+    pub async fn catalog(&self) -> Result<Catalog<'_>> {
+        let s = self.wait(async { Ok(self.account.lock().await) }).await?;
+        Ok(Catalog {
+            source: Source::Shared(self),
+            library: s.library,
+            recent_item_sort: s.rules().recent_item_sort,
+            no_totals: s.no_totals,
+        })
+    }
+}
+
+impl Catalog<'_> {
+    async fn get<T: DeserializeOwned>(&mut self, path: &str, q: &[(&str, &str)]) -> Result<T> {
+        match &mut self.source {
+            Source::Exclusive(session) => session.get(path, q).await,
+            Source::Shared(reader) => reader.get(path, q).await,
+        }
+    }
+
     async fn numbered<T: DeserializeOwned>(
         &mut self,
         path: &str,
@@ -274,33 +308,16 @@ impl Session {
                 Err(BAD_QUERY) if !query.iter().any(|(k, _)| *k == "cursor") => {
                     let page = self.get(path, query).await?;
                     self.no_totals = true;
+                    match &mut self.source {
+                        Source::Exclusive(s) => s.no_totals = true,
+                        Source::Shared(reader) => reader.account.lock().await.no_totals = true,
+                    }
                     return Ok(page);
                 }
                 other => return other,
             }
         }
         self.get(path, query).await
-    }
-
-    pub async fn books(
-        &mut self,
-        section: Section,
-        search: &str,
-        cursor: Option<&str>,
-        limit: usize,
-    ) -> Result<Books> {
-        self.filtered(section, search, cursor, limit, 0).await
-    }
-    pub async fn filtered(
-        &mut self,
-        section: Section,
-        search: &str,
-        cursor: Option<&str>,
-        limit: usize,
-        options: u32,
-    ) -> Result<Books> {
-        self.filtered_by(section, search, cursor, limit, options, None)
-            .await
     }
 
     pub async fn filtered_by(
@@ -362,7 +379,7 @@ impl Session {
                 }
                 query.push((
                     "sort",
-                    if options & 16 != 0 && self.site.rules.recent_item_sort {
+                    if options & 16 != 0 && self.recent_item_sort {
                         "recent"
                     } else if search.is_empty() || options & 4 != 0 {
                         "title"
@@ -391,6 +408,134 @@ impl Session {
         }
     }
 
+    /// Only follow same-site, granted catalog relationships. Series links
+    /// appear on book details, never as an independent discovery category.
+    pub async fn related(&mut self, kind: &str, id: Option<Uuid>, cursor: &str) -> Result<Books> {
+        let mut q = vec![
+            ("cards", "true"),
+            ("has_audio", "true"),
+            ("availability", "available"),
+            ("limit", "24"),
+        ];
+        let library = self.library.map(|id| id.to_string());
+        if let Some(v) = library.as_deref() {
+            q.push(("library_id", v));
+        }
+        let identity = id.map(|v| v.to_string());
+        match (kind, identity.as_deref()) {
+            ("new", None) => q.push(("listening", "not_started")),
+            ("any", None) => {}
+            ("authors", Some(id)) => q.push(("author_id", id)),
+            ("narrators", Some(id)) => q.push(("narrator_id", id)),
+            ("series", Some(id)) => {
+                q.push(("series_id", id));
+                q.push(("sort", "volume"));
+            }
+            _ => return Err(INVALID_RESPONSE),
+        }
+        let cursor = (!cursor.is_empty()).then_some(cursor);
+        if let Some(v) = cursor {
+            q.push(("cursor", v));
+        }
+        self.numbered::<Item>("items", &q).await?.books(cursor, 24)
+    }
+    pub async fn people(&mut self, kind: &str, query: &str, cursor: &str) -> Result<People> {
+        if !matches!(kind, "authors" | "narrators") || query.chars().count() > 128 {
+            return Err("请输入不超过 128 字的名称");
+        }
+        let mut q = vec![
+            ("kind", kind),
+            ("limit", "24"),
+            ("availability", "available"),
+        ];
+        let library = self.library.map(|id| id.to_string());
+        if let Some(v) = library.as_deref() {
+            q.push(("library_id", v));
+        }
+        if !query.trim().is_empty() {
+            q.push(("q", query.trim()));
+        }
+        if !cursor.is_empty() {
+            q.push(("cursor", cursor));
+        }
+        let mut page: Entries<Entity> = self.numbered("discovery/entities", &q).await?;
+        if page.items.len() > 24
+            || page.next_cursor.as_deref().is_some_and(|v| {
+                v == cursor
+                    || v.is_empty()
+                    || v.len() > 1024
+                    || v.contains('\0')
+                    || page.items.is_empty()
+            })
+            || page
+                .items
+                .iter()
+                .any(|e| e.entity_id.is_nil() || e.name.trim().is_empty() || e.name.contains('\0'))
+        {
+            return Err(INVALID_RESPONSE);
+        }
+        let mut seen = std::collections::HashSet::new();
+        page.items.retain(|p| seen.insert(p.entity_id));
+        Ok(People {
+            numbers: page.numbers(),
+            items: page.items,
+            next: page.next_cursor,
+        })
+    }
+}
+
+impl Session {
+    fn catalog(&mut self) -> Catalog<'_> {
+        Catalog {
+            library: self.library,
+            recent_item_sort: self.rules().recent_item_sort,
+            no_totals: self.no_totals,
+            source: Source::Exclusive(self),
+        }
+    }
+    pub async fn books(
+        &mut self,
+        section: Section,
+        search: &str,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<Books> {
+        self.filtered(section, search, cursor, limit, 0).await
+    }
+    pub async fn filtered(
+        &mut self,
+        section: Section,
+        search: &str,
+        cursor: Option<&str>,
+        limit: usize,
+        options: u32,
+    ) -> Result<Books> {
+        self.filtered_by(section, search, cursor, limit, options, None)
+            .await
+    }
+
+    pub async fn filtered_by(
+        &mut self,
+        section: Section,
+        search: &str,
+        cursor: Option<&str>,
+        limit: usize,
+        options: u32,
+        contributor: Option<Contributor>,
+    ) -> Result<Books> {
+        self.catalog()
+            .filtered_by(section, search, cursor, limit, options, contributor)
+            .await
+    }
+
+    pub async fn related(&mut self, kind: &str, id: Option<Uuid>, cursor: &str) -> Result<Books> {
+        self.catalog().related(kind, id, cursor).await
+    }
+
+    pub async fn people(&mut self, kind: &str, query: &str, cursor: &str) -> Result<People> {
+        self.catalog().people(kind, query, cursor).await
+    }
+
     /// History management is account-wide. Keep it independent of the active
     /// library and of the catalog's general "completed" filter.
     pub async fn recent_records(
@@ -413,7 +558,7 @@ impl Session {
                 ("listening", "completed_history"),
                 ("sort", "title"),
             ]);
-            let entries: Entries<Item> = self.numbered("items", &query).await?;
+            let entries: Entries<Item> = self.catalog().numbered("items", &query).await?;
             for item in &entries.items {
                 if !item.card.completed {
                     return Err(INVALID_RESPONSE);
@@ -425,7 +570,7 @@ impl Session {
             entries.books(cursor, 24)?
         } else {
             query.push(("preview", "true"));
-            let entries: Entries<Recent> = self.numbered("me/continue", &query).await?;
+            let entries: Entries<Recent> = self.catalog().numbered("me/continue", &query).await?;
             for item in &entries.items {
                 if let Some(revision) = item.revision.filter(|n| *n >= 0) {
                     revisions.insert(item.item_id, revision);
@@ -529,6 +674,13 @@ fn home_args(scope: Option<&str>) -> Vec<(&str, &str)> {
 }
 
 impl media::MediaReader<'_> {
+    async fn shelf(&self, limit: usize) -> Result<Books> {
+        self.catalog()
+            .await?
+            .filtered_by(Section::Shelf, "", None, limit, 0, None)
+            .await
+    }
+
     /// Load both halves of the home page at the same library scope. The
     /// full listening page is also used by the separate "在听" tab.
     pub async fn home_page(
@@ -540,19 +692,12 @@ impl media::MediaReader<'_> {
             return Err(BAD_QUERY);
         }
         let (library, modern) = {
-            let s = self.account.lock().await;
+            let s = self.wait(async { Ok(self.account.lock().await) }).await?;
             (s.library, s.rules().name.is_some())
         };
         // Old sites without a public name support only the original shelf.
         if !modern {
-            let mut s = self.account.lock().await;
-            return Ok((
-                (
-                    s.books(Section::Shelf, "", None, limit).await?,
-                    String::new(),
-                ),
-                None,
-            ));
+            return Ok(((self.shelf(limit).await?, String::new()), None));
         }
         let size = limit.to_string();
         let scope = library.map(|id| id.to_string());
@@ -578,13 +723,7 @@ impl media::MediaReader<'_> {
         let recent = recent?;
         let home = match overview {
             Ok(home) => home.compose(library, &recent)?,
-            Err(sync::MISSING) => {
-                let mut s = self.account.lock().await;
-                (
-                    s.books(Section::Shelf, "", None, limit).await?,
-                    String::new(),
-                )
-            }
+            Err(sync::MISSING) => (self.shelf(limit).await?, String::new()),
             Err(e) => return Err(e),
         };
         Ok((home, fetch.then_some(recent)))
@@ -724,83 +863,6 @@ fn portrait<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Optio
         .then(|| value["avatar_id"].as_str()?.parse::<Uuid>().ok())
         .flatten()
         .filter(|id| !id.is_nil()))
-}
-
-impl Session {
-    /// Only follow same-site, granted catalog relationships. Series links
-    /// appear on book details, never as an independent discovery category.
-    pub async fn related(&mut self, kind: &str, id: Option<Uuid>, cursor: &str) -> Result<Books> {
-        let mut q = vec![
-            ("cards", "true"),
-            ("has_audio", "true"),
-            ("availability", "available"),
-            ("limit", "24"),
-        ];
-        let library = self.library.map(|id| id.to_string());
-        if let Some(v) = library.as_deref() {
-            q.push(("library_id", v));
-        }
-        let identity = id.map(|v| v.to_string());
-        match (kind, identity.as_deref()) {
-            ("new", None) => q.push(("listening", "not_started")),
-            ("any", None) => {}
-            ("authors", Some(id)) => q.push(("author_id", id)),
-            ("narrators", Some(id)) => q.push(("narrator_id", id)),
-            ("series", Some(id)) => {
-                q.push(("series_id", id));
-                q.push(("sort", "volume"));
-            }
-            _ => return Err(INVALID_RESPONSE),
-        }
-        let cursor = (!cursor.is_empty()).then_some(cursor);
-        if let Some(v) = cursor {
-            q.push(("cursor", v));
-        }
-        self.numbered::<Item>("items", &q).await?.books(cursor, 24)
-    }
-    pub async fn people(&mut self, kind: &str, query: &str, cursor: &str) -> Result<People> {
-        if !matches!(kind, "authors" | "narrators") || query.chars().count() > 128 {
-            return Err("请输入不超过 128 字的名称");
-        }
-        let mut q = vec![
-            ("kind", kind),
-            ("limit", "24"),
-            ("availability", "available"),
-        ];
-        let library = self.library.map(|id| id.to_string());
-        if let Some(v) = library.as_deref() {
-            q.push(("library_id", v));
-        }
-        if !query.trim().is_empty() {
-            q.push(("q", query.trim()));
-        }
-        if !cursor.is_empty() {
-            q.push(("cursor", cursor));
-        }
-        let mut page: Entries<Entity> = self.numbered("discovery/entities", &q).await?;
-        if page.items.len() > 24
-            || page.next_cursor.as_deref().is_some_and(|v| {
-                v == cursor
-                    || v.is_empty()
-                    || v.len() > 1024
-                    || v.contains('\0')
-                    || page.items.is_empty()
-            })
-            || page
-                .items
-                .iter()
-                .any(|e| e.entity_id.is_nil() || e.name.trim().is_empty() || e.name.contains('\0'))
-        {
-            return Err(INVALID_RESPONSE);
-        }
-        let mut seen = std::collections::HashSet::new();
-        page.items.retain(|p| seen.insert(p.entity_id));
-        Ok(People {
-            numbers: page.numbers(),
-            items: page.items,
-            next: page.next_cursor,
-        })
-    }
 }
 
 #[derive(Deserialize)]

@@ -19,6 +19,7 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo build --locked -p audnext-desktop
       - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
+      - run: python3 tests/query_smoke.py target/debug/libaudnext_desktop.so
       - run: python3 tests/latency_bench.py target/debug/libaudnext_desktop.so --verify --runs 1 --delay-ms 20
       - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
       - run: python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --assist

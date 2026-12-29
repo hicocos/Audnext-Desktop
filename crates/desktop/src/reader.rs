@@ -45,7 +45,10 @@ use audnext_site::{
     Books, Contributor, DEVICE_CONFLICT, LoginStore, Result, Section, Session, Site,
 };
 use ring::digest::{SHA256, digest};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::{
     env,
     fs::{self, File},
@@ -61,6 +64,24 @@ const STORAGE: &str = "无法访问本机设备记录，请检查存储权限";
 const SIGN_IN: &str = "请先登录站点";
 const INVALID_PAGE: &str = "分页已变化，请刷新书架";
 const PAGE_SIZE: usize = 50;
+const SUPERSEDED: &str = "已取消上次查询";
+
+// This one-shot token is the only object shared with the UI thread. The
+// reader and all borrowed response data remain on the owning queue.
+#[derive(Default)]
+pub(crate) struct PageRequest(AtomicBool);
+impl PageRequest {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+    pub fn check(&self) -> Result<()> {
+        if self.0.load(Ordering::Acquire) {
+            Err(SUPERSEDED)
+        } else {
+            Ok(())
+        }
+    }
+}
 
 pub(crate) fn directory() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
@@ -620,14 +641,36 @@ impl Reader {
         self.pages.local.get(index).copied().unwrap_or_default()
     }
 
+    fn read_page<T>(
+        &mut self,
+        request: &PageRequest,
+        op: impl AsyncFnOnce(MediaReader<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        let check = || request.check();
+        let result = self
+            .rt
+            .block_on(op(MediaReader::interruptible(session, &check)));
+        self.discard_expired();
+        if let Err(e) = &result {
+            self.invalidate_denied(e);
+        } else if !self.active() {
+            return Err(SIGN_IN);
+        } else {
+            request.check()?;
+        }
+        result
+    }
+
     pub fn page(
         &mut self,
         section: Section,
         query: &str,
         index: usize,
         options: u32,
+        request: &PageRequest,
     ) -> Result<Books> {
-        self.load_page(section, query, index, options, None)
+        self.load_page(section, query, index, options, None, request)
     }
 
     fn load_page(
@@ -637,8 +680,10 @@ impl Reader {
         index: usize,
         options: u32,
         contributor: Option<Contributor>,
+        request: &PageRequest,
     ) -> Result<Books> {
         self.discard_expired();
+        request.check()?;
         self.edition = None;
         self.selected = None;
         self.thumbnails.reset();
@@ -673,6 +718,7 @@ impl Reader {
             let view = filter | (order << 4);
             let manager = self.downloads.as_ref().ok_or(SIGN_IN)?;
             let (books, cards) = manager.books(query, index, PAGE_SIZE, view)?;
+            request.check()?;
             self.pages.local = cards;
             self.browse.options = view;
             self.pages.loaded(section, query, index, &books)?;
@@ -690,8 +736,9 @@ impl Reader {
             if section != Section::Catalog || index != 0 {
                 return Err(INVALID_PAGE);
             }
-            let (link, book) = self.online(async |s| {
-                let link = audnext_site::share::BookLink::parse(query, s.identity().0)?;
+            let link =
+                self.online(async |s| audnext_site::share::BookLink::parse(query, s.identity().0))?;
+            let (link, book) = self.read_page(request, async |s| {
                 let a = s.album(link.item).await?;
                 let subtitle = match link.target(a.media_version_id, a.duration_ms.unwrap_or(0)) {
                     Ok(Some(ms)) => format!(
@@ -729,7 +776,7 @@ impl Reader {
             self.pages.link = Some(link);
             return Ok(books);
         }
-        let page = self.fetch(section, query, index, options, contributor);
+        let page = self.fetch(section, query, index, options, contributor, request);
         if (section == Section::Catalog || options & search::RETURN != 0)
             && index > 0
             && (matches!(page, Err(audnext_site::BAD_QUERY))
@@ -742,10 +789,12 @@ impl Reader {
                 0,
                 (options & !(64 | search::RETURN)) | 8,
                 contributor,
+                request,
             );
         }
         let books = match page {
             Ok(page) => page,
+            Err(SUPERSEDED) => return Err(SUPERSEDED),
             Err(reason) => {
                 self.browse.clear_pages();
                 if !audnext_site::download::unavailable(reason)
@@ -767,6 +816,7 @@ impl Reader {
                 return Err(reason);
             }
         };
+        request.check()?;
         self.pages.loaded(section, query, index, &books)?;
         if options & search::SUBMIT != 0 {
             self.remember_query();

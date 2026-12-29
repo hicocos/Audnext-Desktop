@@ -64,6 +64,8 @@ private:
         std::string operation;
         std::wstring path;
         bool editing{};
+        std::chrono::steady_clock::time_point searchDue{};
+        std::shared_ptr<AudPageRequest> pageRequest;
         bool preserve{};
         int32_t command{};
         int skipDirection{};
@@ -1061,6 +1063,7 @@ private:
     std::vector<Row> rows_;
     std::mutex mutex_;
     std::condition_variable_any changed_;
+    std::shared_ptr<AudPageRequest> pageRequest_;
     std::optional<Request> pending_;
     std::deque<Request> transportPending_;
     // Destroy first so all queue state outlives the worker.

@@ -106,8 +106,10 @@ impl Reader {
         query: &str,
         index: usize,
         options: u32,
+        request: &PageRequest,
     ) -> Result<Books> {
         self.discard_expired();
+        request.check()?;
         let id = library::id(id)?;
         let creator = match mode {
             AUTHORS => Contributor::Author(id),
@@ -133,7 +135,14 @@ impl Reader {
             }
             self.remember_query();
         }
-        self.load_page(Section::Catalog, query, index, options, Some(creator))
+        self.load_page(
+            Section::Catalog,
+            query,
+            index,
+            options,
+            Some(creator),
+            request,
+        )
     }
 
     fn search_history(&self) -> Result<History> {

@@ -78,6 +78,14 @@ struct ShelfError: Error {
     var signedOut = false
 }
 
+// Only the one-shot atomic cancellation flag crosses the actor boundary.
+// The cancellation handler retains it until the synchronous Rust call ends.
+private final class PageRequest: @unchecked Sendable {
+    let raw = aud_page_request_new()
+    func cancel() { aud_page_request_cancel(raw) }
+    deinit { aud_page_request_free(raw) }
+}
+
 // Both Rust handles stay on this actor. Copy every borrowed string before
 // releasing the page or starting the next network operation.
 actor Shelf {
@@ -247,7 +255,17 @@ actor Shelf {
     }
 
     func page(_ query: String, index: UInt32 = 0, section: UInt32? = nil, options: UInt32 = 0,
-              contributor: CatalogContributor? = nil) throws -> BookPage {
+              contributor: CatalogContributor? = nil) async throws -> BookPage {
+        let request = PageRequest()
+        return try await withTaskCancellationHandler {
+            try readPage(query, index, section, options, contributor, request)
+        } onCancel: {
+            request.cancel()
+        }
+    }
+
+    private func readPage(_ query: String, _ index: UInt32, _ section: UInt32?, _ options: UInt32,
+                          _ contributor: CatalogContributor?, _ request: PageRequest) throws -> BookPage {
         try Task.checkCancellation()
         guard !query.utf8.contains(0) else { throw ShelfError(message: "搜索文字包含无效字符") }
         let page: OpaquePointer
@@ -255,11 +273,14 @@ actor Shelf {
             selection = nil
             let loaded: OpaquePointer?
             if let contributor, section == 2 {
-                loaded = aud_reader_works(reader, contributor.mode, contributor.id, query, index, options)
+                loaded = aud_reader_query(reader, section, query, index, options, contributor.mode, contributor.id, request.raw)
             } else {
-                loaded = aud_reader_browse(reader, section, query, index, options)
+                loaded = aud_reader_query(reader, section, query, index, options, 0, nil, request.raw)
             }
-            guard let result = loaded else { throw failure() }
+            guard let result = loaded else {
+                try Task.checkCancellation()
+                throw failure()
+            }
             page = result
         } else {
             if demo == nil { demo = aud_shelf_demo(Self.bookCount) }
@@ -269,6 +290,7 @@ actor Shelf {
             page = result
         }
         defer { aud_page_free(page) }
+        try Task.checkCancellation()
         let count = aud_page_len(page)
         let books = try (0..<min(count, Self.pageSize)).map { row -> Book in
             guard let title = aud_page_title(page, row), let author = aud_page_author(page, row)

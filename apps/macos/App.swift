@@ -2519,7 +2519,9 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         }
         request = Task {
             do {
-                if editing { try await Task.sleep(nanoseconds: demo ? 80_000_000 : 300_000_000) }
+                if editing {
+                    try await Task.sleep(nanoseconds: demo ? 80_000_000 : (section == 3 ? 60_000_000 : 180_000_000))
+                }
                 if section == 4, index == 0, !fresh, !preserve, query.isEmpty,
                    let preview = try? await shelf.panel("home.preview"), !preview.note.isEmpty {
                     try Task.checkCancellation()

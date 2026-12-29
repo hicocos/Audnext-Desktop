@@ -156,6 +156,19 @@ AudPage *aud_reader_browse(AudReader *reader, uint32_t section, const char *quer
 // including after returning from an album. Options use the book filters.
 AudPage *aud_reader_works(AudReader *reader, uint32_t mode, const char *person, const char *query, uint32_t index, uint32_t options);
 AudPage *aud_reader_page(AudReader *reader, uint32_t section, const char *query, uint32_t index);
+// One-shot cancellation for a page GET. Keep this token alive through both
+// calls. Only cancel may run on another thread, without accessing the reader.
+// Free after the query and any cancellation have returned. Refresh operations
+// are never interrupted. A cancelled request returns NULL, like other errors.
+typedef struct AudPageRequest AudPageRequest;
+AudPageRequest *aud_page_request_new(void);
+void aud_page_request_cancel(const AudPageRequest *request);
+void aud_page_request_free(AudPageRequest *request);
+// For ordinary browsing pass mode=0 and person=NULL. For a contributor use
+// AUD_CATALOG and the same mode and UUID as aud_reader_works. The token can
+// be NULL for synchronous readers that do not need cancellation.
+AudPage *aud_reader_query(AudReader *reader, uint32_t section, const char *query, uint32_t index, uint32_t options,
+                          uint32_t mode, const char *person, const AudPageRequest *request);
 // Snapshot metadata remains valid until this page is freed.
 const char *aud_page_library(const AudPage *page);
 const char *aud_page_counts(const AudPage *page);

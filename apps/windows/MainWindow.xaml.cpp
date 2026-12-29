@@ -60,7 +60,10 @@ MainWindow::MainWindow() {
             // control can run ahead of it, but only a new query replaces it.
             if (transportPending_.empty() && pending_ && pending_->editing && !pending_->demo) {
                 auto ticket = pending_->serial;
-                if (changed_.wait_for(lock, stop, std::chrono::milliseconds(300), [this, ticket] {
+                // The deadline belongs to this keystroke. A transport command
+                // must not restart the search delay on every wake-up.
+                const auto due = pending_->searchDue;
+                if (changed_.wait_until(lock, stop, due, [this, ticket] {
                     return !transportPending_.empty() || !pending_ || pending_->serial != ticket;
                 })) continue;
             }
@@ -335,6 +338,14 @@ void MainWindow::enqueue(Request job) {
             transportPending_.push_back(std::move(job));
         } else {
             job.serial = ++serial_;
+            if (pageRequest_) aud_page_request_cancel(pageRequest_.get());
+            pageRequest_.reset();
+            if (job.action == Action::Page && !job.demo) {
+                pageRequest_.reset(aud_page_request_new(), aud_page_request_free);
+                job.pageRequest = pageRequest_;
+                job.searchDue = std::chrono::steady_clock::now() +
+                    std::chrono::milliseconds(job.section == AUD_DOWNLOADS ? 60 : 180);
+            }
             coversPending_.clear();
             pending_ = std::move(job);
         }
@@ -822,8 +833,8 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
     if (job.action==Action::Favorite && job.section==AUD_CATALOG) return result;
     std::unique_ptr<AudPage, decltype(&aud_page_free)> page{
         job.demo ? aud_search(shelf, job.query.c_str(), job.index * pageSize, pageSize + 1)
-                 : !job.person.empty() ? aud_reader_works(reader, job.personMode, job.person.c_str(), job.query.c_str(), job.index, job.options)
-                 : aud_reader_browse(reader, job.section, job.query.c_str(), job.index, job.options),
+                 : aud_reader_query(reader, job.section, job.query.c_str(), job.index, job.options,
+                                    job.personMode, job.person.empty() ? nullptr : job.person.c_str(), job.pageRequest.get()),
         aud_page_free};
     if (!page) {
         if (job.demo) result.error = "无法读取示例书架";

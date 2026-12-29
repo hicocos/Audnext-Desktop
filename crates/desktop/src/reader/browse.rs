@@ -246,6 +246,7 @@ impl Reader {
         index: usize,
         options: u32,
         contributor: Option<Contributor>,
+        request: &PageRequest,
     ) -> Result<Books> {
         let discovery = options & (MIX | UNHEARD);
         let filter = if discovery != 0 {
@@ -311,7 +312,7 @@ impl Reader {
             if discovery == MIX && (self.browse.mix.is_nil() || (index == 0 && fresh)) {
                 self.browse.mix = Uuid::new_v4();
             }
-            self.discover_books(discovery == MIX, key.cursor.as_deref())
+            self.discover_books(discovery == MIX, key.cursor.as_deref(), request)
         } else if section == Section::Home {
             let cached = (!fresh)
                 .then(|| {
@@ -320,18 +321,9 @@ impl Reader {
                         .map(|p| p.books.clone())
                 })
                 .flatten();
-            let session = self.session.as_ref().ok_or(SIGN_IN)?;
-            let result = self
-                .rt
-                .block_on(MediaReader::new(session).home_page(cached, PAGE_SIZE));
-            self.discard_expired();
-            if !self.active() {
-                return Err(SIGN_IN);
-            }
-            if let Err(e) = &result {
-                self.invalidate_denied(e);
-            }
-            let ((home, counts), continue_page) = result?;
+            let ((home, counts), continue_page) = self.read_page(request, async |reader| {
+                reader.home_page(cached, PAGE_SIZE).await
+            })?;
             if self.browse.remember_home
                 && let Some(c) = &self.artwork
             {
@@ -357,8 +349,10 @@ impl Reader {
             }
             Ok(home)
         } else if let Some(kind) = super::search::people_kind(filter) {
-            self.online(async |s| {
+            self.read_page(request, async |s| {
                 let page = s
+                    .catalog()
+                    .await?
                     .people(kind, query, key.cursor.as_deref().unwrap_or_default())
                     .await?;
                 Ok(Books {
@@ -386,28 +380,27 @@ impl Reader {
                 })
             })
         } else {
-            self.online(async |s| {
+            self.read_page(request, async |s| {
                 let limit = if section == Section::Catalog {
                     24
                 } else {
                     PAGE_SIZE
                 };
-                s.filtered_by(
-                    section,
-                    query,
-                    key.cursor.as_deref(),
-                    limit,
-                    filter,
-                    contributor,
-                )
-                .await
+                s.catalog()
+                    .await?
+                    .filtered_by(
+                        section,
+                        query,
+                        key.cursor.as_deref(),
+                        limit,
+                        filter,
+                        contributor,
+                    )
+                    .await
             })
         };
         if let Ok(books) = &result {
             self.browse.token = self.browse.set(key, books);
-        }
-        if result.is_err() {
-            self.browse.clear_pages()
         }
         result
     }
@@ -416,7 +409,12 @@ impl Reader {
 impl Reader {
     // The native discovery page uses the same selection, cache, cover,
     // paging and playback paths as other book grids. Only its source differs.
-    fn discover_books(&mut self, mix: bool, cursor: Option<&str>) -> Result<Books> {
+    fn discover_books(
+        &mut self,
+        mix: bool,
+        cursor: Option<&str>,
+        request: &PageRequest,
+    ) -> Result<Books> {
         let (kind, anchor) = match cursor {
             None => ("new", ""),
             Some(value) => value.split_once('/').ok_or(INVALID_PAGE)?,
@@ -424,7 +422,8 @@ impl Reader {
         if kind != "new" && !(mix && kind == "any") {
             return Err(INVALID_PAGE);
         }
-        let mut result = self.online(async |s| {
+        let mut result = self.read_page(request, async |reader| {
+            let mut s = reader.catalog().await?;
             let mut source = kind;
             let mut books = s.related(source, None, anchor).await?;
             if mix && cursor.is_none() && books.items.is_empty() {

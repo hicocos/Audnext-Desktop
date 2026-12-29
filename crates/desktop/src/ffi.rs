@@ -3,7 +3,10 @@ mod captions;
 mod glass;
 mod jacket;
 mod matches;
-use crate::{Shelf, reader::Reader};
+use crate::{
+    Shelf,
+    reader::{PageRequest, Reader},
+};
 use audnext_site::{Result, Section};
 use std::ffi::{CStr, CString, c_char};
 use std::ptr::{null, null_mut};
@@ -342,6 +345,25 @@ unsafe extern "C" fn aud_reader_page(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_page_request_new() -> *mut PageRequest {
+    Box::into_raw(Box::default())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn aud_page_request_cancel(request: Option<&PageRequest>) {
+    if let Some(request) = request {
+        request.cancel();
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_page_request_free(request: *mut PageRequest) {
+    if !request.is_null() {
+        drop(unsafe { Box::from_raw(request) });
+    }
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn aud_reader_browse(
     client: Option<&mut Client>,
     section: u32,
@@ -349,22 +371,7 @@ unsafe extern "C" fn aud_reader_browse(
     index: u32,
     options: u32,
 ) -> *mut Page {
-    let page = client.and_then(|c| {
-        c.call(|r| {
-            let section = match section {
-                0 => Section::Shelf,
-                1 => Section::Listening,
-                2 => Section::Catalog,
-                3 => Section::Downloads,
-                4 => Section::Home,
-                _ => return Err("未知的书架栏目"),
-            };
-            let query = unsafe { input(query)? };
-            let books = r.page(section, query, index as usize, options)?;
-            book_page(r, section, query, books)
-        })
-    });
-    page.map_or(null_mut(), |p| Box::into_raw(Box::new(p)))
+    unsafe { aud_reader_query(client, section, query, index, options, 0, null(), None) }
 }
 
 #[unsafe(no_mangle)]
@@ -376,17 +383,49 @@ unsafe extern "C" fn aud_reader_works(
     index: u32,
     options: u32,
 ) -> *mut Page {
+    unsafe { aud_reader_query(client, 2, query, index, options, mode, person, None) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn aud_reader_query(
+    client: Option<&mut Client>,
+    section: u32,
+    query: *const c_char,
+    index: u32,
+    options: u32,
+    mode: u32,
+    person: *const c_char,
+    request: Option<&PageRequest>,
+) -> *mut Page {
     let page = client.and_then(|c| {
         c.call(|r| {
+            let section = match section {
+                0 => Section::Shelf,
+                1 => Section::Listening,
+                2 => Section::Catalog,
+                3 => Section::Downloads,
+                4 => Section::Home,
+                _ => return Err("未知的书架栏目"),
+            };
+            let local = PageRequest::default();
+            let request = request.unwrap_or(&local);
             let query = unsafe { input(query)? };
-            let books = r.works(
-                mode,
-                unsafe { input(person)? },
-                query,
-                index as usize,
-                options,
-            )?;
-            book_page(r, Section::Catalog, query, books)
+            let books = if person.is_null() && mode == 0 {
+                r.page(section, query, index as usize, options, request)?
+            } else if section == Section::Catalog && mode != 0 {
+                r.works(
+                    mode,
+                    unsafe { input(person)? },
+                    query,
+                    index as usize,
+                    options,
+                    request,
+                )?
+            } else {
+                return Err("无效的人物栏目");
+            };
+            request.check()?;
+            book_page(r, section, query, books)
         })
     });
     page.map_or(null_mut(), |p| Box::into_raw(Box::new(p)))
