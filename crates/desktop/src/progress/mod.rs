@@ -41,6 +41,19 @@ pub(crate) struct Log {
     pub completion_revision: Option<i64>,
 }
 
+impl Log {
+    pub fn pending_start(
+        &self,
+        item: Uuid,
+        layout: &crate::playback::Timeline,
+    ) -> Result<Option<(audnext_site::media::Point, i64)>> {
+        if !self.enabled {
+            return Ok(None);
+        }
+        self.store.pending_start(item, layout)
+    }
+}
+
 enum Signal {
     Wake,
     Tracks(Uuid, Uuid, Uuid),

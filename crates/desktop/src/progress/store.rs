@@ -286,6 +286,48 @@ impl Store {
         db(tx.commit())
     }
 
+    // branch_positions is replaced on every successful journal append. Its
+    // row order, unlike the branch creation time or the largest book_ms,
+    // also handles an older offline branch being reused or a deliberate rewind.
+    pub fn pending_start(
+        &self,
+        item: Uuid,
+        timeline: &crate::playback::Timeline,
+    ) -> Result<Option<(audnext_site::media::Point, i64)>> {
+        let c = self.0.lock().unwrap();
+        let key = item.to_string();
+        let conflict: bool = db(c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM branches WHERE item=? AND conflict IS NOT NULL)",
+            [&key],
+            |r| r.get(0),
+        ))?;
+        if conflict {
+            return Err("这本书有不同的续听位置，请到「我的收听 → 进度同步」核对");
+        }
+        // Filter after choosing the latest position. Never resurrect older
+        // unsent events when a newer branch already has a durable receipt.
+        let row: Option<(String, i64, bool)> = db(c
+            .query_row(
+                "SELECT p.point,b.base,b.mode='progress' AND b.blocked=0 AND b.deadline>unixepoch()
+             AND EXISTS(SELECT 1 FROM events e WHERE e.branch=b.branch)
+             FROM branch_positions p JOIN branches b ON b.branch=p.branch
+             WHERE b.item=? ORDER BY p.rowid DESC LIMIT 1",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional())?;
+        let Some((raw, base, true)) = row else {
+            return Ok(None);
+        };
+        let p: audnext_site::media::Point = serde_json::from_str(&raw).map_err(|_| DISK)?;
+        let v = timeline.position(p.book_ms);
+        Ok((v.media_version_id == p.media_version_id.as_u128()
+            && v.track_id == p.track_id.as_u128()
+            && v.book_ms == p.book_ms
+            && v.track_ms == p.track_ms)
+            .then_some((p, base)))
+    }
+
     pub fn branches(&self) -> Result<Vec<Branch>> {
         let c = self.0.lock().unwrap();
         let mut stmt=db(c.prepare("SELECT branch,item,conflict,decision,candidate FROM branches b WHERE blocked=0 AND

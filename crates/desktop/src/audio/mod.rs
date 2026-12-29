@@ -429,14 +429,29 @@ fn play(
     // Never swap sources after the online journal has begun. Quota,
     // authentication, TLS, and changed versions are terminal for this request.
     let online = if c.session.is_some() {
-        let start = (at >= 0).then(|| point(timeline.position(at)));
+        let pending = if at < 0 {
+            log.pending_start(edition.item, &timeline)?
+        } else {
+            None
+        };
+        let start = if at >= 0 {
+            Some(point(timeline.position(at)))
+        } else {
+            pending.map(|(p, _)| {
+                if p.book_ms == edition.layout.duration_ms {
+                    point(timeline.position(0))
+                } else {
+                    p
+                }
+            })
+        };
         let device = c.call(async |s| Ok(s.device_id()))?;
         let result = c.call(async |s| {
             s.create_playback_as(edition.item, edition.layout.media_version_id, start, c.mode)
                 .await
         });
         match result {
-            Ok(first) => Some((device, first)),
+            Ok(first) => Some((device, first, pending)),
             Err(e)
                 if audnext_site::download::unavailable(e)
                     && local.is_some()
@@ -488,13 +503,24 @@ fn play(
         engine.finish(result.is_ok())?;
         return result;
     }
-    let (device, first) = online.ok_or(INVALID)?;
+    let (device, first, pending_resume) = online.ok_or(INVALID)?;
     drop(local);
     let id = first.session.session_id;
     if id.is_nil() || first.session.device_id != device || first.session.item_id != edition.item {
         return Err(INVALID);
     }
-    let journal = match Journal::open(log, &first.session, &timeline, output.rate) {
+    // The server may have advanced while a retry was waiting. A stale
+    // override must not silently replace another device's confirmed position.
+    let open = || {
+        if let Some((_, base)) = pending_resume
+            && base != first.session.initial_base_revision
+            && log.pending_start(edition.item, &timeline)?.is_some()
+        {
+            return Err("站点进度已变化，请先在「我的收听 → 进度同步」同步并核对");
+        }
+        Journal::open(log, &first.session, &timeline, output.rate)
+    };
+    let journal = match open() {
         Ok(j) => j,
         Err(e) => {
             let _ = c.call(async |s| s.close_playback(id).await);

@@ -269,3 +269,63 @@ fn completion_is_bound_to_a_durable_whole_book_end_and_superseded_by_replay() {
         .unwrap();
     assert_eq!(pending(), 0);
 }
+
+#[test]
+fn resume_only_the_latest_eligible_position_even_after_a_rewind() {
+    let (t, mut lease) = fixture();
+    let store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+    let last = |item| {
+        store
+            .pending_start(item, &t)
+            .map(|v| v.map(|(p, _)| p.book_ms))
+    };
+    let item = lease.item_id;
+    let stop = |lease: &Lease, at| {
+        journal(&store, lease, &t)
+            .mark(
+                &t,
+                Mark {
+                    action: Action::Stop,
+                    at,
+                    rendered: 12000,
+                },
+            )
+            .unwrap();
+    };
+    stop(&lease, 52000);
+    assert_eq!(last(item), Ok(Some(52000)));
+    assert_eq!(last(Uuid::new_v4()), Ok(None));
+    let other = Timeline::new(
+        15,
+        500_000,
+        vec![Track {
+            id: 20,
+            offset_ms: 0,
+            duration_ms: 500_000,
+        }],
+    )
+    .unwrap();
+    assert!(store.pending_start(item, &other).unwrap().is_none());
+    lease.branch_id = Uuid::new_v4();
+    stop(&lease, 1000);
+    assert_eq!(last(item), Ok(Some(1000)));
+    let update = |sql| {
+        store
+            .0
+            .lock()
+            .unwrap()
+            .execute(sql, [lease.branch_id.to_string()])
+            .unwrap()
+    };
+    update("UPDATE branches SET blocked=1 WHERE branch=?");
+    assert_eq!(last(item), Ok(None));
+    update("UPDATE branches SET blocked=0,mode='history_only' WHERE branch=?");
+    assert_eq!(last(item), Ok(None));
+    update("UPDATE branches SET mode='progress', conflict='pending' WHERE branch=?");
+    assert!(last(item).is_err());
+    update("UPDATE branches SET conflict=NULL WHERE branch=?");
+    let b = store.branches().unwrap().pop().unwrap();
+    let batch = store.batch(&b, 100).unwrap().unwrap();
+    store.accept(&batch, &receipt(&batch)).unwrap();
+    assert_eq!(last(item), Ok(None));
+}
