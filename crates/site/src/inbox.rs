@@ -1,6 +1,6 @@
 //! Administrator messages and feedback share the notification stream.
 //! Sites predating administrator messages reject the extra query parameter.
-use super::{INVALID_RESPONSE, Result, Rules, Session, read};
+use super::{INVALID_RESPONSE, Result, Rules, Session, media::MediaReader, read};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -43,30 +43,74 @@ pub struct Content {
     pub when: String,
 }
 
+impl super::Site {
+    async fn fetch_rules(&self) -> Result<Rules> {
+        let response = self
+            .send(self.http.get(format!("{}/api/v1/site", self.origin())))
+            .await?;
+        read(response).await
+    }
+}
+
+// A passive notification refresh must not hold the account lock across
+// either the public settings GET or the authenticated summary GET.
+impl MediaReader<'_> {
+    pub async fn unread(&self, refresh: bool) -> Result<u32> {
+        if refresh {
+            let site = self
+                .wait(async { Ok(self.account.lock().await.site.clone()) })
+                .await?;
+            let rules = self.wait(site.fetch_rules()).await?;
+            let mut s = self.wait(async { Ok(self.account.lock().await) }).await?;
+            if !s.is_active() {
+                return Err(super::NEED_LOGIN);
+            }
+            if s.network_state() < 0 {
+                return Err(super::lan::PAUSED);
+            }
+            s.site.rules = rules;
+        }
+        let messages = {
+            let s = self.wait(async { Ok(self.account.lock().await) }).await?;
+            if s.rules().name.is_none() {
+                return Ok(0);
+            }
+            s.rules().site_messages
+        };
+        match self
+            .get::<Summary>("me/notifications/summary", summary_args(messages))
+            .await
+        {
+            // Older sites may publish announcements without an inbox.
+            Err(super::sync::MISSING) => Ok(0),
+            result => result.map(|s| s.unread),
+        }
+    }
+}
+
+fn summary_args(messages: bool) -> &'static [(&'static str, &'static str)] {
+    if messages {
+        &[("include_messages", "true")]
+    } else {
+        &[]
+    }
+}
+
 impl Session {
     pub fn rules(&self) -> &Rules {
         &self.site.rules
     }
     pub async fn refresh_rules(&mut self) -> Result<()> {
-        let r = self
-            .site
-            .send(
-                self.site
-                    .http
-                    .get(format!("{}/api/v1/site", self.site.origin())),
-            )
-            .await?;
-        self.site.rules = read(r).await?;
+        self.site.rules = self.site.fetch_rules().await?;
         Ok(())
     }
     pub async fn unread(&mut self) -> Result<u32> {
-        let mut q = Vec::new();
-        if self.site.rules.site_messages {
-            q.push(("include_messages", "true"));
-        }
-        self.get::<Summary>("me/notifications/summary", &q)
-            .await
-            .map(|s| s.unread)
+        self.get::<Summary>(
+            "me/notifications/summary",
+            summary_args(self.site.rules.site_messages),
+        )
+        .await
+        .map(|s| s.unread)
     }
     pub async fn inbox(&mut self, after: Option<Uuid>, unread: bool) -> Result<Vec<Notice>> {
         let mut q = vec![("recent", "true")];

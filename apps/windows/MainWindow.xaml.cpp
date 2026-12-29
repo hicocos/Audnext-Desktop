@@ -825,7 +825,7 @@ MainWindow::Result MainWindow::execute(AudReader* reader, AudShelf* shelf, Reque
             local.action = Action::Page;
             return execute(reader, shelf, local);
         }
-        if (job.action == Action::Progress && (job.operation=="badge" || job.operation=="transfers.monitor"))
+        if (job.action == Action::Progress && (job.operation=="badge.poll" || job.operation=="transfers.monitor"))
             return executePanel(reader, job);
         if (job.action == Action::Speed && !aud_reader_apply_rate(reader,job.save,job.proof,
                 static_cast<uint32_t>(job.command),static_cast<int32_t>(job.at))) fail();
@@ -1015,7 +1015,10 @@ void MainWindow::display(Request const& job, Result const& result) {
     }
     if (job.action == Action::Progress) {
         if (result.signedOut) { showLogin(winrt::to_hstring(result.error)); return; }
-        if (job.operation == "badge" && result.error.empty()) updateBadge(result.panel);
+        if (job.operation == "badge.poll" && (!result.error.empty() || result.panel.value >= 0)) {
+            badgeDelay_ = 119;
+            if (result.error.empty()) updateBadge(result.panel);
+        }
         if (job.operation=="transfers.monitor" && transferView_ && job.proof==transferGeneration_ &&
             !transferMenuOpen_ && !prompting_ && !busy_ && ::GetKeyState(VK_LBUTTON)>=0 && LibraryOverlay().Visibility()==Visibility::Visible) {
             if (result.error.empty()) refreshTransfers(result.panel);

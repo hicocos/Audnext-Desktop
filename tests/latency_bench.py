@@ -1,6 +1,7 @@
 """Measure real reader calls with a synthetic account, HTTPS and a silent PCM sink."""
 import argparse
 import ctypes as c
+import json
 import os
 import ssl
 from pathlib import Path
@@ -54,6 +55,19 @@ class CheckingSite(TimedSite):
             if state.home_error and path == "me/library-home":
                 assert self.headers["Cookie"] == state.current_access
                 return self.reply(state.home_error, {"code": "NOT_FOUND" if state.home_error == 404 else "FORBIDDEN"})
+        if path == "me/notifications/summary":
+            assert self.headers["Cookie"] == state.current_access
+            assert not state.badge_started.is_set(), "duplicate notification request"
+            state.badge_started.set()
+            if state.no_inbox:
+                return self.reply(404, {"code": "NOT_FOUND"})
+            if state.block_until_logout:
+                assert state.logging_out.wait(5), "unread count blocked logout"
+                self.close_connection = True
+                return
+            assert state.output_started.wait(10), "unread count blocked browsing or playback"
+        if path == "auth/logout":
+            state.logging_out.set()
         if path == "me/track-favorites/" + site.ITEM:
             state.favorites_started.set()
             assert state.audio_started.wait(5), "waiting for a heart icon blocked playback"
@@ -83,6 +97,8 @@ def measure(lib, root, options, codec):
     server, worker, env = site.start_site(root, "bench", codec, downloads=True, handler=handler)
     server.home_pair = threading.Barrier(2, timeout=5)
     server.audio_started, server.favorites_started = threading.Event(), threading.Event()
+    server.output_started, server.badge_started = threading.Event(), threading.Event()
+    server.logging_out, server.block_until_logout, server.no_inbox = threading.Event(), False, False
     server.home_error, server.replaced = None, False
     server.delay, server.audio_rate = options.delay_ms / 1000, options.kib_s * 1024
     server.log, server.ranges_seen = [], []
@@ -118,6 +134,18 @@ def measure(lib, root, options, codec):
         finally:
             free(page)
 
+    def badge(refresh=0):
+        data = api("reader_panel", txt, ptr, txt, txt, txt, ms)(reader, b"badge.poll", b"", b"", refresh)
+        assert data, error(reader)
+        return json.loads(data)
+
+    def read_badge():
+        until = time.monotonic() + 3
+        while (data := badge())["value"] < 0:
+            assert time.monotonic() < until
+            time.sleep(.01)
+        return data
+
     def first_output(before, position):
         while True:
             current = status(reader)
@@ -138,6 +166,9 @@ def measure(lib, root, options, codec):
         page = browse(reader, 1, b"", 0, 0)
         assert page and server.listening == 1
         free(page)
+        if options.verify:
+            assert badge()["value"] == -1 and server.badge_started.wait(3)
+            assert badge()["value"] == -1
         home()
         start = time.perf_counter()
         album = api("reader_album", ptr, ptr, txt)(reader, item)
@@ -157,6 +188,16 @@ def measure(lib, root, options, codec):
         release(playing)
         first_output(0, 0)
         results["quick play to PCM"] = elapsed(start)
+        if options.verify:
+            assert badge()["value"] == -1
+            server.output_started.set()
+            data = read_badge()
+            assert data["value"] == data["flags"] == 1
+            server.badge_started.clear()
+            server.no_inbox = True
+            data = read_badge()
+            assert data["value"] == 0 and data["flags"] == 1
+            server.no_inbox = False
         if options.listen:
             heard = time.perf_counter()
             while (s := status(reader)).position < options.listen * 1000:
@@ -185,6 +226,10 @@ def measure(lib, root, options, codec):
             server.home_error = 403
             assert not browse(reader, 4, b"", 0, 8) and server.shelves == 1
             assert error(reader).decode() == "站点拒绝访问"
+            server.badge_started.clear()
+            server.block_until_logout = True
+            assert badge(1)["value"] == -1 and server.badge_started.wait(3)
+            assert sum(path == "site" for _, path in server.log) == 2
         assert api("reader_logout", num, ptr)(reader), error(reader)
         assert not server.failed and server.starts == server.closes == 1
         assert server.logouts == server.logins == 1
@@ -233,7 +278,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             samples.append(measure(library, Path(tmp), args, codec))
     if args.verify:
-        print("Parallel home authentication, old-site fallback, access denial, changed cover and playback priority passed")
+        print("Parallel home authentication, old-site fallback, access denial, changed cover, background notifications and playback priority passed")
         raise SystemExit(0)
     print(f"{args.runs} runs, {args.format}, {args.delay_ms} ms/response, audio transfer cost at {args.kib_s or 'unlimited'} KiB/s")
     for name in samples[0]:

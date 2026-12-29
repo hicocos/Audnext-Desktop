@@ -961,9 +961,9 @@ void MainWindow::changeProgress(Action action, int32_t choice) {
                 if (!row.cover.empty()) job.transferCovers.push_back(row.key);
             job.proof=transferGeneration_;
         } else if (!offline_ && job.section != AUD_DOWNLOADS && badgeDelay_-- <= 0) {
-            job.operation = "badge";
+            job.operation = "badge.poll";
             job.at = InboxBadge().Tag() ? 1 : 0;
-            badgeDelay_ = 119;
+            badgeDelay_ = 0;
         }
         job.serial = serial_;
         pending_ = std::move(job);

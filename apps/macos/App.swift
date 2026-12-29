@@ -3657,8 +3657,12 @@ extension ShelfWindow {
         notifications = Task { [weak self, shelf] in
             var reload: Int64 = 0
             while !Task.isCancelled {
-                if let data = try? await shelf.panel("badge", arg: reload),
+                if let data = try? await shelf.panel("badge.poll", arg: reload),
                    !Task.isCancelled, let self {
+                    if data.value < 0 {
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        continue
+                    }
                     bell.title = data.value > 0 ? data.title : (data.flags != 0 ? "新公告" : "消息")
                     bell.contentTintColor = (data.value > 0 || data.flags != 0) ? .systemRed : nil
                     bell.image = NSImage(systemSymbolName: (data.value > 0 || data.flags != 0) ? "bell.badge.fill" : "bell", accessibilityDescription: "消息中心")

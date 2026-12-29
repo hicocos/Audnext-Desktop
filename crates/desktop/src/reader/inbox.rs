@@ -33,8 +33,79 @@ fn tabs() -> Vec<Command> {
     ]
 }
 
+pub(super) struct Badge {
+    cancel: Arc<PageRequest>,
+    task: tokio::task::JoinHandle<Result<u32>>,
+}
+
 impl Reader {
+    pub(super) fn stop_badge(&mut self) {
+        if let Some(work) = self.badge.take() {
+            work.cancel.cancel();
+            // End the obsolete GET, but always finish single-use rotation.
+            let _ = self.rt.block_on(work.task);
+        }
+    }
+
+    pub(super) fn poll_badge(&mut self, refresh: bool) -> Result<Panel> {
+        self.discard_expired();
+        let session = self.session.as_ref().ok_or(SIGN_IN)?;
+        if let Some(work) = &self.badge {
+            if work.task.is_finished()
+                && let Ok(s) = session.try_lock()
+            {
+                let work = self.badge.take().ok_or(SIGN_IN)?;
+                if !s.is_active() {
+                    return Err(SIGN_IN);
+                }
+                if s.network_state() < 0 {
+                    return Err(audnext_site::lan::PAUSED);
+                }
+                self.browse.recent = s.rules().recent_item_sort;
+                self.supports_tracks = s.rules().track_favorites;
+                self.web_playback = s.web_playback();
+                let body = s.rules().announcement.trim().to_owned();
+                drop(s);
+                let unread = self.rt.block_on(work.task).map_err(|_| INVALID_PAGE)??;
+                return self.badge_panel(&body, unread);
+            }
+        } else {
+            let session = session.clone();
+            let cancel = Arc::new(PageRequest::default());
+            let request = cancel.clone();
+            let task = self.rt.spawn(async move {
+                let check = || request.check();
+                MediaReader::interruptible(&session, &check)
+                    .unread(refresh)
+                    .await
+            });
+            self.badge = Some(Badge { cancel, task });
+        }
+        Ok(Panel {
+            value: -1,
+            ..Default::default()
+        })
+    }
+
+    fn badge_panel(&self, body: &str, unread: u32) -> Result<Panel> {
+        let new = !body.is_empty() && self.preference(SEEN)? != identity(body);
+        Ok(Panel {
+            flags: i32::from(new),
+            value: unread.into(),
+            title: match unread {
+                0 if new => "消息 · 新公告".into(),
+                0 => "消息".into(),
+                100.. => "消息 99+".into(),
+                n => format!("消息 {n}"),
+            },
+            actions: tabs(),
+            ..Default::default()
+        })
+    }
+
     pub(super) fn messages(&mut self, action: &str, key: &str, arg: i64) -> Result<Panel> {
+        // Opening or marking a message supersedes any passive count.
+        self.stop_badge();
         let mut p = Panel {
             title: "消息中心".into(),
             actions: tabs(),
@@ -62,18 +133,10 @@ impl Reader {
                     unread,
                 ))
             })?;
-            let token = identity(&body);
             if !announcement {
-                p.flags = i32::from(!body.is_empty() && self.preference(SEEN)? != token);
-                p.value = unread.into();
-                p.title = match unread {
-                    0 if p.flags != 0 => "消息 · 新公告".into(),
-                    0 => "消息".into(),
-                    100.. => "消息 99+".into(),
-                    n => format!("消息 {n}"),
-                };
-                return Ok(p);
+                return self.badge_panel(&body, unread);
             }
+            let token = identity(&body);
             p.title = "站点公告".into();
             if body.is_empty() {
                 p.note = "暂无站点公告".into();

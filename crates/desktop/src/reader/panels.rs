@@ -363,7 +363,12 @@ impl Reader {
         }
         if !matches!(
             action,
-            "badge" | "network" | "home.preview" | "home.links" | "transfers.monitor"
+            "badge"
+                | "badge.poll"
+                | "network"
+                | "home.preview"
+                | "home.links"
+                | "transfers.monitor"
         ) {
             if !action.starts_with("batch.") {
                 self.batch = None;
@@ -377,6 +382,7 @@ impl Reader {
         }
         let mut p = match action {
             op if op.starts_with("access.") => self.access_panel(op, key, value, arg)?,
+            "badge.poll" => self.poll_badge(arg == 1)?,
             op if op == "badge" || op.starts_with("inbox") => self.messages(op, key, arg)?,
             "order.start" => self.start_order(key, arg)?,
             "order.current" | "order.page" | "order.select" => {
@@ -386,6 +392,9 @@ impl Reader {
             "accounts" => self.accounts(None)?,
             "accounts.remove" => self.accounts(Some(key))?,
             "network" => {
+                if arg >= 0 {
+                    self.stop_badge();
+                }
                 let session = self.session.as_ref().ok_or(SIGN_IN)?;
                 self.rt.block_on(async {
                     let mut s = session.lock().await;

@@ -300,6 +300,7 @@ pub(crate) struct Reader {
     rates: rates::Rates,
     avatar: avatar::Avatar,
     identity: avatar::Identity,
+    badge: Option<inbox::Badge>,
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
     records: Option<records::Records>,
@@ -354,6 +355,7 @@ impl Reader {
             rates: Default::default(),
             avatar: Default::default(),
             identity: Default::default(),
+            badge: None,
             offers: Default::default(),
             review: None,
             records: None,
@@ -1452,6 +1454,7 @@ impl Reader {
             self.display = Default::default();
             self.mini = mini::DEFAULT;
             self.rates = Default::default();
+            self.stop_badge();
             self.identity.close(&self.rt);
             self.avatar = Default::default();
             self.offers = Default::default();
@@ -1473,6 +1476,7 @@ impl Reader {
     }
 
     pub fn logout(&mut self) -> Result<()> {
+        self.stop_badge();
         self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
         let stopped = self.stop();
@@ -1524,6 +1528,7 @@ impl Drop for Reader {
     fn drop(&mut self) {
         self.thumbnails.reset();
         let _ = self.stop();
+        self.stop_badge();
         self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
         self.discard_expired();
