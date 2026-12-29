@@ -51,6 +51,12 @@ fn next_range(bps: u64, buffered: i64, speed: u32) -> u64 {
         .next_multiple_of(4096)
 }
 
+pub(super) struct TrackIndex {
+    version: Uuid,
+    media: Media,
+    frames: super::mp3::Index,
+}
+
 // Seekable originals and remuxed artifacts. Never download an entire book
 // just to probe its format or seek to the tail of an MP4 file.
 pub(super) struct Ranges {
@@ -62,6 +68,8 @@ pub(super) struct Ranges {
     size: u64,
     first: u64,
     lead: u64,
+    indexed: bool,
+    scan_until: u64,
     // MP4 and Ogg can jump to the tail and immediately return to the
     // header. Keep that range only for this authenticated decoder target.
     header: Vec<u8>,
@@ -85,6 +93,32 @@ impl Ranges {
             (flow.percent, flow.range_bps)
         };
         let lead = first_range(size, 0, duration, speed, bps);
+        let indexed = size > CHUNK
+            && m.kind == "tracks"
+            && m.has_strong_etag()
+            && matches!(m.content_type.as_deref(), Some("audio/mpeg" | "audio/mp3"));
+        {
+            let mut slot = c.state.mp3.lock().unwrap();
+            if !indexed {
+                *slot = None;
+            } else if !slot
+                .as_ref()
+                .is_some_and(|v| v.version == version && v.media == *m)
+            {
+                *slot = Some(TrackIndex {
+                    version,
+                    media: m.clone(),
+                    frames: Default::default(),
+                });
+            }
+        }
+        // A transfer-size hint only. The demuxer or verified frames always
+        // determine the actual timestamp and byte position.
+        let scan_until = if indexed && offset >= 10_000 && duration > offset {
+            (u128::from(size) * offset as u128 / duration as u128) as u64
+        } else {
+            0
+        };
         // Small MP4s often have a trailing sample table. Avoid a second
         // round trip for it when it already fits in a single normal range.
         let first = if size <= CHUNK && m.content_type.as_deref() == Some("audio/mp4") {
@@ -101,6 +135,8 @@ impl Ranges {
             size,
             first,
             lead,
+            indexed,
+            scan_until,
             header: Vec::new(),
             start: 0,
             data: Vec::new(),
@@ -109,15 +145,31 @@ impl Ranges {
 
     pub fn seek_start(&mut self, offset: i64) -> Result<super::decode::Start> {
         use super::decode::Start;
-        if offset < 10_000
-            || self.size <= CHUNK
-            || self.media.kind != "tracks"
-            || !self.media.has_strong_etag()
-            || !matches!(
-                self.media.content_type.as_deref(),
-                Some("audio/mpeg" | "audio/mp3")
-            )
-        {
+        if offset < 10_000 || !self.indexed {
+            return Ok(Start::Track(offset));
+        }
+        let checkpoint = self
+            .c
+            .state
+            .mp3
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|entry| entry.frames.checkpoint(offset, self.size));
+        if let Some(point) = checkpoint {
+            self.pos = point.at;
+            self.fetch()?;
+            if point.matches(&self.data) {
+                self.origin = point.at;
+                return Ok(Start::Mp3 {
+                    offset,
+                    samples: point.samples,
+                });
+            }
+            // Never resynchronize at an unverified header. Start over with
+            // the normal resource path, including its original file header.
+            self.c.state.mp3.lock().unwrap().take();
+            self.pos = 0;
             return Ok(Start::Track(offset));
         }
         self.fetch()?;
@@ -158,13 +210,27 @@ impl Ranges {
             self.lead
         } else {
             let f = self.c.state.flow.lock().unwrap();
-            next_range(f.range_bps, f.buffer.until - f.position, f.percent)
+            if self.scan_until.saturating_sub(self.pos) >= CHUNK * 2
+                && f.buffer.until <= f.position
+                && f.range_bps >= CHUNK
+            {
+                // A distant precise walk has no queued samples to starve.
+                // Use the site's maximum single Range only on fast links.
+                CHUNK * 2
+            } else {
+                next_range(f.range_bps, f.buffer.until - f.position, f.percent)
+            }
         };
         let end = (self.pos + amount).min(self.size) - 1;
         let started = Instant::now();
         let chunk = self
             .c
             .media_get(async |s| s.range(self.version, &self.media, self.pos, end).await)?;
+        if self.indexed
+            && let Some(index) = self.c.state.mp3.lock().unwrap().as_mut()
+        {
+            index.frames.observe(self.pos, &chunk);
+        }
         if chunk.len() >= MIN_START as usize {
             let millis = started.elapsed().as_millis().clamp(1, 60_000) as u64;
             self.c.state.flow.lock().unwrap().range_bps = chunk.len() as u64 * 1000 / millis;

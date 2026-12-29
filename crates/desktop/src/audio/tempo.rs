@@ -4,12 +4,8 @@ use super::{Control, Frame};
 use audnext_site::Result;
 use std::{
     num::{NonZeroU16, NonZeroU32},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     thread,
-    time::Duration,
 };
 use wsola::{Config, TimeStretch};
 
@@ -119,15 +115,13 @@ impl Stretch {
 }
 
 pub(super) struct Stage {
-    done: Arc<AtomicBool>,
+    state: Arc<Control>,
     task: Option<thread::JoinHandle<()>>,
 }
 
 impl Stage {
     pub fn start(control: &Arc<Control>, rate: u32) -> Result<Self> {
         let mut stretch = Stretch::new(rate)?;
-        let done = Arc::new(AtomicBool::new(false));
-        let exit = done.clone();
         let state = control.clone();
         let task = thread::Builder::new()
             .name("audnext-tempo".into())
@@ -137,10 +131,19 @@ impl Stage {
                 let mut epoch = 0;
                 let mut processor = super::sound::Processor::new(rate);
                 let mut processed = Vec::with_capacity(4096);
-                while !exit.load(Ordering::Relaxed) {
+                loop {
                     let (percent, drain, sound) = {
                         let mut f = state.flow.lock().unwrap();
-                        if f.stop {
+                        while !f.stop
+                            && !f.tempo_done
+                            && (f.paused
+                                || f.queue.len() > rate as usize / 12
+                                || f.seek.is_some()
+                                || (f.source.is_empty() && !(f.draining && f.stretching)))
+                        {
+                            f = state.tempo_ready.wait(f).unwrap();
+                        }
+                        if f.stop || f.tempo_done {
                             break;
                         }
                         if f.epoch != epoch {
@@ -148,16 +151,9 @@ impl Stage {
                             stretch.reset();
                             processor.reset();
                         }
-                        if f.queue.len() > rate as usize / 12
-                            || f.seek.is_some()
-                            || (f.source.is_empty() && !(f.draining && f.stretching))
-                        {
-                            drop(f);
-                            thread::sleep(Duration::from_millis(4));
-                            continue;
-                        }
                         let n = 1024.min(f.source.len());
                         input.extend(f.source.drain(..n));
+                        state.decoder_ready.notify_one();
                         f.stretching = true;
                         (f.percent, f.draining && f.source.is_empty(), f.sound)
                     };
@@ -167,6 +163,9 @@ impl Stage {
                     if f.epoch == epoch && !f.stop && f.source_error.is_none() {
                         f.queue.extend(processed.drain(..));
                         f.stretching = !drain && (stretch.start.is_some() || processor.pending());
+                        if drain {
+                            state.decoder_ready.notify_one();
+                        }
                     } else {
                         processed.clear();
                     }
@@ -174,14 +173,19 @@ impl Stage {
             })
             .map_err(|_| BAD)?;
         Ok(Self {
-            done,
+            state: control.clone(),
             task: Some(task),
         })
     }
 }
 impl Drop for Stage {
     fn drop(&mut self) {
-        self.done.store(true, Ordering::Relaxed);
+        self.state
+            .flow
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .tempo_done = true;
+        self.state.tempo_ready.notify_one();
         if let Some(task) = self.task.take() {
             let _ = task.join();
         }

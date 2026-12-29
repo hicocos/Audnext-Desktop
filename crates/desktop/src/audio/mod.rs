@@ -21,7 +21,7 @@ use audnext_site::{
 };
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
 };
@@ -72,6 +72,7 @@ struct Flow {
     percent: u32,
     epoch: u64,
     stretching: bool,
+    tempo_done: bool,
     draining: bool,
     stop: bool,
     paused: bool,
@@ -109,11 +110,23 @@ impl Flow {
 #[derive(Default)]
 struct Control {
     flow: Mutex<Flow>,
+    // Separate from the callback's mutex. Only the current decoder can
+    // read or extend the index and stopping the player drops it.
+    mp3: Mutex<Option<source::TrackIndex>>,
+    decoder_ready: Condvar,
+    tempo_ready: Condvar,
     device: String,
     route: Mutex<Option<std::sync::mpsc::Sender<output::Route>>>,
 }
 
 impl Control {
+    // Waiters always check the flow under its own mutex. A callback only
+    // signals transitions, it never waits for either producer.
+    fn wake(&self) {
+        self.decoder_ready.notify_one();
+        self.tempo_ready.notify_one();
+    }
+
     // Demuxers can translate a failed Read into an apparent EOF or bad
     // codec. Preserve the transport failure, and silence already queued PCM.
     fn media_error(&self, error: &'static str) -> std::io::Error {
@@ -250,6 +263,7 @@ impl Player {
     }
     pub fn set_speed(&self, percent: u32) {
         self.control.flow.lock().unwrap().percent = percent;
+        self.control.wake();
     }
     pub fn control(&self, action: i32, at: i64) -> Result<()> {
         let mut flow = self.control.flow.lock().unwrap();
@@ -271,6 +285,7 @@ impl Player {
             3 if (0..self.duration).contains(&at) => flow.manual(at),
             _ => return Err("播放操作无效"),
         }
+        self.control.wake();
         Ok(())
     }
     pub fn status(&self) -> Result<Status> {
@@ -311,6 +326,7 @@ impl Player {
                 let mut f = self.control.flow.lock().unwrap();
                 f.stop = true;
                 f.clear_pcm();
+                self.control.wake();
             }
             match task.join() {
                 Ok(Err(e @ (CLOSE_FAILED | crate::progress::DISK))) => return Err(e),
@@ -557,7 +573,10 @@ impl Engine {
             }
             self.record()?;
             self.check_lease()?;
-            thread::sleep(Duration::from_millis(20));
+            let f = self.c.state.flow.lock().unwrap();
+            if f.paused && f.seek.is_some() {
+                self.wait_for_output(f);
+            }
         }
     }
     fn finish(&mut self, natural: bool) -> Result<()> {
@@ -644,6 +663,20 @@ impl Engine {
         }
         Ok(())
     }
+    // Full queue, pending paused seek, or end-of-track drain. Do not miss
+    // a mark arriving between record() and taking the lock. Even when no
+    // samples are consumed we still check the licence and renew on time.
+    fn wait_for_output(&self, f: MutexGuard<'_, Flow>) {
+        if f.stop || !f.marks.is_empty() || f.source_error.is_some() && f.seek.is_none() {
+            return;
+        }
+        let mut timeout = Duration::from_secs(1);
+        if self.local.is_none() {
+            timeout = timeout.min(self.renew.saturating_duration_since(Instant::now()));
+        }
+        drop(self.c.state.decoder_ready.wait_timeout(f, timeout).unwrap());
+    }
+
     fn wait(&mut self, d: Duration) -> Result<()> {
         let end = Instant::now() + d;
         while Instant::now() < end {
@@ -720,6 +753,7 @@ impl Engine {
 
     fn drain(&mut self, end: i64) -> Result<()> {
         self.c.state.flow.lock().unwrap().draining = true;
+        self.c.state.tempo_ready.notify_one();
         loop {
             self.check()?;
             {
@@ -734,8 +768,8 @@ impl Engine {
                     f.draining = false;
                     break;
                 }
+                self.wait_for_output(f);
             }
-            self.wait(Duration::from_millis(10))?;
         }
         if end == self.edition.layout.duration_ms {
             self.wait(Duration::from_millis(100))?;

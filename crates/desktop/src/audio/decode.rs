@@ -1,5 +1,5 @@
 use super::{
-    DECODE, Duration, Engine, Frame, Media, Result,
+    DECODE, Engine, Frame, Media, Result,
     source::{Hls, Ranges},
 };
 use symphonia::core::{
@@ -50,11 +50,15 @@ impl Engine {
                     if let Some(last) = frames.last() {
                         flow.buffer.until = last.at;
                     }
+                    let empty = flow.source.is_empty();
                     flow.source.extend(frames.drain(..));
+                    if empty {
+                        self.c.state.tempo_ready.notify_one();
+                    }
                     return Ok(());
                 }
+                self.wait_for_output(flow);
             }
-            self.wait(Duration::from_millis(12))?;
         }
     }
 
@@ -64,6 +68,7 @@ impl Engine {
         let hls = media.kind == "manifests";
         let mut complete = None;
         let (src, start): (Box<dyn MediaSource>, Start) = if hls {
+            self.c.state.mp3.lock().unwrap().take();
             let (source, skip) = Hls::new(self.c.clone(), version, media, offset)?;
             complete = Some(source.complete.clone());
             (Box::new(source), Start::Fragment(skip))

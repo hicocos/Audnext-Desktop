@@ -166,7 +166,7 @@ pub struct Playback {
     pub resources: Vec<Media>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 pub struct Media {
     pub kind: String,
     pub track_id: Option<Uuid>,

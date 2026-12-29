@@ -475,6 +475,7 @@ impl Player {
         let target = f.schedule.intro(bounds.0);
         f.manual(target);
         f.resume();
+        self.control.wake();
         true
     }
     pub fn playing_rule(&self) -> Rule {

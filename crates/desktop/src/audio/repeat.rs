@@ -109,6 +109,7 @@ impl Player {
         });
         f.manual(start);
         f.resume();
+        self.control.wake();
         Ok(())
     }
 }

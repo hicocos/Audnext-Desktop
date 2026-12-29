@@ -138,6 +138,7 @@ pub(super) fn launch(control: &Arc<Control>) -> Result<Output> {
                         f.paused = true;
                         f.disconnected = true;
                         f.levels = Default::default();
+                        state.wake();
                     }
                 }
                 match rx.recv_timeout(Duration::from_millis(100)) {

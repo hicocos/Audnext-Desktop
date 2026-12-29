@@ -250,12 +250,17 @@ impl Bridge {
             self.phase = 0;
         }
         let now = std::time::Instant::now();
+        let paused = f.paused;
         f.tick(now);
+        if f.paused && !paused {
+            state.decoder_ready.notify_one();
+        }
         if f.paused || f.stop || f.seek.is_some() || f.disconnected {
             f.levels = Levels::default();
             return;
         }
         let fade = f.gain(now);
+        let queued = f.queue.len();
         'buffer: for dst in buf.chunks_exact_mut(channels) {
             let Some(first) = f.queue.front() else {
                 f.buffering = true;
@@ -321,6 +326,13 @@ impl Bridge {
                     f.audible += 1;
                 }
             }
+        }
+        let limit = self.input as usize / 12;
+        if queued > limit && f.queue.len() <= limit {
+            state.tempo_ready.notify_one();
+        }
+        if f.seek.is_some() || (f.draining && queued > 0 && f.queue.is_empty()) {
+            state.decoder_ready.notify_one();
         }
     }
 }
