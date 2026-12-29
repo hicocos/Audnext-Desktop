@@ -144,13 +144,28 @@ impl SiteLink {
     }
 }
 
+#[derive(Default)]
+struct Active {
+    item: std::sync::Mutex<Option<Uuid>>,
+    released: std::sync::Condvar,
+}
+
 struct Transfer {
     meter: Arc<meter::Meter>,
     network: Arc<network::Gate>,
     catalog: Catalog,
     link: SiteLink,
     closing: Arc<AtomicBool>,
-    current: Arc<std::sync::Mutex<Option<Uuid>>>,
+    current: Arc<Active>,
+}
+
+// Target two seconds of useful progress per committed range. Include request
+// latency and retries. A tiny final remainder must not bias the next track.
+fn next_block(bytes: u64, elapsed: Duration) -> u64 {
+    let ms = elapsed.as_millis().clamp(1, 300_000) as u64;
+    (bytes * 2000 / ms)
+        .clamp(32 * 1024, download::BLOCK)
+        .next_multiple_of(4096)
 }
 
 impl Transfer {
@@ -168,7 +183,7 @@ impl Transfer {
                 if self.closing.load(Ordering::Acquire) || self.network.reason().is_some() {
                     break;
                 }
-                *self.current.lock().unwrap() = Some(id);
+                *self.current.item.lock().unwrap() = Some(id);
                 if self.catalog.step(id, QUEUED, RUNNING, "").is_ok()
                     && let Err(e) = self.transfer(id)
                 {
@@ -190,20 +205,30 @@ impl Transfer {
                     let _ = self.catalog.step(id, RUNNING, state, message);
                 }
                 self.meter.clear();
-                *self.current.lock().unwrap() = None;
+                *self.current.item.lock().unwrap() = None;
+                self.current.released.notify_all();
             }
         }
     }
 
-    fn chunk(&self, id: Uuid, version: Uuid, entry: &Entry, offset: u64) -> Result<Vec<u8>> {
+    fn chunk(
+        &self,
+        id: Uuid,
+        version: Uuid,
+        entry: &Entry,
+        offset: u64,
+        block: u64,
+    ) -> Result<Vec<u8>> {
         // Retry only a read of this exact byte range, outside the session lock.
         for delay in [5, 15, 0] {
             self.check(id)?;
-            let media = MediaReader::new(&self.link.account);
+            let live = || self.check(id);
+            let media = MediaReader::interruptible(&self.link.account, &live)
+                .with_idle_timeout(Duration::from_secs(8));
             match self
                 .link
                 .rt
-                .block_on(media.download_chunk(version, entry, offset))
+                .block_on(media.download_chunk(version, entry, offset, block))
             {
                 Err(e) if delay > 0 && audnext_site::media::retryable(e) => {
                     let _ = self
@@ -276,6 +301,7 @@ impl Transfer {
         ensure_space(&dir, missing)?;
         self.meter.begin(id, missing);
         let mut saved = 0u64;
+        let mut block = 128 * 1024;
         for (i, entry) in manifest.files.iter().enumerate() {
             self.check(id)?;
             if now() >= expiry {
@@ -309,8 +335,14 @@ impl Transfer {
                     return Err(download::EXPIRED);
                 }
                 let start = Instant::now();
-                let data = self.chunk(id, version, entry, offset)?;
+                let data = self.chunk(id, version, entry, offset, block)?;
                 self.check(id)?;
+                if now() >= expiry {
+                    return Err(download::EXPIRED);
+                }
+                if data.len() as u64 == block {
+                    block = next_block(block, start.elapsed());
+                }
                 f.write_all(&data).map_err(|e| {
                     if e.kind() == std::io::ErrorKind::StorageFull {
                         LOW_SPACE
@@ -363,7 +395,7 @@ pub(crate) struct Manager {
     pub catalog: Catalog,
     pub enabled: bool,
     link: Option<SiteLink>,
-    current: Arc<std::sync::Mutex<Option<Uuid>>>,
+    current: Arc<Active>,
     closing: Arc<AtomicBool>,
     tx: mpsc::Sender<()>,
     task: Option<thread::JoinHandle<()>>,
@@ -383,7 +415,7 @@ impl Manager {
         };
         let closing = Arc::new(AtomicBool::new(false));
         let meter = Arc::new(meter::Meter::default());
-        let current = Arc::new(std::sync::Mutex::new(None));
+        let current = Arc::new(Active::default());
         let (tx, rx) = mpsc::channel();
         let network = network::Gate::new(tx.clone());
         let task = if let Some(link) = link.clone() {
@@ -597,7 +629,18 @@ impl Manager {
     }
     fn remove(&self, id: Uuid) -> Result<()> {
         let state = self.catalog.get(id)?.0.state;
-        let active = self.current.lock().unwrap();
+        let active = self.current.item.lock().unwrap();
+        // Pause updates the DB immediately. Before removing the directory,
+        // give an interrupted read time to close its file handle on Windows.
+        let active = if state == PAUSED && *active == Some(id) {
+            self.current
+                .released
+                .wait_timeout_while(active, Duration::from_millis(250), |item| *item == Some(id))
+                .unwrap()
+                .0
+        } else {
+            active
+        };
         if *active == Some(id) || state == RUNNING {
             return Err(BUSY);
         }
@@ -822,5 +865,18 @@ impl Copy {
                 Err(e)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_follow_the_measured_rate_and_stay_bounded() {
+        assert_eq!(next_block(128 * 1024, Duration::from_secs(4)), 64 * 1024);
+        assert_eq!(next_block(128 * 1024, Duration::from_secs(8)), 32 * 1024);
+        assert_eq!(next_block(32 * 1024, Duration::from_secs(20)), 32 * 1024);
+        assert_eq!(next_block(128 * 1024, Duration::ZERO), download::BLOCK);
     }
 }

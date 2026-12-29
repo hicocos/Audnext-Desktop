@@ -196,19 +196,22 @@ impl super::media::MediaReader<'_> {
         version: Uuid,
         file: &Entry,
         offset: u64,
+        block: u64,
     ) -> Result<Vec<u8>> {
         let path = file.path(version)?;
-        if offset >= file.length_bytes {
+        if offset >= file.length_bytes || !(1..=BLOCK).contains(&block) {
             return Err(INVALID);
         }
-        let end = (offset + BLOCK).min(file.length_bytes) - 1;
+        let end = offset + block.min(file.length_bytes - offset) - 1;
         let range = format!("bytes={offset}-{end}");
         let response = self
             .media_get(&path, StatusCode::PARTIAL_CONTENT, false, |r| {
                 r.header(RANGE, &range)
                     .header(IF_RANGE, &file.etag)
                     .header("Accept-Encoding", "identity")
-                    .timeout(Duration::from_secs(12))
+                    // The per-read timer in MediaReader guards stalls. Give a
+                    // healthy transfer room to finish if bandwidth drops.
+                    .timeout(Duration::from_secs(90))
             })
             .await?;
         let len = end - offset + 1;

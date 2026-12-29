@@ -9,6 +9,7 @@ import reading_fixture as reading
 import os
 import re
 import sqlite3
+import ssl
 import struct
 import subprocess
 import threading
@@ -88,18 +89,21 @@ def respond(h, path, item, media):
     assert h.headers["If-Range"] == etag and h.headers["Accept-Encoding"] == "identity"
     start, end = map(int, re.fullmatch(r"bytes=(\d+)-(\d+)", h.headers["Range"]).groups())
     assert 0 <= start <= end < len(data) and end - start < 512 * 1024
+    # Only the in-flight block abandoned by the network policy / restart
+    # below may disconnect. Other unexpected disconnects still fail the test.
+    cancellable = start == getattr(state, "cancel_offset", None)
     state.parts.append((track, start))
     time.sleep(state.chunk_delay)
     payload = data[start:end + 1]
     if state.fault == "corrupt":
         payload = bytes([payload[0] ^ 1]) + payload[1:]
-    h.send_response(206)
-    h.send_header("Content-Type", mime)
-    h.send_header("Content-Length", str(len(payload)))
-    h.send_header("ETag", etag if state.fault != "etag" else '"changed"')
-    h.send_header("Content-Range", f"bytes {start}-{end}/{len(data) + (state.fault == 'range')}")
-    h.end_headers()
     try:
+        h.send_response(206)
+        h.send_header("Content-Type", mime)
+        h.send_header("Content-Length", str(len(payload)))
+        h.send_header("ETag", etag if state.fault != "etag" else '"changed"')
+        h.send_header("Content-Range", f"bytes {start}-{end}/{len(data) + (state.fault == 'range')}")
+        h.end_headers()
         if getattr(state, "hold_chunk", False):
             state.hold_chunk = False
             h.wfile.write(payload[:8])
@@ -107,8 +111,8 @@ def respond(h, path, item, media):
             assert state.chunk_release.wait(4), "slow download held the account mutex"
             payload = payload[8:]
         h.wfile.write(payload)
-    except (BrokenPipeError, ConnectionResetError):
-        assert state.fault in ("etag", "range")
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
+        assert cancellable or state.fault in ("etag", "range")
 
 
 def run(program, folder, server, env, item, media):
@@ -314,6 +318,21 @@ def check_api(lib, folder, server, item, media):
         login()
         select(False)
         assert info(client).allowed and info(client).state == 0
+        # Pause after receiving headers and eight bytes. Removal must wait for
+        # the reader to close the partial file, never for the rest of the GET.
+        server.chunk_started = threading.Event()
+        server.chunk_release = threading.Event()
+        server.hold_chunk = True
+        server.cancel_offset = 0
+        assert download(client, 1) and server.chunk_started.wait(4)
+        try:
+            assert download(client, 2) and info(client).state == 3
+            assert download(client, 3), error(client)
+            assert info(client).state == 0 and not list(folder.rglob("*.part"))
+        finally:
+            server.chunk_release.set()
+            del server.cancel_offset
+        print("Paused a held response body and removed its partial file before release")
         for fault in ["cross-origin", "expired", "etag", "range", "corrupt"]:
             server.fault = fault
             assert download(client, 1)
@@ -332,6 +351,7 @@ def check_api(lib, folder, server, item, media):
         server.chunk_started = threading.Event()
         server.chunk_release = threading.Event()
         server.hold_chunk = True
+        server.cancel_offset = 128 * 1024
         cost(1)
         assert server.chunk_started.wait(4)
         try:
@@ -342,10 +362,10 @@ def check_api(lib, folder, server, item, media):
             print(f"Account and portrait loaded in {elapsed:.2f} s with a download block stalled")
         finally:
             server.chunk_release.set()
-        wait(lambda: info(client).bytes == 512 * 1024)
+        wait(lambda: info(client).bytes == 128 * 1024)
         cost(2)
         wait(lambda: info(client).state == 1)
-        assert info(client).bytes == 512 * 1024
+        assert info(client).bytes == 128 * 1024
         before = server.requests
         queued = panel("transfers.monitor")
         assert queued["transfers"]["pending"] == 1 and queued["rows"][0]["meter"]["state"] == 1
@@ -364,14 +384,15 @@ def check_api(lib, folder, server, item, media):
         assert offline(client)
         select()
         assert info(client).state == 3 and not play(client, 0, 1) and not download(client, 1)
-        assert info(client).bytes == 512 * 1024
+        assert info(client).bytes == 128 * 1024
+        del server.cancel_offset
         restart()
         login()
         select()
         server.parts.clear()
         assert download(client, 1)
         finish()
-        assert server.parts[0] == (media.TRACK, 512 * 1024)
+        assert server.parts[0] == (media.TRACK, 128 * 1024)
         assert "仅非计费网络下载" in panel("transfers")["note"]
         assert panel("transfers.network", "any")
         cost(0)
