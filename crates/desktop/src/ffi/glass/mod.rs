@@ -18,8 +18,44 @@ mod transfer;
 mod transport;
 mod trim;
 use super::Image;
-use image::ImageFormat;
+use image::{DynamicImage, ImageDecoder, ImageFormat};
+use rayon::prelude::*;
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
+
+// The native clients may redraw several surfaces at once. Share a bounded
+// pool across them, leave capacity for playback, and avoid scheduling small
+// controls. No window, reader, scene or image is retained by the pool.
+fn rows(pixels: &mut [u8], width: usize, paint: impl Fn(usize, &mut [u8]) + Sync) {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    let stride = width * 4;
+    if pixels.len() >= 4 * 48_000
+        && let Some(pool) = POOL.get_or_init(|| {
+            let cores = std::thread::available_parallelism().ok()?.get();
+            let count = cores.saturating_sub(1).min(4);
+            if count < 2 {
+                return None;
+            }
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(count)
+                .thread_name(|n| format!("audnext-glass-{n}"))
+                .build()
+                .ok()
+        })
+    {
+        pool.install(|| {
+            pixels
+                .par_chunks_exact_mut(stride)
+                .enumerate()
+                .with_min_len((4096 / width).max(1))
+                .for_each(|(y, line)| paint(y, line));
+        });
+    } else {
+        for (y, line) in pixels.chunks_exact_mut(stride).enumerate() {
+            paint(y, line);
+        }
+    }
+}
 
 struct Level {
     width: usize,
@@ -41,29 +77,46 @@ impl Level {
         let height = (self.height / 2).max(1);
         let input = &self.pixels.0;
         let mut data = vec![0; width * height * 4];
-        let dx = if self.width > 1 { 4 } else { 0 };
-        let dy = if self.height > 1 { 4 * self.width } else { 0 };
-        for y in 0..height {
-            for x in 0..width {
-                let from = (y * self.width + x) * 8;
-                let to = (y * width + x) * 4;
+        let stride = self.width * 4;
+        rows(&mut data, width, |y, line| {
+            let top = &input[2 * y * stride..][..stride];
+            let bottom = if self.height > 1 {
+                &input[(2 * y + 1) * stride..][..stride]
+            } else {
+                top
+            };
+            // Similar to the 2x2 box below, with the only column repeated.
+            if self.width == 1 {
                 for c in 0..3 {
-                    let p = from + c;
-                    let sum = u16::from(input[p])
-                        + u16::from(input[p + dx])
-                        + u16::from(input[p + dy])
-                        + u16::from(input[p + dx + dy]);
-                    data[to + c] = ((sum + 2) / 4) as u8;
+                    line[c] = (u16::from(top[c]) + u16::from(bottom[c])).div_ceil(2) as u8;
                 }
-                data[to + 3] = 255;
+                line[3] = 255;
+                return;
             }
-        }
+            for ((out, a), b) in line
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(top.as_chunks::<8>().0)
+                .zip(bottom.as_chunks::<8>().0)
+            {
+                for c in 0..3 {
+                    let sum = u16::from(a[c])
+                        + u16::from(a[4 + c])
+                        + u16::from(b[c])
+                        + u16::from(b[4 + c]);
+                    out[c] = ((sum + 2) / 4) as u8;
+                }
+                out[3] = 255;
+            }
+        });
         Self::new(width, height, data)
     }
 
     // Three separable box passes approximate a Gaussian. Transpose after
     // each axis to keep reads contiguous. Clamp at the window's edges.
-    fn blur_axis(&self, target: &mut [u8], r: usize) {
+    fn blur_axis<const R: usize>(&self, target: &mut [u8]) {
+        let r = R;
         let stride = self.width * 4;
         let count = (r * 2 + 1) as u32;
         for (y, line) in self.pixels.0.chunks_exact(stride).enumerate() {
@@ -87,11 +140,11 @@ impl Level {
         }
     }
 
-    fn blur(mut self, radius: usize) -> Self {
+    fn blur<const R: usize>(mut self) -> Self {
         let mut temp = Self::new(self.height, self.width, vec![0; self.pixels.0.len()]);
         for _ in 0..3 {
-            self.blur_axis(&mut temp.pixels.0, radius);
-            temp.blur_axis(&mut self.pixels.0, radius);
+            self.blur_axis::<R>(&mut temp.pixels.0);
+            temp.blur_axis::<R>(&mut self.pixels.0);
         }
         self
     }
@@ -105,8 +158,8 @@ struct Scene {
 
 impl Scene {
     fn new(base: Level) -> Self {
-        let soft = base.half().half().blur(2);
-        let frost = soft.half().blur(4);
+        let soft = base.half().half().blur::<2>();
+        let frost = soft.half().blur::<4>();
         Scene { base, soft, frost }
     }
 
@@ -114,21 +167,38 @@ impl Scene {
     // the blur pyramid for its entire lifetime. A primary action or any
     // future child lens cannot bring the underlying text back into focus.
     fn window(level: Level) -> Self {
-        let base = level.half().half().blur(2);
-        let soft = base.half().blur(1);
-        let frost = base.half().blur(4);
+        let base = level.half().half().blur::<2>();
+        let soft = base.half().blur::<1>();
+        let frost = base.half().blur::<4>();
         Self { base, soft, frost }
     }
 
     fn photo(bytes: &[u8], format: ImageFormat) -> Option<Self> {
-        let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(bytes), format)
-            .into_dimensions()
+        let decoder = image::ImageReader::with_format(std::io::Cursor::new(bytes), format)
+            .into_decoder()
             .ok()?;
-        length(w, h)?;
-        let mut pixels = image::load_from_memory_with_format(bytes, format)
-            .ok()?
-            .into_rgba8()
-            .into_raw();
+        let (w, h) = decoder.dimensions();
+        let len = length(w, h)?;
+        let image = DynamicImage::from_decoder(decoder).ok()?;
+        // All bundled wallpapers are opaque RGB. Convert directly to the
+        // native BGRA layout without an intermediate full-size RGBA pass.
+        if let DynamicImage::ImageRgb8(rgb) = image {
+            let width = w as usize;
+            let mut pixels = vec![0; len];
+            rows(&mut pixels, width, |y, line| {
+                let channels = &rgb.as_raw()[y * width * 3..][..width * 3];
+                for (out, &[r, g, b]) in line
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(channels.as_chunks::<3>().0)
+                {
+                    *out = [b, g, r, 255];
+                }
+            });
+            return Some(Self::new(Level::new(width, h as usize, pixels)));
+        }
+        let mut pixels = image.into_rgba8().into_raw();
         for p in pixels.chunks_exact_mut(4) {
             p.swap(0, 2);
             // Fully transparent artwork can contain unrelated RGB values.
@@ -293,6 +363,28 @@ extern "C" fn aud_glass_thumb(dark: u32) -> *mut Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downsample_odd_edges_and_single_pixels_like_the_full_kernel() {
+        for (w, h) in [(1, 1), (1, 8), (9, 1), (3, 7), (22, 23), (640, 483)] {
+            let source = strip(w, h).base;
+            let smaller = source.half();
+            for y in 0..smaller.height {
+                for x in 0..smaller.width {
+                    let index = 4 * (y * smaller.width + x);
+                    assert_eq!(smaller.pixels.0[index + 3], 255);
+                    for c in 0..3 {
+                        let at = |dx: usize, dy: usize| {
+                            let from = (2 * y + dy).min(h - 1) * w + (2 * x + dx).min(w - 1);
+                            u16::from(source.pixels.0[4 * from + c])
+                        };
+                        let mean = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4;
+                        assert_eq!(u16::from(smaller.pixels.0[index + c]), mean);
+                    }
+                }
+            }
+        }
+    }
 
     fn strip(w: usize, h: usize) -> Scene {
         let data = (0..w * h)

@@ -72,7 +72,7 @@ fn transport(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
     let mut frame = tide.base.half().half();
     let width = frame.width;
     let height = frame.height;
-    for (j, row) in frame.pixels.0.chunks_exact_mut(4 * width).enumerate() {
+    super::rows(&mut frame.pixels.0, width, |j, row| {
         let v = (j as f32 + 0.5) / height as f32;
         for (i, pixel) in row.chunks_exact_mut(4).enumerate() {
             let u = (i as f32 + 0.5) / width as f32;
@@ -103,7 +103,7 @@ fn transport(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
                 pixel[c] = (balanced[c] + 0.5) as u8;
             }
         }
-    }
+    });
     Scene::new(frame)
 }
 
@@ -114,17 +114,23 @@ fn transport(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
 fn miniature(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
     let (width, height) = (672, 264);
     let mut pixels = vec![255; 4 * width * height];
-    for x in 0..width {
-        let u = (x as f32 + 0.5) / width as f32;
-        let bow = (u * 4.7 - 1.1).sin();
-        let curl = (u * 5.6 + 1.7).cos();
-        let fold = 0.82 - 0.76 * u + 0.21 * bow;
-        let next = 1.19 - 0.84 * u - 0.17 * curl;
-        let top = 0.20 - 0.33 * u - 0.22 * curl;
-        let sky = mix(lamp.upper, lamp.accent, 0.83 * u);
-        let deep = mix(lamp.lower, lamp.upper, 0.54 * u);
-        for y in 0..height {
-            let v = (y as f32 + 0.5) / height as f32;
+    let columns: Vec<_> = (0..width)
+        .map(|x| {
+            let u = (x as f32 + 0.5) / width as f32;
+            let bow = (u * 4.7 - 1.1).sin();
+            let curl = (u * 5.6 + 1.7).cos();
+            let fold = 0.82 - 0.76 * u + 0.21 * bow;
+            let next = 1.19 - 0.84 * u - 0.17 * curl;
+            let top = 0.20 - 0.33 * u - 0.22 * curl;
+            let sky = mix(lamp.upper, lamp.accent, 0.83 * u);
+            let deep = mix(lamp.lower, lamp.upper, 0.54 * u);
+            (u, bow, fold, next, top, sky, deep)
+        })
+        .collect();
+    super::rows(&mut pixels, width, |y, line| {
+        let v = (y as f32 + 0.5) / height as f32;
+        for (pixel, &(u, bow, fold, next, top, sky, deep)) in line.chunks_exact_mut(4).zip(&columns)
+        {
             let cloud = falloff((u - 0.22) * 2.1, (v - 0.22) * 1.45);
             let pool = falloff((u - 0.98) * 2.8, (v - 0.72) * 1.6);
             let paper = tide.base.sample(u, 0.08 + 0.83 * v);
@@ -148,12 +154,11 @@ fn miniature(tide: &Scene, lamp: &JacketLight, dark: bool) -> Scene {
                 let mist = mix(paper, tint, 0.36 + 0.31 * pool + 0.29 * cloud);
                 mist.map(|p| p + 72. * shine + 12. * cloud - 23. * shade)
             };
-            let index = 4 * (y * width + x);
             for c in 0..3 {
-                pixels[index + c] = (colour[c].clamp(0., 255.) + 0.5) as u8;
+                pixel[c] = (colour[c].clamp(0., 255.) + 0.5) as u8;
             }
         }
-    }
+    });
     Scene::new(Level::new(width, height, pixels))
 }
 
@@ -176,7 +181,7 @@ fn colour(tide: &Scene, cover: &Scene, style: u32) -> Option<Scene> {
     // Sample a coarsely blurred layer so no printed lines can reappear
     // behind the chapter list. The left pool follows the cover's aspect;
     // the right only picks up a small amount of reflected colour.
-    for (j, row) in frame.pixels.0.chunks_exact_mut(4 * width).enumerate() {
+    super::rows(&mut frame.pixels.0, width, |j, row| {
         let v = (j as f32 + 0.5) / height as f32;
         for (i, px) in row.chunks_exact_mut(4).enumerate() {
             let u = (i as f32 + 0.5) / width as f32;
@@ -269,7 +274,7 @@ fn colour(tide: &Scene, cover: &Scene, style: u32) -> Option<Scene> {
                 px[c] = (balanced[c] + 0.5) as u8;
             }
         }
-    }
+    });
     Some(Scene::new(frame))
 }
 
@@ -309,7 +314,7 @@ fn banner(bay: &Scene, jacket: Option<&Scene>, ratio: f32, dark: bool) -> Option
     let high = colour(0.25);
     let low = colour(0.78);
     let night = if dark { 0.84 } else { 1. };
-    for (j, line) in pixels.chunks_exact_mut(width * 4).enumerate() {
+    super::rows(&mut pixels, width, |j, line| {
         let v = (j as f32 + 0.5) / height as f32;
         let tint = mix(high, low, v);
         let bias = tint.map(|c| (c - luma(tint)) * 0.46);
@@ -333,7 +338,7 @@ fn banner(bay: &Scene, jacket: Option<&Scene>, ratio: f32, dark: bool) -> Option
             }
             pixel[3] = 255;
         }
-    }
+    });
     Some(Scene::new(Level::new(width, height, pixels)))
 }
 

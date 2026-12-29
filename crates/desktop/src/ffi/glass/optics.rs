@@ -24,26 +24,51 @@ pub(super) fn smooth(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+// Bilinear sampling on a flat surface reuses the same two source
+// columns for an entire output column, and likewise for rows.
+#[derive(Clone, Copy)]
+struct Axis {
+    low: usize,
+    high: usize,
+    weight: f32,
+}
+impl Axis {
+    #[inline]
+    fn new(length: usize, at: f32, step: usize) -> Self {
+        let pos = (length as f32 * at - 0.5).clamp(0., (length - 1) as f32);
+        let low = pos as usize;
+        Self {
+            low: low * step,
+            high: (low + 1).min(length - 1) * step,
+            weight: pos - low as f32,
+        }
+    }
+}
+
 impl Level {
     #[inline]
-    pub(super) fn sample(&self, u: f32, v: f32) -> Bgr {
-        let x = (self.width as f32 * u - 0.5).clamp(0., (self.width - 1) as f32);
-        let y = (self.height as f32 * v - 0.5).clamp(0., (self.height - 1) as f32);
-        let i = x as usize;
-        let j = y as usize;
-        let k = (i + 1).min(self.width - 1);
-        let l = (j + 1).min(self.height - 1);
-        let at = |x, y| {
-            let start: usize = (y * self.width + x) * 4;
+    fn across(&self, u: f32) -> Axis {
+        Axis::new(self.width, u, 4)
+    }
+
+    #[inline]
+    fn down(&self, v: f32) -> Axis {
+        Axis::new(self.height, v, self.width * 4)
+    }
+
+    #[inline]
+    fn interpolate(&self, x: Axis, y: Axis) -> Bgr {
+        let at = |start: usize| {
             let p = &self.pixels.0[start..start + 3];
             [p[0] as f32, p[1] as f32, p[2] as f32]
         };
-        let tx = x - i as f32;
-        mix(
-            mix(at(i, j), at(k, j), tx),
-            mix(at(i, l), at(k, l), tx),
-            y - j as f32,
-        )
+        let row = |offset| mix(at(offset + x.low), at(offset + x.high), x.weight);
+        mix(row(y.low), row(y.high), y.weight)
+    }
+
+    #[inline]
+    pub(super) fn sample(&self, u: f32, v: f32) -> Bgr {
+        self.interpolate(self.across(u), self.down(v))
     }
 }
 
@@ -556,18 +581,20 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
     } else {
         (soft, frost)
     };
-    let blur = material.blur.max(0.);
+    let (near, far, blur) = if lens.role == 30 {
+        // A miniature mixes its soft background with the original scene.
+        (sharp, base, 0.48)
+    } else if material.blur == 1. {
+        (soft, soft, 0.)
+    } else {
+        (sharp, soft, material.blur.max(0.))
+    };
     let sample = |u, v| {
-        if lens.role == 30 {
-            // Only the miniature's text-free background has these broad
-            // highlights. Preserve the fine return on the face as well.
-            mix(sharp.sample(u, v), base.sample(u, v), 0.48)
-        } else if blur == 1. {
-            soft.sample(u, v)
-        } else if blur == 0. {
-            sharp.sample(u, v)
+        let light = near.sample(u, v);
+        if blur == 0. {
+            light
         } else {
-            mix(sharp.sample(u, v), soft.sample(u, v), blur)
+            mix(light, far.sample(u, v), blur)
         }
     };
     let tint_sample = |light: Bgr, amount: f32| {
@@ -599,8 +626,21 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             _ => 0.,
         }
     };
-    let stride = lens.width as usize * 4;
-    for (j, line) in pixels.chunks_exact_mut(stride).enumerate() {
+    let columns: Vec<_> = (0..lens.width)
+        .map(|i| {
+            let x = (i as f32 + 0.5) / lens.scale - w;
+            let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
+            let dye = if lens.role == 3 {
+                material.dye + (0.5 - (x / (2. * w))) * 0.07
+            } else if lens.role == 17 {
+                material.dye * (0.66 + 0.34 * (0.5 - x / (2. * w)).powi(2))
+            } else {
+                material.dye
+            };
+            (x, sx, dye, near.across(sx), far.across(sx))
+        })
+        .collect();
+    super::rows(&mut pixels, lens.width as usize, |j, line| {
         let y = (j as f32 + 0.5) / lens.scale - h;
         let sy = (lens.top + h + y * (1. - material.zoom)) * dy;
         let wash = (0.5 - y / (2. * h)).powi(3);
@@ -613,16 +653,11 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
                 } else {
                     0.059
                 };
-        for (i, px) in line.chunks_exact_mut(4).enumerate() {
-            let x = (i as f32 + 0.5) / lens.scale - w;
-            let sx = (lens.left + w + x * (1. - material.zoom)) * dx;
-            let dye = if lens.role == 3 {
-                material.dye + (0.5 - (x / (2. * w))) * 0.07
-            } else if lens.role == 17 {
-                material.dye * (0.66 + 0.34 * (0.5 - x / (2. * w)).powi(2))
-            } else {
-                material.dye
-            };
+        let row = near.down(sy);
+        let distant = far.down(sy);
+        for (px, &(x, sx, dye, column, other)) in
+            line.as_chunks_mut::<4>().0.iter_mut().zip(&columns)
+        {
             let (d, nx, ny) = shoulder(x, y, w - lens.inset, h - lens.inset, radius);
             if jacket && d >= bevel {
                 continue;
@@ -642,13 +677,23 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             // Most of a large panel is flat. It still refracts through
             // the centre magnification, but has no shoulder or edge lighting.
             if d >= bevel.max(2.) && d * lens.scale >= 0.5 {
-                let light = sample(sx, sy);
+                let light = if fold.is_some() {
+                    sample(sx, sy)
+                } else {
+                    let first = near.interpolate(column, row);
+                    if blur == 0. {
+                        first
+                    } else {
+                        mix(first, far.interpolate(other, distant), blur)
+                    }
+                };
                 let colour = if disc {
                     play_key(light, x / half, y / half)
                 } else {
                     tint_sample(light, dye)
                 };
-                pack(px, finish(mix(colour, [255.; 3], ambient * strength)), 1.);
+                let [b, g, r] = finish(mix(colour, [255.; 3], ambient * strength));
+                *px = [(b + 0.5) as u8, (g + 0.5) as u8, (r + 0.5) as u8, 255];
                 continue;
             }
             let mut coverage = (d * lens.scale + 0.5).clamp(0., 1.);
@@ -761,7 +806,7 @@ fn raster(base: &Level, soft: &Level, frost: &Level, lens: Lens) -> Option<Image
             let alpha = coverage + shadow * (1. - coverage);
             pack(px, mix(shade, surface, coverage / alpha), alpha);
         }
-    }
+    });
     Some(Image(pixels))
 }
 
