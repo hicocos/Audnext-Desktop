@@ -947,16 +947,17 @@ impl Engine {
         let end = track.offset_ms + track.duration_ms;
         let offset = at - track.offset_ms;
         let copy = self.local.as_ref().ok_or(INVALID)?;
-        let file = copy.open(n, || self.c.state.check())?;
+        let state = self.c.state.clone();
+        let file = copy.open(
+            n,
+            || self.c.state.check(),
+            move || {
+                state.media_error(crate::downloads::CORRUPT);
+            },
+        )?;
         let mime = copy.manifest.files[n].content_type.clone();
         self.c.state.flow.lock().unwrap().enter(at, Route::Local);
-        self.decode_source(
-            Box::new(file),
-            Some(&mime),
-            decode::Start::Track(offset),
-            at,
-            end,
-        )?;
+        self.decode_source(file, Some(&mime), decode::Start::Track(offset), at, end)?;
         if end == self.edition.layout.duration_ms
             || self.c.state.flow.lock().unwrap().timed_boundary(end)
         {

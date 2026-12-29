@@ -1,6 +1,7 @@
 //! A single transfer queue per device profile. Download blocks use the
 //! authenticated media reader so a slow response cannot starve playback.
 mod activity;
+mod blocks;
 mod meter;
 pub(crate) mod network;
 mod store;
@@ -41,7 +42,7 @@ pub const EXPIRED: i32 = 7;
 const NO_LOCAL: &str = "暂无可打开的本机下载，请先登录并下载专辑";
 const INTERRUPTED: &str = "下载已暂停";
 const DISK: &str = "无法读写下载目录，请检查权限与磁盘空间";
-const CORRUPT: &str = "音频文件缺失或校验失败，请联网修复";
+pub(crate) const CORRUPT: &str = "音频文件缺失或校验失败，请联网修复";
 const BUSY: &str = "正在结束下载，请稍后重试";
 pub type Account = Arc<tokio::sync::Mutex<Session>>;
 
@@ -82,38 +83,6 @@ fn remaining(dir: &Path, files: &[Entry]) -> u64 {
             }
         })
         .fold(0, u64::saturating_add)
-}
-
-fn verified(path: &Path, entry: &Entry, check: impl Fn() -> Result<()>) -> Result<File> {
-    if path.is_symlink() {
-        return Err(CORRUPT);
-    }
-    let mut f = File::open(path).map_err(|_| CORRUPT)?;
-    let meta = f.metadata().map_err(|_| CORRUPT)?;
-    if !meta.is_file() || meta.len() != entry.length_bytes {
-        return Err(CORRUPT);
-    }
-    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-    let mut buf = vec![0u8; 128 * 1024];
-    loop {
-        check()?;
-        let n = f.read(&mut buf).map_err(|_| DISK)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    let actual: String = hash
-        .finish()
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if entry.sha256 != actual {
-        return Err(CORRUPT);
-    }
-    f.rewind().map_err(|_| DISK)?;
-    Ok(f)
 }
 
 #[derive(Clone)]
@@ -325,7 +294,10 @@ impl Transfer {
             }
             let target = dir.join(format!("{}.audio", entry.resource_id));
             if target.exists() {
-                match verified(&target, entry, || self.check(id)) {
+                match self
+                    .catalog
+                    .verify_download(id, &target, entry, || self.check(id))
+                {
                     Ok(_) => {
                         saved += entry.length_bytes;
                         self.catalog.progress(id, saved, i + 1)?;
@@ -372,7 +344,10 @@ impl Transfer {
             }
             f.sync_all().map_err(|_| DISK)?;
             drop(f);
-            if let Err(e) = verified(&partial, entry, || self.check(id)) {
+            if let Err(e) = self
+                .catalog
+                .verify_download(id, &partial, entry, || self.check(id))
+            {
                 if e == CORRUPT {
                     fs::remove_file(&partial).map_err(|_| DISK)?;
                     self.catalog.progress(id, saved, i)?;
@@ -872,17 +847,28 @@ impl Copy {
         ))?;
         Ok(())
     }
-    pub fn open(&self, index: usize, check: impl Fn() -> Result<()>) -> Result<File> {
+    pub fn open(
+        &self,
+        index: usize,
+        check: impl Fn() -> Result<()>,
+        fail: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Box<dyn symphonia::core::io::MediaSource>> {
         let entry = self.manifest.files.get(index).ok_or(CORRUPT)?;
         let path = self
             .catalog
             .root
             .join(self.manifest.media_version_id.to_string())
             .join(format!("{}.audio", entry.resource_id));
-        match verified(&path, entry, || {
-            self.check()?;
-            check()
-        }) {
+        match self.catalog.source(
+            self.manifest.item_id,
+            &path,
+            entry,
+            || {
+                self.check()?;
+                check()
+            },
+            fail,
+        ) {
             Ok(f) => Ok(f),
             Err(e) => {
                 if e == CORRUPT {

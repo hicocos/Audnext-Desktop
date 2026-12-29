@@ -275,6 +275,10 @@ impl Catalog {
             bytes INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,done INTEGER NOT NULL DEFAULT 0,
             count INTEGER NOT NULL DEFAULT 0,until INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0,
             message TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT -1, queued INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS audio_blocks(
+                item TEXT NOT NULL REFERENCES downloads(item) ON DELETE CASCADE,
+                resource TEXT NOT NULL,sha TEXT NOT NULL,hashes BLOB NOT NULL,checksum BLOB NOT NULL,
+                PRIMARY KEY(item,resource)) WITHOUT ROWID;
             UPDATE downloads SET state=3,message='上次下载中断，可继续' WHERE state IN(1,2);"))?;
         activity::prepare(&mut database.lock().unwrap())?;
         Ok(Self {
