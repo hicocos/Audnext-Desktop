@@ -2,11 +2,11 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.9](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/SHA256SUMS.txt)
+**[下载 0.9.1](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.1)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/SHA256SUMS.txt)
 
 Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.9 重点提升响应速度。** 打开首页和专辑更快，连续搜索会取消上一条查询。书架直接播放时优先取音频，慢速网络下按缓冲情况调整每次读取量。通过校验的长篇恒定码率 MP3 可从目标附近定位。另修复了高倍速播放时偶尔丢失音频样本的问题。[查看与 0.8 的速度对比](docs/phase-one.md#浏览与播放速度对比)
+**0.9.1 改善了弱网收听和下载。** 进度上传慢时，播放器仍可继续取音频。书架直接播放不必一直等大图，首页先显示已加载的书目。下载会按实际网速调整分块，长篇 MP3 可复用已扫描过的位置。暂停时减少后台唤醒。[查看与 0.9 的测试对比](docs/phase-one.md#弱网与长音频复测)
 
 **关闭窗口后默认继续播放和下载。** 点系统托盘图标或 Mac 菜单栏里的 Audnext 恢复。按 `Ctrl+Q` 或 `⌘Q` 完全退出。想让关闭按钮直接退出，请在[外观与阅读](#后台播放和迷你播放器)里关掉「关闭窗口后在后台运行」。
 
@@ -40,17 +40,17 @@ Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证�
 
 ## 安装与更新
 
-**从 0.7 或 0.8 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
+**从 0.7、0.8 或 0.9 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
 
-**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
+**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9.1 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
 
 | 下载 | 安装方法 |
 | --- | --- |
-| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
-| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
-| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/Audnext-Desktop-0.9-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
+| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
+| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
+| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/Audnext-Desktop-0.9.1-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
 
-Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
+Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.1/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
 
 ### 以后如何更新
 
@@ -71,12 +71,12 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9-Windows-x64-Setup.exe
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.1-Windows-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.1-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.9-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.9.1-macOS-arm64.zip
 ```
 
 ## 液态玻璃
@@ -100,7 +100,7 @@ shasum -a 256 Audnext-Desktop-0.9-macOS-arm64.zip
 [Windows 登录页](docs/preview/windows-login.png) · [Mac 登录页](docs/preview/macos-login.png)
 
 1. 启动应用，填写站点的 HTTPS 源地址、账号和密码，例如 `https://books.example.org`。地址可以带端口或末尾斜杠。请核实域名，勿填写 API 路径。
-2. 登录后首页汇总接着听、系列续听和最近上架。旧站点缺少首页接口时可从收藏开始。「收藏」按最近收藏时间排列。「在听」显示站点已确认的收听进度。「书库」可浏览当前账号有权查看且有音频的书目。书库、作者和演播者每页最多 24 项，收藏和在听每页最多 50 本。
+2. 登录后首页汇总接着听、系列续听和最近上架。如果某一区域加载慢，其他书目可以先打开。看到暂不可用的提示时可点刷新重试。旧站点缺少首页接口时可从收藏开始。「收藏」按最近收藏时间排列。「在听」显示站点已确认的收听进度。「书库」可浏览当前账号有权查看且有音频的书目。书库、作者和演播者每页最多 24 项，收藏和在听每页最多 50 本。
 3. 在「收藏」或「在听」中输入关键词会切到「书库」。按 ↓ 进入结果，清空关键词、按 Esc 或点击返回箭头可回到搜索前的栏目和页码。详见[书库与搜索](#书库与搜索)。
 4. 在书库中点书目旁的爱心即可收藏整本专辑。在「专辑收藏」中选中一本书，可取消收藏。用「退出登录」结束会话并清除窗口内容。
 5. 登录页可以离线查看「使用帮助」和更新日志。有本机下载时，点「离线书架」继续收听。
@@ -427,11 +427,13 @@ shasum -a 256 Audnext-Desktop-0.9-macOS-arm64.zip
 
 「我的收听 → 存储管理」可查看占用，清除或关闭在线封面缓存。书架优先加载选中和可见的封面。同一页可直接复用已经显示过的图片。跨页复用磁盘缓存时，先向站点确认权限和版本，图片未变就只收确认信息。磁盘缓存上限为 80 MiB 和 1,200 张，退出登录会清理。开启自动登录后，还能在恢复会话时先看到同一书库近 12 小时的新书标题和统计。预览只供查看，联网后自动更新。关闭或清理在线封面缓存也会移除首页预览。下载副本有独立封面。
 
+下载会按网速调整每次请求的数据量。暂停后只保留此前已完整写入的分块，继续时从上一个完整分块的末尾接着下载。
+
 下载按站点、账号和设备隔离。音频、临时分片、封面、专辑信息、字幕副本、书签笔记和进度数据保存在当前系统用户目录下，未额外加密。Windows 使用 `%LOCALAPPDATA%\Audnext\Desktop`，macOS 使用 `~/Library/Application Support/Audnext/Desktop`。共享电脑上请使用独立的系统账号，离开前主动退出登录。
 
 ## 倍速与收听进度
 
-在线播放会按倍速、已缓冲时长和实际传输速度调整预读量。HLS 同时加载初始化数据和起播片段。长篇恒定码率 MP3 在文件信息完整、目标附近的音频帧通过校验时能更快跳转，其他文件继续使用原有的精确定位方式。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
+在线播放会按倍速、已缓冲时长和实际传输速度调整预读量。HLS 同时加载初始化数据和起播片段。长篇恒定码率 MP3 在文件信息完整、目标附近的音频帧通过校验时能更快跳转。对变码率或没有 Info 标记的长篇 MP3，同一播放会话中可以从已验证的位置继续定位。首次跳到较远处仍可能需要扫描，索引失效时自动重新核对。遇到短时断流、部分音频没有传完或站点暂时不可用时，会自动重试。拖动进度或停止播放会取消已过时的音频读取。网络长时间不可用、授权失效或文件版本不一致时仍会停止，请检查网络、登录状态和专辑权限。
 
 - 在专辑页、底栏或小窗点倍速按钮，可选 0.5× 至 3×，每档间隔 0.05×，默认 1×。播放中也可切换。可设置账号默认速度，或单独记住本书的速度，以后再改回跟随默认值。偏好在本机按站点、账号和设备隔离。
 - 在线播放时，每累计 10 秒实际输出就保存一段收听，暂停、变速、跳转和停止也会分段结算。比如用 2× 听 10 秒，书中位置约前进 20 秒，实际听时只增加 10 秒。缓冲和跳过的部分不计入听时。
@@ -496,6 +498,7 @@ open build/macos/Audnext.app
 cargo build --locked -p audnext-desktop
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so
 python3 tests/query_smoke.py target/debug/libaudnext_desktop.so
+python3 tests/responsiveness.py target/debug/libaudnext_desktop.so
 python3 tests/latency_bench.py target/debug/libaudnext_desktop.so --verify --runs 1 --delay-ms 20
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --downloads
 python3 tests/site_smoke.py target/debug/libaudnext_desktop.so --assist
@@ -506,7 +509,7 @@ python3 tests/session_smoke.py --protocol
 
 ### 复测响应速度
 
-在 Linux 上构建优化版共享核心。以下命令使用合成账号、图片和音频，后两项需要 FFmpeg。播放耗时计到静音输出端收到解码样本为止。
+在 Linux 上构建优化版共享核心。以下命令使用合成账号、图片和音频，HLS 和长篇 MP3 测试需要 FFmpeg。播放耗时计到静音输出端收到解码样本为止。
 
 ```sh
 cargo build --release --locked -p audnext-desktop
@@ -517,6 +520,9 @@ python3 tests/cover_bench.py "$library"
 python3 tests/glass_bench.py "$library" --runs 15
 python3 tests/latency_bench.py "$library" --format hls
 python3 tests/latency_bench.py "$library" --long-mp3
+python3 tests/latency_bench.py "$library" --long-mp3 untagged
+python3 tests/latency_bench.py "$library" --long-mp3 vbr
+cargo test --locked --release -p audnext-desktop --lib audio::mp3::tests -- --include-ignored
 ```
 
 [浏览与播放速度对比](docs/phase-one.md#浏览与播放速度对比) · [封面加载对比](docs/phase-one.md#封面加载对比) · [玻璃绘制对比](docs/phase-one.md#玻璃绘制对比)

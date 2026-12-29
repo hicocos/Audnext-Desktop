@@ -67,10 +67,11 @@ try {
     Invoke-AudnextFixture "$bin\unins000.exe" $quiet
     if (Test-Path -LiteralPath "$bin\Audnext.exe") { throw 'Clean install did not uninstall' }
 
-    # Validate real upgrades and DPAPI migration from both installer releases.
+    # Validate real upgrades and DPAPI migration from previous installer releases.
     $versions = [ordered]@{
         '0.7' = 'd53080c21619b0e4480bd2a787429fe274f12fb7aec311f9634ce8c93b4e93cb'
         '0.8' = '4dc0d7ae8aca6ee284fb81c8c60ff1dbaf60f76eceed6176844d6bc29e8340e8'
+        '0.9' = '15894f6978808e7764b12030b8b59916d1f8a5ef2952c94e9b859d67b743ac13'
     }
     foreach ($version in $versions.Keys) {
         $previous = Join-Path $folder "v$version"
@@ -94,7 +95,7 @@ try {
         python tests/session_smoke.py "$bin\Audnext.exe" --upgrade-from "$previous\Audnext.exe"
         if ($LASTEXITCODE) { throw "Installed $version session migration failed" }
         Write-Host "Upgraded a verified $version installation and restored its protected login."
-        if ($version -ne '0.8') {
+        if ($version -ne '0.9') {
             Invoke-AudnextFixture "$bin\unins000.exe" $quiet
         }
     }

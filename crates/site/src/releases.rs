@@ -317,6 +317,21 @@ mod tests {
     }
 
     #[test]
+    fn patch_release_is_offered_to_two_component_versions() {
+        let data = fixture().to_string().replace("0.10", "0.9.1");
+        let release = parse(data.as_bytes()).unwrap();
+        assert!(release.valid());
+        assert!(release.newer_than("0.9"));
+        assert!(release.newer_than("0.9.0"));
+        assert!(!release.newer_than("0.9.1"));
+        assert!(!release.newer_than("0.10"));
+        assert_eq!(
+            release.package(Kind::Setup).unwrap().filename(),
+            "Audnext-Desktop-0.9.1-Windows-x64-Setup.exe"
+        );
+    }
+
+    #[test]
     fn one_exact_release_asset_with_a_github_digest() {
         let release = parse(fixture().to_string().as_bytes()).unwrap();
         assert!(release.valid() && release.newer_than("0.9.1"));
