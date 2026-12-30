@@ -1130,8 +1130,15 @@ void MainWindow::setupPlayback() {
     progressTimer_ = BookList().DispatcherQueue().CreateTimer();
     progressTimer_.Interval(std::chrono::seconds(1));
     progressTimer_.Tick([weak = get_weak()](auto&&, auto&&) {
-        if (auto self = weak.get(); self && !self->backgroundHidden())
-            self->changeProgress(Action::Progress);
+        if (auto self = weak.get()) {
+            if (!self->offline_ && !self->demo_) {
+                const bool visible = self->presenceVisible();
+                std::lock_guard lock{self->mutex_};
+                self->presencePending_ = visible;
+                self->changed_.notify_one();
+            }
+            if (!self->backgroundHidden()) self->changeProgress(Action::Progress);
+        }
     });
     RetryProgress().Click([this](auto&&, auto&&) { changeProgress(Action::Sync); });
     UseLocal().Click([this](auto&&, auto&&) { changeProgress(Action::Sync, 1); });

@@ -2,11 +2,11 @@
 
 Audnext 的 Windows 与 macOS 原生有声书客户端。支持在线和离线收听、自动登录、跨设备进度、字幕跟读、书签笔记、书单连播、定时关闭和迷你播放器。两端共用 Android 版的云朵图标。
 
-**[下载 0.9.3](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.3)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/SHA256SUMS.txt)
+**[下载 0.9.4](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.4)**　·　**[Windows 安装版 EXE](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-Windows-x64-Setup.exe)**　·　[Windows 便携版 ZIP](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-Windows-x64.zip)　·　[macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-macOS-arm64.zip)　·　[SHA-256](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/SHA256SUMS.txt)
 
 Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证。首次使用请先看[安装说明](#安装与更新)。
 
-**0.9.3 加快了收藏音频起播，改善了大书单的排序。** 点选收藏后可从当前页开始连播，跨页时再加载后续条目。移动长篇选集时用组首定位，减少提交的数据量。
+**0.9.4 支持站点的在线和收听统计。** 登录后，支持该功能的站点会收到平台及当前状态。窗口可见时每分钟更新，实际播放时每 30 秒更新。最小化或隐藏后继续播放也会计入，暂停后停止后台上报。状态请求不含书名或进度，不补传离线状态。
 
 **关闭窗口后默认继续播放和下载。** 点系统托盘图标或 Mac 菜单栏里的 Audnext 恢复。按 `Ctrl+Q` 或 `⌘Q` 完全退出。想让关闭按钮直接退出，请在[外观与阅读](#后台播放和迷你播放器)里关掉「关闭窗口后在后台运行」。
 
@@ -40,17 +40,17 @@ Windows 两种包均未签名。Mac 版使用临时签名，未经 Apple 公证�
 
 ## 安装与更新
 
-**从 0.7、0.8、0.9、0.9.1 或 0.9.2 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
+**从 0.7、0.8、0.9、0.9.1、0.9.2 或 0.9.3 升级**　打开登录页或「我的收听」里的「检查更新」。Windows 安装版可直接点「退出并安装」。便携版和 Mac 版请先退出旧版，再解压替换。无需退出账号。
 
-**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9.3 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
+**从 0.1 至 0.6 升级**　先完全退出旧版。Windows 用户可以直接运行 [0.9.4 安装程序](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-Windows-x64-Setup.exe)，安装后从开始菜单打开 Audnext。原来的便携版文件夹仍会保留，旧快捷方式也仍然指向旧版。使用同一系统用户即可沿用设备记录、设置、书签和本机下载。无需为升级退出账号。
 
 | 下载 | 安装方法 |
 | --- | --- |
-| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
-| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
-| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/Audnext-Desktop-0.9.3-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
+| [Windows x64 安装版（推荐）](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-Windows-x64-Setup.exe) | 双击 EXE，按中文向导安装。默认仅安装到当前用户目录，可选桌面快捷方式。卸载时从 Windows 设置的应用列表中选择 Audnext Desktop，用户数据会保留。 |
+| [Windows x64 便携版](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-Windows-x64.zip) | 完整解压到新文件夹，运行 `Audnext.exe`。保留同一目录下的运行库和资源。 |
+| [macOS Apple Silicon](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/Audnext-Desktop-0.9.4-macOS-arm64.zip) | 解压后把 `Audnext.app` 拖入「应用程序」，升级时选择替换。支持 macOS 13 及以上。 |
 
-Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.3/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
+Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。系统可能提示无法验证开发者。请核对来源和[校验值](https://github.com/hicocos/Audnext-Desktop/releases/download/v0.9.4/SHA256SUMS.txt)，按照系统提示决定是否打开。请勿关闭系统安全功能。
 
 ### 以后如何更新
 
@@ -71,12 +71,12 @@ Windows 需要 Windows 10 版本 2004 或更高版本，使用极验的站点还
 应用内下载会核对 GitHub 提供的 SHA-256 和文件大小，打开前再次校验。手动下载时，可在下载目录运行下面的命令，将结果与 `SHA256SUMS.txt` 中的对应行比较。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.3-Windows-x64-Setup.exe
-Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.3-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.4-Windows-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 .\Audnext-Desktop-0.9.4-Windows-x64.zip
 ```
 
 ```sh
-shasum -a 256 Audnext-Desktop-0.9.3-macOS-arm64.zip
+shasum -a 256 Audnext-Desktop-0.9.4-macOS-arm64.zip
 ```
 
 ## 液态玻璃

@@ -26,6 +26,7 @@ mod now_tools;
 mod panels;
 mod pending;
 mod preferences;
+mod presence;
 pub(crate) mod rates;
 mod records;
 mod search;
@@ -306,6 +307,7 @@ pub(crate) struct Reader {
     avatar: avatar::Avatar,
     identity: avatar::Identity,
     badge: Option<inbox::Badge>,
+    presence: presence::Reporter,
     offers: membership::Offers,
     review: Option<crate::notes::Comparison>,
     records: Option<records::Records>,
@@ -365,6 +367,7 @@ impl Reader {
             avatar: Default::default(),
             identity: Default::default(),
             badge: None,
+            presence: Default::default(),
             offers: Default::default(),
             review: None,
             records: None,
@@ -1499,6 +1502,7 @@ impl Reader {
 
     fn discard_expired(&mut self) {
         if !self.active() {
+            self.stop_presence();
             self.extras.clear();
             self.detail_dirty = false;
             self.jacket_revision = 0;
@@ -1542,6 +1546,7 @@ impl Reader {
     }
 
     pub fn logout(&mut self) -> Result<()> {
+        self.stop_presence();
         self.stop_badge();
         self.identity.close(&self.rt);
         self.thumbnails.close(&self.rt);
@@ -1593,6 +1598,7 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        self.stop_presence();
         self.thumbnails.reset();
         let _ = self.stop_and_flush();
         self.stop_badge();

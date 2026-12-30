@@ -10,6 +10,7 @@ pub mod lan;
 pub mod library;
 pub mod media;
 pub mod membership;
+pub mod presence;
 pub mod records;
 pub mod registration;
 pub mod releases;
@@ -88,6 +89,8 @@ pub struct Rules {
     pub name: Option<String>,
     #[serde(default)]
     pub site_messages: bool,
+    #[serde(default)]
+    pub presence_state: bool,
     #[serde(default)]
     pub recent_item_sort: bool,
     #[serde(default)]

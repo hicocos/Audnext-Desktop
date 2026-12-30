@@ -99,6 +99,7 @@ class Fixture(BaseHTTPRequestHandler):
         if path == "site":
             assert self.command == "GET" and not cookies
             return self.reply(200, {"setup_required": False, "maintenance": False, "web_playback": True,
+                                    "presence_state": state.exercise_conflict and not state.logins,
                                     "recent_item_sort": state.native_download or not state.logins, "telegram_service": "fixture_bot",
                                     "registration": "invite", "registration_email_required": True,
                                     **({"telegram_bot": "fixture_bot"} if getattr(state, "mode", "") == "challenge" else {}),
@@ -179,6 +180,12 @@ class Fixture(BaseHTTPRequestHandler):
             state.logins += 1
             state.expired = state.second_rotation = False
             return self.auth(False)
+        if path == "me/presence":
+            assert self.command == "PUT" and not body and cookies == [state.current_access]
+            assert state.exercise_conflict and state.logins == 1
+            assert query["client"] == ["windows"] and set(query) == {"client", "state"}
+            state.presence.append(query["state"][0])
+            return self.reply(204)
         if path == "me/recent/cleanup":
             assert self.command == "POST" and cookies == [state.current_access]
             data = json.loads(body)
@@ -445,6 +452,7 @@ def smoke_library(library, origin):
     new = method("reader_new", ptr)
     login = method("reader_login", num, ptr, text, text, text)
     active = method("reader_active", num, ptr)
+    presence = method("reader_presence", None, ptr, num, num)
     page = method("reader_page", ptr, ptr, num, text, num)
     error = method("reader_error", text, ptr)
     item = method("page_item_id", text, ptr, num)
@@ -605,6 +613,12 @@ def smoke_library(library, origin):
         try:
             assert login(reader, origin.encode(), b"fixture-reader", b"fixture-password"), error(reader).decode()
             assert active(reader) and load(0)[2] == 1
+            # A second login uses a site without the capability. Polling the
+            # native ABI must not send requests there, or start playback.
+            for visible in (1, 0):
+                for _ in range(6):
+                    presence(reader, 1, visible)
+                    time.sleep(0.012)
             check_identity(reader,attempt)
             assert mini(reader) == (6 if attempt == 0 else 1)
             if attempt == 0:
@@ -847,6 +861,7 @@ def start_site(folder, program, codec=None, downloads=False, assist=False, handl
     server.saved = server.failed = False
     server.codec = codec
     server.exercise_conflict = program.endswith(".so") and not codec and not downloads
+    server.presence = []
     server.requests = 0
     server.skip = dict(item_id=ITEM, revision=0, intro_seconds=0, outro_seconds=0)
     server.skip_keys = {}
@@ -900,6 +915,7 @@ def main(folder, program, codec=None, downloads=False, assist=False):
             expected = expected_logouts = 1
         assert not server.failed and server.logins == server.rotations == expected
         assert server.logouts == expected_logouts
+        assert server.presence == (["foreground", "idle"] if server.exercise_conflict else [])
         assert server.shelves and server.listening and server.deep and server.added
         assert server.details and server.ranges and server.starts == server.closes == (3 if expected == 7 and not codec else 1) and server.seeks
         assert 480 in server.images and server.renewed

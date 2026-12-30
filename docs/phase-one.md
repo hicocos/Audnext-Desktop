@@ -1,6 +1,6 @@
 # 第一期架构与进度
 
-2026-12-29 · [0.9.3 下载与发行说明](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.3) · [桌面客户端主分支](https://github.com/hicocos/Audnext-Desktop/tree/main) · [双端原生构建与验收记录](https://github.com/hicocos/Audnext-Desktop/actions/workflows/desktop.yml?query=branch%3Amain)
+2026-12-30 · [0.9.4 下载与发行说明](https://github.com/hicocos/Audnext-Desktop/releases/tag/v0.9.4) · [桌面客户端主分支](https://github.com/hicocos/Audnext-Desktop/tree/main) · [双端原生构建与验收记录](https://github.com/hicocos/Audnext-Desktop/actions/workflows/desktop.yml?query=branch%3Amain)
 
 ## 当前实现
 
@@ -104,7 +104,7 @@ Windows 和 macOS 各自运行一个原生进程。主线程处理原生控件�
 - 自动登录恢复后，同一书库可预览 12 小时内的新书标题和统计。每个账号设备最多保留 6 组简短文字。预览与在线封面一起清理，密码登录时重新开始。预览无法触发播放、收藏或打开详情。联网请求结束后刷新或撤下预览。
 - 两个原生面板共用 Rust 生成的操作与数据快照。消息、音频收藏和选集书单使用站点能力字段。收藏操作校验当前音轨和播放标识，书单修改使用原始成员和期望修订号。播放队列保留原始顺序。进入下一项前复核成员、权限与版本，同一专辑允许复用播放会话，跨专辑重新打开。收藏音频从已显示的页面起播，跨页时按需扩展队列。两个原生界面通过 `aud_reader_queue_has_more` 判断后面是否仍有内容，保留原有队列结构。书单相邻换位仅交换组首，站点声明 `collection_group_moves` 时可按锚点跨组移动。
 - 音效和静音缩短在变速线程处理。快节奏在原媒体时间上判断静音，两端保留约 340 和 90 毫秒，跳过的区间按跳转计算。系统媒体信息按账号选择是否公开。
-- 版本检查由独立的后台任务处理，界面通过 C 接口读取状态快照。0.9.3 对应标签 `v0.9.3`，旧标签 `v0.9` 按 `0.9.0` 比较。图标素材来自 [Android 0.0.28](https://github.com/hicocos/Audnext-App/tree/9d53238)，应用图标沿用 1024 像素的 `docs/icon.png`，登录页采用透明底 `brand.webp` 的 PNG 版本。
+- 版本检查由独立的后台任务处理，界面通过 C 接口读取状态快照。0.9.4 对应标签 `v0.9.4`，旧标签 `v0.9` 按 `0.9.0` 比较。图标素材来自 [Android 0.0.28](https://github.com/hicocos/Audnext-App/tree/9d53238)，应用图标沿用 1024 像素的 `docs/icon.png`，登录页采用透明底 `brand.webp` 的 PNG 版本。
 - 隔离服务使用测试账号和合成音频核对首页、筛选、单集收藏、书签、书单编辑、切章、音效和统计。Windows 与 macOS 使用原生构建，手机厂商专属组件不在本阶段范围内。
 
 ### 账号、验证和会员
@@ -398,4 +398,4 @@ Windows 和 macOS 各自运行一个原生进程。主线程处理原生控件�
 3. 测量带封面滚动的帧时间、缓存命中率、内存及播放功耗。
 4. 用真实扬声器和蓝牙耳机验证设备断开、切换及媒体键。在真实设备上测量首帧音频、跨轨间隔和长时间连续播放。
 5. 下载文件和进度数据库尚未额外加密。完全退出应用后下载暂停。目前不自动淘汰下载的专辑，磁盘空间由用户通过「移除下载」管理。
-6. 0.9.3 提供 Windows x64 安装程序和便携包，两者均未签名。macOS Apple Silicon 版仍使用临时签名，未使用 Apple Developer ID 签名或公证。
+6. 0.9.4 提供 Windows x64 安装程序和便携包，两者均未签名。macOS Apple Silicon 版仍使用临时签名，未使用 Apple Developer ID 签名或公证。

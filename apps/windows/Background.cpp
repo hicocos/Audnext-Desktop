@@ -172,6 +172,11 @@ bool MainWindow::backgroundHidden() const {
     return background_ && background_->hidden;
 }
 
+bool MainWindow::presenceVisible() const {
+    return !background_ || (!background_->hidden && ::IsWindowVisible(background_->window)
+        && !::IsIconic(background_->window));
+}
+
 void MainWindow::setupBackground() {
     auto native=get_strong().try_as<::IWindowNative>();
     auto state=std::make_shared<Background>();

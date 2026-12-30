@@ -67,12 +67,20 @@ MainWindow::MainWindow() {
             }
             std::unique_lock lock{mutex_};
             auto ready = [this] {
-                return !transportPending_.empty() || pending_.has_value() || !coversPending_.empty();
+                return !transportPending_.empty() || pending_.has_value() || !coversPending_.empty() ||
+                    presencePending_.has_value();
             };
             // Only wake early while a second home section is in flight.
             if (homeTicket) {
                 if (!changed_.wait_for(lock, stop, std::chrono::milliseconds(100), ready)) continue;
             } else if (!changed_.wait(lock, stop, ready)) break;
+            if (presencePending_.has_value() && transportPending_.empty()) {
+                const bool visible = *presencePending_;
+                presencePending_.reset();
+                lock.unlock();
+                if (reader) aud_reader_presence(reader.get(), AUD_PLATFORM_WINDOWS, visible ? 1 : 0);
+                continue;
+            }
             // Keep the debounced search visible to both timers. A playback
             // control can run ahead of it, but only a new query replaces it.
             if (transportPending_.empty() && pending_ && pending_->editing && !pending_->demo) {

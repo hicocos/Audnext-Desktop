@@ -99,6 +99,11 @@ int32_t aud_reader_sign_in(AudReader *reader, const char *site, const char *user
 const char *aud_reader_restore(AudReader *reader);
 int32_t aud_reader_forget(AudReader *reader); // remove saved login while signed out
 int32_t aud_reader_active(const AudReader *reader);
+// Call on the reader queue, including when minimized. The core samples audio
+// output and throttles background requests. No login or playback is started.
+#define AUD_PLATFORM_WINDOWS 1
+#define AUD_PLATFORM_MACOS 2
+void aud_reader_presence(AudReader *reader, int32_t platform, int32_t visible);
 const char *aud_reader_error(const AudReader *reader);
 #define AUD_SHELF 0u
 #define AUD_LISTENING 1u

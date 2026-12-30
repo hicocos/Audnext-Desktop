@@ -23,6 +23,7 @@ private:
     std::shared_ptr<Background> background_;
     void setupBackground();
     bool backgroundHidden() const;
+    bool presenceVisible() const;
     void previewBackground(bool hide);
     void closeBackground();
     void quitApplication();
@@ -1073,6 +1074,7 @@ private:
     std::condition_variable_any changed_;
     std::shared_ptr<AudPageRequest> pageRequest_;
     std::optional<Request> pending_;
+    std::optional<bool> presencePending_;
     std::deque<Request> transportPending_;
     // Destroy first so all queue state outlives the worker.
     std::jthread worker_;

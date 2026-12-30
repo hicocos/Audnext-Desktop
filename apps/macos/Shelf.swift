@@ -113,6 +113,10 @@ actor Shelf {
         }
     }
     func cancelLogin() { aud_reader_cancel_login(reader) }
+    func presence(visible: Bool) {
+        guard !Task.isCancelled else { return }
+        aud_reader_presence(reader, AUD_PLATFORM_MACOS, visible ? 1 : 0)
+    }
     func verifyLogin(_ step: Int32, _ answer: String) throws -> Verification? {
         try Task.checkCancellation()
         guard !answer.utf8.contains(0) else { throw ShelfError(message: "验证输入无效") }

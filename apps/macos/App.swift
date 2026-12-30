@@ -54,6 +54,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
     private lazy var bell = DeskButton(title: "消息", target: self, action: #selector(openInbox), kind: .plain, glyph: "bell", height: 34, size: 13)
     private var announcementFirst = false
     private var notifications: Task<Void, Never>?
+    private var presenceTask: Task<Void, Never>?
     private var accountRead: Task<Void, Never>?
     private var identityLoaded = false
     private lazy var player = PlaybackController(shelf)
@@ -588,6 +589,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         if disconnecting { return .terminateCancel }
         clearBackground()
         accountRead?.cancel()
+        presenceTask?.cancel()
         notifications?.cancel()
         request?.cancel()
         transfers?.cancel()
@@ -1511,6 +1513,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         empty.clear()
         applyDisplay(ReadingStyle.standard)
         notifications?.cancel()
+        presenceTask?.cancel()
         player.reset()
         dock.clear()
         pendingMiniOptions = nil
@@ -1754,6 +1757,7 @@ final class ShelfWindow: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSe
         adjustRail(force: true)
         load(0)
         monitorBadge()
+        monitorPresence()
         window.makeFirstResponder(search)
     }
 
@@ -3668,6 +3672,23 @@ extension ShelfWindow {
                 guard let self, !Task.isCancelled else { return }
                 accountRead = nil
                 if (error as? ShelfError)?.signedOut == true { handleError(error) }
+            }
+        }
+    }
+
+    private func monitorPresence() {
+        presenceTask?.cancel()
+        guard !demo, !offline, loginView.isHidden else { return }
+        presenceTask = Task { [weak self, shelf] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let windows: [NSWindow?] = [window, miniWindow]
+                let visible = !NSApp.isHidden && windows.contains { candidate in
+                    guard let candidate else { return false }
+                    return candidate.isVisible && !candidate.isMiniaturized && candidate.occlusionState.contains(.visible)
+                }
+                await shelf.presence(visible: visible)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
     }

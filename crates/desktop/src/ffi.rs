@@ -330,6 +330,18 @@ extern "C" fn aud_reader_active(client: Option<&Client>) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn aud_reader_presence(client: Option<&mut Client>, platform: i32, visible: i32) {
+    use audnext_site::presence::Platform;
+    let Some(client) = client else { return };
+    let platform = match platform {
+        1 => Platform::Windows,
+        2 => Platform::MacOS,
+        _ => return,
+    };
+    client.reader.poll_presence(platform, visible != 0);
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn aud_reader_error(client: Option<&Client>) -> *const c_char {
     client.map_or(c"无法启动站点连接".as_ptr(), |c| c.error.as_ptr())
 }
